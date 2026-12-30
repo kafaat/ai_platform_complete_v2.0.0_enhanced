@@ -44,7 +44,8 @@ def pair(tmp_path, monkeypatch):
             ),
         )
 
-    async def read(field, index, day, size):
+    async def read(field, index, day, size, *, required):
+        assert required
         path = tmp_path / f"{day}.tif"
         with rasterio.open(
             path, "w", driver="GTiff", height=2, width=2, count=1, dtype="float64"

@@ -370,6 +370,7 @@ def layer_tile_router(monkeypatch):
         pass
 
     db.OwnerLookupUnavailable = OwnerLookupUnavailable
+    db.DATABASE_URL = None  # no catalogue to ask: the copy in memory is the source
     db.owner = "tenant-a"
 
     async def layer_owner_tenant(_layer_id):

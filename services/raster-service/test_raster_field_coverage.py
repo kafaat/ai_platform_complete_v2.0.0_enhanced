@@ -1,5 +1,6 @@
 """Field denominator proof on exact affine cells; bounding boxes are not field geometry."""
 
+import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -54,8 +55,6 @@ def test_partial_cog_hole_and_valid_zero(tmp_path):
 
 def test_a_radar_pixel_is_valid_only_where_it_gives_the_index(tmp_path):
     """The two bands of a radar image were not counted, so none could ever be approved."""
-    import logging
-
     from layer_lookup import _rvi_mean
 
     def pair(name, arr, units=("linear", "linear"), mask=None, **profile):
@@ -93,6 +92,23 @@ def test_a_radar_pixel_is_valid_only_where_it_gives_the_index(tmp_path):
     assert _rvi_mean("f", str(path), logging.getLogger("t")) == pytest.approx(0.6667)
     # Without a unit there is no index, so nothing to count; the same for a value with an alpha.
     assert counted(pair("unknown.tif", arr, units=("", ""))) is None
+
+
+def test_a_radar_mean_tells_a_store_outage_from_an_unreadable_image(monkeypatch):
+    import layer_lookup
+    from object_store import StoreUnavailable
+
+    for raised, told in (
+        (StoreUnavailable, StoreUnavailable),
+        (OSError, layer_lookup.CogReadFailure),
+    ):
+
+        def refuse(_path, error=raised):
+            raise error("x")
+
+        monkeypatch.setattr(layer_lookup, "open_image", refuse)
+        with pytest.raises(told):
+            layer_lookup._rvi_mean("f", "/vsis3/fields/pair.tif", logging.getLogger("t"))
 
 
 def test_alpha_and_multipolygon(tmp_path):

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import db_persist
 import ndvi_revision
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from layer_lookup import resolve_field_layer
 from raster_security_context import REQ_TENANT
@@ -146,3 +146,60 @@ def test_withdrawn_layer_still_enforces_tenant_ownership_first(published_layer, 
     response = request_layer(fixture, path, tenant=FOREIGN)
     assert response.status_code == 403
     assert fixture.fetched == []
+
+
+@pytest.mark.parametrize("day", [None, "not-a-day"])
+def test_an_undated_layer_is_asked_for_as_undated(monkeypatch, day):
+    import raster_layer_publication as publication
+
+    days = []
+
+    async def row(_layer, _sql, _tenant, _field, _uri, _index, asked, *_identity):
+        days.append(asked)
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(publication, "_require_row", row)
+    layer = {"tenant_id": TENANT, "field_id": FIELD, "index": "ndmi", "cog_url": "file:///a.tif"}
+    layer["acquisition_date"] = day
+    asyncio.run(publication.require_native_layer_publication(layer, tenant_id=TENANT))
+    assert days == [None]
+
+
+@pytest.mark.parametrize(
+    ("layer", "asked"),
+    [
+        ({"cog_url": "file:///a.tif"}, "file:///a.tif"),
+        ({"raster_url": "file:///b.tif"}, "file:///b.tif"),
+        ({"cog_url": "file:///a.tif", "raster_url": "file:///b.tif"}, "file:///a.tif"),
+        ({"cog_url": "file:///a.tif", "tenant_id": None}, None),
+        ({}, None),
+    ],
+)
+def test_another_producers_layer_is_asked_for_under_the_file_it_names(monkeypatch, layer, asked):
+    """Under either key. A tenant image without a file cannot be verified."""
+    import raster_layer_publication as publication
+
+    files = []
+
+    async def row(_layer, sql, tenant, field, cog_uri, index, day, *identity):
+        assert (sql, tenant, field) == (publication._OWN_PRODUCT, TENANT, FIELD)
+        assert (index, day.isoformat(), identity) == ("ndmi", DAY, (None,) * 4)
+        files.append(cog_uri)
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    monkeypatch.setattr(publication, "_require_row", row)
+    missing_file = not layer
+    layer = {
+        "tenant_id": TENANT,
+        "field_id": FIELD,
+        "index": "ndmi",
+        "acquisition_date": DAY,
+        **layer,
+    }
+    if missing_file:
+        with pytest.raises(HTTPException) as failure:
+            asyncio.run(publication.require_native_layer_publication(layer, tenant_id=TENANT))
+        assert failure.value.status_code == 503 and not files
+        return
+    asyncio.run(publication.require_native_layer_publication(layer, tenant_id=TENANT))
+    assert files == ([asked] if asked else [])

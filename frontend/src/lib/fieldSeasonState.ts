@@ -93,5 +93,7 @@ export interface FieldSeasonState {
   requires_review: boolean;
   evidence_used: string[];
   evidence_missing: string[];
+  /** المؤشّر الذي تعذّرت قراءته ← سببه؛ فارغٌ أو غائب ⇒ لا عطل في القراءة. */
+  imagery_unavailable?: { ndvi?: string; ndmi?: string };
   disclaimer_ar: string;
 }

@@ -60,7 +60,8 @@ def compare(tmp_path, monkeypatch):
         )
         return path
 
-    async def read(field_id, index, date, grid):
+    async def read(field_id, index, date, grid, *, required):
+        assert required is True
         return layer_lookup.grid_from_cog(layers[date], index, date, grid, object_store)
 
     monkeypatch.setattr(fields, "_require_service_token", lambda token: None)
@@ -100,6 +101,30 @@ async def test_a_cell_both_images_hardly_share_has_no_change(compare):
     assert out["valid_pixels"] == 2 and out["coverage_pct"] == 50.0
 
 
+@pytest.mark.parametrize("broken", ["store", "image"])
+async def test_a_store_that_fails_between_the_two_readings_is_an_outage(
+    compare, monkeypatch, broken
+):
+    from fastapi import HTTPException
+    from object_store import StoreUnavailable
+
+    crop, _ = field_of_two_crops(20)
+    compare.save(A, crop)
+    compare.save(B, crop - 0.1)
+
+    def unread(*_args, **_kw):
+        raise StoreUnavailable("synthetic") if broken == "store" else OSError("damaged")
+
+    monkeypatch.setattr(cover, "open_image", unread)
+    if broken == "image":
+        out = await compare(grid=2)
+        assert (out["status"], out["available"]) == ("not_assessable", False)
+        return
+    with pytest.raises(HTTPException) as refused:
+        await compare(grid=2)
+    assert (refused.value.status_code, refused.value.detail) == (503, "raster_lookup_failed")
+
+
 async def test_a_cell_neither_image_measured_has_no_value(compare):
     """Its share of nothing is not half of it."""
     crop, _ = field_of_two_crops(20)
@@ -130,7 +155,7 @@ async def test_a_pair_without_clouds_keeps_the_shown_values(compare):
     compare.save(A, a)
     compare.save(B, b)
     out = await compare(grid=16)
-    shown = [await fields._real_field_grid("f", "ndvi", day, 16) for day in (A, B)]
+    shown = [await fields._real_field_grid("f", "ndvi", day, 16, required=True) for day in (A, B)]
     expected = np.array(shown[1]["grid"]) - np.array(shown[0]["grid"])
     assert np.allclose(np.array(out["delta_grid"], dtype=float), expected, atol=1.1e-4)
 
@@ -253,8 +278,9 @@ async def test_a_grid_that_does_not_name_its_image_gives_no_change(compare, monk
     compare.save(B, crop - 0.3)
     read = fields._real_field_grid
 
-    async def unnamed(field_id, index, date, grid):
-        found = await read(field_id, index, date, grid)
+    async def unnamed(field_id, index, date, grid, *, required):
+        assert required is True
+        found = await read(field_id, index, date, grid, required=required)
         if date == B:
             found["indicator_product"]["provenance"]["source_uri"] = None
         return found

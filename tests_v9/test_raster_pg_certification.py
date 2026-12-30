@@ -121,6 +121,70 @@ LIVE_CASES += [
     ),
 ]
 
+LIVE_CASES += [
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the database]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_an_image_withdrawn_elsewhere_is_not_decided_on_in_an_outage[the image query]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:84c00a126afeca98ce81397ace61e2799217065d9f498c2aee2dcc968a83abe2-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[cdse-evalscript-sha256:a2063d674a84d174a4d52d311989930e4d3a3116e64987722e5a871caf2976e0-missing]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-corrupt]",
+    ),
+    (
+        "test_ndvi_batch_pg",
+        "test_a_copy_in_memory_answers_only_while_the_catalogue_names_its_file[another-producer/1-missing]",
+    ),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[corrupt]"),
+    ("test_ndvi_batch_pg", "test_an_older_radar_image_does_not_answer_for_the_latest[missing]"),
+    ("test_ndvi_batch_pg", "test_an_issued_address_stands_on_the_ready_row_of_its_own_file"),
+    ("test_ndvi_batch_pg", "test_a_field_whose_only_image_has_no_capture_day_has_no_image"),
+    ("test_ndvi_publication_pg", "test_a_reused_uri_does_not_authorize_an_old_layer[index]"),
+    (
+        "test_ndvi_publication_pg",
+        "test_a_reused_uri_does_not_authorize_an_old_layer[acquisition_date]",
+    ),
+    ("test_ndvi_publication_pg", "test_a_reused_uri_does_not_authorize_an_old_layer[scene_id]"),
+    (
+        "test_ndvi_publication_pg",
+        "test_a_reused_uri_does_not_authorize_an_old_layer[geometry_revision]",
+    ),
+    ("test_ndvi_batch_pg", "test_committed_withdrawal_during_outage_requires_fresh_listing"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[series]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[batch]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[prescription]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[means]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[pixel]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[older]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[quality]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[change]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[bundle]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[own_older]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[neighbour_older]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[touched]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[own_newer]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[newer_refused]"),
+]
+
 
 def _report(path, cases=LIVE_CASES, unsuccessful=None):
     root = ET.Element("testsuites")

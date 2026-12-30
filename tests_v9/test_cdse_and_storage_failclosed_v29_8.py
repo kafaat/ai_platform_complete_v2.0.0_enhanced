@@ -138,8 +138,10 @@ def test_upload_cog_fails_closed_when_s3_configured_and_upload_fails(
 
     # S3 مُهيّأة ورفض الوسيط للرفع + fallback مُطفأ ⇒ فشل ظاهر دون file://.
     monkeypatch.setattr(mod, "S3_ALLOW_FILE_FALLBACK", "false")
-    with pytest.raises(mod.ObjectStoreUploadError, match="synthetic_s3_write_failure"):
+    with pytest.raises(mod.ObjectStoreUploadError, match="S3 upload failed") as caught:
         mod.upload_cog("/tmp/x.tif", "k")
+    assert "synthetic_s3_write_failure" not in str(caught.value)
+    assert caught.value.__context__ is None
 
     # وضع التطوير الصريح وحده يُجيز الرجوع لـfile:// عند فشل الرفع، لا عند فساد الإعداد.
     monkeypatch.setattr(mod, "S3_ALLOW_FILE_FALLBACK", "true")

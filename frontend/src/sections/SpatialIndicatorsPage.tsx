@@ -8,7 +8,7 @@ import { fetchFieldImageryAvailableDates, type FieldImageryDateOption } from '..
 import FieldIndicatorMap from "../components/FieldIndicatorMap";
 import { GradientScale, SegmentedScale, type ScaleBand } from "../components/insights/ScaleLegend";
 import FieldSelector from "../components/FieldSelector";
-import { DIAGNOSTIC_ONLY_AR, isApproved } from "../lib/imageApproval";
+import { DIAGNOSTIC_ONLY_AR, OLDER_VERSION_AR, isApproved } from "../lib/imageApproval";
 import { zoneSamplePoint } from "../lib/indicatorGridGeo";
 import { useSelectedField } from "../hooks/useSelectedField";
 
@@ -336,10 +336,12 @@ export default function SpatialView() {
       {hasReal ? (
         <div style={{
           marginBottom: 16, padding: "12px 16px", borderRadius: 10,
-          background: "#13301f", border: "1px solid #2d6a3e", color: "#9fe6b4",
+          ...(gridResp?.successor_unreadable
+            ? { background: "#3a2e14", border: "1px solid #7a5a1a", color: "#f0d68a" }
+            : { background: "#13301f", border: "1px solid #2d6a3e", color: "#9fe6b4" }),
           fontSize: 13, fontWeight: 600,
         }}>
-          ✅ بيانات حقيقية من {gridResp?.grid_identity?.camera === "drone" ? "صورة درون" : "Sentinel-2"}{gridResp ? ` · ${gridResp.date} · ${gridResp.rows}×${gridResp.cols} بكسل` : ""}
+          {gridResp?.successor_unreadable ? "⚠️" : "✅"} بيانات حقيقية من {gridResp?.grid_identity?.camera === "drone" ? "صورة درون" : "Sentinel-2"}{gridResp ? ` · ${gridResp.date} · ${gridResp.rows}×${gridResp.cols} بكسل` : ""}
         </div>
       ) : (
         <div style={{
@@ -510,7 +512,7 @@ export default function SpatialView() {
               {fieldStats.mean.toFixed(2)}
             </div>
             {refused && (
-              <div style={{ fontSize: 11, color: "#d4a017", marginBottom: 4 }}>{DIAGNOSTIC_ONLY_AR}</div>
+              <div style={{ fontSize: 11, color: "#d4a017", marginBottom: 4 }}>{gridResp?.successor_unreadable ? OLDER_VERSION_AR : DIAGNOSTIC_ONLY_AR}</div>
             )}
             <div style={{ fontSize: 11, color: "#9cb8a3" }}>
               {hasReal && gridResp

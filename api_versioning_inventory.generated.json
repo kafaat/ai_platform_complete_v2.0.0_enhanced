@@ -2522,7 +2522,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/cdse_tiles.py",
-    "line": 146,
+    "line": 166,
     "method": "GET",
     "path": "/v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png",
     "handler": "field_cdse_tile",
@@ -2531,7 +2531,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/cdse_tiles.py",
-    "line": 223,
+    "line": 243,
     "method": "GET",
     "path": "/v1/fields/{field_id}/cdse-thumbnail.png",
     "handler": "field_cdse_thumbnail",
@@ -2540,7 +2540,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/cdse_tiles.py",
-    "line": 291,
+    "line": 311,
     "method": "GET",
     "path": "/v1/fields/{field_id}/cdse-tilejson",
     "handler": "field_cdse_tilejson",
@@ -2549,7 +2549,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 365,
+    "line": 364,
     "method": "GET",
     "path": "/v1/fields/{field_id}/drone-quality-records",
     "handler": "read_records",
@@ -2558,7 +2558,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 386,
+    "line": 385,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records",
     "handler": "record_inspection",
@@ -2567,7 +2567,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 468,
+    "line": 467,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/review",
     "handler": "review_record",
@@ -2576,7 +2576,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/drone_quality_records.py",
-    "line": 473,
+    "line": 472,
     "method": "POST",
     "path": "/v1/fields/{field_id}/drone-quality-records/{record_id}/withdrawal",
     "handler": "withdraw_record",
@@ -2585,7 +2585,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 110,
+    "line": 109,
     "method": "GET",
     "path": "/v1/gis/admin-boundaries",
     "handler": "gis_admin_boundaries",
@@ -2594,7 +2594,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 159,
+    "line": 158,
     "method": "POST",
     "path": "/v1/fields/{field_id}/process-from-stac",
     "handler": "process_from_stac",
@@ -2603,7 +2603,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 284,
+    "line": 283,
     "method": "POST",
     "path": "/v1/fields/{field_id}/imagery/backfill",
     "handler": "field_historical_backfill",
@@ -2612,7 +2612,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 642,
+    "line": 641,
     "method": "GET",
     "path": "/v1/fields/{field_id}/imagery/backfill/{run_id}",
     "handler": "field_backfill_run_status",
@@ -2621,7 +2621,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 660,
+    "line": 659,
     "method": "POST",
     "path": "/v1/fields/{field_id}/imagery/process-date",
     "handler": "field_process_date",
@@ -2630,7 +2630,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 734,
+    "line": 733,
     "method": "POST",
     "path": "/v1/fields/{field_id}/geometry/versions",
     "handler": "create_field_geometry_version",
@@ -2639,7 +2639,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 763,
+    "line": 762,
     "method": "POST",
     "path": "/v1/fields/analytics/geoparquet/export",
     "handler": "export_field_analytics_geoparquet",
@@ -2648,7 +2648,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 815,
+    "line": 814,
     "method": "POST",
     "path": "/v1/fields/{field_id}/process-cdse",
     "handler": "process_cdse",
@@ -2657,7 +2657,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 880,
+    "line": 879,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-grid",
     "handler": "field_indicator_grid",
@@ -2666,7 +2666,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 918,
+    "line": 917,
     "method": "GET",
     "path": "/v1/fields/{field_id}/indicator-observation-bundle",
     "handler": "field_indicator_observation_bundle",
@@ -2675,7 +2675,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1008,
+    "line": 1007,
     "method": "GET",
     "path": "/v1/fields/{field_id}/pixel",
     "handler": "field_pixel_value",
@@ -2684,7 +2684,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1068,
+    "line": 1032,
     "method": "POST",
     "path": "/v1/fields/{field_id}/prescription",
     "handler": "field_prescription",
@@ -2693,7 +2693,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1150,
+    "line": 1115,
     "method": "POST",
     "path": "/v1/fields/{field_id}/change",
     "handler": "field_change",
@@ -2702,7 +2702,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1208,
+    "line": 1188,
     "method": "GET",
     "path": "/v1/fields/{field_id}/timeseries",
     "handler": "field_timeseries",
@@ -2711,7 +2711,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1280,
+    "line": 1267,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png",
     "handler": "field_tile",
@@ -2720,7 +2720,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1359,
+    "line": 1352,
     "method": "GET",
     "path": "/v1/fields/{field_id}/available-dates",
     "handler": "field_available_dates",
@@ -2729,7 +2729,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1472,
+    "line": 1471,
     "method": "GET",
     "path": "/v1/fields/{field_id}/terrain",
     "handler": "field_terrain",
@@ -2738,7 +2738,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/fields.py",
-    "line": 1540,
+    "line": 1539,
     "method": "GET",
     "path": "/v1/fields/{field_id}/tilejson",
     "handler": "field_tilejson",
@@ -2909,7 +2909,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 35,
+    "line": 41,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -2918,7 +2918,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 40,
+    "line": 46,
     "method": "GET",
     "path": "/metrics",
     "handler": "metrics",
@@ -2927,7 +2927,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 149,
+    "line": 155,
     "method": "GET",
     "path": "/v1/tiles/observability",
     "handler": "tile_observability",
@@ -2936,7 +2936,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 198,
+    "line": 204,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -2945,7 +2945,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 256,
+    "line": 262,
     "method": "GET",
     "path": "/v1/tile-cache/stats",
     "handler": "tile_cache_stats",
@@ -2954,7 +2954,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 290,
+    "line": 296,
     "method": "GET",
     "path": "/v1/info/{layer_id}",
     "handler": "raster_info",
@@ -2963,7 +2963,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 300,
+    "line": 306,
     "method": "GET",
     "path": "/v1/providers/status",
     "handler": "providers_status",
@@ -2972,7 +2972,7 @@
   {
     "service": "raster-service",
     "file": "services/raster-service/routers/observability.py",
-    "line": 330,
+    "line": 337,
     "method": "GET",
     "path": "/v1/indices",
     "handler": "field_indices",
@@ -8237,7 +8237,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/seasons.py",
-    "line": 144,
+    "line": 134,
     "method": "POST",
     "path": "/api/v1/seasons/{season_id}/simulate",
     "handler": "simulate_season_endpoint",
@@ -8246,7 +8246,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/seasons.py",
-    "line": 594,
+    "line": 584,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
     "handler": "field_season_state_endpoint",

@@ -5,7 +5,7 @@
 كـ`file:///path` — وهذا لا يعمل عبر عدّة مضيفين (COG على مضيف ليس على آخر).
 
 عند ضبط S3 (S3_BUCKET + S3_ENDPOINT) نرفع الـCOG ونخزّن `s3://bucket/key`،
-والقراءة تتمّ عبر GDAL `/vsis3/`. عند عدم الضبط نُبقي سلوك `file://` الحالي
+وقراءة صور الحقول من S3 تتمّ بنطاقات مشروطة بنسخة الملفّ. عند عدم الضبط نُبقي سلوك `file://` الحالي
 حرفيّاً دون أيّ تغيير.
 
 ⚠ boto3 اختياريّ: مطلوب فقط عند ضبط S3_*؛ مسار file:// يعمل دونه. لذا
@@ -15,9 +15,17 @@ import boto3 محروس داخل الدوالّ (try/except) كي يستورد �
 from __future__ import annotations
 
 import hashlib
+import inspect
+import io
 import logging
 import os
-from contextlib import closing
+import re
+import shutil
+from contextlib import closing, contextmanager
+from functools import lru_cache
+from tempfile import TemporaryDirectory
+from threading import Lock
+from uuid import uuid4
 
 from shared.storage.s3_endpoint_security import (
     EndpointPolicyError,
@@ -148,7 +156,7 @@ def upload_cog(local_path: str, key: str) -> str:
             "set S3_SECRET_KEY in .env or leave S3_BUCKET empty for local file:// storage"
         )
         if _allow_file_fallback():
-            logger.warning("%s — S3_ALLOW_FILE_FALLBACK ⇒ file://%s", msg, local_path)
+            logger.warning("%s — using S3_ALLOW_FILE_FALLBACK", msg)
             return f"file://{local_path}"
         raise ObjectStoreUploadError(msg)
     try:
@@ -160,27 +168,17 @@ def upload_cog(local_path: str, key: str) -> str:
             try:
                 client.create_bucket(Bucket=S3_BUCKET)
             except Exception as _ce:  # noqa: BLE001 — قد يكون موجوداً (سباق) أو لا صلاحية
-                logger.warning("create_bucket(%s) failed (continuing): %s", S3_BUCKET, _ce)
+                logger.warning("S3 create_bucket failed (continuing): %s", type(_ce).__name__)
         client.upload_file(local_path, S3_BUCKET, key)
         return f"s3://{S3_BUCKET}/{key}"
-    except Exception as _e:  # noqa: BLE001 — نقرّر حسب سياسة fail-closed أدناه
-        if _allow_file_fallback():
-            logger.warning(
-                "upload_cog to s3://%s/%s failed; S3_ALLOW_FILE_FALLBACK ⇒ file://%s (تطوير): %s",
-                S3_BUCKET,
-                key,
-                local_path,
-                _e,
-            )
-            return f"file://{local_path}"
-        # fail-closed: S3 مُهيّأة لكنّ الرفع فشل ⇒ لا نُخزِّن URL غير قابل للخدمة.
-        logger.error(
-            "upload_cog to s3://%s/%s failed — fail-closed (لا file:// صامت): %s",
-            S3_BUCKET,
-            key,
-            _e,
-        )
-        raise ObjectStoreUploadError(f"S3 upload failed for s3://{S3_BUCKET}/{key}: {_e}") from _e
+    except Exception as exc:  # noqa: BLE001 — SDK messages can include credentials or URLs
+        kind = type(exc).__name__
+    if _allow_file_fallback():
+        logger.warning("S3 upload failed (%s), using S3_ALLOW_FILE_FALLBACK", kind)
+        return f"file://{local_path}"
+    logger.error("S3 upload failed (%s)", kind)
+    # Raising outside the handler also keeps the SDK error out of __context__.
+    raise ObjectStoreUploadError("S3 upload failed") from None
 
 
 def _client():
@@ -197,6 +195,206 @@ def _client():
         use_ssl=_use_ssl(),
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
     )
+
+
+class StoreUnavailable(OSError):
+    """The image store itself could not answer a read."""
+
+
+class ImageMissing(OSError):
+    """The initial S3 HEAD could not find this object. No bytes have been read."""
+
+
+def require_image_bucket(path: str) -> None:
+    """An ambiguous HEAD 404 must not allow a substitute if the bucket itself is gone."""
+    bucket = to_gdal_path(path).removeprefix("/vsis3/").partition("/")[0]
+    try:
+        _read_client().head_bucket(Bucket=bucket)
+        return
+    except Exception:  # noqa: BLE001 — do not expose the SDK error
+        pass
+    raise StoreUnavailable("image store unavailable") from None
+
+
+def _read_error(exc, *, initial=False):
+    response = getattr(exc, "response", {}) or {}
+    status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    code = response.get("Error", {}).get("Code")
+    if initial and status == 404 and code != "NoSuchBucket":
+        return ImageMissing("image missing")
+    if status in (404, 412, 416) and code != "NoSuchBucket":
+        return OSError("image missing or changed")
+    return StoreUnavailable("image store unavailable")
+
+
+# lru_cache runs simultaneous first calls side by side; building a client is slow CPU work.
+_image_client_lock = Lock()
+
+
+# Bound the SDK connection pool to one store. Only the transport is reused across opens.
+@lru_cache(maxsize=1)
+def _image_client(endpoint, region, access, secret, bundle, connect, timeout, retries):
+    import boto3
+    from botocore.client import Config
+
+    return boto3.session.Session().client(
+        "s3",
+        endpoint_url=endpoint,
+        aws_access_key_id=access or None,
+        aws_secret_access_key=secret or None,
+        region_name=region,
+        verify=bundle,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            # GDAL reads 0 as "no limit" and takes a decimal count; botocore refuses both.
+            connect_timeout=float(connect) or None,
+            read_timeout=float(timeout) or None,
+            retries={"max_attempts": int(float(retries)), "mode": "standard"},
+        ),
+    )
+
+
+def _read_client():
+    if not enabled():
+        raise OSError("image store unavailable")
+    with _image_client_lock:
+        return _image_client(
+            _endpoint_url(),
+            S3_REGION,
+            S3_ACCESS_KEY,
+            S3_SECRET_KEY,
+            # GDAL_CURL_CA_BUNDLE can be a default set by importing Rasterio.
+            os.getenv("AWS_CA_BUNDLE", "")
+            or os.getenv("CURL_CA_BUNDLE", "")
+            or os.getenv("SSL_CERT_FILE", "")
+            or os.getenv("GDAL_CURL_CA_BUNDLE", "")
+            or None,
+            os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
+            os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
+            os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
+        )
+
+
+class _RangeReader(io.RawIOBase):
+    """A seekable view, independent even if GDAL opens the same file twice."""
+
+    def __init__(self, size, fetch):
+        self.size, self.fetch, self.offset = size, fetch, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.offset
+
+    def seek(self, offset, whence=0):
+        position = (0, self.offset, self.size)[whence] + offset
+        if position < 0:
+            raise OSError("invalid image offset")
+        self.offset = position
+        return position
+
+    def readinto(self, buffer):
+        count = min(len(buffer), self.size - self.offset)
+        if count <= 0:
+            return 0
+        data = self.fetch(self.offset, count)
+        buffer[: len(data)] = data
+        self.offset += len(data)
+        return len(data)
+
+
+@contextmanager
+def open_image(path, **options):
+    """Open one image for reading. A cached GDAL response is no proof of availability.
+
+    For S3 each open has its own file name and buffers, with every range pinned to the
+    same ETag. GDAL must not resolve sidecars under unrelated or mutable object names.
+    """
+    import rasterio
+
+    name = os.fspath(path)
+    if not name.startswith(("s3://", "/vsis3/")):
+        with rasterio.open(path, **options) as src:
+            yield src
+        return
+
+    bucket, _, key = to_gdal_path(name).removeprefix("/vsis3/").partition("/")
+    head_error = None
+    try:
+        client = _read_client()
+        meta = client.head_object(Bucket=bucket, Key=key)
+    except Exception as exc:  # noqa: BLE001 - never forward SDK messages, URLs or response bodies
+        head_error = _read_error(exc, initial=True)
+    if head_error is not None:
+        raise head_error from None
+    size, etag = meta.get("ContentLength"), meta.get("ETag")
+    if (
+        type(size) is not int
+        or size <= 0
+        or not isinstance(etag, str)
+        or not re.fullmatch(r'"[!#-~]+"', etag)
+    ):
+        raise OSError("missing image identity")
+
+    failed = None
+
+    @lru_cache(maxsize=2)
+    def fetch(start, count):
+        nonlocal failed
+        if failed:
+            return b""
+        end = start + count - 1
+        try:
+            response = client.get_object(
+                Bucket=bucket, Key=key, IfMatch=etag, Range=f"bytes={start}-{end}"
+            )
+            with closing(response["Body"]) as body:
+                if (
+                    response.get("ETag") != etag
+                    or response.get("ContentRange") != f"bytes {start}-{end}/{size}"
+                    or response.get("ContentLength") != count
+                ):
+                    failed = OSError("image version or range changed")
+                    return b""
+                data = body.read(count + 1)
+                if len(data) != count:
+                    failed = OSError("incomplete image range")
+                    return b""
+                return data
+        except Exception as exc:  # noqa: BLE001 - don't let an SDK exception cross a GDAL callback
+            failed = _read_error(exc)
+            return b""
+
+    filename = f"{uuid4().hex}.tif"
+
+    def opener(requested, mode="rb"):
+        if os.fspath(requested) != filename or mode not in ("r", "rb"):
+            raise FileNotFoundError(requested)
+        return io.BufferedReader(_RangeReader(size, fetch), buffer_size=128 * 1024)
+
+    try:
+        if "opener" in inspect.signature(rasterio.open).parameters:
+            with rasterio.open(filename, opener=opener, **options) as src:
+                yield src
+        else:
+            # Older Rasterio has no opener. Stage this version only for this read, off heap.
+            with TemporaryDirectory() as work:
+                local = os.path.join(work, filename)
+                with opener(filename) as stream, open(local, "xb") as target:
+                    shutil.copyfileobj(stream, target, 1024 * 1024)
+                if failed is None:
+                    with rasterio.open(local, **options) as src:
+                        yield src
+    finally:
+        fetch.cache_clear()
+        if failed:
+            # Even a format driver that tolerated a short read cannot certify the result.
+            raise failed from None
 
 
 def version(uri: str) -> tuple:

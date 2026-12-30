@@ -3697,19 +3697,19 @@
     "kind": "other",
     "candidates": [
       {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
         "capability_id": "SAT-003",
         "score": 8,
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
-        ]
-      },
-      {
-        "capability_id": "SAT-001",
-        "score": 8,
-        "signals": [
-          "content:cdse",
-          "content:sentinel"
         ]
       }
     ]
@@ -5209,6 +5209,28 @@
         "signals": [
           "content:sentinel",
           "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_replaced_image.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-009",
+        "score": 9,
+        "signals": [
+          "content:cog",
+          "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -8857,6 +8879,28 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_yield_server_features_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]

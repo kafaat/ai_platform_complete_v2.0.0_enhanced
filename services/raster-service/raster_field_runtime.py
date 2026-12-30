@@ -11,7 +11,9 @@ import functools
 import logging
 import os
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import wraps
 
 import layer_lookup
 import object_store
@@ -231,17 +233,50 @@ def _grid_from_cog(layer: dict, index: str, date: str, grid: int) -> dict | None
     )
 
 
+def checked_answer(endpoint):
+    """Confirm the whole answer together, including images read before the slowest day."""
+
+    @wraps(endpoint)
+    async def checked(*args, **kwargs):
+        import db_persist
+
+        pending = []
+        scope = layer_lookup.pending_reads.set(pending)
+        try:
+            with store_must_answer():
+                answer = await endpoint(*args, **kwargs)
+                if pending:
+                    await db_persist.confirm_asset_versions(pending)
+                return answer
+        finally:
+            layer_lookup.pending_reads.reset(scope)
+
+    return checked
+
+
+@contextmanager
+def store_must_answer():
+    """An answer to decide on: a store that cannot be asked is said so, and may be asked again."""
+    try:
+        yield
+    except (ConnectionError, object_store.StoreUnavailable):
+        raise HTTPException(
+            503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
+        ) from None
+
+
 async def _resolve_field_layer(field_id: str, index: str, date: str) -> dict | None:
-    return await layer_lookup.resolve_field_layer(
-        field_id,
-        index,
-        date,
-        layers=_layers,
-        field_layers=_field_layers,
-        tenant_getter=_REQ_TENANT.get,
-        logger=logger,
-        object_store_module=object_store,
-    )
+    with store_must_answer():
+        return await layer_lookup.resolve_field_layer(
+            field_id,
+            index,
+            date,
+            layers=_layers,
+            field_layers=_field_layers,
+            tenant_getter=_REQ_TENANT.get,
+            logger=logger,
+            object_store_module=object_store,
+        )
 
 
 def _as_found(layer, result):
@@ -256,37 +291,57 @@ async def read_resolved_grid(layer, field_id, index, date, grid, reader, *, requ
     None would read as a day without a measurement.
 
     A predecessor's answer is marked ``successor_unreadable`` for every caller, however the
-    predecessor was found: it may be shown, and nothing may be decided on it.
+    predecessor was found: it may be shown, and nothing may be decided on it. With none to stand in,
+    the layer returned says ``image_unreadable``: not the same as a day without a measurement.
     """
-    if required:
-        layer = {**layer, "_report_cog_io_failure": True}
-    if not layer.get("signed_ndvi_verified"):
-        return layer, _as_found(layer, await run_raster_io(reader, layer, index, date, grid))
-    try:
-        result = await run_raster_io(
-            reader, {**layer, "_report_cog_io_failure": True}, index, date, grid
+
+    async def read(source):
+        return await run_raster_io(
+            reader, {**source, "_report_cog_io_failure": True}, index, date, grid
         )
+
+    try:
+        with store_must_answer():
+            result = await read(layer)
+            # Batches validate all their fields in a single second query.
+            if result is not None and not layer.get("_batch_candidate"):
+                await layer_lookup.confirm_after_read(layer, date)
+        layer.pop("image_unreadable", None)
         return layer, _as_found(layer, result)  # A decoded NoData raster remains NoData.
     except layer_lookup.CogReadFailure as unread:
-        prior = await layer_lookup.rehydrate_field_layer_from_db(
-            field_id,
-            "ndvi",
-            layer["acquisition_date"],
-            layers=_layers,
-            field_layers=_field_layers,
-            tenant_getter=_REQ_TENANT.get,
-            logger=logger,
-            object_store_module=object_store,
-            unreadable_signed_uri=layer["cog_url"],
-            **({"required": True} if required else {}),
-        )
+        if not layer.get("signed_ndvi_verified"):
+            if required:
+                raise
+            layer["image_unreadable"] = True
+            return layer, None
+        import db_persist
+
+        with store_must_answer():
+            prior = await layer_lookup.rehydrate_field_layer_from_db(
+                field_id,
+                "ndvi",
+                layer["acquisition_date"],
+                layers=_layers,
+                field_layers=_field_layers,
+                tenant_getter=_REQ_TENANT.get,
+                logger=logger,
+                object_store_module=object_store,
+                unreadable_signed_uri=layer["cog_url"],
+                **({"required": True} if required or db_persist.DATABASE_URL else {}),
+            )
         if prior is None:
             if required:
                 raise
+            layer["image_unreadable"] = True
             return layer, None
-        if required:
-            prior = {**prior, "_report_cog_io_failure": True}
-        result = await run_raster_io(reader, prior, index, date, grid)
+        try:
+            with store_must_answer():
+                result = await read(prior)
+        except layer_lookup.CogReadFailure:
+            if required:
+                raise
+            layer["image_unreadable"] = prior["image_unreadable"] = True
+            return layer, None
         if required and result is None:
             raise layer_lookup.CogReadFailure(str(unread)) from unread
         return prior, result and as_replaced(result)
@@ -316,6 +371,8 @@ async def _real_field_grid(
             object_store_module=object_store,
             required=True,
         )
+        if layer and layer_lookup.utc_day(layer.get("acquisition_date")) is None:
+            return None  # no image has a capture day, as resolve_field_layer answers
     else:
         layer = await _resolve_field_layer(field_id, index, date)
     if layer is None:
@@ -357,9 +414,8 @@ async def run_raster_io(func, /, *args, **kwargs):
 
 def _read_index_pixel(path: str, lon: float, lat: float) -> float | None:
     """Open ``path`` and sample the index pixel (blocking; call via ``run_raster_io``)."""
-    import rasterio
 
-    with rasterio.open(path) as src:
+    with object_store.open_image(path) as src:
         return _sample_index_pixel(src, lon, lat)
 
 
@@ -528,7 +584,7 @@ def tile_asset_revision(
 
     The cache key follows the resolved asset (URI, capture day, revision columns and, for a
     local file, its change stamps including masks and overviews), not the requested date.
-    A remote asset without a revision may be overwritten at the same URI, so it is not cacheable.
+    S3 must confirm availability on every read, even when the catalogue has a revision.
     """
     import hashlib
     import json
@@ -537,7 +593,7 @@ def tile_asset_revision(
 
     resolved_date = utc_day(layer.get("acquisition_date")) or date
     revision = [layer.get(key) for key in ("created_at", "processing_job_id", "data_available_at")]
-    cacheable = any(revision)
+    cacheable = any(revision) and not cog_path.startswith(("/vsis3/", "s3://"))
     if _local_tile_path(cog_path):
         # A caller's stale v must not create another copy or override the file revision.
         stamp = _local_tile_stamp(cog_path)
@@ -682,6 +738,10 @@ async def _common_mask_analysis(
         aligned = await run_raster_io(
             raster_field_coverage.align_scenes_to_field_grid, scenes, geometry, revision
         )
+    except object_store.StoreUnavailable:
+        raise HTTPException(
+            503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
+        ) from None
     except Exception as exc:  # noqa: BLE001 — declared as unavailable, never a silent fallback
         logger.warning("common mask: alignment failed (%s)", type(exc).__name__)
         aligned = None

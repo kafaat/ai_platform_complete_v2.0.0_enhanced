@@ -87,6 +87,21 @@ const show = async (page: React.ReactElement) => {
 };
 
 describe('SatellitePage', () => {
+  it('says beside the saved grid when it is an older version of the image', async () => {
+    st.ts = series(point('1-10', 0.4));
+    const older = /شبكة المؤشّر المحفوظة.*تعذّرت قراءة النسخة الأحدث/;
+    st.grid = { ...grid(false), successor_unreadable: true };
+    await show(<SatellitePage />);
+    expect(screen.getByText(older)).toBeInTheDocument();
+    expect(screen.getByText(older)).toHaveStyle({ color: '#f0d68a' });
+    cleanup();
+    st.grid = grid(false);
+    await show(<SatellitePage />);
+    expect(screen.getByText(/شبكة المؤشّر المحفوظة/)).toBeInTheDocument();
+    expect(screen.getByText(/شبكة المؤشّر المحفوظة/)).toHaveStyle({ color: '#9fe6b4' });
+    expect(screen.queryByText(older)).not.toBeInTheDocument();
+  });
+
   it('draws and compares approved dates only, and says how many are display-only', async () => {
     st.ts = series(point('1-05', 0.9, false), point('1-10', 0.4), point('2-10', 0.5, true), point('3-10', 0.1, false));
     await show(<SatellitePage />);
@@ -204,12 +219,22 @@ describe('SpatialIndicatorsPage', () => {
     expect(screen.queryByText(/الحقل متجانس/)).not.toBeInTheDocument();
   });
 
+  it('says that a mean comes from an older version of the image, not that its quality is low', async () => {
+    st.grid = { ...grid(false), successor_unreadable: true };
+    await show(<SpatialIndicatorsPage />);
+    expect(screen.getByText('0.21')).toBeInTheDocument();
+    expect(screen.getByText(/تعذّرت قراءة النسخة الأحدث/)).toBeInTheDocument();
+    expect(screen.getByText(/⚠️ بيانات حقيقية/)).toBeInTheDocument();
+    expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
+  });
+
   it('classifies an approved mean as before', async () => {
     st.grid = grid(true);
     await show(<SpatialIndicatorsPage />);
     expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('scale').map((s) => s.textContent)).toEqual(['0.21', '0.21']);
     expect(screen.getByText(/الحقل متجانس/)).toBeInTheDocument();
+    expect(screen.getByText(/✅ بيانات حقيقية/)).toBeInTheDocument();
   });
 
   it.each([['drone', 'صورة درون', 'Sentinel-2'], [undefined, 'Sentinel-2', 'صورة درون']])(

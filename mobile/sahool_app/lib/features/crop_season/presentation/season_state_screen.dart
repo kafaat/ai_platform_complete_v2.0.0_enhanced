@@ -63,6 +63,11 @@ const Map<String, String> kEvidenceLabelsAr = {
   'outcomes': 'نتائج القرارات السابقة',
 };
 
+const kImageryUnreadAr =
+    'تعذّرت قراءة صور الأقمار الآن، فالحالة أدناه محسوبة بدونها. لا يعني ذلك أنّ الحقل بلا صور.';
+const kNdmiUnreadAr =
+    'تعذّرت قراءة مؤشّر رطوبة النبات (NDMI) لصورة هذا اليوم، فالحالة أدناه محسوبة بدونه.';
+
 num? _n(Object? v) => v is num ? v : null;
 
 class SeasonStateScreen extends StatelessWidget {
@@ -105,8 +110,15 @@ class SeasonStateScreen extends StatelessWidget {
   Widget _body(BuildContext context, Map<String, dynamic> d) {
     final t = context.tokens;
     final calendar = d['calendar'] is Map ? d['calendar'] as Map : const {};
+    // صورٌ تعذّرت قراءتها الآن ليست صوراً غائبة: تُسمّى وحدها ولا تُسرَد مع الناقص.
+    final unread = d['imagery_unavailable'] is Map
+        ? d['imagery_unavailable'] as Map
+        : const {};
     final missing = d['evidence_missing'] is List
-        ? (d['evidence_missing'] as List).map((e) => e.toString()).toList()
+        ? (d['evidence_missing'] as List)
+              .map((e) => e.toString())
+              .where((k) => k != 'ndvi' || unread['ndvi'] == null)
+              .toList()
         : const <String>[];
     final confidence = d['season_confidence']?.toString();
     final stageSource = switch (d['stage_source']) {
@@ -146,6 +158,14 @@ class SeasonStateScreen extends StatelessWidget {
               ),
           ],
         ),
+        if (unread['ndvi'] != null || unread['ndmi'] != null)
+          SectionCard(
+            title: 'صور الأقمار',
+            icon: Icons.cloud_off_outlined,
+            child: Text(
+              unread['ndvi'] != null ? kImageryUnreadAr : kNdmiUnreadAr,
+            ),
+          ),
         SectionCard(
           title: 'الطور',
           icon: Icons.eco_outlined,

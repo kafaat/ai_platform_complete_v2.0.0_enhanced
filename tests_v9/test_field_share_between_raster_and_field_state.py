@@ -32,6 +32,7 @@ def services(monkeypatch, tmp_path):
     service_module.purge_generic_modules()
     for service in ("sahool-platform", "raster-service"):
         monkeypatch.syspath_prepend(str(ROOT / "services" / service))
+    import db_persist
     import layer_lookup
     from api import raster_service_client
     from core import agronomic_state_engine as engine
@@ -41,6 +42,8 @@ def services(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from routers import observability
 
+    # The images here are files, not catalogue rows: there is no row to ask about after reading.
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "")
     for module in (observability, layer_lookup):
         assert Path(module.__file__).resolve().is_relative_to(ROOT / "services" / "raster-service")
     assert Path(engine.__file__).resolve().is_relative_to(ROOT / "services" / "sahool-platform")

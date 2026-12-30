@@ -84,9 +84,8 @@ async def agronomic_replay_endpoint(
         raise _db_unavailable("التحقّق من الحقل", e) from e
     # Canonical NDVI track: the scalar per-date index mean from raster-service (live
     # from the field's clipped COGs) via the allowlisted HTTP facade — NOT the legacy
-    # ``ndvi_timeseries`` table (seed-only, no live writer). Fail-soft: any failure ⇒
-    # empty NDVI track, never a 503 and never fabricated. Cap to the most-recent
-    # per-track limit; the pure builder re-sorts ascending.
+    # ``ndvi_timeseries`` table. A raster outage marks only this track unavailable.
+    # Cap to the most recent points; the builder re-sorts ascending.
     from core.operational_truth import HISTORY_OWNER
 
     from api.raster_service_client import (
@@ -94,15 +93,20 @@ async def agronomic_replay_endpoint(
         timeseries_point_to_vegetation_row,
     )
 
-    ndvi_points = await get_field_timeseries(field_id, tenant_id=user.tenant_id, index="ndvi")
+    reason = None
+    try:
+        ndvi_points = await get_field_timeseries(field_id, tenant_id=user.tenant_id, index="ndvi")
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        ndvi_points, reason = [], exc.detail
+    unread_days = list(getattr(ndvi_points, "unread_days", ()))
     ndvi_points.sort(key=lambda p: str(p.get("datetime") or ""), reverse=True)
     ndvi = [
         timeseries_point_to_vegetation_row(point, field_id=field_id)
         for point in ndvi_points[:_PER_TRACK_LIMIT]
     ]
-    # Fail-soft facade collapses transport errors to []; the honest status we can
-    # report is available/empty (the endpoint itself dropped no-COG dates already).
-    ndvi_status = "available" if ndvi else "empty"
+    ndvi_status = "unavailable" if reason else "available" if ndvi else "empty"
 
     try:
         async with tenant_connection(user) as conn:
@@ -233,5 +237,9 @@ async def agronomic_replay_endpoint(
             manual_status, manual_rows, "accepted_season_records", "accepted_only"
         ),
     }
+    if reason:
+        out["source_status"]["ndvi"]["reason_code"] = reason
+    if unread_days:  # images of the field that are not in the track
+        out["source_status"]["ndvi"]["unread_days"] = unread_days
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذه الإعادة (RLS)
     return out

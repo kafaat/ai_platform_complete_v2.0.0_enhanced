@@ -12,7 +12,7 @@ DEC-010,decision,Model lifecycle and activation,True,5,6,95,60,14,0,0,10,0
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,14,1,0,51,0
 FM-002,farm_management,Farm registry,True,7,54,62,100,80,36,36,100,0
 FM-003,farm_management,Field registry and boundaries,True,7,18,57,5,64,3,2,21,1
-FM-004,farm_management,Season lifecycle,True,7,36,82,86,53,24,21,84,0
+FM-004,farm_management,Season lifecycle,True,7,36,82,86,54,24,21,85,0
 FM-005,farm_management,Crop and cultivar catalog,True,6,16,6,0,18,6,1,10,0
 FM-006,farm_management,Farm economics,True,4,1,0,0,2,3,0,2,0
 FM-007,farm_management,Inventory and procurement,True,7,9,19,8,1,1,4,9,0
@@ -56,7 +56,7 @@ SAT-005,satellite,Cloud screening,True,4,7,6,0,1,0,0,17,0
 SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0
 SAT-007,satellite,Change detection,True,3,1,1,0,0,0,0,3,0
 SAT-008,satellite,Stress zones,True,5,3,1,7,4,0,0,7,0
-SAT-009,satellite,COG persistence and tiling,True,6,11,52,0,21,3,1,32,0
+SAT-009,satellite,COG persistence and tiling,True,6,11,52,0,21,3,1,33,0
 SEC-001,security,Tenant RLS,True,5,19,20,100,82,0,0,100,1
 SEC-002,security,Signed tenant assertion,True,4,4,5,0,18,0,0,9,0
 SEC-003,security,Worker identity binding,True,1,0,0,0,0,0,0,1,0

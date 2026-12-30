@@ -240,9 +240,9 @@ class Live:
             await o.close()
 
 
-def _run(monkeypatch, *, platform_writes_required, case, own_role=False):
+def _run(monkeypatch, *, platform_writes_required, case, own_role=False, scene=None):
     main, seasons, client, sor_mode = _platform()
-    monkeypatch.setattr(seasons, "_season_state_scene", AsyncMock(return_value={}))
+    monkeypatch.setattr(seasons, "_season_state_scene", scene or AsyncMock(return_value={}))
     monkeypatch.setattr(
         sor_mode,
         "get_platform_decision_sor_mode",
@@ -798,3 +798,38 @@ def test_a_seed_depth_is_forwarded_only_for_a_running_season_of_the_callers_fiel
         assert (await send(property="soil_moisture", provenance={}))[0] == 201
 
     _run(monkeypatch, platform_writes_required=True, case=case, own_role=True)
+
+
+@pytest.mark.parametrize("imagery", ["none", "ndvi", "ndmi"])
+def test_unread_imagery_is_named_and_leaves_the_rest_of_the_state(monkeypatch, imagery):
+    from fastapi import HTTPException
+
+    day = END.isoformat()
+    scene = {
+        "none": AsyncMock(return_value={}),
+        "ndvi": AsyncMock(side_effect=HTTPException(503, "raster_lookup_failed")),
+        "ndmi": AsyncMock(
+            return_value={
+                "datetime": day,
+                "mean": 0.6,
+                "ndmi": None,
+                "ndmi_unavailable": "raster_image_unreadable",
+            }
+        ),
+    }[imagery]
+    named = {
+        "none": {},
+        "ndvi": {"ndvi": "raster_lookup_failed"},
+        "ndmi": {"ndmi": "raster_image_unreadable"},
+    }[imagery]
+
+    async def case(live, seasons, client):
+        monkeypatch.setattr(client, "decision_get_json", AsyncMock(side_effect=HTTPException(503)))
+        state = await seasons.field_season_state_endpoint(
+            live.field_id, live.season_id, _user(live.tenant)
+        )
+        assert state["imagery_unavailable"] == named
+        assert state["imagery_acquisition_date"] == (day if imagery == "ndmi" else None)
+        assert state["water_deficit_7d_mm"] == 7.0
+
+    _run(monkeypatch, platform_writes_required=False, case=case, scene=scene)

@@ -33,7 +33,7 @@ async def test_catalog_task_preview(monkeypatch, tmp_path, kind):
         for i in dst.indexes:
             dst.write((values * 6 if rgb else values).astype(dst.dtypes[0]), i)
 
-    async def fetch(field, name, date, *, tenant_id, asset_id):
+    async def fetch(field, name, date, *, tenant_id, asset_id, required):
         assert (field, name, date, asset_id) == ("wheat", index, "2026-10-01", 81)
         return {"cog_url": str(path), "acquisition_date": date}
 

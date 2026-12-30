@@ -32,7 +32,7 @@ def signed_receipt_sql(alias: str) -> str:
         {alias}.asset_status = 'ready' AND {alias}.valid_pixel_ratio > 0
         AND {alias}.algorithm_version = '{SIGNED_NATIVE}'
         AND {alias}.provenance ->> 'provider' = 'cdse'
-        AND {alias}.provenance #>> '{{stats,cloud_mask_applied}}' = 'true'
+        AND {alias}.provenance #> '{{stats,cloud_mask_applied}}' = 'true'::jsonb
         AND COALESCE({alias}.provenance #>> '{{observation_payload,field_id}}', {alias}.field_id) = {alias}.field_id
         AND {alias}.cog_uri <> '' AND {alias}.provenance ->> 'current_cog_uri' = {alias}.cog_uri
         AND {alias}.scene_id ~ '^cdse:sh:[0-9]+$'

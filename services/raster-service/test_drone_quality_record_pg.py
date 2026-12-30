@@ -23,6 +23,7 @@ import raster_runtime_state
 import raster_security_context as security
 import raster_settings
 import rasterio
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
 from routers import drone_quality_records
@@ -1388,18 +1389,23 @@ def test_bytes_replaced_after_the_verdict_never_go_out_as_inspected(farm, monkey
     ids=["withdrawn", "boundary changed"],
 )
 def test_a_change_during_the_read_holds_from_the_next_read(farm, monkeypatch, change, then):
-    """The answer is that of a read just before the change (ADR-0061); no later one repeats it."""
+    """The inspection is read per ADR-0061. A changed image identity also cancels this read."""
     farm.accepted_image()
 
     def passed():
         answer = farm.client.get(
             f"/v1/fields/{farm.field}/indicator-grid", headers=farm.service, params={"date": DAY}
         )
+        if answer.status_code == 503:
+            assert answer.json()["detail"] == "raster_lookup_failed"
+            assert "no-store" in answer.headers["Cache-Control"]
+            return None
         return answer.json()["indicator_product"]["quality_gate_passed"]
 
     with monkeypatch.context() as during:
         _between_verdict_and_pixels(during, lambda: farm.sql(change, farm.field, user="inspector"))
-        assert passed() is True
+        expected = None if then == "drone_quality_record_of_another_image" else True
+        assert passed() is expected
     assert passed() is False
     _reason(farm, then)
 
@@ -1728,9 +1734,13 @@ def test_a_worker_without_the_database_does_not_trust_its_memory(farm, monkeypat
             security.REQ_TENANT.reset(scope)
 
     monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
-    product = asyncio.run(read())["indicator_product"]
-    assert product["quality_gate_passed"] is False
-    assert "drone_quality_record_not_read" in product["quality_gate_reasons"]
+    with pytest.raises(HTTPException) as unavailable:
+        asyncio.run(read())
+    assert (unavailable.value.status_code, unavailable.value.detail) == (
+        503,
+        "raster_lookup_failed",
+    )
+    assert "no-store" in unavailable.value.headers["Cache-Control"]
 
 
 def test_nobody_holds_the_specialty_until_an_owner_grants_it(client, tmp_path):

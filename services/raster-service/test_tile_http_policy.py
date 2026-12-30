@@ -192,7 +192,8 @@ def _stub_timeseries(monkeypatch) -> list[str]:
 
     calls: list[str] = []
 
-    async def _grid(_fid, _index, date, _grid):
+    async def _grid(_fid, _index, date, _grid, *, required):
+        assert required
         calls.append(date)
         return None
 
@@ -206,7 +207,7 @@ def test_timeseries_duplicate_dates_are_read_once(monkeypatch, client):
     dup = ",".join(["2026-06-18"] * 50 + ["2026-06-23"])
     resp = client.get("/v1/fields/F-ts/timeseries", params={"dates": dup})
     assert resp.status_code == 200
-    assert calls == ["2026-06-18", "2026-06-23"], calls
+    assert calls == ["2026-06-23", "2026-06-18"], calls
 
 
 def test_timeseries_rejects_explicit_dates_over_cap(monkeypatch, client):

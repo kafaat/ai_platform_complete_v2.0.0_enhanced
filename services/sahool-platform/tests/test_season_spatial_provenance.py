@@ -235,7 +235,8 @@ _END = _TODAY - timedelta(days=20)
 
 async def _simulate(monkeypatch, geometry_rows, points=(), **conn_kw):
     conn = _Conn(_season(_SOW, _END), geometry_rows, **conn_kw)
-    route = _install(monkeypatch, conn, list(points))
+    points = points if isinstance(points, rsc.FieldPoints) else list(points)
+    route = _install(monkeypatch, conn, points)
     out = await route.simulate_season_endpoint("season-a", user=_USER)
     (run,) = conn.runs
     return out, run
@@ -254,6 +255,18 @@ async def test_simulation_warns_when_field_boundary_changed_after_season_start(m
     assert "2" in warning
     # التحذير جزءٌ من سجلّ التشغيل المُلحَق لا الاستجابة وحدها.
     assert warning in json.loads(run[-1])
+
+
+async def test_simulation_names_the_images_of_the_season_that_could_not_be_read(monkeypatch):
+    days = [f"2025-0{month}-01" for month in range(1, 7)]
+    points = rsc.FieldPoints(unread_days=days[::-1], older_left_out=True)
+    out, run = await _simulate(monkeypatch, [_rev(1, _SOW - timedelta(days=5))], points)
+    (unread,) = [w for w in out.warnings_ar if "تعذّرت قراءة صور" in w]
+    assert "عددها 6" in unread and "2025-05-01 وغيرها" in unread and days[5] not in unread
+    (left_out,) = [w for w in out.warnings_ar if "حدّ القراءة" in w]
+    assert {unread, left_out} <= set(json.loads(run[-1]))  # kept with the stored run
+    complete, _ = await _simulate(monkeypatch, [_rev(1, _SOW - timedelta(days=5))])
+    assert not [w for w in complete.warnings_ar if "صور" in w]
 
 
 async def test_no_warning_when_boundary_only_recorded_at_creation_or_before_start(monkeypatch):

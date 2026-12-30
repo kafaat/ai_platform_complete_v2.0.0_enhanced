@@ -17,7 +17,13 @@ import object_store
 import stac_search as stac_search_helpers
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
-from layer_lookup import grid_from_cog, resolve_field_layer, rvi_from_sar_cog
+from layer_lookup import (
+    CogReadFailure,
+    grid_from_cog,
+    resolve_field_layer,
+    rvi_from_sar_cog,
+)
+from raster_field_runtime import checked_answer, run_raster_io, store_must_answer
 from raster_runtime_state import FIELD_LAYERS, JOBS, LAYERS
 from raster_security_context import REQ_TENANT, require_service_token
 from raster_settings import AGENT_TOKEN, EARTH_SEARCH_URL, UPLOAD_DIR
@@ -327,6 +333,7 @@ async def providers_status():
 
 
 @router.get("/v1/indices")
+@checked_answer
 async def field_indices(
     field_id: str,
     lat: float | None = Query(None),
@@ -367,16 +374,20 @@ async def field_indices(
     for idx in requested:
         # rvi رادارية: تُحسب من COG ثنائي النطاق (VV/VH) لا band واحد
         if idx in radar_names:  # ``sar`` names the image: its first band is power, not an index
-            m, radar = await rvi_from_sar_cog(
-                field_id,
-                date,
-                layers=LAYERS,
-                field_layers=FIELD_LAYERS,
-                tenant_getter=REQ_TENANT.get,
-                logger=logger,
-                object_store_module=object_store,
-            )
+            with store_must_answer():
+                m, radar = await rvi_from_sar_cog(
+                    field_id,
+                    date,
+                    layers=LAYERS,
+                    field_layers=FIELD_LAYERS,
+                    tenant_getter=REQ_TENANT.get,
+                    logger=logger,
+                    object_store_module=object_store,
+                    run_raster_io=run_raster_io,
+                )
             if radar is not None:
+                if radar.get("image_unreadable"):
+                    out.setdefault("unavailable", {})[idx] = "raster_image_unreadable"
                 out.setdefault("evidence", {})[idx] = radar
                 if not radar["sufficient"] and m is not None:
                     out.setdefault("withheld_values", {})[idx] = m
@@ -387,20 +398,35 @@ async def field_indices(
                 out["real_data"] = True
                 radar_observed_at = radar_observed_at or radar.get("observed_at")
             continue
-        layer = await resolve_field_layer(
-            field_id,
-            idx,
-            date,
-            layers=LAYERS,
-            field_layers=FIELD_LAYERS,
-            tenant_getter=REQ_TENANT.get,
-            logger=logger,
-            object_store_module=object_store,
-        )
-        real = grid_from_cog(layer, idx, date, 16, object_store) if layer is not None else None
+        with store_must_answer():
+            layer = await resolve_field_layer(
+                field_id,
+                idx,
+                date,
+                layers=LAYERS,
+                field_layers=FIELD_LAYERS,
+                tenant_getter=REQ_TENANT.get,
+                logger=logger,
+                object_store_module=object_store,
+            )
+        try:
+            asked = layer and {**layer, "_report_cog_io_failure": True}
+            with store_must_answer():
+                real = (
+                    await run_raster_io(grid_from_cog, asked, idx, date, 16, object_store)
+                    if asked
+                    else None
+                )
+        except CogReadFailure:
+            real = None
+            out.setdefault("unavailable", {})[idx] = "raster_image_unreadable"
         if real is None:
             out[idx] = None
             continue
+        from layer_lookup import confirm_after_read
+
+        with store_must_answer():
+            await confirm_after_read(layer, date)
         # A drone image's inspection as it stood after the pixels were read (ADR-0061).
         evidence = raster_indices_evidence.assess_layer(
             {**layer, "drone_quality": real.get("drone_quality")}
@@ -451,8 +477,16 @@ async def field_indices(
     out["evidence_insufficient_reasons"] = sorted(
         {r for e in evidence.values() for r in e["reasons"]}
     )
+    if out.get("unavailable"):
+        out["evidence_sufficient"] = False
+        out["evidence_insufficient_reasons"] = sorted(
+            set(out["evidence_insufficient_reasons"])
+            | {reason for idx, reason in out["unavailable"].items() if idx not in evidence}
+        )
     if evidence and not out["real_data"]:
         out["note"] = "evidence_insufficient: no approved value, see the reasons"
+    elif out.get("unavailable") and not out["real_data"]:
+        out["note"] = "raster_image_unreadable: an image exists and cannot be read"
     else:
         out["note"] = (
             None if out["real_data"] else "لا COG مقصوص للحقل — شغّل /process أوّلاً (لا قيم مخترعة)"

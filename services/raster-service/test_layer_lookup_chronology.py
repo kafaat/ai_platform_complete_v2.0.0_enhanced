@@ -2,6 +2,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import db_persist
+import ndvi_revision
 import pytest
 from layer_lookup import find_field_layer, resolve_field_layer
 
@@ -55,7 +56,8 @@ def test_day_only_uses_database_quality_cloud_creation_order(metadata_a, metadat
     "mem_date,db_date,expected",
     [
         ("2026-10-02T00:30:00+03:00", "2026-10-02", "db"),
-        ("2026-10-01T23:30:00-03:00", "2026-10-01", "mem"),
+        # The store answers with an older day: the newer one in memory was withdrawn there. TEST_ONLY
+        ("2026-10-01T23:30:00-03:00", "2026-10-01", "db"),
         ("not-a-date", "2026-10-01", "db"),
         ("not-a-date", None, None),
         ("2026-10-01T12:00:00Z", "2026-10-01", "db"),
@@ -89,11 +91,14 @@ async def test_resolve_latest_across_cache_and_database(monkeypatch, mem_date, d
 async def test_date_only_row_compares_against_entire_newest_day(monkeypatch):
     # Selecting a single memory winner first discards the morning asset, which
     # has the highest quality when one candidate has no recorded capture time.
-    morning = asset("2026-10-01T08:00:00Z", quality_score=0.95)
-    evening = asset("2026-10-01T18:00:00Z", quality_score=0.5)
+    morning = asset("2026-10-01T08:00:00Z", quality_score=0.95, cog_url="morning")
+    evening = asset("2026-10-01T18:00:00Z", quality_score=0.5, cog_url="evening")
+    dated = asset("2026-10-01", quality_score=0.8, cog_url="dated")
+    assert pick({"morning": morning, "evening": evening, "dated": dated}) is morning
 
+    # The store ranks its rows itself: a better score in memory does not overrule its choice. TEST_ONLY
     async def fetch(*args, **kwargs):
-        return asset("2026-10-01", quality_score=0.8)
+        return dated
 
     monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
     layers = {"morning": morning, "evening": evening}
@@ -107,7 +112,174 @@ async def test_date_only_row_compares_against_entire_newest_day(monkeypatch):
         object_store_module=SimpleNamespace(exists_locally=lambda _: True),
         logger=None,
     )
-    assert result is morning
+    assert result["cog_url"] == "dated"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held_day", ["2026-10-02T09:00:00Z", "2026-09-30T09:00:00Z"])
+async def test_the_day_of_a_file_is_the_one_the_store_holds(monkeypatch, held_day):
+    """A scene processed again with a corrected capture day keeps its file and moves its row."""
+    held = asset(held_day, index="evi", tenant_id="t", cog_url="same", capture_datetime=held_day)
+
+    async def fetch(*args, **kwargs):
+        return asset("2026-10-01", index="evi", cog_url="same")
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
+    result = await resolve_field_layer(
+        "F",
+        "evi",
+        "latest",
+        layers={"held": held},
+        field_layers={"F": ["held"]},
+        tenant_getter=lambda: "t",
+        object_store_module=SimpleNamespace(exists_locally=lambda _: True),
+        logger=None,
+    )
+    assert result["acquisition_date"] == "2026-10-01" and "capture_datetime" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("index", ["ndvi", "evi"])
+@pytest.mark.parametrize("day", ["latest", "2026-10-01"])
+async def test_a_store_outage_cannot_authorize_cached_imagery(monkeypatch, index, day):
+    other = asset("2026-09-01", index="ndre" if index == "ndvi" else "ndvi", asset_status="ready")
+    foreign = asset("2026-10-01", index=index, tenant_id="other", asset_status="ready")
+    older = asset("2026-09-30", index=index, tenant_id="t", asset_status="ready", cog_url="older")
+    mine = asset("2026-10-01", index=index, tenant_id="t", quality_score=99, cog_url="mine")
+    answers, asked = [], []
+
+    async def fetch(*args, **kwargs):
+        assert kwargs["required"]
+        asked.append(args[2])
+        answer = answers.pop(0)
+        if answer == "offline":
+            raise ConnectionError("unavailable")
+        if answer == "none" and kwargs.get("confirm_absence"):
+            raise ndvi_revision.NoReadyNativeAsset
+        return answer if isinstance(answer, dict) else None
+
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", fetch)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test")
+    layers = {"mine": mine, "older": older, "other": other, "foreign": foreign}
+    by_field = {"F": list(layers)}
+
+    async def resolve():
+        return await resolve_field_layer(
+            "F",
+            index,
+            day,
+            layers=layers,
+            field_layers=by_field,
+            tenant_getter=lambda: "t",
+            object_store_module=SimpleNamespace(exists_locally=lambda uri: uri != "gone"),
+            logger=None,
+        )
+
+    row = asset("2026-10-01", index=index, quality_score=1, asset_status="ready", cog_url="mine")
+    row["geometry_revision"], mine["source_format"] = 3, "maker"
+    answers[:] = [
+        row,
+        "offline",
+        {**row, "cog_url": "new"},
+        {**row, "cog_url": "gone"},
+        "none",
+        None,
+    ]
+    same = await resolve()  # the store names this very file
+    assert (same["cog_url"], same["quality_score"], same["geometry_revision"]) == ("mine", 1, 3)
+    assert "source_format" not in same, "the same answer on every worker"
+    with pytest.raises(ConnectionError):
+        await resolve()
+    assert mine.get("asset_status") != "stale"
+    assert (await resolve())["cog_url"] == "new"
+    missing = await resolve()
+    assert missing["cog_url"] == "gone" and missing["image_unreadable"]
+    assert await resolve() is None, "none is an answer"
+    left = await resolve()
+    # Withdrawn copies stay withdrawn; a question about one day says nothing of the others.
+    assert mine["asset_status"] == "stale" and left is None
+    assert older["asset_status"] == ("stale" if day == "latest" else "ready")
+    assert other["asset_status"] == foreign["asset_status"] == "ready"
+    assert len(asked) == 6
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [True, False])
+async def test_an_image_without_a_capture_day_is_no_image_not_an_outage(monkeypatch, stored):
+    """Rows older than the capture day hold none. Asking again would never change that."""
+    held = asset("2026-10-01", index="evi", tenant_id="t", cog_url="held")
+
+    async def fetch(*args, **kwargs):
+        return asset(None, index="evi", cog_url="undated", asset_status="ready")
+
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "configured-test" if stored else "")
+    assert await _asker(monkeypatch, fetch, {"held": held}, {"F": ["held"]})() is None
+
+
+def _asker(monkeypatch, answer, layers, by_field, index="evi", day="latest"):
+    monkeypatch.setattr(db_persist, "fetch_latest_asset", answer)
+    return lambda: resolve_field_layer(
+        "F",
+        index,
+        day,
+        layers=layers,
+        field_layers=by_field,
+        tenant_getter=lambda: "t",
+        object_store_module=SimpleNamespace(exists_locally=lambda _: True),
+        logger=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_worker_that_made_an_image_answers_as_every_other(monkeypatch):
+    """Readers hash the answer, and compare the images of one scene by their day: a source or an
+    hour that only the maker remembers would make another observation of the same image. What the
+    store has cleared (here the mask) does not come back from memory either."""
+    said = {"index": "evi", "cog_url": "same", "asset_status": "ready"}
+    made = asset("2026-10-01T07:31:00Z", source_format="sentinel2_l2a", qa_mask_version="m", **said)
+
+    async def fetch(*args, **kwargs):
+        return asset("2026-10-01", quality_score=0.9, created_at="2026-10-02T00:00:00Z", **said)
+
+    elsewhere = await _asker(monkeypatch, fetch, {}, {})()
+    ask = _asker(monkeypatch, fetch, {"made": made}, {"F": ["made"]})
+    for read in range(3):
+        assert await ask() == elsewhere, read
+    assert elsewhere["quality_score"] == 0.9 and elsewhere["qa_mask_version"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("day,answer", [("latest", "older"), ("2026-10-02", "none")])
+async def test_an_image_published_while_the_store_is_asked_is_not_withdrawn(
+    monkeypatch, day, answer
+):
+    held = asset("2026-10-01", index="evi", tenant_id="t", cog_url="held")
+    held["acquisition_date"] = "2026-10-01" if day == "latest" else day
+    fresh = asset("2026-10-02", index="evi", tenant_id="t", cog_url="fresh", asset_status="ready")
+    layers, by_field = {"held": held}, {"F": ["held"]}
+
+    async def fetch(*args, **kwargs):
+        layers["fresh"] = fresh
+        by_field["F"].append("fresh")
+        if answer == "none":
+            raise ndvi_revision.NoReadyNativeAsset
+        return asset("2026-10-01", index="evi", cog_url="held")
+
+    await _asker(monkeypatch, fetch, layers, by_field, day=day)()
+    assert fresh["asset_status"] == "ready"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("algorithm,left", [("a/1", "stale"), ("a/2", "ready")])
+async def test_only_the_same_product_is_replaced(monkeypatch, algorithm, left):
+    same = {"index": "evi", "scene_id": "s", "geometry_revision": 3, "asset_status": "ready"}
+    held = asset("2026-10-01", cog_url="before", algorithm_version=algorithm, **same)
+
+    async def fetch(*args, **kwargs):
+        return asset("2026-10-01", cog_url="after", algorithm_version="a/1", **same)
+
+    found = await _asker(monkeypatch, fetch, {"held": held}, {"F": ["held"]})()
+    assert (found["cog_url"], held["asset_status"]) == ("after", left)
 
 
 @pytest.mark.parametrize(

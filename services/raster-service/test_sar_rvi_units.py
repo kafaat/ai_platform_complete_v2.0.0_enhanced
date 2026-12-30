@@ -117,6 +117,7 @@ def _rvi(monkeypatch, path, **images):
             tenant_getter=lambda: "t",
             logger=logging.getLogger("sar"),
             object_store_module=SimpleNamespace(to_gdal_path=lambda url: url),
+            run_raster_io=asyncio.to_thread,
         )
     )
 
@@ -141,6 +142,28 @@ def test_sar_cog_declared_linear_or_db_gives_the_same_rvi(monkeypatch, tmp_path)
     assert linear == pytest.approx(EXPECTED, abs=1e-4)
     assert db == pytest.approx(EXPECTED, abs=1e-4)
     assert evidence["sufficient"] is True
+
+
+def test_a_radar_mean_stands_only_on_the_row_it_was_read_from(monkeypatch, tmp_path):
+    """The row is asked for again after the pixels are read, and they are read off the loop."""
+    import threading
+
+    path = _sar_cog(tmp_path / "l.tif", VV, VH, ("linear", "linear"))
+    order, read = [], layer_lookup._rvi_mean
+
+    def mean(*args):
+        order.append(("read", threading.current_thread() is threading.main_thread()))
+        return read(*args)
+
+    async def withdrawn(layer, requested):
+        order.append((layer["cog_url"], requested))
+        raise ConnectionError("raster_publication_changed")
+
+    monkeypatch.setattr(layer_lookup, "_rvi_mean", mean)
+    monkeypatch.setattr(layer_lookup, "confirm_after_read", withdrawn)
+    with pytest.raises(ConnectionError):
+        _rvi(monkeypatch, path)
+    assert order == [("read", False), (path, "latest")]
 
 
 OLD, NEW = "2026-07-16", "2026-07-23"

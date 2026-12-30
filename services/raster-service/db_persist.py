@@ -155,7 +155,7 @@ async def _connect():
     try:
         return await asyncpg.connect(DATABASE_URL, statement_cache_size=0)
     except Exception as e:  # noqa: BLE001 — غياب القاعدة لا يُفشل المعالجة
-        logger.warning("raster_assets connect unavailable: %s", e)
+        logger.warning("raster_assets connect unavailable: %s", type(e).__name__)
         return None
 
 
@@ -1202,6 +1202,69 @@ async def enqueue_single_scene_process(
         await conn.close()
 
 
+async def confirm_asset_versions(reads, *, display_prior=None):
+    """Use one new snapshot for every selected day, with the same ranking as fetch_latest_asset."""
+    from ndvi_revision import serveable_sql
+    from raster_read_pool import connect as connect_read
+
+    tenant = reads[0][0]["tenant_id"]
+    if not tenant or any(layer["tenant_id"] != tenant for layer, _ in reads):
+        raise ConnectionError("raster_scope_changed")
+    query = """
+        SELECT asked.n, chosen.id, chosen.row_version
+          FROM unnest($2::text[], $3::text[], $4::date[]) WITH ORDINALITY AS asked(fid,idx,day,n)
+          LEFT JOIN LATERAL (
+              SELECT a.id, a.xmin::text AS row_version
+                FROM raster_assets a
+               WHERE a.tenant_id = $1::uuid AND a.field_id = asked.fid AND a.index_name = asked.idx
+                 AND (asked.day IS NULL OR a.acquisition_date = asked.day)
+                 AND a.asset_status = 'ready' AND NULLIF(a.cog_uri, '') IS NOT NULL
+                 AND (a.valid_pixel_ratio IS NULL OR a.valid_pixel_ratio > 0)
+                 AND /* applicable_ndvi_revision */
+               ORDER BY a.acquisition_date DESC NULLS LAST, a.quality_score DESC NULLS LAST,
+                 CASE WHEN a.cloud_pct BETWEEN 0 AND 100 THEN a.cloud_pct END ASC NULLS LAST,
+                 a.created_at DESC, a.id DESC LIMIT 1
+          ) chosen ON true /* displayed_row */ ORDER BY asked.n
+    """.replace("/* applicable_ndvi_revision */", serveable_sql())
+    extra = ()
+    if display_prior is not None:
+        # Only a single pixel may display a labelled predecessor. Its original row
+        # must still be ready in the same snapshot that confirms the signed winner.
+        if len(reads) != 1:
+            raise ConnectionError("raster_scope_changed")
+        extra = display_prior["_catalogue_version"]
+        query = query.replace(
+            "/* displayed_row */",
+            """
+            WHERE EXISTS (
+                SELECT 1 FROM raster_assets p
+                 WHERE p.tenant_id = $1::uuid AND p.field_id = asked.fid AND p.index_name = asked.idx
+                   AND p.id = $5::bigint AND p.xmin::text = $6::text AND p.asset_status = 'ready'
+            )""",
+        )
+    conn = await connect_read(DATABASE_URL, _connect)
+    if conn is None:
+        raise ConnectionError("raster_store_unavailable")
+    try:
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant))
+        rows = await conn.fetch(
+            query,
+            str(tenant),
+            [layer["field_id"] for layer, _ in reads],
+            [layer["index"] for layer, _ in reads],
+            [None if day in (None, "", "latest") else _iso_date_or_none(day) for _, day in reads],
+            *extra,
+        )
+    except Exception:  # noqa: BLE001 — no partial result if the store cannot confirm the set
+        raise ConnectionError("raster_lookup_failed") from None
+    finally:
+        await conn.close()
+    if [(r["id"], r["row_version"]) for r in rows] != [
+        layer["_catalogue_version"] for layer, _ in reads
+    ]:
+        raise ConnectionError("raster_publication_changed")
+
+
 async def fetch_latest_asset(
     field_id: str,
     index_name: str,
@@ -1237,22 +1300,23 @@ async def fetch_latest_asset(
     from raster_read_pool import connect as connect_read
 
     sql = """
-        SELECT cog_uri, acquisition_date::text AS acq, srid, cloud_pct,
+        SELECT id, row_version, cog_uri, acquisition_date::text AS acq, srid, cloud_pct,
                valid_pixel_ratio, coverage_ratio, index_quality_flags::text AS quality_flags,
                provenance #>> '{stats,confidence}' AS confidence,
                provenance ->> 'data_available_at' AS data_available_at,
                provenance ->> 'spatial_sampling' AS spatial_sampling,
-               provenance ->> 'field_coverage' AS field_coverage,
+               CASE WHEN jsonb_typeof(provenance -> 'field_coverage') = 'object'
+                    THEN provenance ->> 'field_coverage' END AS field_coverage,
                /* published_observation */ AS published_observation,
                provenance #>> '{stats,quality}' AS quality,
-               provenance #>> '{stats,cloud_mask_applied}' AS cloud_mask_applied,
+               provenance #> '{stats,cloud_mask_applied}' = 'true'::jsonb AS cloud_mask_applied,
                scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                quality_score, algorithm_version, qa_mask_version, created_at::text AS created_at,
                satellite = 'drone_orthomosaic' AS drone_image,
                ST_XMin(env) AS minx, ST_YMin(env) AS miny,
                ST_XMax(env) AS maxx, ST_YMax(env) AS maxy
         FROM (
-            SELECT cog_uri, acquisition_date, srid, cloud_pct,
+            SELECT a.id, a.xmin::text AS row_version, cog_uri, acquisition_date, srid, cloud_pct,
                    valid_pixel_ratio, coverage_ratio, index_quality_flags,
                    provenance, scene_id, field_geometry_hash, geometry_revision, asset_status, processing_job_id,
                    quality_score, algorithm_version, qa_mask_version, created_at, satellite,
@@ -1313,6 +1377,7 @@ async def fetch_latest_asset(
         spatial_sampling = _jsonish_text(row.get("spatial_sampling"))
         return {
             "cog_url": row["cog_uri"],
+            "_catalogue_version": (row.get("id"), row.get("row_version")),
             "index": index_name,
             "acquisition_date": row["acq"],
             "srid": row["srid"],
@@ -1327,9 +1392,7 @@ async def fetch_latest_asset(
             "quality_score": row.get("quality_score"),
             "algorithm_version": row.get("algorithm_version"),
             # Old rows recorded the requested mask, not actual execution.
-            "qa_mask_version": row.get("qa_mask_version")
-            if str(row["cloud_mask_applied"]).lower() == "true"
-            else None,
+            "qa_mask_version": row.get("qa_mask_version") if row["cloud_mask_applied"] else None,
             "data_available_at": row.get("data_available_at"),
             "spatial_sampling": spatial_sampling if isinstance(spatial_sampling, dict) else None,
             "field_coverage": _jsonish_text(row.get("field_coverage")),
@@ -1339,9 +1402,7 @@ async def fetch_latest_asset(
             "drone_image": row.get("drone_image") is True,
             "created_at": row.get("created_at"),
             "quality": row["quality"],
-            "cloud_mask_applied": str(row["cloud_mask_applied"]).lower() == "true"
-            if row["cloud_mask_applied"] is not None
-            else None,
+            "cloud_mask_applied": row["cloud_mask_applied"],
             # v11-F4: نَسَب/هويّة الأصل — كي تحمل الطبقة المُعاد ترطيبها هذه الحقول
             # (field_id/geometry_revision/asset_status/scene_id/job) فيُميَّز ready/stale
             # ولا تعود شبكة بلا هويّة. field_id يُضيفه المُستدعي (معروف لديه).
@@ -1356,7 +1417,7 @@ async def fetch_latest_asset(
     except Exception as e:  # noqa: BLE001 — غياب القاعدة/الجدول لا يُفشل القراءة
         if required:
             raise ConnectionError("raster_lookup_failed") from e
-        logger.warning("raster_assets fetch skipped: %s", e)
+        logger.warning("raster_assets fetch skipped: %s", type(e).__name__)
         return None
     finally:
         await conn.close()
@@ -1435,7 +1496,7 @@ async def list_asset_dates(
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps
         if required:
             raise ConnectionError("raster_lookup_failed") from e
-        logger.warning("raster_assets date list skipped: %s", e)
+        logger.warning("raster_assets date list skipped: %s", type(e).__name__)
         return []
     finally:
         await conn.close()
@@ -1478,14 +1539,19 @@ async def list_available_asset_dates(
     tenant_id: str | None = None,
     indices: list[str] | None = None,
     limit: int = 100,
+    *,
+    required: bool = False,
 ) -> list[dict]:
     """List distinct persisted COG dates for a field, optionally restricted by indices.
 
     Returns rows with date, index_name, cloud_pct, scene_id and has_cog. This is
     deliberately tenant-filtered both by explicit WHERE and by app.current_tenant.
+    With required=True an unavailable catalogue must never look like an empty one.
     """
     conn = await _connect()
     if conn is None:
+        if required:
+            raise ConnectionError("raster_store_unavailable")
         return []
     # الحدّ يُطبَّق على التواريخ المميَّزة (CTE) لا على صفوف (تاريخ×مؤشّر): مع N مؤشّرات
     # كان LIMIT على الصفوف يعيد ~limit/N تاريخاً فيبتر خطّ السنتين (v3-Finding-1).
@@ -1575,7 +1641,9 @@ async def list_available_asset_dates(
         )
         return [dict(r) for r in rows]
     except Exception as e:  # noqa: BLE001
-        logger.warning("raster_assets available date list skipped: %s", e)
+        if required:
+            raise ConnectionError("raster_lookup_failed") from None
+        logger.warning("raster_assets available date list skipped: %s", type(e).__name__)
         return []
     finally:
         await conn.close()

@@ -203,10 +203,11 @@ async def test_an_unreadable_2xx_body_is_unconfirmed_not_a_crash(monkeypatch, se
         return httpx.Response(201, content=b"<html>proxy</html>")
 
     _route_to(monkeypatch, handler)
-    with pytest.raises(RuntimeError, match="task_service_persistence_unconfirmed"):
+    with pytest.raises(RuntimeError, match="task_service_persistence_unconfirmed") as caught:
         await GroundVerificationBridge("http://fm").create_scouting_task(
             anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="f" * 64
         )
+    assert caught.value.__cause__ is None, "a log of the chain would hold the body"
 
 
 @pytest.mark.asyncio
@@ -1363,3 +1364,265 @@ def test_no_change_is_not_an_increase(percent, signals):
         min_deviation_percent=Decimal("0"),
     )
     assert len(found) == signals, found
+
+
+def _ask_for_imagery(url, token):
+    from post_execution_bridge import PostExecutionBridge
+
+    bridge = PostExecutionBridge()
+    bridge.raster_url = url
+    return bridge.schedule_follow_up(
+        field_id="F",
+        season_id="S",
+        execution_request_id="E",
+        authorization=token,
+        tenant_id=TENANT,
+        days_after=5,
+        indicators=["ndvi"],
+    )
+
+
+def _tell_the_platform(url, token, what):
+    from post_execution_bridge import PostExecutionBridge
+
+    bridge = PostExecutionBridge()
+    bridge.platform_url = url
+    said = {"authorization": token, "tenant_id": TENANT, "payload": {}}
+    if what == "verify":
+        return bridge.verify_outcome(execution_request_id="E", verified_by="u", **said)
+    return bridge.attribute_learning(outcome_id="O", attributed_by="u", **said)
+
+
+def _bridge_call(asked, url, token):
+    bridge = GroundVerificationBridge(url)
+    if asked == "create":
+        return bridge.create_scouting_task(
+            anomaly=ANOMALY, tenant_id=TENANT, idempotency_key="a" * 64
+        )
+    if asked == "find":
+        return bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT)
+    if asked == "imagery":
+        return _ask_for_imagery(url, token)
+    return _tell_the_platform(url, token, asked)
+
+
+def _assert_safe_failure(error, caplog, marker):
+    import traceback
+
+    # A tracer may inspect the implicit exception even when traceback rendering hides it.
+    assert error.__cause__ is None and error.__context__ is None
+    assert marker not in "".join(traceback.format_exception(error))
+    assert marker not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["create", "find", "imagery", "verify", "attribute"])
+@pytest.mark.parametrize("suffix", ["\n", " ", "-é", "\r\n", "\t"])
+async def test_a_malformed_token_is_not_in_the_error_or_its_causes(
+    monkeypatch, service_env, suffix, asked, caplog
+):
+    """Reject the token before even httpcore's debug logger can quote it."""
+    marker = "bad" + "-header-secret"
+    token = marker + suffix
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", token)
+    import asyncio
+
+    connected = []
+
+    def refuse(reader, writer):
+        connected.append(True)
+        writer.close()
+
+    server = await asyncio.start_server(refuse, "127.0.0.1", 0)
+    async with server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        reason = {
+            "verify": "outcome_verification_unavailable",
+            "attribute": "learning_attribution_unavailable",
+            "imagery": "raster_follow_up_unavailable",
+        }.get(asked, "task_service_unavailable")
+        with (
+            caplog.at_level("DEBUG"),
+            pytest.raises(RuntimeError, match=f"^{reason}$") as caught,
+        ):
+            await _bridge_call(asked, url, token)
+    assert not connected
+    assert caught.value.__suppress_context__
+    _assert_safe_failure(caught.value, caplog, marker)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("asked", "reason"),
+    [
+        ("find", "task_service_status_unreadable"),
+        ("create", "task_service_persistence_unconfirmed"),
+        ("imagery", "raster_follow_up_contract_mismatch"),
+        ("verify", "outcome_verification_contract_mismatch"),
+        ("attribute", "learning_attribution_contract_mismatch"),
+    ],
+)
+@pytest.mark.parametrize(
+    "failure", ["html", "bytes", "array", "deep", "object", "transport", "nonfinite", "surrogate"]
+)
+async def test_bridge_failure_keeps_body_and_credentials_out_of_trace(
+    monkeypatch, service_env, caplog, asked, reason, failure
+):
+    marker = "response" + "-private-marker"
+    calls = []
+
+    async def handler(request):
+        calls.append(request.method)
+        if failure == "transport":
+            raise httpx.ReadTimeout(marker, request=request)
+        body = {
+            "html": "<html>" + marker,
+            "bytes": b"\xff" + marker.encode(),
+            "array": json.dumps([marker]),
+            "deep": "[" * 5000 + marker,
+            "object": json.dumps({"detail": marker}),
+            "nonfinite": b'{"items":[],"persisted":true,"task_id":"ok","outcome_id":"O","learning_attribution_id":"A","weight":NaN}',
+            "surrogate": b'{"items":[],"persisted":true,"task_id":"ok","outcome_id":"O","learning_attribution_id":"A","label":"\\ud800"}',
+        }[failure]
+        return httpx.Response(202 if asked == "imagery" else 200, content=body)
+
+    _route_to(monkeypatch, handler)
+    pattern = "^[a-z_]+_unavailable$" if failure == "transport" else f"^{reason}$"
+    with caplog.at_level("DEBUG"), pytest.raises(RuntimeError, match=pattern) as caught:
+        await _bridge_call(asked, "http://test-owner", "Bearer test")
+    assert calls == ["GET" if asked == "find" else "POST"]
+    _assert_safe_failure(caught.value, caplog, marker)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["imagery", "verify", "attribute"])
+async def test_public_bridge_result_omits_internal_diagnostics(monkeypatch, asked):
+    allowed = {
+        "imagery": {
+            "time_basis": "delivery_receipt_received_at",
+            "due_at": "2026-12-30T12:00:00Z",
+            "field_id": "F",
+            "outcome_verified": False,
+        },
+        "verify": {"outcome_id": "O", "execution_request_id": "E", "success": False},
+        "attribute": {"learning_attribution_id": "A", "outcome_id": "O", "replay": True},
+    }[asked]
+
+    async def handler(request):
+        if asked == "imagery":
+            allowed["request_id"] = request.headers["Idempotency-Key"]
+        return httpx.Response(
+            202 if asked == "imagery" else 200,
+            json={**allowed, "debug": "internal trace", "headers": {"Authorization": "private"}},
+        )
+
+    _route_to(monkeypatch, handler)
+    result = await _bridge_call(asked, "http://test-owner", "Bearer test")
+    returned = result["request"] if asked == "imagery" else result
+    assert returned == allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("asked", "reply"),
+    [
+        ("verify", {"execution_request_id": "other", "outcome_id": "O"}),
+        ("attribute", {"learning_attribution_id": "A", "outcome_id": "other"}),
+    ],
+)
+async def test_platform_reply_for_another_write_is_rejected(monkeypatch, asked, reply):
+    async def handler(request):
+        return httpx.Response(200, json=reply)
+
+    _route_to(monkeypatch, handler)
+    with pytest.raises(RuntimeError, match="_contract_mismatch$"):
+        await _bridge_call(asked, "http://test-owner", "Bearer test")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "payload", "operation"),
+    [
+        (
+            "/v1/fields/F/post-execution-observations",
+            {"execution_request_id": "E", "season_id": "S"},
+            "raster_follow_up",
+        ),
+        (
+            "/v1/execution-requests/E/remote-sensing-outcome",
+            {
+                "execution_plan_id": "P",
+                "dispatch_authorization_id": "A",
+                "decision_id": "D",
+                "receipt_id": "R",
+                "verification_state": "verified_failure",
+                "evidence_snapshot_id": "S",
+                "idempotency_key": "i",
+            },
+            "outcome_verification",
+        ),
+        (
+            "/v1/outcomes/O/remote-sensing-attribution",
+            {
+                "model_id": "M",
+                "label": "negative",
+                "evidence_snapshot_id": "S",
+                "idempotency_key": "i",
+            },
+            "learning_attribution",
+        ),
+    ],
+)
+async def test_unreadable_owner_reply_is_a_safe_424(monkeypatch, path, payload, operation, caplog):
+    import main
+    from fastapi import FastAPI
+    from routers import outcomes
+
+    app = FastAPI()
+    app.include_router(outcomes.router)
+    monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": TENANT})
+    calls = []
+
+    async def owner(request):
+        calls.append(request.method)
+        return httpx.Response(
+            202 if operation == "raster_follow_up" else 200, content=b"\xffbody-private"
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test-service"
+    ) as client:
+        _route_to(monkeypatch, owner)
+        headers = {
+            "Authorization": "Bearer synthetic",
+            "X-Verified-By": "U",
+            "X-Attributed-By": "U",
+        }
+        with caplog.at_level("DEBUG"):
+            response = await client.post(path, headers=headers, json=payload)
+    assert calls == ["POST"]
+    assert response.status_code == 424
+    assert response.json() == {"detail": f"{operation}_contract_mismatch"}
+    assert "body-private" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("what", "refused"),
+    [("verify", "outcome_verification_rejected"), ("attribute", "learning_attribution_rejected")],
+)
+async def test_an_outcome_the_platform_refuses_is_not_taken_for_recorded(
+    service_env, what, refused
+):
+    import asyncio
+
+    async def forbid(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        await writer.drain()
+        writer.close()
+
+    async with await asyncio.start_server(forbid, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        with pytest.raises(RuntimeError, match=f"^{refused}:403$"):
+            await _tell_the_platform(url, "canary", what)

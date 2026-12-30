@@ -95,31 +95,21 @@ async def _load_linked_historical_inputs(
         harvest = await conn.fetchrow(
             "SELECT * FROM season_harvest WHERE season_id = $1", record["id"]
         )
-    # Canonical NDVI: read the scalar per-date index mean from raster-service (the
-    # single source computed live from the field's clipped COGs) via the allowlisted
-    # HTTP facade — NOT the legacy ``ndvi_timeseries`` table (seed-only, no live writer).
-    # Best-effort: any raster-service failure degrades to no NDVI, exactly the prior
-    # empty-table behavior. The window filter that the old SQL applied
-    # (``acquisition_date BETWEEN start AND end``) is re-applied client-side here since
-    # the endpoint returns every available COG date; the composer re-sorts by
-    # ``acquisition_date, id`` so ordering is preserved.
+    # Raster must rank images inside the inclusive simulation window. A later
+    # acquisition cannot mask a broken last image of the season or block an earlier season.
+    # An outage stops the run before any linking or persistence. Also filter locally
+    # to retain the historical SQL boundaries if the owner returns extra points.
+    # The composer re-sorts by acquisition date and id.
+    # The canonical source remains the clipped field COGs in raster-service.
     from api.raster_service_client import (
         get_field_timeseries,
-        timeseries_point_to_vegetation_row,
+        season_vegetation_rows,
     )
 
-    start_iso = start.isoformat() if start is not None else None
-    end_iso = end.isoformat() if end is not None else None
-    points = await get_field_timeseries(field_id, tenant_id=tenant_id, index="ndvi")
-    vegetation = [
-        timeseries_point_to_vegetation_row(point, field_id=field_id)
-        for point in points
-        if (
-            (day := str(point.get("datetime") or "")[:10])
-            and (start_iso is None or day >= start_iso)
-            and (end_iso is None or day <= end_iso)
-        )
-    ]
+    points = await get_field_timeseries(
+        field_id, tenant_id=tenant_id, index="ndvi", start=start, end=end
+    )
+    vegetation = season_vegetation_rows(points, field_id, start, end)
     return record, crop, events, harvest, vegetation, pending_auto_link_id
 
 
@@ -216,7 +206,6 @@ async def simulate_season_endpoint(
         raise HTTPException(status_code=422, detail=exc.detail_ar) from exc
     start, win_end = window.start, window.end
 
-    # ٢-ب) مدخلات الموسم التاريخي من المصادر القائمة (لا نسخ ولا تخمين).
     try:
         async with tenant_connection(user) as conn:
             (
@@ -236,11 +225,12 @@ async def simulate_season_endpoint(
                 win_end,
                 crop,
             )
+    except HTTPException:
+        raise  # Keep the raster outage code distinct from a platform DB failure.
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("قراءة سياق الموسم التاريخي", e) from e
 
-    # ٢-ج) S4-b: حدّ الحقل عُدِّل منذ بداية الموسم ⇒ تحذير صريح (يُحفَظ مع التشغيل). معاملة
-    # مستقلّة: تعذّر السجلّ (v96 غير مطبَّق) لا يُسقط المحاكاة، ولا يُدّعى معه ثبات الحدّ.
+    # S4-b: تعذّر سجلّ الحدود في معاملته المستقلّة لا يُسقط المحاكاة ولا يثبت ثبات الحدّ.
     from api.season_simulation import boundary_provenance_from_rows, boundary_provenance_warnings
 
     try:
@@ -405,7 +395,7 @@ async def simulate_season_endpoint(
             window_start=start,
         )
     )
-    window_warnings = list(window.warnings_ar())
+    window_warnings = [*window.warnings_ar(), *vegetation.warnings_ar()]
     irrigation_coverage = historical_context["quality"]["irrigation_coverage"]
     if irrigation_coverage["event_count"] and not irrigation_coverage["complete"]:
         window_warnings.append("قياسات الري غير مكتملة. لم يُستخدم المجموع الجزئي في المحاكاة.")
@@ -607,6 +597,7 @@ async def field_season_state_endpoint(
     بطاقة المحصول ثمّ توقّع ٧ أيّام (``gather_season_weather_inputs``)؛ تعذّر أيٍّ منها ⇒ None مُعلَن
     في ``weather_inputs.unavailable`` و``evidence_missing``. 404 إن غاب الموسم لهذا الحقل/المستأجِر؛
     القراءات التكميليّة best-effort (فشلها ⇒ None لا 500). 503 عند تعذّر القاعدة الأساسيّ.
+    ``imagery_unavailable`` يسمّي المؤشّر الذي تعذّرت قراءته وسببه؛ فارغٌ مع غياب الصورة ⇒ لا صورة.
     """
     from api.decision_sor_mode import get_platform_decision_sor_mode
     from api.field_season_projection import (
@@ -745,7 +736,13 @@ async def field_season_state_endpoint(
                 recommendation_outcomes = payload["recommendation_outcomes"]
         except (HTTPException, ValueError, TypeError):
             pass
-    scene = await _season_state_scene(field_id, tenant, start, as_of) if dated else {}
+    unread_imagery = {}
+    try:
+        scene = await _season_state_scene(field_id, tenant, start, as_of) if dated else {}
+    except HTTPException as exc:
+        scene, unread_imagery = {}, {"ndvi": str(exc.detail)}
+    if scene.get("ndmi_unavailable"):
+        unread_imagery = {"ndmi": scene["ndmi_unavailable"]}
     first_crop = first_season_crop(srow["crops"])
     weather = await gather_season_weather_inputs(
         crop=first_crop,
@@ -786,6 +783,7 @@ async def field_season_state_endpoint(
     state["as_of"] = as_of.isoformat()
     state["weather_inputs"] = {k: v for k, v in weather.items() if k != "forecast_daily"}
     state["imagery_acquisition_date"] = scene.get("datetime")
+    state["imagery_unavailable"] = unread_imagery
     state["open_operations_basis"] = (
         "current_open_due_in_season" if open_tasks is not None else None
     )

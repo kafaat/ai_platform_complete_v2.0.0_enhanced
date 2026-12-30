@@ -83,6 +83,13 @@ export default function SeasonEvidenceCard({ fieldId, seasonId, enabled = true }
 
       {data && (
         <div className="space-y-1">
+          {(data.imagery_unavailable?.ndvi || data.imagery_unavailable?.ndmi) && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="status">
+              {data.imagery_unavailable.ndvi
+                ? 'تعذّرت قراءة صور الأقمار الآن، فالحالة أدناه محسوبة بدونها. لا يعني ذلك أنّ الحقل بلا صور.'
+                : 'تعذّرت قراءة مؤشّر رطوبة النبات (NDMI) لصورة هذا اليوم، فالحالة أدناه محسوبة بدونه.'}
+            </p>
+          )}
           <Row label="المرحلة">
             {data.current_stage_ar ?? data.current_stage ?? '—'}
             {data.stage_source && (

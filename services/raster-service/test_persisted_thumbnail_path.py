@@ -116,6 +116,42 @@ async def test_missing_asset_never_falls_back_to_cdse(monkeypatch, router_module
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("index", ["ndvi", "truecolor"])
+@pytest.mark.parametrize("down", ["catalogue", "store"])
+@pytest.mark.parametrize("asset_id", [None, 7])
+async def test_an_outage_is_not_a_missing_image(monkeypatch, router_module, index, down, asset_id):
+    """قاعدةٌ أو مخزنٌ لا يجيب ⇒ 503 لا 404، ولا نداء CDSE."""
+    import object_store
+    import tile_render
+
+    cdse_tiles, calls = router_module
+
+    async def lookup(*_args, required=False, **_kwargs):
+        if down == "catalogue":
+            if required:
+                raise ConnectionError("raster_lookup_failed")
+            return None
+        return {"cog_url": "s3://fields/a.tif", "acquisition_date": "2026-06-18"}
+
+    def refuse(_path):
+        raise object_store.StoreUnavailable("image store unavailable")
+
+    monkeypatch.setattr(cdse_tiles._db, "fetch_latest_asset", lookup)
+    monkeypatch.setattr(tile_render, "open_image", refuse)
+    response = await cdse_tiles.field_cdse_thumbnail(
+        "fld_x",
+        index=index,
+        date="2026-06-18",
+        size=160,
+        source="persisted" if asset_id is None else "auto",
+        asset_id=asset_id,
+    )
+    assert calls == []
+    assert (response.status_code, response.headers["X-Imagery-State"]) == (503, "outage")
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.asyncio
 async def test_asset_row_without_file_on_disk_is_unavailable(monkeypatch, router_module):
     """القاعدة تقول ready والملفّ غائب ⇒ ادّعاء بلا أصل ⇒ يُعلَن (BUG-1A مرئيّاً)."""
     import object_store
@@ -161,7 +197,7 @@ async def test_the_requested_date_reaches_the_asset_query_unwidened(
     cdse_tiles, _calls = router_module
     seen: dict = {}
 
-    async def _capture(field_id, index_name, date=None, tenant_id=None):
+    async def _capture(field_id, index_name, date=None, tenant_id=None, required=False):
         seen["date"] = date
         seen["index"] = index_name
         return {"cog_url": ready_cog, "acquisition_date": "2026-06-18"}
@@ -194,7 +230,7 @@ async def test_auto_source_keeps_the_previous_live_behaviour(monkeypatch, router
 async def test_task_thumbnail_uses_exact_asset(monkeypatch, router_module, ready_cog):
     route, live_calls = router_module
 
-    async def fetch(field, index, requested, *, tenant_id, asset_id):
+    async def fetch(field, index, requested, *, tenant_id, asset_id, required):
         assert (field, index, requested) == ("field", "ndvi", "2026-06-18")
         if asset_id == 81:
             return {"cog_url": ready_cog, "acquisition_date": requested}
