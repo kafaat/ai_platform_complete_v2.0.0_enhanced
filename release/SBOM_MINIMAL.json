@@ -6635,7 +6635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e67ad2053a0cb8b3e3c4a0c05ca7ed90ac0a9d81c0d1071aaf115a371ee9fba7"
+          "content": "fbcf247afb2769476528671ac1195481bf90d17ab00ed4912d842bf9e0379ce8"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -32065,7 +32065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "037eb4a6c3ba1c41b1dbb654472d36b8f28aa818370500cf671012071c88705a"
+          "content": "f51c346912c38545e7de95fbba22cd45c616ac9f3aec96ec4fe0ccc2e1c55147"
         }
       ],
       "name": "services/sahool-platform/api/execution_feedback.py",
@@ -41325,7 +41325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d78c3485d75d3dee824e747b2885beb8413cb9f76079c06768714a71b9038338"
+          "content": "cefd60c029d67fb1917bd1b41b5374fbeeec8967ead5c58d8a61ed82b721ed3d"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_rules.py",

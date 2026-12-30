@@ -82,7 +82,7 @@ evidence_graph_nodes,v149_evidence_graph_nodes_edges.sql,154,True,True,True,True
 execution_ledger,v68_execution_ledger.sql,73,True,True,False,False,True,,0,0,0,False,True,5,2
 execution_verification_event,v118_phase9_autonomous_farm_os.sql,124,True,True,True,True,True,,1,1,1,False,False,0,1
 experiment_evaluations,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,0
-extension_events,v350_extension_events.sql,326,True,True,True,True,True,,1,1,1,True,False,3,2
+extension_events,v350_extension_events.sql,326,True,True,True,True,True,,1,1,1,True,False,3,3
 external_field_observations,v199_external_field_observations.sql,204,True,True,True,True,True,,0,0,0,False,False,2,1
 external_ingest_sources,v198_external_ingest_sources.sql,203,True,True,True,True,True,,0,0,0,False,False,1,1
 external_submissions,v197_external_submissions_ingest.sql,202,True,True,True,True,True,,0,0,0,False,False,2,3

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1780,
+  "edge_count": 1781,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -14922,6 +14922,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_extension_rules.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://extension_events",
+      "to": "db://extension_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/farm_scope.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -17822,7 +17832,7 @@
     "EMITS": 3,
     "READS": 1072,
     "ROUTES_TO": 88,
-    "WRITES": 545
+    "WRITES": 546
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -17837,8 +17847,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1620,
-      "resolved": 1617,
+      "observed": 1621,
+      "resolved": 1618,
       "unresolved_component_paths": 0
     }
   }

@@ -15570,7 +15570,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/execution_feedback.py",
-        "services/sahool-platform/tests/test_extension_program.py"
+        "services/sahool-platform/tests/test_extension_program.py",
+        "services/sahool-platform/tests/test_extension_rules.py"
       ],
       "created_in": "v350_extension_events.sql",
       "has_tenant_id": true,
