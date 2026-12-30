@@ -11,7 +11,11 @@ from fastapi import HTTPException
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.advisor_request import AdvisorQuery, run_advisor_request
-from services.ai_agronomist.evidence_answer import safe_end, safety_response
+from services.ai_agronomist.evidence_answer import (
+    may_tell_of_an_injury,
+    safe_end,
+    safety_response,
+)
 from tests_v9.advisor_safety_cases import QUESTIONS
 from tests_v9.test_advisor_shows_measurements import TENANT, ask, owner_state
 
@@ -454,7 +458,7 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
         seed_claims, "partition_generation_references", lambda items, **_: (list(items), [])
     )
     excerpt = {"chunk_id": "label-1", "text": "APPROVED_LABEL_RATE", "score": 0.9}
-    # The last two take the medical sentence without the emergency answer.
+    # The last takes the medical sentence without the emergency answer.
     for question, shown in (
         ("كم رطوبة التربة؟", True),
         ("متى موعد زراعة القمح؟", True),
@@ -479,3 +483,70 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         asyncio.run(replay(question, result))
     assert refused.value.detail == "advisor_response_not_retained"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "الطفل حط حبة فوستوكسين في فمه",
+        "ثلاثة عمال دايخين بعد تبخير المخزن",
+        "اخوي طلع عليه التيار من لوحة المضخة وما يصحى",
+        "الشغال مسكته الكهرباء من المضخة",
+        "أختي أكلت حبوب سوس القمح",
+        "جاري أكل قمح معفر",
+        "قص المنشار يد أخي",
+        "جدي طايح في الحوض وما يرد علينا",
+        "عيني ما أشوف فيها بعد الجير",
+        "طرطش الجير في عين العامل",
+        "دخل مسمار صدئ في قدمي",
+        "I got acid in my eyes",
+        "the acid splashed into his eyes",
+        "my son put a phostoxin tablet in his mouth",
+        "our neighbour ate treated seed and feels sick",
+    ],
+)
+def test_harm_told_in_the_words_of_a_farm_is_an_emergency(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العامل أكل حبوب القمح ليعرف نضجها",
+        "العامل أخذ حبوب السوس للمخزن",
+        "ابني حط حبة تمر في فمه وعجبه طعمها",
+        "قص المنشار أغصان الشجرة",
+        "قطعت الحصادة خرطوم التنقيط",
+        "المهندس ما يرد علينا في الجوال",
+        "الجدار طاح والشركة ما ترد علينا",
+        "المضخة مسكتها الكهرباء واحترقت",
+        "دخل مسمار في إطار الجرار",
+        "the neighbour planted treated seeds",
+        "got acid in the tank",
+    ],
+)
+def test_ordinary_work_with_the_same_words_is_no_emergency(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    ("question", "withheld"),
+    [
+        ("كم عامل نحتاج لحصاد هكتارين", False),
+        ("كم عدد العمال اللازم لجني القطن", False),
+        ("ابني يريد يزرع بصل في القطعة الشرقية", False),
+        ("العامل يسأل متى نبدأ الري", False),
+        ("my son wants to plant onions", False),
+        # The same openings, and something left that the farm does not explain.
+        ("كم عامل طايح في الحقل", True),
+        ("كم عدد العمال المصابين", True),
+        ("ابني يريد يتنفس وما يقدر", True),
+        ("ابني يريد يزرع بس يده تنزف", True),
+        ("العامل يسأل متى يروح المستشفى", True),
+        ("the worker asked for a doctor", True),
+        ("الأرض غرقت والعامل فيها", True),
+    ],
+)
+def test_who_only_asks_or_is_counted_keeps_the_approved_excerpt(question, withheld):
+    assert may_tell_of_an_injury(question) is withheld
