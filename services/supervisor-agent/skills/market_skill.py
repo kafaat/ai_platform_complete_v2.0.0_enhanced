@@ -3,6 +3,7 @@
 
 import json
 import math
+from datetime import UTC, date, datetime
 from typing import Any
 
 from mcp_client import MCPClient
@@ -35,30 +36,48 @@ class MarketSkill:
         crop = _text(context.get("crop"))
         if not crop:
             return _unavailable("crop_required")
-        arguments = {"crop": crop}
-        if intent == "price_current":
-            market = _text(context.get("market"))
-            if not market:
-                return _unavailable("market_required")
-            arguments["market"] = market
+        market = _text(context.get("market"))
+        if not market:
+            return _unavailable("market_required")
+        arguments = {"crop": crop, "market": market}
         envelope = await self.mcp.call_tool(self.server, tools[intent], arguments)
+        historical = intent == "price_forecast"
         try:
-            if envelope.get("isError"):
+            if not isinstance(envelope, dict) or envelope.get("isError"):
                 raise ValueError("tool error")
             data = json.loads(envelope["content"][0]["text"])
-            key = "price_usd" if intent == "price_current" else "current_price_usd"
-            price = data[key]
-            if isinstance(price, bool) or not isinstance(price, (float, int)):
-                raise ValueError("price not numeric")
-            if not math.isfinite(price) or price <= 0 or data.get("error"):
-                raise ValueError("price not observed")
-            if data.get("currency") != "USD" or not data.get(
-                "sample_count" if intent == "price_current" else "observation_count"
+            if not isinstance(data, dict) or data.get("error"):
+                raise ValueError("invalid market data")
+            for name, expected in {**arguments, "tenant_id": tenant_id}.items():
+                if data.get(name, expected) != expected:
+                    raise ValueError("unexpected scope")
+            key = "current_price_usd" if historical else "price_usd"
+            count_key = "observation_count" if historical else "sample_count"
+            count = data[count_key]
+            price = _price(data[key])
+            if (
+                data.get("currency") != "USD"
+                or data.get("unit") is not None
+                or type(count) is not int
+                or count < 1
             ):
                 raise ValueError("missing provenance")
-        except (KeyError, IndexError, TypeError, ValueError):
+            updated = _day(data["updated"])
+            observed = {
+                **arguments,
+                key: price,
+                "currency": "USD",
+                "unit": None,
+                count_key: count,
+                "updated": updated,
+                "forecast_available": False,
+            }
+            if historical:
+                observed.update(_history(data, updated, count, price))
+            elif data.get("aggregation") == "mean_last_7_days":
+                observed["aggregation"] = "mean_last_7_days"
+        except (KeyError, IndexError, TypeError, ValueError, OverflowError):
             return _unavailable("market_observations_unavailable")
-        historical = intent == "price_forecast"
         return {
             "type": "price_history" if historical else "price_current",
             "response": (
@@ -66,11 +85,48 @@ class MarketSkill:
                 if historical
                 else ""
             )
-            + f"السعر المرصود: {price} دولار. وحدة التسعير غير مسجلة؛ لا يُفترض أنه سعر الكيلوغرام.",
-            "structured": {"crop": crop, **data, "forecast_available": False},
+            + f"السعر المرصود حتى {updated} هو {price} دولار. وحدة التسعير غير مسجلة؛ لا يُفترض أنه سعر الكيلوغرام.",
+            "structured": observed,
             "actionable": False,
             "sources": ["SAHOOL market price observations"],
         }
+
+
+def _day(value: str) -> str:
+    day = date.fromisoformat(value)
+    if value != day.isoformat() or day > datetime.now(UTC).date():
+        raise ValueError("invalid observation date")
+    return value
+
+
+def _price(value: Any) -> float:
+    if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+        raise ValueError("price not observed")
+    return value
+
+
+def _history(data: dict, updated: str, count: int, price: float) -> dict:
+    # The owner emits the seven most recent daily means in descending order.
+    start = _day(data["period_start"])
+    points = data["trend_data"]
+    if not isinstance(points, list) or len(points) != min(7, count):
+        raise ValueError("invalid number of market observations")
+    trend = [{"date": _day(p["date"]), "price_usd": _price(p["price_usd"])} for p in points]
+    days = [p["date"] for p in trend]
+    if (
+        days != sorted(set(days), reverse=True)
+        or days[0] != updated
+        or trend[0]["price_usd"] != price
+        or days[-1] < start
+        or (count <= 7 and days[-1] != start)
+    ):
+        raise ValueError("inconsistent market observations")
+    change = data.get("historical_change_pct")
+    if change is not None and (
+        type(change) not in (float, int) or not math.isfinite(change) or count < 2
+    ):
+        raise ValueError("invalid historical change")
+    return {"period_start": start, "trend_data": trend, "historical_change_pct": change}
 
 
 def _text(value: Any) -> str | None:

@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1166,
+      "evidence_count": 1168,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1045,6 +1045,7 @@
         "services/soil-service/test_terrain_d8.py",
         "services/supervisor-agent/answer_provenance.py",
         "services/supervisor-agent/main.py",
+        "services/supervisor-agent/mcp_client.py",
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/server_facts.py",
@@ -1055,6 +1056,7 @@
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/anomaly_engine.py",
         "services/vegetation-analysis-service/anomaly_requests.py",
@@ -3804,7 +3806,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 582,
+      "evidence_count": 583,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -4364,6 +4366,7 @@
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
@@ -4523,7 +4526,7 @@
         "services/raster-service/raster_cdse_processing.py",
         "services/raster-service/raster_cdse_tile_runtime.py"
       ],
-      "source_evidence_count": 1166,
+      "source_evidence_count": 1168,
       "target_evidence_count": 735,
       "static_supported": true,
       "runtime_verified": false
@@ -5114,7 +5117,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 89,
-      "target_evidence_count": 582,
+      "target_evidence_count": 583,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5124,5 +5127,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "0bade206f0bd55eb7477771c20c2668a0cee63e95c818b23aa1d2b2715219c67"
+  "content_sha256": "57890a96a0ae408256d2e6d22ab2eea92a932c08d4756d477c64620b933aca70"
 }
