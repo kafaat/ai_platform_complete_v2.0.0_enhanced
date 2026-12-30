@@ -151,16 +151,19 @@ def test_the_mail_and_push_libraries_text_is_not_kept_in_the_delivery_record(mon
         ("_optional_recommendations", ()),
     ],
 )
-async def test_the_advisor_is_told_which_read_failed_and_not_the_database_text(reader, more):
+async def test_the_advisor_is_told_which_read_failed_and_not_the_database_text(
+    reader, more, caplog
+):
     class _Down:
         def __getattr__(self, _name):
             raise ConnectionError(f"could not reach db.internal as {TOKEN}")
 
     _, warning = await getattr(field_ai_context, reader)(_Down(), "f", "t", *more)
     assert warning.startswith("تعذّر جلب ") and warning.endswith(" (ConnectionError)")
+    assert "field f" in caplog.text and "could not reach db.internal" in caplog.text
 
 
-async def test_a_failed_soil_or_timeline_read_does_not_quote_the_database(monkeypatch):
+async def test_a_failed_soil_or_timeline_read_does_not_quote_the_database(monkeypatch, caplog):
     def down(*_, **__):
         raise ConnectionError(f"could not reach db.internal as {TOKEN}")
 
@@ -168,6 +171,7 @@ async def test_a_failed_soil_or_timeline_read_does_not_quote_the_database(monkey
     user = SimpleNamespace(tenant_id="t")
     await lab_store.read_approved_soil_lab(SimpleNamespace(transaction=down), user, "f", warnings)
     assert warnings == ["تعذّر جلب تحليل التربة المعتمد (ConnectionError)"]
+    assert "field f" in caplog.text and "could not reach db.internal" in caplog.text
     monkeypatch.setattr(fields.platform_runtime, "_DB_POOL", object())
     answer = await fields.field_unified_timeline("f", user=user)
     assert re.fullmatch(r"تعذّر جلب الخطّ الزمنيّ \(\w+\)", answer["error"])

@@ -36,6 +36,15 @@ from fastapi import HTTPException
 from api.field_aggregate_ports import fields as field_commands
 from shared.owner_calls import owner_db
 
+logger = logging.getLogger(__name__)
+
+
+def unread(what_ar: str, field_id: str, exc: Exception) -> str:
+    """Tell the reader what could not be read; the database's own words stay in the log."""
+    logger.warning("%s could not be read for field %s", what_ar, field_id, exc_info=exc)
+    return f"تعذّر جلب {what_ar} ({type(exc).__name__})"
+
+
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).
 # ⚠ تقدير عامّ يحتاج معايرة لكلّ محصول؛ يُستخدم فقط لاختيار Kc حين توفّر sowing_date.
 _STAGE_DAY_BOUNDS = ((30, "initial"), (60, "development"), (120, "mid"))

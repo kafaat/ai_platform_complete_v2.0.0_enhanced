@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from core.salinity_policy import is_surface_reading, salinity_by_depth
 
+from api.field_context import unread
 from shared.soil_sampling_guidance import OLSEN_P_METHOD_CODES
 
 
@@ -1400,7 +1401,7 @@ async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> d
             }
     except Exception as exc:  # noqa: BLE001
         rows, failed = [], True
-        warnings.append(f"تعذّر جلب تحليل التربة المعتمد ({type(exc).__name__})")
+        warnings.append(unread("تحليل التربة المعتمد", field_id, exc))
     block = approved_soil_lab_block(field_id, tenant_id, rows)
     if failed:
         block["reason"] = "approved_soil_lab_read_failed"
