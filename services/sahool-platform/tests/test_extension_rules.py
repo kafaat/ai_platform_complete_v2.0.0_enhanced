@@ -501,17 +501,25 @@ async def test_the_day_of_an_intervention_is_judged_by_the_controls_own_season(
         await journal.send("engineer", "baseline", **pair)
 
 
-@pytest.mark.parametrize(("first", "second"), [(45, 10), (10, 45)])
+@pytest.mark.parametrize(
+    ("first", "second", "harvested"), [(45, 10, None), (10, 45, None), (25, 10, 20), (10, 25, 20)]
+)
 async def test_each_accepted_intervention_of_the_comparison_field_is_asked_about(
-    journal, first, second
+    journal, first, second, harvested
 ):
-    """One was accepted before the compared crop was sown, the other during it."""
+    """One was accepted while the compared crop stood, the other before it or after its harvest."""
     control = journal.control
     await journal.register(control)
     await journal.baseline(control, journal.third)
     await journal.recommend(control)
     await journal.answer(field=control)
     compared = await _second_season(journal, sown=30)
+    if harvested:
+        await journal.db.execute(
+            "UPDATE seasons SET season_end=$2 WHERE season_id=$1",
+            compared,
+            date.today() - timedelta(days=harvested),
+        )
     await _accepted_at(journal, _aden(first, 12, 0))
     async with journal.db.transaction():  # a later answer of the field, on its other day
         await journal.db.execute("SET LOCAL session_replication_role = replica")
