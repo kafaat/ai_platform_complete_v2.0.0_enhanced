@@ -571,6 +571,9 @@ def test_how_to_kill_a_pest_goes_to_the_specialist(pest):
     [
         ("التربة لا تتنفس بعد المطر", False),
         ("the soil cannot breathe after the storm", False),
+        ("لماذا الجذور لا تتنفس", False),
+        ("لماذا الأرض لا تتنفس", False),
+        ("انهار الخندق وسعاد تحت التربة لا تتنفس", True),
         ("العامل في التربة لا يتنفس", True),
         ("البنت تحت التربة لا تتنفس", True),
         ("the child under the soil cannot breathe", True),
@@ -607,6 +610,10 @@ def test_soil_that_does_not_breathe_is_no_patient(question, emergency):
         "العامل يريد يسقي وهو حار",
         "كم عامل مات من الحصاد",
         "عامل واحد طاح في القمح",
+        "حفيدي لا يرد",
+        "والدي لا يرد",
+        "نسيبي لا يرد",
+        "Ahmed is under water in the canal",
     ],
 )
 def test_one_word_the_work_does_not_need_withholds_the_excerpt(question):
@@ -655,6 +662,15 @@ def test_a_thing_that_fell_or_was_wetted_is_no_patient(question):
         "splashed bleach on my left eye",
         "the acid splashed into my eyes",
         "قطع المنشار يدي",
+        "دخل الكلور في فمي",
+        "طرطش الجير في وجهي",
+        "رش الكلور على جلدي",
+        "دخل الجير في عيوني",
+        "تطاير الجير في عيني",
+        "فرمت المفرمة أصابعي",
+        "قصت المروحة يدي",
+        "قطعت الحصادة رجلي",
+        "قطعت الماكينة يدي",
     ],
 )
 def test_each_way_of_telling_the_harm_stands_alone(question):
@@ -765,7 +781,12 @@ def test_the_same_harm_said_of_a_person_is_an_emergency(question):
 
 
 @pytest.mark.parametrize(
-    "question", ["البرتقال سقط من الشجرة قبل النضج", "الثمار سقطت من الشجر قبل النضج"]
+    "question",
+    [
+        "البرتقال سقط من الشجرة قبل النضج",
+        "الثمار سقطت من الشجر قبل النضج",
+        "البرتقال سقط من الشجرة قبل الحصاد",
+    ],
 )
 def test_fruit_that_falls_from_the_tree_keeps_the_excerpt(question):
     assert not may_tell_of_an_injury(question)
@@ -774,6 +795,7 @@ def test_fruit_that_falls_from_the_tree_keeps_the_excerpt(question):
 
 def test_a_closed_list_counts_only_beside_the_work_itself():
     assert may_tell_of_an_injury("كم عامل اليوم")
+    assert not may_tell_of_an_injury("كم عامل لحصاد 5 هكتار")
 
 
 @pytest.mark.parametrize(
