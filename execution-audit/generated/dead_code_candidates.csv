@@ -191,7 +191,6 @@ medium,sahool-platform,function,historical_replay_view,services/sahool-platform/
 medium,sahool-platform,function,load_phenology_state,services/sahool-platform/api/persisted_canonical_repositories.py,168,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,385,0,review_before_delete,False,False,False
 medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,990,0,review_before_delete,False,False,False
-medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,632,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,290,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,738,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,774,0,review_before_delete,False,False,False
