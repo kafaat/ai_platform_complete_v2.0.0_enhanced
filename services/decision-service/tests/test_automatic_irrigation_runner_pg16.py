@@ -363,6 +363,11 @@ async def test_a_later_opening_is_asked_by_the_starter_or_the_scheduler_only(wor
         "UPDATE decision_reviews SET action='reject', new_state='rejected' WHERE decision_id=$1",
         "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1",
         "UPDATE decision_record SET decision_value_digest=repeat('b', 64) WHERE decision_id=$1",
+        "UPDATE decision_reviews SET approved_decision_value_digest=repeat('b', 64)"
+        " WHERE decision_id=$1",
+        "UPDATE decision_execution_requests SET status='failed'"
+        " WHERE decision_id=$1 AND run_opening=1",
+        "UPDATE decision_automatic_irrigation_runs SET opening_count=1 WHERE decision_id=$1",
         "UPDATE decision_automatic_irrigation_runs SET ended_at=now(), end_reason='completed',"
         " ended_by='u-1' WHERE decision_id=$1",
         "UPDATE decision_automatic_irrigation_runs SET field_id='f-2' WHERE decision_id=$1",
