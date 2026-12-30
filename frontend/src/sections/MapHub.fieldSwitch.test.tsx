@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -1692,3 +1692,29 @@ it('reads the sowing depth of the season the seasons list names, and of no other
     expect(screen.getAllByTestId(card), card).toHaveLength(1);
   }
 });
+
+it.each([['on', true], ['off', false], ['unread', null]])(
+  'offers the economic comparison only where the field has it switched on: %s', async (_, economics) => {
+    const field = `/api/v1/fields/${A.field_id}`;
+    let asked = 0;
+    const get = vi.mocked(kongApi.get).getMockImplementation()!;
+    vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+      if (path === field && config?.params?.view === 'integrations') {
+        asked += 1;
+        if (economics === null) throw new Error('settings unread');
+        const links = { salinity: false, stress: false, observations: false, economics, manual: false, leases: false };
+        return { data: { tenant_id: 'map-switch', farm_id: 'farm-1', field_id: A.field_id, season_id: null, device_id: null, links } };
+      }
+      if (path !== '/api/v1/fields' && path !== field && !/available-dates$/.test(path)) throw new Error('not in this test');
+      return get(path, config);
+    });
+    localStorage.setItem('sahool:fieldview:mode', 'expert');
+    await visit();
+    const card = await screen.findByTestId('what-if-scenarios');
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await settle();
+    await settle();
+    const tab = () => within(card).queryByRole('button', { name: 'الاقتصاد' });
+    if (economics) await waitFor(() => expect(tab()).toBeInTheDocument());
+    else expect(tab()).not.toBeInTheDocument();
+  });
