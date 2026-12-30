@@ -200,7 +200,7 @@
         "POST /internal/field-tasks/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:500",
         "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built @ services/field-management-service/fm_farm_assets.py:587",
         "POST /internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions @ services/field-management-service/fm_farm_assets.py:571",
-        "POST /v1/agent/optimize @ services/supervisor-agent/routers/agent.py:120",
+        "POST /v1/agent/optimize @ services/supervisor-agent/routers/agent.py:133",
         "POST /v1/phase9/autonomy/cycle @ services/sahool-platform/api/phase9_autonomous_farm_os.py:152",
         "POST /v1/phase9/autonomy/events/from-plan @ services/sahool-platform/api/phase9_autonomous_farm_os.py:203",
         "POST /v1/phase9/autonomy/events/replay @ services/sahool-platform/api/phase9_autonomous_farm_os.py:209",
@@ -3603,7 +3603,7 @@
         "GET /healthz @ services/actuator-service/routers/health.py:20",
         "GET /metrics @ services/actuator-service/routers/metrics.py:35",
         "GET /readyz @ services/actuator-service/routers/health.py:33",
-        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273",
+        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:309",
         "GET /v1/commands @ services/actuator-service/routers/commands.py:193",
         "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:219",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:19",
@@ -6323,7 +6323,7 @@
       "apis": [
         "GET /api/v1/admin/security/denials @ services/sahool-platform/api/routers/security_audit.py:21",
         "GET /api/v1/calibration/{region}/audit @ services/sahool-platform/api/routers/calibration.py:655",
-        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273"
+        "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:309"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],

@@ -1078,10 +1078,10 @@ soil-service,POST,/v1/soil/ingest,ingest_reading,services/soil-service/routers/r
 soil-service,POST,/v1/soil/suitability,soil_suitability,services/soil-service/routers/soil_profile.py,67
 soil-service,GET,/v1/soil/soilgrids,soil_from_soilgrids,services/soil-service/routers/soil_profile.py,78
 supervisor-agent,POST,/v1/agent/query,process_query,services/supervisor-agent/routers/agent.py,34
-supervisor-agent,POST,/v1/agent/optimize,optimize_farm,services/supervisor-agent/routers/agent.py,120
-supervisor-agent,GET,/v1/agent/tools,list_tools,services/supervisor-agent/routers/agent.py,220
-supervisor-agent,GET,/v1/agent/journal/{invocation_id},get_journal_replay,services/supervisor-agent/routers/agent.py,249
-supervisor-agent,GET,/v1/agent/actuator-audit,get_actuator_audit,services/supervisor-agent/routers/agent.py,273
+supervisor-agent,POST,/v1/agent/optimize,optimize_farm,services/supervisor-agent/routers/agent.py,133
+supervisor-agent,GET,/v1/agent/tools,list_tools,services/supervisor-agent/routers/agent.py,253
+supervisor-agent,GET,/v1/agent/journal/{invocation_id},get_journal_replay,services/supervisor-agent/routers/agent.py,282
+supervisor-agent,GET,/v1/agent/actuator-audit,get_actuator_audit,services/supervisor-agent/routers/agent.py,309
 supervisor-agent,POST,/v1/agriai/{operation},evaluate_agriai_scenario,services/supervisor-agent/routers/agriai.py,99
 supervisor-agent,GET,/healthz,healthz,services/supervisor-agent/routers/health.py,22
 supervisor-agent,GET,/readyz,readyz,services/supervisor-agent/routers/health.py,27

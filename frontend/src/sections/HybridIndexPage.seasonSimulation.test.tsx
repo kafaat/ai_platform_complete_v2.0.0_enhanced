@@ -62,7 +62,12 @@ function renderPage(role: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><HybridIndexPage /></QueryClientProvider>);
 }
-const runButton = () => screen.findByRole('button', { name: /تشغيل المحاكاة/ });
+const runButton = async () => {
+  // Wait for the season row before computing accessible names across the full page.
+  // Repeated role scans during loading can starve the query's render in jsdom.
+  await screen.findByLabelText(/تشغيل المحاكاة لموسم/);
+  return screen.getByRole('button', { name: /تشغيل المحاكاة/ });
+};
 const queryRunButton = () => screen.queryByRole('button', { name: /تشغيل المحاكاة/ });
 
 afterEach(() => {
