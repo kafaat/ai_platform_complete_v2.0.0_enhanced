@@ -3,13 +3,15 @@
 import hashlib
 import importlib
 import json
+import os
 import subprocess
 import sys
 
 import pytest
 
-np = pytest.importorskip("numpy")
-Image = pytest.importorskip("PIL.Image")
+mandatory = os.getenv("FIELD_GEOMETRY_CERTIFICATION_REQUIRED") == "1"
+np = importlib.import_module("numpy") if mandatory else pytest.importorskip("numpy")
+Image = importlib.import_module("PIL.Image") if mandatory else pytest.importorskip("PIL.Image")
 training = importlib.import_module("tools.vis_qualification.training")
 
 
@@ -160,13 +162,12 @@ def test_validation_and_test_never_fit_weights(dataset, tmp_path):
 def test_vis_postgis_mask_raster_and_vector():
     """Compare every pixel centre with a polygon containing an off-centre hole."""
     import io
-    import os
 
     from tools.vis_qualification import evidence
 
     dsn = os.getenv("TEST_DATABASE_URL")
     if not dsn:
-        if os.getenv("FIELD_GEOMETRY_CERTIFICATION_REQUIRED") == "1":
+        if mandatory:
             pytest.fail("missing TEST_DATABASE_URL in integration-general")
         pytest.skip("requires local sahool_test with PostGIS and raster extension files")
 
@@ -183,7 +184,7 @@ def test_vis_postgis_mask_raster_and_vector():
             "::1",
         }
     ):
-        if os.getenv("FIELD_GEOMETRY_CERTIFICATION_REQUIRED") == "1":
+        if mandatory:
             pytest.fail("unexpected database target")
         pytest.skip("only the local disposable sahool_test database is supported")
 

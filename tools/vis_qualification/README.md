@@ -144,6 +144,12 @@ separately per adapter with VIS_GPU_MODEL and VIS_GPU_CASE, as documented in
 test_vis_models.py. No device or approved snapshots were available locally.
 Hospital review and an external lab receipt are separate from CI. HOLD.
 
+[PostGIS live run](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/52796209470/job/163421862197)
+on e802dbe7 explicitly passed test_vis_postgis_mask_raster_and_vector.
+The subsequent fix reads the mandatory certification switch before dependency imports
+so missing dependencies cannot turn a required proof into a skip.
+81 selected checks passed locally including the import-order guard. Recheck CI on this head.
+
 ## SHA-256
 
 ```
@@ -153,5 +159,5 @@ dc8040dea353100193b7540dcc206c0fa57585703c311af005f71277028c5817  tools/vis_qual
 e6d166bd61ff7563a88ba1fdfb3986736f9ef0064a3463c378d4769b8500a556  tools/vis_qualification/training.py
 2ec89f4e50207f5ea69ee1c40b9a45fcb2b44443f39099da4c34b0e6d15e518f  tests_v9/test_vis_masks.py
 e5ba92fd67f9cb241299fe5693a64e46fb803021db77e611278d06a60a6bd198  tests_v9/test_vis_models.py
-ab3649ff55e6913cf16483814b6fd652703cba5dbd0919d11007ba580db799d2  tests_v9/test_vis_training.py
+62aceaa350f049cdf30da36516dd77b672d7ee6d4b5a85e13f235e85121c5236  tests_v9/test_vis_training.py
 ```
