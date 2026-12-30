@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9012**
-- Ambiguous artifacts queued: **353**
-- Unmapped artifacts queued: **4282**
+- Files scanned: **9034**
+- Ambiguous artifacts queued: **360**
+- Unmapped artifacts queued: **4291**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 52 | 62 | 100 | 79 | 34 | 36 | 100 | 7 |
+| FM-002 | farm_management | 54 | 62 | 100 | 80 | 36 | 36 | 100 | 7 |
 | FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
 | FM-004 | farm_management | 36 | 82 | 86 | 53 | 24 | 21 | 84 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
@@ -53,12 +53,12 @@
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 9 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
-| IRR-008 | irrigation | 4 | 1 | 2 | 14 | 0 | 0 | 5 | 5 |
+| IRR-008 | irrigation | 5 | 1 | 2 | 15 | 0 | 0 | 6 | 5 |
 | IRR-009 | irrigation | 10 | 1 | 7 | 4 | 4 | 0 | 16 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 1 | 0 | 0 | 2 | 3 |
 | OPS-001 | operations | 0 | 0 | 24 | 12 | 0 | 1 | 5 | 4 |
-| OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |
-| OPS-003 | operations | 19 | 62 | 63 | 19 | 7 | 18 | 29 | 7 |
+| OPS-002 | operations | 5 | 9 | 6 | 10 | 1 | 0 | 11 | 6 |
+| OPS-003 | operations | 21 | 62 | 63 | 20 | 8 | 18 | 30 | 7 |
 | OPS-004 | operations | 3 | 12 | 14 | 10 | 0 | 21 | 29 | 6 |
 | OPS-005 | operations | 2 | 2 | 9 | 14 | 1 | 13 | 12 | 7 |
 | OPS-006 | operations | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -77,7 +77,7 @@
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 7 | 5 |
-| SAT-009 | satellite | 11 | 52 | 0 | 21 | 3 | 1 | 32 | 6 |
+| SAT-009 | satellite | 11 | 52 | 0 | 21 | 3 | 1 | 33 | 6 |
 | SEC-001 | security | 19 | 20 | 100 | 82 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 18 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
@@ -87,7 +87,7 @@
 | SEC-007 | security | 3 | 76 | 15 | 32 | 0 | 0 | 11 | 5 |
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 11 | 16 | 14 | 21 | 0 | 0 | 5 | 5 |
-| SOIL-002 | soil | 13 | 32 | 14 | 20 | 4 | 1 | 12 | 7 |
+| SOIL-002 | soil | 13 | 32 | 14 | 25 | 5 | 1 | 12 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 2 | 1 | 3 | 6 |
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |

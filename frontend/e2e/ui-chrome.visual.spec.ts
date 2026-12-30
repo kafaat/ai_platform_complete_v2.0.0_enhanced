@@ -50,6 +50,8 @@ test.describe('Visual regression — deterministic DOM chrome (@visual)', () => 
     await expect(root).toBeVisible({ timeout: 30_000 });
     // تبويب «عام» هو الافتراضيّ — نتأكّد من ظهور عنصر ثابت فيه قبل اللقطة.
     await expect(root).toContainText('اللغة والعرض', { timeout: 15_000 });
+    await expect(root.getByRole('button', { name: /القيم الزراعيّة/ })).toBeVisible();
+    await expect(root.getByRole('link', { name: 'فتح مركز الخرائط' })).toHaveAttribute('href', '/');
     await settle(page);
     // لقطة لمنطقة الإعدادات فقط (لا القشرة المحيطة) — أكثر استقراراً وتحديداً.
     await expect(root).toHaveScreenshot('settings-general.png');

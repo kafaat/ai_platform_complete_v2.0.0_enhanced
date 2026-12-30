@@ -81,8 +81,8 @@ export function buildFieldHealthReport(input: FieldViewActionDeckInput, nowMs = 
       value: imagery.total === 0 ? 'لا مشاهد' : `أحدث ${imagery.newestDate} · جاهز ${imagery.readyCount}/${imagery.total}`,
     },
     { label: 'الطقس', value: input.weatherReady ? 'محدَّث' : 'قيد التحديث/احتياطيّ' },
-    { label: 'التنبيهات', value: `${input.activeAlertsCount ?? 0} نشط` },
-    { label: 'المهام', value: `${input.openTasksCount ?? 0} مفتوحة` },
+    { label: 'التنبيهات', value: input.activeAlertsCount === undefined ? 'غير متاح' : `${input.activeAlertsCount} نشط` },
+    { label: 'المهام', value: input.openTasksCount === undefined ? 'غير متاح' : `${input.openTasksCount} مفتوحة` },
     { label: 'ثقة المصادر', value: `${gov.score}%` },
   ];
 

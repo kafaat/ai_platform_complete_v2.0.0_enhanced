@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from shared.nursery import measurements as m
+from shared.nursery.commands import independent
 
 pytestmark = pytest.mark.unit
 NOW = datetime(2026, 12, 30, 8, tzinfo=UTC)
@@ -583,3 +584,70 @@ def test_stricter_hygiene_deadlines_use_the_recorded_interval():
     assert m.release_gaps(state, NOW + timedelta(hours=6)) == ["floor_overdue"]
     assert "net_overdue" not in m.release_gaps(state, NOW.replace(year=2027, month=1, day=29))
     assert "net_overdue" in m.release_gaps(state, NOW.replace(year=2027, month=1, day=30))
+
+
+def _shared_work(part):
+    """A ready batch in which "helper" did one part of the work and "operator" the rest."""
+    state = batch()
+    for kind, body, actor in ready_commands(NOW):
+        mine = part in (kind, body.get("certificate_id")) and actor == "operator"
+        command(state, kind, body, "helper" if mine and kind != "calibrate" else actor)
+    light = {**list(ready_commands(NOW))[8][1], "location": "bench-b"}
+    command(state, "measure", light, "helper" if part == "light-elsewhere" else "operator")
+    assert not m.release_gaps(state, NOW)
+    return state
+
+
+@pytest.mark.parametrize("part", ["cert-ec", "cert-ph", "light-elsewhere", "tray_use"])
+def test_whoever_did_any_part_of_the_work_does_not_release_it(part):
+    state = _shared_work(part)
+    assert not independent(state, "helper")
+    assert independent(state, "reviewer")
+    assert independent(_shared_work("nothing"), "helper")
+
+
+def test_a_name_in_capitals_is_the_same_person():
+    state = _shared_work("cert-ec")
+    assert not independent(state, "HELPER")
+
+
+def test_a_certificate_of_one_channel_does_not_end_that_of_another():
+    state = batch()
+    calibration = list(ready_commands(NOW))[0][1]
+
+    def approved(name, channel):
+        body = {**calibration, "certificate_id": name, "channel_id": channel}
+        command(state, "calibrate", body)
+        command(state, "approve_calibration", {"certificate_id": name}, "reviewer")
+        return {key: cert["status"] for key, cert in state["calibrations"].items()}
+
+    approved("north", "1")
+    assert approved("south", "2") == {"north": "approved", "south": "approved"}
+    assert approved("north again", "1")["north"] == "superseded"
+
+
+def test_a_reading_is_not_entered_after_its_certificate_expired():
+    state = batch()
+    calibrate, approve, (kind, reading, actor) = list(ready_commands(NOW))[:3]
+    command(state, *calibrate)
+    command(state, *approve)
+    end = NOW + timedelta(days=30)
+    in_time = {**reading, "observed_at": (end - timedelta(hours=1)).isoformat()}
+    with pytest.raises(ValueError, match="certificate_not_valid"):
+        command(state, kind, in_time, actor, at=end)
+    command(state, kind, in_time, actor, at=end - timedelta(minutes=1))
+
+
+def test_the_light_of_a_place_follows_the_sample_only_to_where_it_was_measured():
+    state = ready()
+    sample = list(ready_commands(NOW))[2][1]
+
+    def sampled(location, minutes):
+        at = NOW + timedelta(minutes=minutes)
+        command(state, "measure", {**sample, "location": location, "observed_at": at}, at=at)
+        return state["measurements"].get("lux")
+
+    here = state["measurements"]["lux"]
+    assert sampled("bench-b", 1) is None
+    assert "lux_missing" in m.release_gaps(state, NOW + timedelta(minutes=1))
+    assert sampled("bench-a", 2) == here

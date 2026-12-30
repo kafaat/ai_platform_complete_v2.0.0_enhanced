@@ -302,6 +302,71 @@ def test_clear_hold_does_not_issue_new_stock_or_allow_self_approval():
     assert state["released"] == state["available"] == 0 and state["hold"] is None
 
 
+def test_the_same_name_in_capitals_reviews_neither_a_release_nor_a_hold():
+    review = "independent_review_required"
+    # Who sowed, who counted the seedlings, who counted a loss, and who set the hold.
+    state = batch()
+    event(state, "germinate", actor="grower", quantity=100, uniform=100)
+    event(state, "loss", actor="counter", quantity=5, reason="damage")
+    for actor in ("OPERATOR", "Grower", "COUNTER"):
+        refused(state, review, "release", actor=actor, quantity=90)
+    event(state, "hold", actor="guard", reason="review")
+    for actor in ("OPERATOR", "Grower", "COUNTER", "Guard"):
+        refused(state, review, "clear_hold", actor=actor)
+    refused(state, review, "release", actor="Guard", quantity=90)
+    event(state, "clear_hold", actor="reviewer")
+    event(state, "release", actor="reviewer", quantity=90)
+
+
+def test_who_set_a_hold_does_not_lift_it_because_somebody_set_another():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for actor, reason in (("guard", "disease"), ("second", "net torn"), ("third", "heat")):
+        event(state, "hold", actor=actor, reason=reason, evidence_ref=f"seen-{actor}")
+    assert [row["reason"] for row in state["hold"]["earlier"]] == ["disease", "net torn"]
+    for actor in ("guard", "second", "third"):
+        refused(state, "independent_review", "clear_hold", 1, actor=actor)
+        refused(state, "independent_review", "release", 1, actor=actor, quantity=100)
+        for kind, more in (("clear_hold", {}), ("release", {"quantity": 100})):
+            old = {**more, "evidence_ref": f"seen-{actor}"}
+            refused(state, "new_inspection_required", kind, 1, actor="reviewer", **old)
+    event(state, "clear_hold", 1, actor="reviewer")
+    event(state, "hold", 2, actor="third", reason="heat")
+    assert "earlier" not in state["hold"]
+    event(state, "release", 3, actor="guard", quantity=100)  # their hold was lifted by another
+
+
+def test_who_counted_a_loss_does_not_release_because_somebody_counted_another():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for actor in ("first", "second", "First", "second"):
+        event(state, "loss", actor=actor, quantity=1, reason="damage")
+    for actor in ("first", "second"):
+        refused(state, "independent_review", "release", 1, actor=actor, quantity=90)
+        event(state, "hold", 1, actor="guard", reason="review")
+        refused(state, "independent_review", "clear_hold", 1, actor=actor)
+    event(state, "clear_hold", 1, actor="reviewer")  # says nothing about the losses
+    refused(state, "independent_review", "release", 1, actor="first", quantity=90)
+    event(state, "release", 1, actor="reviewer", quantity=90)
+    # That release reviewed what the first had counted. The latest count is still the second's.
+    refused(state, "independent_review", "release", 2, actor="second", quantity=90)
+    event(state, "loss", 2, actor="reviewer", quantity=1, reason="damage")
+    event(state, "release", 3, actor="first", quantity=90)
+
+
+def test_two_reviewers_can_go_on_releasing_what_the_other_counted():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for day, (counter, other) in enumerate([("a", "b"), ("b", "a"), ("a", "b")], start=1):
+        event(state, "loss", day, actor=counter, quantity=1, reason="damage")
+        refused(state, "independent_review", "release", day, actor=counter, quantity=90)
+        event(state, "release", day, actor=other, quantity=90)
+        refused(state, "independent_review", "release", day, actor=counter, quantity=90)
+        event(state, "hold", day, actor="guard", reason="review")
+        refused(state, "independent_review", "clear_hold", day, actor=counter)
+        event(state, "clear_hold", day, actor=other)
+
+
 def test_late_planting_report_must_not_consume_tomorrows_receipt():
     def receipt(day):
         return {"arrived_on": (START + timedelta(days=day)).date().isoformat(), "accepted": 50}
@@ -750,3 +815,85 @@ def test_damage_is_open_until_the_batch_that_reported_it_repairs_it():
     assert farm_defects([row(at(1), at(2), "door")], checked)
     released = {**checked, "released": 9, "released_at": at(1).isoformat()}
     assert not farm_defects([row(at(1), at(2))], released) and released["released"] == 0
+
+
+def test_a_hold_leaves_nothing_released():
+    state = ready()
+    assert state["released"] == 85
+    event(state, "hold", 8, reason="disease")
+    assert (state["released"], state["available"]) == (0, 85)
+
+
+def test_a_hold_is_lifted_only_on_a_new_check_and_ships_nothing_by_itself():
+    state = ready()
+    event(state, "hold", 8, reason="disease")
+    for old in ("hold-8", "release-7"):
+        refused(state, "new_inspection", "clear_hold", 9, actor="qc", evidence_ref=old)
+    event(state, "clear_hold", 9, actor="qc")
+    van = dict(shipment_id="sh", vehicle_ref="V", quantity=1)
+    refused(state, "release_required", "dispatch", 10, **van)
+    refused(
+        state, "new_inspection", "release", 10, actor="qc", quantity=85, evidence_ref="clear_hold-9"
+    )
+    event(state, "release", 10, actor="qc", quantity=85)
+    event(state, "dispatch", 10, **van)
+
+
+def test_no_more_seedlings_emerge_than_seeds_were_sown():
+    state = batch()
+    refused(state, "impossible_germination", "germinate", 6, quantity=101, uniform=100)
+    event(state, "germinate", 6, quantity=100, uniform=100)
+
+
+@pytest.mark.parametrize(
+    "typed,planted,counted",
+    [
+        (12, 10, timedelta(days=9)),  # typed two days late: the count is before the planting's day
+        (10, 10, timedelta(days=10, hours=-1)),  # on the planting's day, an hour too early
+    ],
+)
+def test_plants_are_not_counted_before_they_were_planted(typed, planted, counted):
+    state = delivered()
+    scope = dict(shipment_id="sh", field_id="F", season_id="S", planting_id="A")
+    event(state, "transplant", typed, quantity=60, **scope)
+    day = (START + timedelta(days=planted)).date().isoformat()
+    state["plantings"]["A"]["performed_on"] = day
+    row = dict(planting_id="A", quantity=55)
+    refused(
+        state,
+        "census_requires_earlier_planting",
+        "census",
+        14,
+        **row,
+        observed_at=(START + counted).isoformat(),
+    )
+    after = (START + timedelta(days=planted, hours=1)).isoformat()
+    event(state, "census", 14, **row, observed_at=after)
+    assert state["established"] == 55
+
+
+def test_a_planting_dated_tomorrow_is_refused_until_tomorrow():
+    state = delivered()
+    scope = dict(shipment_id="sh", field_id="F", season_id="S", planting_id="A")
+    event(state, "transplant", 10, quantity=60, **scope)
+    today = (START + timedelta(days=10)).date()
+    tomorrow = today + timedelta(days=1)
+    state["plantings"]["A"]["performed_on"] = tomorrow.isoformat()
+    with pytest.raises(ValueError, match="planting_date_mismatch"):
+        life.validate_planting_dates(state, "sh", today)
+    life.validate_planting_dates(state, "sh", tomorrow)
+
+
+@pytest.mark.parametrize("known", [{}, {"purity_pct": 99}, {"germination_pct": 90}])
+def test_a_seed_source_with_a_missing_figure_is_said_to_be_incomplete(monkeypatch, known):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services/sahool-platform")
+    )
+    from api.seed_and_practices import evaluate_seed_source
+
+    def incomplete(**figures):
+        flags = evaluate_seed_source(True, **figures)["flags_ar"]
+        return "التقييم غير مكتمل. يلزم تسجيل النقاوة والإنبات معاً." in flags
+
+    assert incomplete(**known)
+    assert not incomplete(purity_pct=99, germination_pct=90)

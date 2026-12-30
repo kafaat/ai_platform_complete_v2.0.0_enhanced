@@ -76,7 +76,15 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/extension-impact.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/field-context-flows.spec.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/e2e/field-operations.spec.ts",
     "kind": "tests"
   },
   {
@@ -960,6 +968,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/maphub/ProposalReview.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/maphub/SceneProvenanceCard.test.tsx",
     "kind": "web"
   },
@@ -1804,10 +1816,6 @@
     "kind": "tests"
   },
   {
-    "path": "frontend/src/lib/fieldViewActionDeck.ts",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/lib/fieldViewDecisionScript.test.ts",
     "kind": "tests"
   },
@@ -2264,10 +2272,6 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/sections/AgronomicTimelinePage.test.tsx",
     "kind": "web"
   },
@@ -2465,6 +2469,14 @@
   },
   {
     "path": "frontend/src/sections/ExecutionReviewPanel.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ExtensionImpactPanel.tsx",
     "kind": "web"
   },
   {
@@ -3184,6 +3196,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/services/api/extensionImpact.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/services/api/features.ts",
     "kind": "web"
   },
@@ -3210,6 +3226,10 @@
   {
     "path": "frontend/src/services/api/fieldRecommendation.ts",
     "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/fieldTasks.read.test.ts",
+    "kind": "tests"
   },
   {
     "path": "frontend/src/services/api/fieldTimeline.ts",
@@ -3829,6 +3849,14 @@
   },
   {
     "path": "migrations/v349_weather_overlay_evidence.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v350_extension_events.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v350_extension_events.sql",
     "kind": "database"
   },
   {
@@ -7004,6 +7032,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_available_dates_authority.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_available_dates_provider_datetime.py",
     "kind": "tests"
   },
@@ -7132,10 +7164,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_layer_lookup_chronology.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_masked_read_cast_before_fill.py",
     "kind": "tests"
   },
@@ -7149,6 +7177,10 @@
   },
   {
     "path": "services/raster-service/test_object_store.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/raster-service/test_object_store_reads.py",
     "kind": "tests"
   },
   {
@@ -7713,10 +7745,6 @@
   },
   {
     "path": "services/sahool-platform/api/evidence_map.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/execution_feedback.py",
     "kind": "backend"
   },
   {
@@ -8457,10 +8485,6 @@
   },
   {
     "path": "services/sahool-platform/api/sync_delta.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/task_irrigation_observations.py",
     "kind": "backend"
   },
   {
@@ -10108,6 +10132,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_decision_raster_outages.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_decision_record_list.py",
     "kind": "tests"
   },
@@ -10285,6 +10313,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_execution_review_operator.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_extension_impact.py",
     "kind": "tests"
   },
   {
@@ -16437,6 +16469,10 @@
   },
   {
     "path": "tests_v9/test_startup_db_connect_retry.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_storage_sdk_logging.py",
     "kind": "tests"
   },
   {

@@ -3697,19 +3697,19 @@
     "kind": "other",
     "candidates": [
       {
+        "capability_id": "SAT-001",
+        "score": 9,
+        "signals": [
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
         "capability_id": "SAT-003",
         "score": 8,
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
-        ]
-      },
-      {
-        "capability_id": "SAT-001",
-        "score": 8,
-        "signals": [
-          "content:cdse",
-          "content:sentinel"
         ]
       }
     ]
@@ -5214,6 +5214,28 @@
     ]
   },
   {
+    "path": "services/raster-service/test_replaced_image.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-009",
+        "score": 9,
+        "signals": [
+          "content:cog",
+          "content:tilejson"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/raster-service/test_scene_cloud_unknown_never_clear.py",
     "kind": "tests",
     "candidates": [
@@ -5431,6 +5453,36 @@
         "signals": [
           "content:Dispatch authorization",
           "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/execution_feedback.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 9,
+        "signals": [
+          "content:work order",
+          "content:Work orders"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
         ]
       }
     ]
@@ -6140,6 +6192,36 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/task_irrigation_observations.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-008",
+        "score": 9,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/water_ledger_inputs.py",
     "kind": "backend",
     "candidates": [
@@ -6679,6 +6761,80 @@
       {
         "capability_id": "FM-002",
         "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/tests/test_extension_observations.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 10,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/tests/test_extension_program.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 12,
+        "signals": [
+          "content:work order",
+          "content:Work orders"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/tests/test_extension_rules.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "OPS-002",
+        "score": 12,
+        "signals": [
+          "content:work order",
+          "content:Work orders"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 11,
         "signals": [
           "content:farm",
           "content:farms"
@@ -8723,6 +8879,28 @@
           "content:forecast",
           "content:Weather forecast",
           "dedup:Weather forecast=weather forecast"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_yield_server_features_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]

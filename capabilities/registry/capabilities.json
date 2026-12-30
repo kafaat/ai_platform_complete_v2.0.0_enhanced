@@ -299,7 +299,7 @@
       },
       "evidence_truncated": {
         "apis": 2,
-        "tests": 17,
+        "tests": 18,
         "mobile_consumers": 4
       }
     },
@@ -364,6 +364,7 @@
       ],
       "ui_consumers": [
         "frontend/e2e/field-context-flows.spec.ts",
+        "frontend/e2e/field-operations.spec.ts",
         "frontend/e2e/fixtures/fields.ts",
         "frontend/e2e/ui-quality-field-accessibility.spec.ts",
         "frontend/src/components/FieldIndicatorMap.boundary.test.tsx",
@@ -448,7 +449,7 @@
           "path": "migrations/v139_field_geometry_history_append_only.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=40, tests=25, ui=7, mobile=20. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=40, tests=25, ui=8, mobile=20. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -488,7 +489,7 @@
         "GET /api/v1/farm-ledger/profitability/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:600",
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:562",
         "GET /api/v1/fields/{field_id}/season-workspace @ services/sahool-platform/api/routers/season_workspace.py:357",
-        "GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:594",
+        "GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:584",
         "GET /api/v1/reports/season/{season_id}/summary @ services/sahool-platform/api/routers/reports.py:290",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:612",
         "GET /internal/seasons @ services/scout-ingest-service/season_api.py:478",
@@ -502,7 +503,7 @@
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:453",
         "POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1931",
         "POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:681",
-        "POST /api/v1/seasons/{season_id}/simulate @ services/sahool-platform/api/routers/seasons.py:144",
+        "POST /api/v1/seasons/{season_id}/simulate @ services/sahool-platform/api/routers/seasons.py:134",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:530",
         "POST /internal/seasons @ services/scout-ingest-service/season_api.py:205",
         "POST /internal/seasons/{season_id}/accept @ services/scout-ingest-service/season_api.py:406",
@@ -758,7 +759,7 @@
       ],
       "services": [],
       "apis": [
-        "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:186",
+        "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:190",
         "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:461",
         "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:329",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:500",
@@ -1091,7 +1092,7 @@
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:515",
         "POST /api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:560",
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:426",
-        "POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:734",
+        "POST /v1/fields/{field_id}/geometry/versions @ services/raster-service/routers/fields.py:735",
         "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2958",
         "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2999",
         "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:3045",
@@ -1226,7 +1227,7 @@
         "GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:288",
         "GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:55",
         "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1923",
-        "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290",
+        "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:296",
         "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62",
         "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29",
         "POST /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:87",
@@ -1349,7 +1350,7 @@
         "GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111",
         "GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178",
         "GET /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:155",
-        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1472",
+        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1578",
         "GET /v1/imagery/dem @ services/raster-service/routers/imagery_search.py:191",
         "GET /v1/slope/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:125",
         "GET /v1/terrain/status @ services/raster-service/routers/terrain_tiles.py:69",
@@ -1539,8 +1540,8 @@
         "POST /v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2389",
         "POST /v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2423",
         "POST /v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2408",
-        "POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:815",
-        "POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:159",
+        "POST /v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:816",
+        "POST /v1/fields/{field_id}/process-from-stac @ services/raster-service/routers/fields.py:160",
         "POST /v1/scenes/quality-score @ services/raster-service/routers/imagery.py:118",
         "POST /v1/stac/mosaicjson @ services/raster-service/routers/stac.py:33"
       ],
@@ -1953,14 +1954,14 @@
         "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:160",
         "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:129",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
-        "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:642",
+        "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643",
         "GET /v1/fields/{field_id}/observation-timeline @ services/indicators-service/main.py:405",
         "GET /v1/imagery/backfill/policy @ services/raster-service/routers/imagery.py:22",
         "GET /v1/weather/historical @ services/weather-service/main.py:36",
         "POST /api/v1/fields/{field_id}/imagery/backfill @ services/sahool-platform/api/routers/fields.py:845",
         "POST /api/v1/fields/{field_id}/timeline @ services/sahool-platform/api/routers/fields.py:3389",
         "POST /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:52",
-        "POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:284"
+        "POST /v1/fields/{field_id}/imagery/backfill @ services/raster-service/routers/fields.py:285"
       ],
       "ui_consumers": [
         "frontend/e2e/gis-tools-timeline-comparison.spec.ts"
@@ -2057,7 +2058,7 @@
         "POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/sahool-platform/api/routers/calibration.py:733",
         "POST /v1/auth/change-password @ services/auth/routers/registration.py:75",
         "POST /v1/change/detect @ services/raster-service/routers/analysis.py:51",
-        "POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1150"
+        "POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1219"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -2213,34 +2214,34 @@
         "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2116",
         "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2207",
         "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2767",
-        "GET /healthz @ services/raster-service/routers/observability.py:35",
+        "GET /healthz @ services/raster-service/routers/observability.py:41",
         "GET /internal/v1/observation-outbox @ services/raster-service/routers/observation_feed.py:105",
-        "GET /metrics @ services/raster-service/routers/observability.py:40",
+        "GET /metrics @ services/raster-service/routers/observability.py:46",
         "GET /metrics @ services/raster-tiler-service/main.py:16",
-        "GET /readyz @ services/raster-service/routers/observability.py:198",
+        "GET /readyz @ services/raster-service/routers/observability.py:204",
         "GET /runtime-identity @ services/raster-service/main.py:64",
         "GET /runtime-identity @ services/raster-tiler-service/main.py:11",
         "GET /v1/cog/validate @ services/raster-service/routers/analysis.py:174",
         "GET /v1/elevation/hillshade/{z}/{x}/{y}.png @ services/raster-service/routers/terrain_tiles.py:111",
-        "GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1359",
+        "GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1459",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223",
         "GET /v1/fields/{field_id}/cdse-tilejson @ services/raster-service/routers/cdse_tiles.py:291",
         "GET /v1/fields/{field_id}/cdse-tiles/{z}/{x}/{y}.png @ services/raster-service/routers/cdse_tiles.py:146",
         "GET /v1/fields/{field_id}/contours.geojson @ services/raster-service/routers/terrain_tiles.py:178",
-        "GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:365",
+        "GET /v1/fields/{field_id}/drone-quality-records @ services/raster-service/routers/drone_quality_records.py:364",
         "GET /v1/fields/{field_id}/imagery-ingestion-requests/{request_id} @ services/raster-service/routers/follow_up.py:144",
-        "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:642",
-        "GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:880",
-        "GET /v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:918",
-        "GET /v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1008",
+        "GET /v1/fields/{field_id}/imagery/backfill/{run_id} @ services/raster-service/routers/fields.py:643",
+        "GET /v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:881",
+        "GET /v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:919",
+        "GET /v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1083",
         "GET /v1/fields/{field_id}/soil/sampling-plan @ services/raster-service/routers/soil_tiles.py:177",
         "GET /v1/fields/{field_id}/soil/sampling-zones.geojson @ services/raster-service/routers/soil_tiles.py:150",
         "GET /v1/fields/{field_id}/soil/summary @ services/raster-service/routers/soil_tiles.py:128",
-        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1472",
-        "GET /v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1540",
-        "GET /v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1280",
-        "GET /v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1208",
-        "GET /v1/gis/admin-boundaries @ services/raster-service/routers/fields.py:110",
+        "GET /v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1578",
+        "GET /v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1646",
+        "GET /v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1374",
+        "GET /v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1292",
+        "GET /v1/gis/admin-boundaries @ services/raster-service/routers/fields.py:111",
         "GET /v1/imagery/backfill/policy @ services/raster-service/routers/imagery.py:22",
         "GET /v1/imagery/best @ services/raster-service/routers/imagery_search.py:66",
         "GET /v1/imagery/dem @ services/raster-service/routers/imagery_search.py:191"
@@ -2259,6 +2260,7 @@
         "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_advisor_signed_grid.py",
         "services/raster-service/test_atomic_observation.py",
+        "services/raster-service/test_available_dates_authority.py",
         "services/raster-service/test_available_dates_provider_datetime.py",
         "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_field_bbox.py",
@@ -2279,8 +2281,7 @@
         "services/raster-service/test_cdse_catalog_recovery.py",
         "services/raster-service/test_cdse_cause_evidence.py",
         "services/raster-service/test_cdse_date_normalization.py",
-        "services/raster-service/test_cdse_durable_diagnostics.py",
-        "services/raster-service/test_cdse_empty_raster_not_cached.py"
+        "services/raster-service/test_cdse_durable_diagnostics.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2324,7 +2325,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 234
+        "tests": 237
       }
     },
     {
@@ -4015,7 +4016,7 @@
         "GET /api/v1/fields/{field_id}/prescriptions/{prescription_id}/export @ services/sahool-platform/api/routers/prescriptions.py:378",
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:216",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:677",
-        "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068",
+        "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1136",
         "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:409"
       ],
       "ui_consumers": [],
@@ -5286,7 +5287,7 @@
         "POST /v1/approvals/approve @ services/ai_agronomist/main.py:239",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:1056",
-        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:468",
+        "POST /v1/fields/{field_id}/drone-quality-records/{record_id}/review @ services/raster-service/routers/drone_quality_records.py:467",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2906",
         "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:405",
         "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91"
@@ -6641,7 +6642,8 @@
       "tests": [
         "services/weather-service/tests/test_historical_openapi_declares_model.py",
         "tests_v9/test_export_openapi_strict.py",
-        "tests_v9/test_mobile_android_min_sdk_pinned.py"
+        "tests_v9/test_mobile_android_min_sdk_pinned.py",
+        "tests_v9/test_storage_sdk_logging.py"
       ],
       "runtime": {
         "metrics": [],
@@ -6650,7 +6652,7 @@
         "audit_events": []
       },
       "evidence": [],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=4, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

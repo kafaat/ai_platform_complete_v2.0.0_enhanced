@@ -2,7 +2,7 @@
 // يربط الحقل النشط بحالة التشغيل — المهام المفتوحة · المهمّة التالية · حالة المعدّات ·
 // التنبيهات — من بيانات حيّة فعليّة (tasks/equipment/alerts). لا اختلاق: المهامّ
 // والتنبيهات تُرشَّح لهذا الحقل؛ المعدّات على مستوى المستأجِر (أسطول). غياب البيانات
-// يظهر كأصفار حقيقيّة لا كتقدير.
+// له حالة مستقلة عن نجاح قراءة قائمة فارغة.
 export type OpsSeverity = 'ok' | 'info' | 'warn' | 'critical';
 
 export interface OpsTask {
@@ -24,17 +24,17 @@ export interface OpsAlert {
 
 export interface OperationsSnapshotInput {
   fieldId: string | null;
-  tasks: OpsTask[];
-  equipment: OpsEquipment[];
-  alerts: OpsAlert[];
+  tasks?: OpsTask[];
+  equipment?: OpsEquipment[];
+  alerts?: OpsAlert[];
 }
 
 export interface OperationsSnapshot {
-  openTasks: number;
-  overdueTasks: number;
+  openTasks: number | undefined;
+  overdueTasks: number | undefined;
   nextTask: { label: string; overdue: boolean; status: string } | null;
-  equipment: { total: number; ready: number; down: number };
-  activeAlerts: number;
+  equipment: { total: number; ready: number; down: number } | undefined;
+  activeAlerts: number | undefined;
   severity: OpsSeverity;
   summary: string;
 }
@@ -62,7 +62,7 @@ function dateMs(s: string): number | null {
 }
 
 export function buildOperationsSnapshot(input: OperationsSnapshotInput, nowMs = Date.now()): OperationsSnapshot {
-  const fieldTasks = input.fieldId ? input.tasks.filter((t) => t.field_id === input.fieldId) : [];
+  const fieldTasks = input.fieldId && input.tasks ? input.tasks.filter((t) => t.field_id === input.fieldId) : [];
   const open = fieldTasks.filter((t) => t.status === 'pending' || t.status === 'in_progress');
   const overdue = open.filter((t) => {
     const ms = dateMs(t.recommended_date);
@@ -82,26 +82,31 @@ export function buildOperationsSnapshot(input: OperationsSnapshotInput, nowMs = 
       }
     : null;
 
-  const total = input.equipment.length;
-  const down = input.equipment.filter((e) => e.status === 'broken' || e.status === 'maintenance').length;
+  const total = input.equipment?.length ?? 0;
+  const down = input.equipment?.filter((e) => e.status === 'broken' || e.status === 'maintenance').length ?? 0;
   const ready = total - down;
 
   const activeAlerts = (input.fieldId
-    ? input.alerts.filter((a) => a.field_id === input.fieldId)
+    ? input.alerts?.filter((a) => a.field_id === input.fieldId)
     : input.alerts
-  ).filter((a) => a.status === 'active').length;
+  )?.filter((a) => a.status === 'active').length;
 
   let severity: OpsSeverity = 'ok';
-  if (activeAlerts >= 3 || overdue.length >= 3) severity = 'critical';
-  else if (down > 0 || overdue.length > 0 || activeAlerts > 0) severity = 'warn';
+  if ((activeAlerts ?? 0) >= 3 || overdue.length >= 3) severity = 'critical';
+  else if (down > 0 || overdue.length > 0 || (activeAlerts ?? 0) > 0 || !input.tasks || !input.alerts || !input.equipment) severity = 'warn';
   else if (open.length > 0) severity = 'info';
 
   const parts: string[] = [];
-  parts.push(`${open.length} مهمّة مفتوحة`);
+  parts.push(input.tasks ? `${open.length} مهمّة مفتوحة` : 'عدد المهام غير متاح');
   if (overdue.length) parts.push(`${overdue.length} متأخّرة`);
   if (down) parts.push(`${down} معدّة متوقّفة`);
   if (activeAlerts) parts.push(`${activeAlerts} تنبيه`);
   const summary = input.fieldId ? parts.join(' · ') : 'اختر حقلاً لعرض حالة التشغيل.';
 
-  return { openTasks: open.length, overdueTasks: overdue.length, nextTask, equipment: { total, ready, down }, activeAlerts, severity, summary };
+  return {
+    openTasks: input.tasks ? open.length : undefined,
+    overdueTasks: input.tasks ? overdue.length : undefined,
+    nextTask, equipment: input.equipment ? { total, ready, down } : undefined,
+    activeAlerts, severity, summary,
+  };
 }

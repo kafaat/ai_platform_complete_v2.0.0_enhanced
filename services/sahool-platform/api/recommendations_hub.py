@@ -40,6 +40,7 @@ from fastapi import HTTPException
 
 from api import weather_service_client as weather
 from api.crop_cycle import cycle_days_to_maturity, is_perennial_crop
+from api.execution_feedback import extension_enabled
 from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 from api.field_context import _historical_rain_3d_mm, _load_recommendation_policy, _season_stage
 from api.persisted_canonical_repositories import decode_jsonb
@@ -644,6 +645,10 @@ def record_canonical_context(enriched: dict, canonical_context: dict) -> None:
     input_snapshot = provenance.setdefault("input_snapshot", {})
     if isinstance(input_snapshot, dict):
         input_snapshot["canonical_agronomic_context"] = canonical_context
+        # A caller's indicators can populate input_snapshot on the legacy route.
+        # Only the field reader may attest a season outside that input map.
+        if canonical_context.get("season_id") and extension_enabled():
+            provenance["extension_issued_season_id"] = canonical_context["season_id"]
 
 
 # ────────────────────────────────────────────────────────────────────────────

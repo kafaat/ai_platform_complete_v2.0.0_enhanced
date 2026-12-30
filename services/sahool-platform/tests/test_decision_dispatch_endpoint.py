@@ -484,6 +484,29 @@ async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra
     assert "private-" not in args[2] and "open_valve" not in args[2]
 
 
+async def test_one_recommendation_number_leaves_a_different_mark_in_each_tenant(monkeypatch):
+    """Numbers repeat between tenants, and nobody may match one tenant's log with another's."""
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+
+    async def mark(user, **named):
+        req = route.DispatchExecuteRequest(**_req(**named).model_dump())
+        with pytest.raises(HTTPException):
+            await route.execute_dispatch_endpoint(req, user=user)
+        kept = audit.recent(tenant_id=str(user.tenant_id))
+        return [r["detail"]["recommendation_digest"] for r in kept]
+
+    neighbour = UserSchema("u-eval", "00000000-0000-0000-0000-000000000003", UserRole.OWNER, "جار")
+    (ours,), (theirs,) = await mark(_USER), await mark(neighbour)
+    assert ours != theirs
+    assert set(await mark(_USER)) == {ours}
+    assert len(set(await mark(_USER, recommendation_id="rec2"))) == 2
+
+
 async def test_each_retired_path_leaves_a_record_of_its_refusal(monkeypatch):
     from api.routers import decision_dispatch as route
     from core.tenant_audit import TenantAuditLog

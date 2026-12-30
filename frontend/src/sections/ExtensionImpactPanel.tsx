@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from 'react';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { assertInspectionSession, inspectionScope, type InspectionScope } from '../lib/inspectionSession';
+import { canAccess } from '../lib/permissions';
+import { asApiError } from '../services/api/auth';
+import {
+  fetchExtensionReport, reviewExtensionReport, metricKeys,
+  type ExtensionReport, type Impact, type Metric, type Verdict,
+} from '../services/api/extensionImpact';
+
+const statusLabels = {
+  unregistered: 'لم يُسجَّل الحقل في برنامج الإرشاد لهذا الموسم',
+  pending: 'بانتظار المراجعة', reviewed: 'تمت المراجعة', disputed: 'اعترض المراجع على النتيجة',
+};
+const eventLabels = new Map(Object.entries({
+  register: 'تسجيل الحقل', consent: 'إذن المشاركة', recommendation: 'التوصية', response: 'رد المزارع',
+  verification: 'التحقق من التنفيذ', sensor_coverage: 'نطاق المستشعر', flow_meter: 'عداد التدفق',
+  soil_plan: 'خطة التسميد', pest_visit: 'زيارة فحص الآفات', baseline: 'خط الأساس',
+  impact: 'حساب الأثر', review: 'المراجعة',
+}));
+const metricLabels: Record<Metric, string> = {
+  yield_kg_ha: 'الغلة (كجم/هكتار)', withdrawal_m3_ha: 'المياه المسحوبة (م³/هكتار)',
+  pumping_kwh_ha: 'طاقة الضخ (ك.و.س/هكتار)', kg_per_m3: 'إنتاجية المياه (كجم/م³)',
+  kg_per_kwh: 'إنتاجية الطاقة (كجم/ك.و.س)', kwh_per_m3: 'طاقة الضخ لكل متر مكعب (ك.و.س/م³)',
+  margin_per_ha: 'الهامش لكل هكتار', pumping_kg_co2e_ha: 'تقدير انبعاثات كهرباء الضخ (كجم مكافئ CO₂/هكتار)',
+};
+const comparisons = [
+  { title: 'الحقل', keys: ['baseline', 'current', 'change'] },
+  { title: 'الحقل الضابط', keys: ['control_baseline', 'control', 'control_change'] },
+  { title: 'مقارنة التغيّر', keys: ['change', 'control_change', 'difference_in_differences'] },
+] as const;
+const format = new Intl.NumberFormat('en', { maximumSignificantDigits: 7, useGrouping: false });
+const button = 'rounded-xl border border-slate-600 px-4 py-2 hover:border-emerald-400 disabled:opacity-50';
+
+function ImpactTable({ impact }: { impact: Impact }) {
+  const [index, setIndex] = useState(0);
+  const comparison = comparisons[index];
+  return <>
+    <p className="text-slate-300">تغطية القياسات {impact.status === 'complete' ? 'مكتملة' : 'جزئية'}.
+      {' '}هذه بيانات مبلّغ عنها. الفروق وحدها لا تثبت أن الإرشاد سبّب التغيّر أو وفّر المياه للحوض.</p>
+    <p className="text-slate-300">عدد أزواج الحقول المتطابقة في خصائص المقارنة {impact.matched_pairs}.
+      {' '}الحد الأدنى للتكرارات في تصميم التجربة {impact.trial_min_replications}.</p>
+    <div className="flex flex-wrap gap-2">
+      {comparisons.map((mode, i) => <button type="button" className={button + ' aria-pressed:bg-emerald-900'}
+        key={mode.title} aria-pressed={i === index} onClick={() => setIndex(i)}>{mode.title}</button>)}
+    </div>
+    <div className="overflow-x-auto">
+      <table className="w-full text-start tabular-nums">
+        <caption className="pb-2 text-start text-slate-300">
+          {index === 2 ? 'فرق التغيّرين يطرح تغيّر الحقل الضابط من تغيّر الحقل محل الدراسة.' : 'التغيّر يساوي النتيجة بعد التدخل مطروحًا منها خط الأساس.'}
+          {' '}الشرطة تعني أن القيمة غير متاحة.
+        </caption>
+        <thead><tr>{['المؤشر', ...(index === 2 ? ['تغيّر الحقل', 'تغيّر الضابط', 'فرق التغيّرين'] :
+          ['خط الأساس', 'بعد التدخل', 'التغيّر'])].map(label =>
+          <th key={label} scope="col" className="p-2 text-start text-emerald-200">{label}</th>)}</tr></thead>
+        <tbody>{metricKeys.map(key => <tr key={key} className="border-t border-slate-800">
+          <th scope="row" className="p-2 text-start font-normal">{metricLabels[key]}
+            {key === 'margin_per_ha' && impact.currency && <> (<bdi>{impact.currency}</bdi>)</>}</th>
+          {comparison.keys.map(period => <td className="p-2 text-start" key={period}>
+            <bdi dir="ltr" title={impact[period][key]?.toString()}>
+              {impact[period][key] == null ? '—' : format.format(impact[period][key])}
+            </bdi>
+          </td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </>;
+}
+
+function Evidence({ report }: { report: ExtensionReport }) {
+  return <>
+    <p role="status">{statusLabels[report.review_status]} · الإصدار {report.revision}</p>
+    <p>{report.consent_active ? 'إذن المشاركة ساري' : 'إذن المشاركة غير ساري'}</p>
+    {report.impact && !report.impact_evidence_current && <p role="note" className="text-amber-200">
+      تغيّرت بيانات الحقل أو الموسم أو المهمة بعد حساب هذه المقارنة. تُعرض كما سُجّلت، ولا يمكن اعتمادها ما دامت لا تطابق السجلات الحالية.</p>}
+    {report.impact ? <ImpactTable impact={report.impact} /> : <p>لا تتوفر مقارنة للأثر في هذا السجل.</p>}
+    <details>
+      <summary className="cursor-pointer">سجل الأدلة ({report.events.length})</summary>
+      <ol>{report.events.map(event => <li key={event.event_id} className="border-b border-slate-800 py-2 last:border-b-0">
+        {event.revision} · {eventLabels.get(event.kind) ?? event.kind} · <time dateTime={event.recorded_at}>
+          {new Date(event.recorded_at).toLocaleString('ar')}
+        </time> · <bdi className="break-all font-mono text-xs">{event.event_id}</bdi>
+      </li>)}</ol>
+    </details>
+  </>;
+}
+
+export default function ExtensionImpactPanel({ fieldId, seasonId }: { fieldId: string; seasonId?: string | null }) {
+  const identity = useAuthSessionQueryIdentity();
+  const context = inspectionScope(identity, useAuthStore(s => s.token));
+  if (import.meta.env.VITE_EXTENSION_EVIDENCE !== 'true' || !fieldId || !context || !canAccess(identity?.[2] ?? undefined, 'analytics')) return null;
+  if (!seasonId?.trim()) return <p>اختر موسمًا لعرض أدلة أثر الإرشاد.</p>;
+  return <ScopedImpact key={JSON.stringify([identity, fieldId, seasonId])}
+    context={context} fieldId={fieldId} seasonId={seasonId} />;
+}
+
+function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonId: string; context: InspectionScope }) {
+  const [report, setReport] = useState<ExtensionReport | null>(null);
+  const [reason, setReason] = useState('');
+  const validReason = Array.from(reason.trim()).length >= 3 && !/\p{Cc}/u.test(reason);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  // Keep the manual inspection out of the shared query cache. Re-read after every review.
+  async function inspect(verdict?: Verdict) {
+    if (request.current || (verdict && !validReason)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const scope = { fieldId, seasonId, expectedAuthScope: context.authScope, signal: controller.signal };
+    setBusy(true);
+    setError('');
+    setReport(null);
+    setReason('');
+    try {
+      assertInspectionSession(context);
+      if (verdict && report) {
+        await reviewExtensionReport(scope, report.revision, verdict, reason.trim());
+        assertInspectionSession(context);
+        if (scope.signal.aborted) return;
+      }
+      const result = await fetchExtensionReport(scope);
+      assertInspectionSession(context);
+      if (!scope.signal.aborted) setReport(result);
+    } catch (e) {
+      const status = asApiError(e).response?.status;
+      if (!scope.signal.aborted) setError(
+        status === 401 || status === 403 ? 'لا تملك صلاحية هذا الإجراء.' :
+        status === 404 ? 'سجل الإرشاد غير متاح لهذا الحقل والموسم.' :
+        status === 409 ? 'تغيّر السجل. أعد تحميل الأدلة قبل المراجعة.' :
+        verdict ? 'تعذّر تأكيد حالة المراجعة. أعد قراءة السجل قبل أي محاولة جديدة.' :
+        'تعذّر التحقق من أدلة الحقل والموسم. أعد المحاولة.');
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (!scope.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <section aria-label="مراجعة أثر الإرشاد" dir="rtl"
+    className="min-w-0 space-y-4 rounded-2xl border border-slate-800 bg-slate-950/70 p-5 text-sm text-slate-100">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-base font-bold">أثر الإرشاد في موسم <bdi>{seasonId}</bdi></h2>
+      <button type="button" className={button} disabled={busy} onClick={() => void inspect()}>
+        {busy ? 'جارٍ التحقق…' : report ? 'تحديث الأدلة' : 'عرض الأدلة'}
+      </button>
+    </div>
+    {error && <p role="alert" className="text-amber-200">{error}</p>}
+    {report && <Evidence report={report} />}
+    {report?.can_review === true && report.consent_active && report.review_status === 'pending' && report.impact &&
+      <fieldset className="space-y-3 border-t border-slate-800 pt-3">
+        <legend>مراجعة مستقلة للإصدار {report.revision}</legend>
+        <p>تُسجَّل المراجعة على هذه النسخة من الأدلة فقط. يظل القبول الميداني منفصلًا.</p>
+        <label>سبب الحكم (من 3 إلى 500 حرف)
+          <input type="text" maxLength={500} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2"
+            value={reason} onChange={event => setReason(event.target.value)} />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} disabled={!validReason}
+            onClick={() => void inspect('reviewed')}>تسجيل إتمام المراجعة</button>
+          <button type="button" className={button} disabled={!validReason}
+            onClick={() => void inspect('disputed')}>تسجيل اعتراض</button>
+        </div>
+      </fieldset>}
+  </section>;
+}

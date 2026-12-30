@@ -122,6 +122,7 @@ _ZONE_RING = [[44.0, 15.0], [45.0, 15.0], [45.0, 16.0], [44.0, 15.0]]
 @pytest.mark.parametrize(
     ("tool", "zones", "kind", "coordinates"),
     [
+        ("detect_field_boundaries", "proposed_boundaries", "Polygon", [_ZONE_RING]),
         ("generate_productivity_zones", "productivity_zones", "Polygon", [_ZONE_RING]),
         ("generate_vra_prescription", "prescription_zones", "MultiPolygon", [[_ZONE_RING]]),
     ],
@@ -283,3 +284,18 @@ def test_loop_sanitizes_read_results_but_not_pending():
     assert "_sanitized" not in by_id["m1"]
     assert by_id["m1"]["approval_id"]
     assert len(out["pending_approvals"]) == 1
+
+
+@pytest.mark.parametrize("bad", [True, math.inf, 181, "<b>44</b>"])
+def test_detected_boundary_rejects_non_numeric_or_out_of_range_outlines(bad):
+    geometry = {"type": "Polygon", "coordinates": [[_ZONE_RING[0], [bad, 15], *_ZONE_RING[2:]]]}
+    result = G.sanitize_tool_result(
+        {
+            "tool": "detect_field_boundaries",
+            "outcome": "executed",
+            "data": {"proposed_boundaries": [{"geometry": geometry}]},
+        }
+    )
+    assert result["data"]["proposed_boundaries"] == [
+        {"geometry": None, "geometry_omitted_reason": "invalid_or_oversized_polygon"}
+    ]

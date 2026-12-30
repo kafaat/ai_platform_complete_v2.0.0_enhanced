@@ -93,6 +93,7 @@ async def evaluate(skill, scenario, boundary):
         "real_data": True,
         "source": "raster-service",
         "quality_gate_passed": True,
+        "date": "2026-06-01",
         **variation,
     }
     result = await run(skill, payload)
@@ -133,6 +134,42 @@ def test_scientific_response(split, scenario, boundary):
 @pytest.mark.parametrize("payload", [[], None, {"mean": 1.01}, {"mean": -1.01}, {"mean": 10**400}])
 def test_bad_observation(payload):
     assert asyncio.run(run(RemoteSensingSkill, payload))["type"] == "error"
+
+
+@pytest.mark.parametrize("missing", ["date", "field_id", "tenant_id", "index"])
+def test_legacy_observation_without_provenance_is_read_only(missing):
+    payload = {
+        "field_id": "f",
+        "tenant_id": "t",
+        "index": "ndvi",
+        "date": "2026-06-01",
+        "mean": 0.7,
+        "real_data": True,
+        "source": "raster-service",
+        "quality_gate_passed": True,
+    }
+    del payload[missing]
+    result = asyncio.run(run(RemoteSensingSkill, payload))
+    assert result["type"] == "ndvi_report"
+    assert result["ndvi_mean"] == 0.7
+    assert result["health_status"].startswith("قراءة فقط")
+    assert "لا تُنسب إلى الحقل" in str(result)
+    assert result["recommendation"] is None
+    assert result["requires_field_verification"] is True
+
+
+def test_a_reading_for_no_tenant_is_read_only():
+    class Reader:
+        async def call_tool(self, *_):
+            answer = {"field_id": "f", "tenant_id": "", "index": "ndvi", "date": "2026-06-01"}
+            answer |= {"mean": 0.7, "real_data": True, "source": "raster-service"}
+            answer["quality_gate_passed"] = True
+            return {"content": [{"text": json.dumps(answer)}]}
+
+    skill = RemoteSensingSkill(Reader())
+    result = asyncio.run(skill.execute(intent="ndvi", field_id="f", tenant_id=""))
+    assert result["ndvi_mean"] == 0.7
+    assert result["health_status"].startswith("قراءة فقط")
 
 
 async def compare(baseline):

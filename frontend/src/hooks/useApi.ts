@@ -115,6 +115,7 @@ import { can, canAccess } from '../lib/permissions';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
+import { readTaskPage } from '../services/api/fieldTasks';
 import type { GridIdentity } from '../lib/indicatorGridGeo';
 
 // ── Query Keys ─────────────────────────────────────────────────
@@ -2268,7 +2269,7 @@ export function useTasks(fieldId?: string) {
   // فتعرض TasksPage حالة ErrorState بصدق (retry:false كبقيّة قوائم المنصّة).
   // مفتاح مُنطاق بالمستأجِر (F5-01): لا تصادم كاش عبر المستأجرين عند تطابق معرّف الحقل.
   const tid = useAuthStore((s) => s.tenantId) ?? 'default';
-  return useQuery<{ tasks: Task[] }>({
+  return useQuery<{ tasks: Task[]; truncated: boolean }>({
     queryKey: QK.tasks(tid, fieldId),
     // نمرّر AbortSignal الذي يوفّره React Query كي يُلغى الطلب الجاري عند إبطال
     // الاستعلام/التبديل/التفكيك — فلا يكتمل طلب مستأجِرٍ سابق بعد التبديل (F5-07).
@@ -2277,7 +2278,10 @@ export function useTasks(fieldId?: string) {
     queryFn:  ({ signal }) => kongApi.get('/api/v1/tasks', { params: fieldId ? { field_id: fieldId } : {}, signal })
       // تطبيع مُتسامح (F5-06): يعمل مع {tasks:[]} الحاليّ ومع مغلّف {items,total,…}
       // مستقبلاً دون كسر مستهلكي useTasks (يبقى العقد {tasks}).
-      .then(r => ({ tasks: unwrapList<Task>(r.data).items })),
+      .then(r => {
+        const page = readTaskPage<Task>(r.data);
+        return { tasks: page.items, truncated: page.truncated };
+      }),
     staleTime:2 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,

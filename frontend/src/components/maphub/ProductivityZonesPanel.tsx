@@ -103,7 +103,7 @@ export function ProductivityZonesPanel({
         <div className="mt-3 flex flex-wrap gap-1">
           {onAccept && (
             <button type="button" data-testid="productivity-zones-accept" onClick={() => onAccept?.(zones)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50">
-              <CheckCircle2 className="h-3 w-3" /> اعتماد المناطق
+              <CheckCircle2 className="h-3 w-3" /> تنزيل مسوّدة المناطق
             </button>
           )}
           {onPlanSoilSampling && (
@@ -113,7 +113,7 @@ export function ProductivityZonesPanel({
           )}
           {onReject && (
             <button type="button" data-testid="productivity-zones-reject" onClick={onReject} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">
-              <XCircle className="h-3 w-3" /> رفض
+              <XCircle className="h-3 w-3" /> إخفاء محلي
             </button>
           )}
         </div>

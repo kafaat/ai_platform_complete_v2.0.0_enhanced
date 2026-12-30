@@ -191,6 +191,25 @@ def test_without_nursery_batches_the_field_chat_answers_as_it_did(monkeypatch):
     assert field.safety_response("اختنق العامل في المشتل")[1] == "medical_help_required"
 
 
+@pytest.mark.parametrize(
+    "question,gap",
+    [
+        ("ما حالة المشتل بعد ما طاح سالم فيه؟", "nursery_batch_required"),
+        ("My cousin turned blue in the nursery", "nursery_batch_required"),
+        ("افتح صمام المشتل فقد انزلق كاحل خالد", "equipment_execution_unverified"),
+    ],
+)
+def test_a_nursery_answer_sends_a_person_who_may_be_hurt_to_a_doctor(question, gap):
+    text, named = field.safety_response(question)
+    assert named == gap and "فاطلب المساعدة الطبية فورًا" in text
+
+
+@pytest.mark.parametrize("question", ["ما حموضة المشتل؟", "افتح صمام المشتل"])
+def test_a_nursery_answer_names_no_dose_and_no_doctor_where_nobody_is_hurt(question):
+    text, _ = field.safety_response(question)
+    assert "لا يحدد هذا الجواب كمية سماد" in text and "المساعدة الطبية" not in text
+
+
 def test_seed_withdrawal_remains_a_gap_without_any_other_hold():
     state = _batch()
     state["seed_certificate_withdrawal"] = {"reason": "untrusted"}
