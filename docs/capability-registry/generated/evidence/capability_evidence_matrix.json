@@ -10786,6 +10786,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/supervisor-agent/test_skill_execution.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
           "signal": "pytest.mark.unit"
         },
@@ -10882,11 +10887,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_confidence_failures.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_cropwise_evidence_quality.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -11022,6 +11022,7 @@
         "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_router.py",
+        "services/supervisor-agent/test_skill_execution.py",
         "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
@@ -11041,7 +11042,6 @@
         "tests_v9/test_advisor_reading_boundaries.py",
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
-        "tests_v9/test_cropwise_evidence_quality.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",

@@ -25,7 +25,7 @@
       "tests": 3318,
       "web": 797
     },
-    "unmapped_artifacts": 4277,
+    "unmapped_artifacts": 4276,
     "ambiguous_artifacts": 353,
     "files_by_reading": {
       "python_functional": 4958,
@@ -27908,6 +27908,14 @@
           ]
         },
         {
+          "path": "services/supervisor-agent/test_skill_execution.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
           "score": 8,
           "signals": [
@@ -28045,14 +28053,6 @@
         },
         {
           "path": "tests_v9/test_confidence_failures.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "path": "tests_v9/test_cropwise_evidence_quality.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -28389,7 +28389,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 33,
-        "tests": 27
+        "tests": 28
       },
       "evidence_counts": {
         "backend": 68,
@@ -52023,10 +52023,6 @@
     },
     {
       "path": "services/supervisor-agent/test_remote_sensing_skill_observation.py",
-      "kind": "tests"
-    },
-    {
-      "path": "services/supervisor-agent/test_skill_execution.py",
       "kind": "tests"
     },
     {
@@ -91765,27 +91761,27 @@
         {
           "source": "services/supervisor-agent/circuit_breaker.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         },
         {
           "source": "services/supervisor-agent/main.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         },
         {
           "source": "services/supervisor-agent/mcp_client.py",
           "kind": "import",
-          "line": 18
+          "line": 19
         },
         {
           "source": "services/supervisor-agent/skills/remote_sensing_skill.py",
           "kind": "import",
-          "line": 559
+          "line": 20
         },
         {
           "source": "services/supervisor-agent/tool_contracts.py",
           "kind": "import",
-          "line": 19
+          "line": 21
         }
       ],
       "unresolved": []
@@ -93772,7 +93768,7 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 142
+          "line": 144
         },
         {
           "source": "scripts/staging/verify_writer_boundaries.py",
@@ -93787,22 +93783,22 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 142
+          "line": 144
         },
         {
           "source": "services/sahool-platform/api/field_aggregate_ports.py",
           "kind": "import",
-          "line": 200
+          "line": 202
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "import",
-          "line": 142
+          "line": 144
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_workers.py",
           "kind": "import",
-          "line": 143
+          "line": 145
         },
         {
           "source": "shared/owner_calls.py",
@@ -122780,17 +122776,17 @@
         {
           "source": "shared/__init__.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "shared/process_secrets.py",
           "kind": "import",
-          "line": 22
+          "line": 23
         },
         {
           "source": "shared/tracing.py",
           "kind": "import",
-          "line": 23
+          "line": 24
         }
       ],
       "unresolved": []
@@ -131800,12 +131796,12 @@
         {
           "source": "services/supervisor-agent/router.py",
           "kind": "loader",
-          "line": 36
+          "line": 37
         },
         {
           "source": "services/supervisor-agent/router.py",
           "kind": "source_read",
-          "line": 31
+          "line": 32
         }
       ],
       "unresolved": []
@@ -137355,17 +137351,17 @@
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "source_read",
-          "line": 87
+          "line": 89
         },
         {
           "source": "services/tts-service/critical_speech.py",
           "kind": "loader",
-          "line": 29
+          "line": 30
         },
         {
           "source": "services/tts-service/critical_speech.py",
           "kind": "source_read",
-          "line": 30
+          "line": 31
         }
       ],
       "unresolved": []
