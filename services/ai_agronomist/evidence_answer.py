@@ -600,9 +600,17 @@ def _struck_by_power(q):
     greeted = (
         r"^(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)\s"
     )
-    of_another = (
-        rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
-    )
+    opens = rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و))"
+    really = r"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))"
+    # Nobody says of a bill that the wire struck him, so no price is looked for.
+    wire = r"(?:ضرب|مسك|نتل|كهرب){} (?:ال)?(?:سلك|اسلاك|كيبل|كابل)\b"
+    if re.search(
+        rf"{opens}{_TOLD_OF} (?:{wire.format('ت?(?:ه|ها|هم)')}|(?:ت|ان)كهرب(?:ت|وا)?\b)"
+        rf"|{really}\b[وف]?{wire.format('ت?ني')}",
+        q,
+    ):
+        return True
+    of_another = rf"{opens}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
         if re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", q[people[0].end() :]):
             return True
@@ -615,9 +623,7 @@ def _struck_by_power(q):
             not re.search(_PRICED, q[start:end])
             for start, end in zip(starts, starts[1:], strict=False)
         )
-    if told := re.search(
-        rf"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))\bضربتني {current}", q
-    ):
+    if told := re.search(rf"{really}\bضربتني {current}", q):
         rest = q[told.end() :]
         hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
         if other := re.search(_TOLD_OF, rest):

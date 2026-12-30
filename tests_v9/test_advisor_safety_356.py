@@ -1328,3 +1328,45 @@ def test_the_price_alone_is_what_makes_it_a_bill():
 def test_a_bill_a_kid_goat_and_farm_work_are_no_patient(question):
     answer = safety_response(question)
     assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    (
+        "العامل ضربه السلك",
+        "ابني مسكه السلك",
+        "زوجتي ضربها سلك المضخة",
+        "العمال ضربهم السلك",
+        "جاري نتله الكيبل",
+        "أخي كهربه الكيبل",
+        "السلام عليكم ابني مسكه سلك الكهرباء وما يتحرك",
+        "كم سعر السماد، وابني مسكه السلك",
+        "العامل ضربه السلك بعد ما دفعنا الفاتورة",
+        "ابني تكهرب",
+        "بنتي انكهربت من المضخة",
+        "ضربني السلك",
+        "مسكني سلك المضخة",
+        "بعد ما ضربني السلك طحت",
+    ),
+)
+def test_a_wire_that_struck_or_held_somebody_is_an_emergency(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    (
+        "العامل مسك السلك ليصلحه",
+        "العامل ضرب السلك في العمود",
+        "العامل ركب سلك المضخة",
+        "البقرة ضربها السلك",
+        "لو العامل ضربه السلك",
+        "ما ضربني السلك",
+        "لو ضربني السلك",
+        "المضخة تكهربت",
+        "السلك مقطوع والمضخة لا تعمل",
+    ),
+)
+def test_a_wire_that_struck_no_person_is_not_a_medical_question(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
