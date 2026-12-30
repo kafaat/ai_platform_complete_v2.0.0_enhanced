@@ -1165,7 +1165,8 @@ async def _queue_live(field, actors, refs=None):
 
 @_requires_platform
 @pytest.mark.parametrize(
-    "change", ["specialty", "farm", "role", "inactive", "expired", "replay", "offline"]
+    "change",
+    ["specialty", "farm", "role", "executor", "inactive", "expired", "replay", "offline"],
 )
 def test_c05_live_authority_after_enqueue(monkeypatch, change):
     from persistence import claim_execution_request
@@ -1187,6 +1188,8 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
                 )
             elif change == "role":
                 await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[1])
+            elif change == "executor":
+                await admin.execute("UPDATE users SET role='viewer' WHERE id::text=$1", actors[2])
             elif change == "inactive":
                 await admin.execute("UPDATE users SET active=false WHERE id::text=$1", actors[0])
             elif change == "offline":
@@ -1218,8 +1221,10 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
 
 
 @_requires_platform
-@pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed"])
+@pytest.mark.parametrize("tamper", ["tenant", "field", "scope", "mixed", "old"])
 def test_c05_signed_scope_isolation(monkeypatch, tamper):
+    import time
+
     import httpx
 
     from shared.security import claim_check
@@ -1235,14 +1240,17 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
                     specialty="irrigation",
                 )
             )
-            headers = tenant_assertion_headers(
-                key=claim_check.key(),
-                key_id="current",
-                service=claim_check.SERVICE,
-                tenant_id=TENANT,
-                method="GET",
-                path=claim_check.path_for(field, payload),
-            )
+            signed_at = time.time() - (15 if tamper == "old" else 0)
+            with monkeypatch.context() as clock:
+                clock.setattr(time, "time", lambda: signed_at)
+                headers = tenant_assertion_headers(
+                    key=claim_check.key(),
+                    key_id="current",
+                    service=claim_check.SERVICE,
+                    tenant_id=TENANT,
+                    method="GET",
+                    path=claim_check.path_for(field, payload),
+                )
             headers[claim_check.HEADER] = (
                 payload.replace("irrigation", "soil") if tamper == "scope" else payload
             )

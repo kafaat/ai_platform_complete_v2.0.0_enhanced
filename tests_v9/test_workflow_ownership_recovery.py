@@ -177,3 +177,42 @@ def test_ambiguous_cancellation_is_not_replayed(engine, use_async):
     assert restored.status == engine.WorkflowStatus.COMPENSATION_FAILED
     assert restored.compensation_failures[0]["error"] == "compensation_outcome_unknown"
     assert calls == ["accept", "cancel"]
+
+
+@pytest.mark.integration
+def test_the_worker_keeps_its_lease_through_every_step_of_a_rollback(engine):
+    dsn = os.getenv("TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("requires workflow_state migrations through v135")
+    tenant, wid = str(uuid4()), str(uuid4())
+    undone = []
+    steps = [
+        engine.WorkflowStep(name, lambda ctx: {}, compensate=lambda ctx, n=name: undone.append(n))
+        for name in ("first", "second")
+    ]
+
+    def refused(ctx):
+        raise ValueError("last step refused")
+
+    async def cleanup():
+        import asyncpg
+
+        conn = await asyncpg.connect(dsn)
+        try:
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
+            await conn.execute("DELETE FROM workflow_state WHERE workflow_id=$1", wid)
+        finally:
+            await conn.close()
+
+    try:
+        ended = engine.run_workflow(
+            wid,
+            [*steps, engine.WorkflowStep("last", refused)],
+            store=engine.PostgresWorkflowStore(dsn, tenant, worker_id="a"),
+            tenant_id=tenant,
+            compensate_on_failure=True,
+        )
+        assert ended.status == engine.WorkflowStatus.COMPENSATED
+        assert undone == ["second", "first"]
+    finally:
+        asyncio.run(cleanup())

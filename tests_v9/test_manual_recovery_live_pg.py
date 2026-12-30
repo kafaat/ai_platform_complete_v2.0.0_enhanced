@@ -47,7 +47,7 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
              execution_mode,state,target_depth_mm,target_volume_m3,valid_from,valid_until,idempotency_key,
              created_by,decision_id,execution_plan_id,plan_digest,water_truth_digest)
             SELECT $1,tenant_id,field_id,season_id,system_id,'rec',repeat('a',64),'manual_measured',
-              'stopped',target_depth_mm,target_volume_m3,valid_from,valid_until,$3,'operator',
+              'started',target_depth_mm,target_volume_m3,valid_from,valid_until,$3,'operator',
               decision_id,execution_plan_id,plan_digest,water_truth_digest
               FROM irrigation_manual_execution_sources WHERE execution_plan_id=$2
             """,
@@ -85,17 +85,34 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
             ),
         )
         assert save.is_success, save.text
+        # Before the first success: afterwards the reused key alone would refuse all three.
+        assert (
+            "manual_recovery_scope_missing"
+            in (await send({**data, "recovery_field_id": "other"})).text
+        )
+        grants = "UPDATE farm_access_grants SET is_active=$2 WHERE farm_id=$1"
+        actor[:] = [0, 1, "manager"]
+        await db.execute(grants, farm, False)
+        elsewhere = await send()
+        assert elsewhere.status_code == 403
+        assert "manual_recovery_not_authorized" in elsewhere.text
+        await db.execute(grants, farm, True)
+        actor[:] = [0, 0, "owner"]
+        running = await send()
+        assert running.status_code == 409
+        assert "EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION" in running.text
+        await db.execute(
+            "UPDATE irrigation_manual_executions SET state='stopped', stopped_at=now() "
+            "WHERE execution_id=$1",
+            eid,
+        )
+        assert settlement.await_count == 0
         first = await send()
         assert first.status_code == 200, first.text
         repeated = await send()
         assert repeated.json() == first.json()
         assert first.json()["execution_id"] == eid and first.json()["as_applied_digest"]
         assert (await send({**data, "recovery_farm_id": "other"})).status_code == 403
-        # The reason matters: the reused key alone would also answer 409.
-        assert (
-            "manual_recovery_scope_missing"
-            in (await send({**data, "recovery_field_id": "other"})).text
-        )
         assert (
             await send({**data, "confirmation": {**data["confirmation"], "meter_start_m3": 11}})
         ).status_code == 409

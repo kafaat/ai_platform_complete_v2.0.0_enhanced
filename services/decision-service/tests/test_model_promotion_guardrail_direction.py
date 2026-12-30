@@ -210,3 +210,127 @@ def test_plain_name_request_hash_is_unchanged():
         ).encode()
     ).hexdigest()
     assert persistence._promotion_decision_hash(payload) == legacy
+
+
+# ── the owner's release file: read as written, or not at all ──────────────────────────────
+
+_RELEASE = {
+    "owner_reference": "owner",
+    "feature_set_id": "fs-1",
+    "evaluation": {
+        "dataset_fingerprint": "d" * 64,
+        "dataset_count": 40,
+        "evaluator_version": "v1",
+        "baseline_metrics": {"mae": 2.0},
+        "candidate_metrics": {"mae": 1.0},
+        "candidate_artifact_uri": "memory://candidate",
+        "candidate_artifact_digest": "a" * 64,
+        "artifact_format": "onnx",
+    },
+    "holdout": {
+        "tested_independent_fields": 2,
+        "tested_independent_seasons": 2,
+        "dataset_frozen_at": "2026-01-01T00:00:00Z",
+        "evaluation_completed_at": "2026-01-02T00:00:00Z",
+    },
+    "policy": {
+        "policy_version": "p1",
+        "primary_metric": "mae",
+        "min_improvement": 0.1,
+        "max_regression": 0.0,
+        "lower_is_better": True,
+        "guardrail_metrics": [],
+    },
+    "target_environment": "staging",
+    "registry_alias": "champion",
+    "previous_artifact_uri": "memory://previous",
+    "previous_artifact_digest": "b" * 64,
+}
+
+
+@pytest.fixture
+def catalog(tmp_path, monkeypatch):
+    path = tmp_path / "releases.json"
+    monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(path))
+
+    def write(part=None, **changed):
+        release = {**_RELEASE, part: {**_RELEASE[part], **changed}} if part else _RELEASE | changed
+        path.write_text(json.dumps({TENANT: {"m": release}}), encoding="utf-8")
+        path.chmod(0o640)
+        return path
+
+    write()
+    return write
+
+
+def _release(tenant=TENANT, model="m", features="fs-1"):
+    import model_governance
+
+    return model_governance.owner_release(tenant, model, features)
+
+
+def test_a_release_answers_for_its_own_tenant_model_and_features(catalog):
+    assert _release().registry_alias == "champion"
+    assert _release(tenant="other") is _release(model="other") is _release(features="fs-2") is None
+
+
+@pytest.mark.parametrize("mode", [0o660, 0o606])
+def test_a_release_file_others_may_write_is_not_read(catalog, mode):
+    catalog().chmod(mode)
+    assert _release() is None
+
+
+def test_a_link_in_place_of_the_release_file_is_not_followed(catalog, monkeypatch):
+    path = catalog()
+    link = path.with_name("link.json")
+    link.symlink_to(path)
+    monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(link))
+    assert _release() is None
+
+
+@pytest.mark.parametrize(
+    ("part", "changed"),
+    [
+        ("holdout", {"tested_independent_fields": 0}),
+        ("holdout", {"evaluation_completed_at": "2025-01-01T00:00:00Z"}),
+        ("evaluation", {"candidate_artifact_uri": "https://x.example/m?sig=1"}),
+        (None, {"previous_artifact_uri": "https://user@x.example/m"}),
+        (None, {"previous_artifact_uri": "https://x.example/m#part"}),
+        # Withdrawing the new model would bring the same model back.
+        (None, {"previous_artifact_digest": "a" * 64}),
+    ],
+)
+def test_an_unsafe_release_is_refused(catalog, part, changed):
+    catalog(part, **changed)
+    assert _release() is None
+
+
+@pytest.mark.parametrize("changed", [None, "holdout", "dataset", "missing"])
+def test_an_approval_stands_only_on_the_run_the_owner_released(catalog, changed):
+    import model_governance
+
+    release = _release()
+    run = release.evaluation.model_dump() | {"metadata": json.dumps({"holdout": release.holdout})}
+    if changed == "holdout":
+        run["metadata"] = json.dumps(
+            {"holdout": {**release.holdout, "tested_independent_fields": 1}}
+        )
+    elif changed == "dataset":
+        run["dataset_count"] = 39
+
+    class Runs:
+        async def fetchrow(self, *_args):
+            return None if changed == "missing" else run
+
+    promotion = {
+        "model_id": "m",
+        "feature_set_id": "fs-1",
+        "policy_version": "p1",
+        "evaluation_run_id": "run",
+        "policy_snapshot": json.dumps(
+            release.policy.model_dump(exclude={"policy_version"})
+            | {"release_fingerprint": release.fingerprint()}
+        ),
+    }
+    stands = asyncio.run(model_governance.approved_release(Runs(), TENANT, promotion))
+    assert (stands is not None) is (changed is None)
