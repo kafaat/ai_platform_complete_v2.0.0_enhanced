@@ -8,9 +8,7 @@
 // الوصفة ويختار نوع المنتج {seed|fertility} ويحفظها (POST، tenant-scoped + RLS)،
 // ثمّ يسرد المحفوظ (GET) ويُصدِّر المُختار إلى GeoJSON/CSV (client-side، Blob/URL).
 //
-// لا توليد agronomic آليّ هنا (الـGenerators في الخلفيّة api/prescriptions.py تبقى
-// منفصلة)، ولا صيغة مُتحكِّم مُختلقة. التصدير = GeoJSON + CSV فقط؛ صيغ المُتحكِّمات
-// (ISOXML/Shapefile) **مؤجّلة كـTODO موثَّق** — لا ندّعي إنتاج ما لا ننتجه فعلاً.
+// تُصدّر صيغ المعدّات من الخادم بعد اختيار وصفة محفوظة.
 // المعدّلات/المناطق كلّها من إدخال المستخدِم — لا أرقام/مناطق مُفبركة.
 //
 // الحالات (تحميل/فراغ/خطأ) صريحة: قائمة فارغة ⇒ EmptyState صادق (note_ar من الخادم
@@ -34,6 +32,10 @@ import { T, Card, Pill, Badge, SectionLabel, Button } from '../components/ds';
 import { Input, Select } from '../components/ds';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import { useLocation } from 'react-router';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { can } from '../lib/permissions';
+import { getAuthScope } from '../lib/authStorage';
+import { PrescriptionExportPanel } from './PrescriptionExportPanel';
 
 // خرائط الأساس (نفس روابط FieldIndicatorMap / AddFieldWithMap).
 const BASEMAP_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -84,6 +86,9 @@ function prescriptionToGeoJSON(rx: SavedPrescription): string {
         zone_index: i,
         rate: z.rate,
         unit: z.unit,
+        rate_basis: z.rate_basis,
+        product_ref: z.product_ref,
+        product_grade_pct: z.product_grade_pct,
       },
     })),
   };
@@ -92,20 +97,34 @@ function prescriptionToGeoJSON(rx: SavedPrescription): string {
 
 // وصفة محفوظة → CSV (سطر لكلّ منطقة). الهندسة تُسلسَل JSON في عمود واحد (CSV-safe).
 function prescriptionToCSV(rx: SavedPrescription): string {
-  const head = 'zone_index,rate,unit,product_type,geometry_geojson';
-  const rows = (rx.zones || []).map((z, i) => {
-    const geom = JSON.stringify(z.geometry ?? null).replace(/"/g, '""');
-    return `${i},${z.rate},${z.unit},${rx.product_type},"${geom}"`;
-  });
+  const head = 'zone_index,rate,unit,product_type,geometry_geojson,rate_basis,product_ref,product_grade_pct';
+  const csv = (value: string) => {
+    const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const rows = rx.zones.map((z, i) => [
+    i, z.rate, csv(z.unit), rx.product_type, csv(JSON.stringify(z.geometry ?? null)),
+    csv(z.rate_basis ?? ''), csv(z.product_ref ?? ''), z.product_grade_pct ?? '',
+  ].join(','));
   return [head, ...rows].join('\n');
 }
 
 export default function PrescriptionBuilderPage() {
   const location = useLocation();
   const routeFieldId = ((location.state as { fieldId?: string } | null)?.fieldId) ?? null;
-  const {
-    fieldId, field, options, isLoading: fieldsLoading, isError: fieldsError, setFieldId,
-  } = useSelectedField({ routeFieldId });
+  const selection = useSelectedField({routeFieldId});
+  const identity = useAuthSessionQueryIdentity();
+  const scope = identity ? JSON.stringify([identity[0], String(identity[1])]) : '';
+  return <FieldBuilder key={JSON.stringify([identity, selection.fieldId])} selection={selection}
+    scope={scope} role={identity?.[2] ?? undefined} />;
+}
+
+function FieldBuilder({selection, scope, role}: {
+  selection: ReturnType<typeof useSelectedField>; scope: string; role?: string;
+}) {
+  const {fieldId, field, options, isLoading: fieldsLoading, isError: fieldsError, setFieldId} = selection;
+  const maySave = !!scope && can(role, 'edit', 'field');
+  const mayExport = !!scope && can(role, 'manage', 'equipment');
 
   // حدود الحقل المُختار (مضلّع Leaflet) — من هندسة خيار الحقل.
   const polygon = useMemo(
@@ -119,6 +138,9 @@ export default function PrescriptionBuilderPage() {
   const [zones, setZones] = useState<DraftZone[]>([]);
   const [name, setName] = useState('');
   const [productType, setProductType] = useState<'seed' | 'fertility'>('seed');
+  const [productRef, setProductRef] = useState('');
+  const [productMass, setProductMass] = useState(false);
+  const [savedNotice, setSavedNotice] = useState('');
   const [saveError, setSaveError] = useState<string>('');
 
   // الوصفات المحفوظة + التصدير المُختار.
@@ -168,32 +190,35 @@ export default function PrescriptionBuilderPage() {
     if (fg) fg.clearLayers();
     setZones([]);
     setName('');
+    setProductRef('');
+    setProductMass(false);
+    setSavedNotice('');
     setSaveError('');
     saveAttempt.current = null;
   };
 
-  useEffect(() => {
-    clearDraft();
-    // Reset on external field changes too; geometry belongs to exactly one field.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fieldId]);
-
+  const basis = productType === 'fertility' && productMass
+    ? {rate_basis: 'product' as const, product_ref: productRef.trim()} : {};
+  const validBasis = !productMass || (!!productRef.trim() && productRef.trim().length <= 200 &&
+    zones.every(z => z.unit.trim() === 'kg/ha'));
   // التحقّق قبل الحفظ: اسم + منطقة واحدة على الأقلّ بمعدّل رقميّ صالح.
   const ratesValid = zones.length > 0 && zones.every((z) => z.rate.trim() !== '' && Number.isFinite(Number(z.rate)) && Number(z.rate) >= 0);
   // The season is optional: the server's default ('audit') accepts a prescription with no
   // season, and only an 'enforce' deployment rejects it — with its own explicit error. So a
   // field without a season (or a failed seasons fetch) must not block saving here.
-  const canSave = !!fieldId && name.trim() !== '' && ratesValid && !createM.isPending;
-  const draftFingerprint = JSON.stringify({ fieldId, seasonId, name: name.trim(), productType, zones: zones.map(z => [z.geometry, Number(z.rate), z.unit.trim() || DEFAULT_UNIT[productType]]) });
+  const canSave = maySave && !!fieldId && name.trim() !== '' && name.trim().length <= 200 && validBasis && ratesValid && !createM.isPending;
+  const draftFingerprint = JSON.stringify({ fieldId, seasonId, name: name.trim(), productType, basis, zones: zones.map(z => [z.geometry, Number(z.rate), z.unit.trim() || DEFAULT_UNIT[productType]]) });
   const latestDraft = useRef(draftFingerprint);
   latestDraft.current = draftFingerprint;
 
   const handleSave = () => {
-    if (!canSave) return;
+    if (!canSave || scope !== getAuthScope()) return;
+    setSavedNotice('');
     if (saveAttempt.current?.fingerprint !== draftFingerprint) saveAttempt.current = { fingerprint: draftFingerprint, id: makeId() };
     const submittedFingerprint = draftFingerprint;
     setSaveError('');
     const payloadZones: SavedPrescriptionZone[] = zones.map((z) => ({
+      ...basis,
       geometry: z.geometry,
       rate: Number(z.rate),
       unit: z.unit.trim() || DEFAULT_UNIT[productType],
@@ -201,14 +226,22 @@ export default function PrescriptionBuilderPage() {
     createM.mutate(
       { prescription_id: saveAttempt.current.id, ...(seasonId ? { season_id: seasonId } : {}), name: name.trim(), product_type: productType, zones: payloadZones },
       {
-        onSuccess: () => { if (latestDraft.current === submittedFingerprint) clearDraft(); },
+        onSuccess: (saved) => {
+          if (scope !== getAuthScope() || latestDraft.current !== submittedFingerprint) return;
+          clearDraft();
+          setSelectedRxId(saved.prescription_id);
+          setSavedNotice(saved.persisted ? 'حُفِظت الوصفة.' : 'الوصفة محفوظة مسبقًا. لم تتكرر الكتابة.');
+        },
         onError: (e) => {
+          if (scope !== getAuthScope() || latestDraft.current !== submittedFingerprint) return;
           const status = asApiError(e).response?.status;
           setSaveError(
             status === 503 ? 'تعذّر الحفظ — قاعدة البيانات غير متاحة (503).'
             : status === 403 ? 'لا تملك صلاحيّة حفظ وصفة لهذا الحقل (403).'
             : status === 404 ? 'الحقل غير موجود ضمن مستأجِرك (404).'
-            : 'تعذّر حفظ الوصفة — حاول لاحقاً.',
+            : status === 422 ? 'راجع بيانات الوصفة والموسم المطلوب.'
+            : status === 409 ? 'تعارض مع وصفة محفوظة. راجع القائمة قبل إعادة المحاولة.'
+            : 'تعذّر تأكيد الحفظ. أعد المحاولة بنفس البيانات.',
           );
         },
       },
@@ -216,17 +249,22 @@ export default function PrescriptionBuilderPage() {
   };
 
   const saved = listQ.data?.prescriptions ?? [];
-  const selectedRx = saved.find((r) => r.prescription_id === selectedRxId) ?? saved[0];
+  const selectedRx = selectedRxId ? saved.find(r => r.prescription_id === selectedRxId) : saved[0];
+  const exportRequest = useRef<AbortController | null>(null);
 
   // ── تصدير Shapefile (خادميّ، للمُتحكِّمات الزراعيّة — CultiWise) ──
   const [shpBusy, setShpBusy] = useState(false);
   const [shpError, setShpError] = useState<string | null>(null);
   async function exportShapefile(): Promise<void> {
-    if (!selectedRx) return;
+    if (!selectedRx || exportRequest.current || !scope || scope !== getAuthScope()) return;
+    const request = new AbortController();
+    exportRequest.current = request;
     setShpBusy(true);
     setShpError(null);
     try {
-      const blob = await exportPrescriptionShapefile(selectedRx.field_id, selectedRx.prescription_id);
+      const blob = await exportPrescriptionShapefile(selectedRx.field_id, selectedRx.prescription_id,
+        { signal: request.signal, expectedAuthScope: scope });
+      if (request.signal.aborted || scope !== getAuthScope()) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -236,12 +274,18 @@ export default function PrescriptionBuilderPage() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (e) {
+      if (request.signal.aborted) return;
       const detail = asApiError(e)?.response?.data?.detail;
       setShpError(typeof detail === 'string' ? detail : 'تعذّر تصدير Shapefile');
     } finally {
-      setShpBusy(false);
+      if (exportRequest.current === request) { exportRequest.current = null; setShpBusy(false); }
     }
   }
+  useEffect(() => {
+    setShpError(null);
+    setShpBusy(false);
+    return () => { exportRequest.current?.abort(); exportRequest.current = null; };
+  }, [selectedRx?.prescription_id]);
 
   // ── حالات اختيار الحقل ──
   if (fieldsLoading) return <LoadingState message="جارٍ تحميل الحقول…" />;
@@ -406,8 +450,9 @@ export default function PrescriptionBuilderPage() {
                 value={productType}
                 onChange={(v) => {
                   setProductType(v);
-                  // حدِّث وحدات المناطق الفارغة للوحدة الافتراضيّة للنوع الجديد.
-                  setZones((zs) => zs.map((z) => (z.rate.trim() === '' ? { ...z, unit: DEFAULT_UNIT[v] } : z)));
+                  setProductMass(false);
+                  setProductRef('');
+                  setZones(zs => zs.map(z => ({...z, rate: '', unit: DEFAULT_UNIT[v]})));
                 }}
                 options={[
                   { value: 'seed', label: 'بذار (seed)' },
@@ -415,14 +460,27 @@ export default function PrescriptionBuilderPage() {
                 ]}
               />
             </div>
+            {productType === 'fertility' && <fieldset className="my-3 space-y-2 rounded-lg border p-3">
+              <legend>أساس معدل التسميد</legend>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={productMass} onChange={event => setProductMass(event.target.checked)} />
+                المعدلات تمثّل كتلة المنتج التجاري بالكيلوغرام لكل هكتار
+              </label>
+              {productMass ? <Input label="مرجع منتج التسميد" value={productRef} onChange={setProductRef} required />
+                : <p>يمكن حفظ الوصفة للمراجعة. يتطلب ISOXML تأكيد أساس المعدل ومرجع المنتج.</p>}
+              {!validBasis && <p role="alert">أدخل مرجع المنتج حتى 200 حرف واستخدم kg/ha لجميع المناطق.</p>}
+            </fieldset>}
+            <p className="text-xs">تغيير نوع المنتج يمسح المعدلات ويعيد الوحدات الافتراضية مع بقاء الرسم.</p>
+            {!maySave && <p role="status">يتطلب حفظ الوصفة صلاحية تعديل الحقل.</p>}
+            {name.trim().length > 200 && <p role="alert">الحد الأقصى للاسم 200 حرف.</p>}
             {saveError && (
               <div style={{ marginTop: 10 }}>
                 <Pill tone="warn">{saveError}</Pill>
               </div>
             )}
-            {createM.isSuccess && !saveError && (
+            {savedNotice && !saveError && !zones.length && !name && (
               <div style={{ marginTop: 10 }}>
-                <Pill tone="ok">حُفِظت الوصفة.</Pill>
+                <Pill tone="ok">{savedNotice}</Pill>
               </div>
             )}
             <div style={{ marginTop: 12, display: 'flex', gap: 10 }}>
@@ -469,6 +527,7 @@ export default function PrescriptionBuilderPage() {
                     label: `${r.name} · ${r.product_type} · ${r.zones?.length ?? 0} منطقة`,
                   }))}
                 />
+                {!selectedRx && <p role="status">حدّث قائمة الوصفات أو اختر وصفة محفوظة من القائمة.</p>}
                 {selectedRx && (
                   <>
                     <div style={{ fontSize: 12, color: T.muted }}>
@@ -508,9 +567,7 @@ export default function PrescriptionBuilderPage() {
                       </Button>
                     </div>
                     {shpError && <Pill tone="warn">{shpError}</Pill>}
-                    <Pill tone="neutral">
-                      Shapefile جاهز للمُتحكِّمات (.shp/.shx/.dbf/.prj). تصدير ISOXML مؤجّل — TODO موثَّق (لا يُنتَج بعد).
-                    </Pill>
+                    {mayExport && <PrescriptionExportPanel key={selectedRx.prescription_id} rx={selectedRx} scope={scope} />}
                   </>
                 )}
               </div>
