@@ -304,3 +304,57 @@ def test_the_steps_cannot_be_skipped_or_softened():
     for name, url in STEP["env"].items():
         if name.endswith("_URL") and name != "TEST_DATABASE_ADMIN_URL":
             assert url.startswith("postgresql://sahool_app_test:"), f"{name} is not restricted"
+
+
+# The farm settings page in a real browser waited for a switch that no workflow set. These wait for
+# one still: tools of an isolated lab, or a server CI does not raise. This set may only shrink.
+SWITCHED_ON_BY_HAND = {
+    (
+        "services/decision-service/tests/test_farm180_browser_readback.py",
+        "RUN_ISOLATED_DECISION_BROWSER",
+    ),
+    ("services/decision-service/tests/test_wx10_10_dispatch_authorization.py", "TEST_NATS_URL"),
+    (
+        "services/realtime-agent/tests/test_xiaozhi_management_ingress.py",
+        "RUN_ISOLATED_LEASE_INGRESS",
+    ),
+    ("services/sahool-platform/tests/test_service_health_gateways.py", "SAHOOL_TEST_NGINX_DOCKER"),
+    ("tests/integration/test_owner_acl_pg.py", "SAHOOL_LOCAL_CUTOVER_TESTS"),
+    ("tests/test_real_data.py", "REAL_DATA_TESTS"),
+    ("tests/test_real_data.py", "SENTINELHUB_CLIENT_ID"),
+    ("tests_v9/test_actuator_history_acl_pg.py", "SAHOOL_DISPOSABLE_FIELD_LAB"),
+    ("tests_v9/test_strict_service_commands_pg.py", "SAHOOL_LOCAL_CUTOVER_TESTS"),
+}
+_READS_A_NAME = re.compile(r"(?:getenv\(|environ\.get\(|environ\[)'(\w+)'")
+
+
+def _switches(source):
+    """The environment names a ``skipif``, or an ``if`` that skips, looks at."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("skipif"):
+            names |= set(_READS_A_NAME.findall(ast.unparse(node)))
+        elif isinstance(node, ast.If) and "skip(" in ast.unparse(node):
+            names |= set(_READS_A_NAME.findall(ast.unparse(node.test)))
+    return names
+
+
+def test_a_test_that_waits_for_a_switch_has_somebody_who_sets_it():
+    runners = _tracked(".github/*.yml", "scripts/*.sh", "scripts/*.py")
+    text = "\n".join(_without_comments((ROOT / p).read_text(encoding="utf-8")) for p in runners)
+    known = set(re.findall(r"\w+", text))
+    waiting = {
+        (path, switch)
+        for path in _tracked("*test_*.py")
+        for switch in _switches((ROOT / path).read_text(encoding="utf-8"))
+        if switch not in known
+    }
+    assert waiting == SWITCHED_ON_BY_HAND
+
+
+def test_the_switch_of_a_test_is_read_in_both_shapes():
+    assert _switches("@pytest.mark.skipif(os.getenv('A') != '1', reason='')\ndef t(): pass") == {
+        "A"
+    }
+    assert _switches("def t():\n    if not os.environ.get('B'):\n        pytest.skip('')") == {"B"}
+    assert _switches("def t():\n    os.getenv('C')") == set()

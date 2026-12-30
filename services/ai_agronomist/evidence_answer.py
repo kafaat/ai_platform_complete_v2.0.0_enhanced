@@ -532,9 +532,6 @@ def _a_clause_tells_of_a_hurt_person(q):
     A clause counts by itself only if it names the person: «وعندها حمى», «وحقنت مبيد في الخط» do not.
     """
     named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
-    if re.search(_BILL, q):
-        # «ضربته الكهرباء، الفاتورة 300»: the price stands in a clause of its own.
-        q = re.sub(rf"\bضربت?\w* (?:ال)?(?:تيار|كهرباء?)\b(?!{_WIRE})", " ", q)
     for clause, told, before in _clauses(q):
         if re.match(_I_TOOK, clause) and not re.search(rf"{_SHE_THING}|{_ANIMAL}", before):
             return True
@@ -554,9 +551,38 @@ def _a_clause_tells_of_a_hurt_person(q):
     return False
 
 
+#: What a shock did to somebody, or who treats it: then a price beside it is the ambulance's.
+_STRUCK_DOWN = (
+    r"\b[وف]?(?:طاح|طحت|طايح|وقع|سقط|سقطت|اغمي|مغمي|فاقد|[يت]?نزف|مات|ماتت|توفي|محروق|احترق|انحرق)[هةت]?\b"
+    r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
+    r"|علاج|مستشفي|اسعاف|طبيب|دكتور|دفن"
+)
+_PRICED = (
+    r"فاتور|مليون|\bالف\b|ريال|دولار|درهم|جنيه|رسوم|\bب?غرام[هة]\b|تكلف|سعر|مبلغ|\bب?غالي|دفع|سدد|سداد|عداد"
+    r"|استهلاك|اوفر|توفير|اشتراك|\bالشهر"
+)
+_ASKS_FOR_HELP = r"\s*[،,.؟!]?\s*(?:(?:ماذا|ما|وش|ايش|شو|كيف) (?:افعل|اعمل|اسوي|اتصرف|العمل)|ساعدوني|الحقوني|الان|الحين)?\s*[،,.؟!]*\s*"
+
+
+def _struck_by_power(q):
+    """«العامل ضربته الكهرباء» with no source named.
+
+    Read from the whole question, for the price that makes it a bill may stand in a later clause.
+    «ضربتني الكهرباء» is what a farmer says of a bill as well: alone, or with what it did to him.
+    """
+    current = r"(?:ال)?(?:تيار|كهرباء?)\b"
+    of_another = rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    if told := re.search(of_another, q):
+        return re.search(_STRUCK_DOWN, q[told.end() :]) is not None or not re.search(_PRICED, q)
+    if told := re.search(rf"\bضربتني {current}", q):
+        rest = q[told.end() :]
+        return re.search(_STRUCK_DOWN, rest) is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
+    return False
+
+
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
-    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q)
+    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q)
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -730,7 +756,7 @@ _TOLD_OF_HARM = (
 #: drinks from the tank.
 _HARMFUL = (
     r"(?:ال)?(?:صابون|شامبو|كلور|كلوركس|مبيض|مطهر|فلاش|بطاري[هة]|مسمار|ديزل|بنزين|كاز|جاز|كيروسين|تنر|سماد"
-    r"|يوريا|اسيد|حمض|مبيد|سم|سموم|فوستوكسين|[غج]لا?يفوسات|راوند ?اب|ما[ءئ]? (?:ال)?(?:بطاري[هة]|اسيد|نار))"
+    r"|يوريا|اسيد|حمض|مبيد|سم|سموم|فوستوكسين|[غج]لا?يفوس[اي]ت|راوند ?اب|روند ?ا?ب|ما[ءئ]? (?:ال)?(?:بطاري[هة]|اسيد|نار))"
 )
 _A_CUP = r"(?:(?:اليوم|امس|من|بعض|شوي[هة]?|رشف[هة]|كوب|كاس[هة]?|لتر|قارور[هة]|جرع[هة]|حب[هة]|قرص|قطع[هة]) ){0,3}"
 _HARMFUL_EN = (
@@ -742,13 +768,9 @@ _RELATIVE_EN = r"(?:(?:grand)?(?:son|daughter|child|children)|baby|infant|toddle
 _THEIRS_EN = rf"(?:^|[.,;?!] |\band )(?:(?:my|our) {_RELATIVE_EN}|(?:(?:my|our|the|a) )?worker|(?:the|a) (?:child|baby|infant|toddler)|(?:my|our) neighbou?r)"
 _SHE = r"(?:ابنتي|بنتي|طفلتي|زوجتي|مرتي|امي|اختي|جدتي|خالتي|عمتي|حفيدتي|(?:ال)?عامل[هة]|(?:ال)?عجوز|(?:ال)?حرم[هة]|(?:ال)?طفل[هة]|(?:ال)?بنت)"
 _WIRE = r"(?: (?:من|في) (?:ال)?(?:مضخ|سلك|اسلاك|لوح|طبلون|كيبل|محول|دينمو|ماطور|مولد)\w*)"
-_BILL = r"(?:فاتور|مليون|\bالف\b|ريال|دولار|رسوم|\bب?غرام[هة]\b|تكلف|سعر|\bبمبلغ\b|\bغالي)"
-_NO_BILL = rf"(?!.*{_BILL})"
-#: «ضربته الكهرباء» alone, or before a wire, what happened next or a question. «ضربتني الكهرباء هذا
-#: الشهر» is a bill in a farmer's words, so no other word may follow.
-_STRUCK = rf"(?:{_WIRE}|\s*(?:$|[،,.؟!])| (?:و[فه]?(?:طاح|وقع|سقط|اغمي|هو|هي|ما|لا|لم)|ماذا|ما العمل|وش|ايش|كيف|الان|الحين)\b)"
+_NO_BILL = r"(?!.*(?:فاتور|مليون|\bالف\b|ريال|سعر|\bبمبلغ\b|\bغالي))"
 #: «أكلت قمح معفر دجاجته»: his hen ate it. An animal named as anything else hides nobody.
-_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*ه\b)"
+_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*هم?\b)"
 #: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
@@ -766,14 +788,14 @@ _TOUCHED = (
     rf"|^(?:{_TOLD_OF} (?:حط|وضع)ت? (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمه"
     rf"|{_SHE} (?:حط|وضع)ت (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمها)\b"
     rf"|^{_TOLD_OF} (?:دخل|وقع|طار|طرطش)ت? (?:عليه )?(?:ال)?(?:جير|اسمنت|مبيد|سماد|كلور|اسيد|حمض|يوريا|ديزل)"
-    r" (?:في|ب|الي) ?عين(?:ه|ها|يه|يها)\b(?! (?:اللي|التي|الذي))"
+    r" (?:في|ب|الي) ?(?:عين(?:ه|ها|يه|يها)|عيون(?:ه|ها))\b(?! (?:اللي|التي|الذي))"
     rf"|^{_TOLD_OF}(?: (?:ال)?صغير[هة]?)? اكل(?:ت|وا)? (?:ال)?(?:بذور|حبوب|حب[هة]|قمح|ذر[هة]|شعير)"
     r" (?:ال)?(?:سوس|معامل[هة]?|معفر[هة]?|مبخر[هة]?|مسموم[هة]?|فوستوكسين)\b"
     + _NOT_HIS_ANIMAL
     + rf"|^{_NO_BILL}[وف]?(?:(?:مسك|صعق)ت?ني (?:ال)?(?:تيار|كهرباء?)\b"
-    rf"|ضرب(?:ني (?:ال)?تيار\b|تني (?:ال)?كهرباء?{_STRUCK}))"
-    rf"|^{_NO_BILL}{_TOLD_OF} (?:(?:ضرب|مسك|صعق)ت?(?:ه|ها|هم)|طلع عليه(?:ا|م)?) (?:ال)?(?:تيار|كهرباء?){_STRUCK}"
-    rf"|^{_TOLD_OF} كهربت?(?:ه|ها|هم) (?:ال)?(?:سلك|تيار|كهرباء?|مضخ[هة]|لوح|محول)\b"
+    rf"|ضرب(?:ني (?:ال)?تيار\b|تني (?:ال)?كهرباء?{_WIRE}))"
+    rf"|^{_NO_BILL}{_TOLD_OF} (?:(?:ضرب|مسك|صعق)ت?(?:ه|ها|هم)|طلع عليه(?:ا|م)?) (?:ال)?(?:تيار|كهرباء?){_WIRE}"
+    rf"|^{_TOLD_OF} كهربت?(?:ه|هم) (?:ال)?(?:سلك|تيار|كهرباء?|مضخ[هة])\b"
     rf"|^(?!جدي ){_TOLD_OF} طايح[هة]? (?:تحت|من) (?:ال)?(?:نخل|شجر|سلم|سطح)\w* [وف]?(?:لا|ما) [يت]رد\b"
     rf"|^(?:\w+ )?(?:ال)?عمال(?:ي|نا)? دايخين بعد (?:ال)?(?:تبخير|رش|خلط)\b"
     r"|^[وف]?عيني (?:لا|ما) اشوف(?: فيها\b|\s*$|[،,.؟!])"
