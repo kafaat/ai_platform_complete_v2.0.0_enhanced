@@ -51,9 +51,11 @@ async def platform(monkeypatch):
         yield client, actor
 
 
-async def test_only_the_current_verified_event_gets_a_signed_authorization_answer(
+async def test_only_the_current_verified_event_gets_a_signed_answer_when_execution_is_requested(
     platform, monkeypatch
 ):
+    """The owner asks about the field when the execution is requested, not when the plan is
+    authorized: a plan called an irrigation may be authorized in order to stop the water."""
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("requires a migrated TEST_DATABASE_URL")
     pytest.importorskip("asyncpg")
@@ -63,8 +65,9 @@ async def test_only_the_current_verified_event_gets_a_signed_authorization_answe
     from api.persisted_canonical_repositories import field_material_digest
     from fastapi import HTTPException
 
-    client, actor = platform
+    _, actor = platform
     tenant, field = actor.tenant_id, uuid4().hex
+    order = {"target_type": "device", "target_id": "valve", "idempotency_key": "open-once"}
     answers = []
     question = {
         "reason": advice.FIELD_UNCHECKED,
@@ -72,9 +75,9 @@ async def test_only_the_current_verified_event_gets_a_signed_authorization_answe
         "operations": [{"operation_type": "irrigation"}],
     }
 
-    async def owner(path, payload, *, tenant_id, authorized_by, assertion=None):
-        assert tenant_id == tenant and authorized_by == actor.user_id
-        assert urlsplit(path).path == "/v1/execution-plans/plan/authorize-dispatch"
+    async def owner(path, payload, *, tenant_id, requested_by, assertion=None):
+        assert tenant_id == tenant and requested_by == actor.user_id
+        assert urlsplit(path).path == "/v1/dispatch-authorizations/authorization/execute"
         if not assertion:
             raise HTTPException(409, {"detail": question})
         verify_tenant_assertion(
@@ -87,18 +90,12 @@ async def test_only_the_current_verified_event_gets_a_signed_authorization_answe
             expected_request_id=assertion["X-Request-Id"],
         )
         answers.append(parse_qs(urlsplit(path).query)[advice.FIELD_UNCHANGED_KEY][0])
-        return {
-            **payload,
-            "authoritative": True,
-            "persisted": True,
-            "tenant_id": tenant,
-            "execution_plan_id": "plan",
-            "dispatch_authorization_id": "only-authorization",
-            "authorization_state": "authorized",
-            "authorized_at": "2026-01-01T00:00:00Z",
-            "authorized_by": authorized_by,
-            "replay": len(answers) > 1,
-        }
+        return {**payload, "replay": len(answers) > 1}
+
+    async def request():
+        return await facade.create_execution_request(
+            "authorization", order, tenant_id=tenant, requested_by=actor.user_id
+        )
 
     monkeypatch.setattr(facade, "decision_post_json", owner)
     async with rolled_back_connection() as conn:
@@ -135,18 +132,18 @@ async def test_only_the_current_verified_event_gets_a_signed_authorization_answe
             (await event(material=None), advice.FIELD_NOT_RECORDED),
         ):
             question["receipt_id"] = receipt
-            refused = await client.post(AUTHORIZE, json=PROOF)
-            assert refused.status_code == 409 and refused.json()["detail"]["reason"] == reason, (
-                refused.text
-            )
+            with pytest.raises(HTTPException) as refused:
+                await request()
+            assert refused.value.status_code == 409 and refused.value.detail["reason"] == reason
         assert answers == []
         receipt = question["receipt_id"] = await event()
-        first = await client.post(AUTHORIZE, json=PROOF)
-        assert first.status_code == 200 and first.json()["replay"] is False, first.text
-        assert (await client.post(AUTHORIZE, json=PROOF)).json()["replay"] is True
+        assert (await request())["replay"] is False
+        assert (await request())["replay"] is True
         await conn.execute("UPDATE fields SET crop='barley' WHERE field_id=$1", field)
-        stale = await client.post(AUTHORIZE, json=PROOF)
-        assert stale.status_code == 409 and stale.json()["detail"]["reason"] == advice.FIELD_CHANGED
+        with pytest.raises(HTTPException) as stale:
+            await request()
+        assert stale.value.status_code == 409
+        assert stale.value.detail["reason"] == advice.FIELD_CHANGED
         assert answers == [receipt, receipt]
 
 
