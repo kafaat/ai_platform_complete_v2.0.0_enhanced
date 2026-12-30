@@ -242,3 +242,16 @@ async def test_follow_up_only_projects_known_scene_and_job_fields(monkeypatch):
     answer = await _call("raster_follow_up")
     assert answer["request"]["result"] == _RESULT
     assert "private-canary" not in str(answer)
+
+
+@pytest.mark.parametrize("status", [201, 204, 206, 302])
+async def test_another_success_status_than_the_agreed_one_is_not_success(status):
+    async def ask(code):
+        async def send():
+            return httpx.Response(code, json={"field_id": "F"})
+
+        return await mod.PostExecutionBridge()._post(send, {}, "raster_follow_up")
+
+    assert await ask(200) == {"field_id": "F"}
+    with pytest.raises(RuntimeError, match="contract_mismatch"):
+        await ask(status)
