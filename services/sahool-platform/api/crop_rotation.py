@@ -21,6 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from core.season_phenology import resolve_crop_id
+
 
 class CropFamily(str, Enum):
     GRASS = "grass"  # نجيليّة: قمح، شعير، ذرة، دخن — مستهلكة للنيتروجين
@@ -119,28 +121,10 @@ _CROP_INFO: dict[str, dict] = {
     },
 }
 
-_ALIASES = {
-    "قمح": "wheat",
-    "شعير": "barley",
-    "ذرة شامية": "maize",
-    "ذرة شاميّة": "maize",
-    "ذرة رفيعة": "sorghum",
-    "دخن": "millet",
-    "عدس": "lentil",
-    "فول": "faba_bean",
-    "لوبيا": "cowpea",
-    "برسيم": "alfalfa",
-    "بطاطس": "potato",
-    "طماطم": "tomato",
-    "بصل": "onion",
-}
-
 
 def _resolve(crop: str) -> str | None:
-    c = crop.strip().lower()
-    if c in _CROP_INFO:
-        return c
-    return _ALIASES.get(crop.strip())
+    key = resolve_crop_id(crop)
+    return key if key in _CROP_INFO else None
 
 
 @dataclass
@@ -211,7 +195,9 @@ def evaluate_rotation(previous: str, candidate: str) -> dict:
         rating, rating_ar = "avoid", "يُفضّل تجنّبه ✗"
 
     return RotationAdvice(p["name_ar"], c["name_ar"], rating, rating_ar, reasons).to_dict() | {
-        "supported": True
+        "supported": True,
+        "previous_crop_id": pk,
+        "candidate_crop_id": ck,
     }
 
 
@@ -225,7 +211,7 @@ def suggest_next_crop(previous: str) -> dict:
     for ck in _CROP_INFO:
         if ck == pk:
             continue
-        ev = evaluate_rotation(previous, ck)
+        ev = evaluate_rotation(pk, ck)
         if ev.get("supported"):
             # رتبة عدديّة بسيطة للترتيب
             rank = {"good": 2, "acceptable": 1, "avoid": 0}[ev["rating"]]
@@ -234,6 +220,7 @@ def suggest_next_crop(previous: str) -> dict:
 
     return {
         "supported": True,
+        "previous_crop_id": pk,
         "previous_crop": _CROP_INFO[pk]["name_ar"],
         "yemen_note_ar": (
             "في تربة اليمن القلويّة الكلسيّة، إدخال بقولي (عدس/فول/لوبيا) في الدورة "

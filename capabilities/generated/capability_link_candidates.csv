@@ -85,6 +85,7 @@ DEC-001,test,tests_v9/test_manual_measurement_evidence_binding.py,3,applied
 DEC-001,test,tests_v9/test_ndvi_evidence_policy.py,3,applied
 DEC-001,test,tests_v9/test_operational_evidence_artefacts.py,3,applied
 DEC-001,test,tests_v9/test_orphan_evidence_live_consumers.py,3,applied
+DEC-001,test,tests_v9/test_planting_field_evidence.py,3,applied
 DEC-001,test,tests_v9/test_production_evidence_pack_guard.py,3,applied
 DEC-001,test,tests_v9/test_runtime_evidence_subject_binding.py,3,applied
 DEC-001,test,tests_v9/test_runtime_evidence_wiring_v62_2.py,3,applied
@@ -260,7 +261,7 @@ DEC-007,api,POST /api/v1/execution-requests/{execution_request_id}/verify-outcom
 DEC-007,api,POST /api/v1/outcome/measure @ services/sahool-platform/api/routers/outcome.py:73,2,applied
 DEC-007,api,POST /api/v1/outcome/record @ services/sahool-platform/api/routers/decision_record.py:467,2,applied
 DEC-007,api,POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:428,2,applied
-DEC-007,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:546,2,applied
+DEC-007,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:518,2,applied
 DEC-007,api,POST /v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:66,2,applied
 DEC-007,api,POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2633,3,applied
 DEC-007,api,POST /v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:147,2,applied
@@ -678,7 +679,7 @@ FM-003,api,GET /api/v1/fields/{field_id}/recommendations @ services/sahool-platf
 FM-003,api,GET /api/v1/fields/{field_id}/rotations @ services/sahool-platform/api/routers/fields.py:3166,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/season-workspace @ services/sahool-platform/api/routers/season_workspace.py:357,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:2139,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:593,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:594,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/soil-lab-tests @ services/sahool-platform/api/routers/fields.py:3075,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/soil-moisture @ services/sahool-platform/api/routers/fields.py:2334,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/stage-actions @ services/sahool-platform/api/routers/phenology.py:315,4,applied
@@ -692,9 +693,9 @@ FM-003,api,GET /api/v1/fields/{field_id}/water-efficiency @ services/sahool-plat
 FM-003,api,GET /api/v1/fields/{field_id}/water-ledger @ services/sahool-platform/api/routers/water_ledger.py:272,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/water-stress-spectral @ services/sahool-platform/api/routers/fields.py:3571,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/weather/crop-stress @ services/sahool-platform/api/routers/field_workspace_weather.py:215,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/weather/disease-risk @ services/sahool-platform/api/routers/field_workspace_weather.py:484,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/weather/irrigation-advice @ services/sahool-platform/api/routers/field_workspace_weather.py:409,4,applied
-FM-003,api,GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:282,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/weather/disease-risk @ services/sahool-platform/api/routers/field_workspace_weather.py:491,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/weather/irrigation-advice @ services/sahool-platform/api/routers/field_workspace_weather.py:416,4,applied
+FM-003,api,GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:289,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/weather/thermal-stress @ services/sahool-platform/api/routers/field_workspace_weather.py:180,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/wind/prevailing @ services/sahool-platform/api/routers/fields.py:2519,4,applied
 FM-003,api,GET /api/v1/fields/{field_id}/workspace @ services/sahool-platform/api/routers/fields.py:1071,4,applied
@@ -796,8 +797,8 @@ FM-003,api,POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/
 FM-003,api,POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:378,2,applied
 FM-003,api,POST /api/v1/field-intelligence/analyze @ services/sahool-platform/api/routers/field_intelligence.py:549,2,applied
 FM-003,api,POST /api/v1/field-intelligence/analyze/jobs/{job_id}/cancel @ services/sahool-platform/api/routers/field_intelligence.py:619,2,applied
-FM-003,api,POST /api/v1/field-portfolio/allocate @ services/sahool-platform/api/routers/field_portfolio.py:77,2,applied
-FM-003,api,POST /api/v1/field-portfolio/optimize @ services/sahool-platform/api/routers/field_portfolio.py:36,2,applied
+FM-003,api,POST /api/v1/field-portfolio/allocate @ services/sahool-platform/api/routers/field_portfolio.py:81,2,applied
+FM-003,api,POST /api/v1/field-portfolio/optimize @ services/sahool-platform/api/routers/field_portfolio.py:37,2,applied
 FM-003,api,POST /api/v1/fields @ services/sahool-platform/api/routers/fields.py:519,4,applied
 FM-003,api,POST /api/v1/fields/boundary-graph/rebuild @ services/sahool-platform/api/routers/boundaries.py:231,4,applied
 FM-003,api,POST /api/v1/fields/import @ services/sahool-platform/api/routers/fields.py:544,4,applied
@@ -825,7 +826,7 @@ FM-003,api,POST /api/v1/fields/{field_id}/prescriptions/nitrogen @ services/saho
 FM-003,api,POST /api/v1/fields/{field_id}/productivity-zones @ services/sahool-platform/api/routers/productivity.py:71,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/rotations @ services/sahool-platform/api/routers/fields.py:3125,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1931,4,applied
-FM-003,api,POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:647,4,applied
+FM-003,api,POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:681,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/soil-lab-tests @ services/sahool-platform/api/routers/fields.py:3062,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/timeline @ services/sahool-platform/api/routers/fields.py:3390,4,applied
 FM-003,api,POST /api/v1/fields/{field_id}/trueup @ services/sahool-platform/api/routers/fields.py:3193,4,applied
@@ -841,7 +842,7 @@ FM-003,api,POST /api/v1/fields/{field_id}/zone-sampling-plan @ services/sahool-p
 FM-003,api,POST /api/v1/fields/{field_id}/zones @ services/sahool-platform/api/routers/fields.py:3557,4,applied
 FM-003,api,POST /api/v1/gis/cloud-native/ai-boundary/plan @ services/sahool-platform/api/routers/gis_cloud_native.py:286,2,applied
 FM-003,api,POST /api/v1/gis/cloud-native/phase6/boundaries/extract @ services/sahool-platform/api/routers/gis_cloud_native.py:637,2,applied
-FM-003,api,POST /api/v1/introduction/field-fit @ services/sahool-platform/api/routers/introduction.py:39,2,applied
+FM-003,api,POST /api/v1/introduction/field-fit @ services/sahool-platform/api/routers/introduction.py:42,2,applied
 FM-003,api,POST /api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:595,2,applied
 FM-003,api,POST /api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:627,2,applied
 FM-003,api,POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:517,2,applied
@@ -1234,6 +1235,7 @@ FM-003,test,tests_v9/test_mobile_field_route_roles.py,3,applied
 FM-003,test,tests_v9/test_model_governance_farm_boundary.py,3,applied
 FM-003,test,tests_v9/test_offline_dispatch_field_update.py,3,applied
 FM-003,test,tests_v9/test_physical_effect_boundary_guard.py,3,applied
+FM-003,test,tests_v9/test_planting_field_evidence.py,3,applied
 FM-003,test,tests_v9/test_rag_direct_qdrant_boundary_guard.py,3,applied
 FM-003,test,tests_v9/test_rag_operational_boundary_guard.py,3,applied
 FM-003,test,tests_v9/test_raster_field_tenant_authz.py,3,applied
@@ -1272,7 +1274,7 @@ FM-004,api,GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/s
 FM-004,api,GET /api/v1/farm-ledger/profitability/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:577,2,applied
 FM-004,api,GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:539,2,applied
 FM-004,api,GET /api/v1/fields/{field_id}/season-workspace @ services/sahool-platform/api/routers/season_workspace.py:357,2,applied
-FM-004,api,GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:593,2,applied
+FM-004,api,GET /api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:594,2,applied
 FM-004,api,GET /api/v1/reports/season/{season_id}/summary @ services/sahool-platform/api/routers/reports.py:290,2,applied
 FM-004,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:612,2,applied
 FM-004,api,GET /internal/seasons @ services/scout-ingest-service/season_api.py:478,2,applied
@@ -1285,8 +1287,8 @@ FM-004,api,PATCH /internal/seasons/{season_id} @ services/scout-ingest-service/s
 FM-004,api,POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:234,2,applied
 FM-004,api,POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:430,2,applied
 FM-004,api,POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1931,2,applied
-FM-004,api,POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:647,2,applied
-FM-004,api,POST /api/v1/seasons/{season_id}/simulate @ services/sahool-platform/api/routers/seasons.py:143,2,applied
+FM-004,api,POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:681,2,applied
+FM-004,api,POST /api/v1/seasons/{season_id}/simulate @ services/sahool-platform/api/routers/seasons.py:144,2,applied
 FM-004,api,POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:530,2,applied
 FM-004,api,POST /internal/seasons @ services/scout-ingest-service/season_api.py:205,2,applied
 FM-004,api,POST /internal/seasons/{season_id}/accept @ services/scout-ingest-service/season_api.py:406,2,applied
@@ -1376,8 +1378,8 @@ FM-004,ui,frontend/src/services/api/season.ts,2,applied
 FM-005,api,GET /api/v1/crop-cards @ services/sahool-platform/api/routers/crop_cards.py:36,2,applied
 FM-005,api,GET /api/v1/crop-cards/crop/{crop_id} @ services/sahool-platform/api/routers/crop_cards.py:72,2,applied
 FM-005,api,GET /api/v1/crop-cards/variety/{variety_id} @ services/sahool-platform/api/routers/crop_cards.py:84,4,applied
-FM-005,api,GET /api/v1/crop-cards/variety/{variety_id}/disease-watch @ services/sahool-platform/api/routers/crop_cards.py:127,4,applied
-FM-005,api,GET /api/v1/crop-cards/variety/{variety_id}/expected-harvest @ services/sahool-platform/api/routers/crop_cards.py:110,4,applied
+FM-005,api,GET /api/v1/crop-cards/variety/{variety_id}/disease-watch @ services/sahool-platform/api/routers/crop_cards.py:126,4,applied
+FM-005,api,GET /api/v1/crop-cards/variety/{variety_id}/expected-harvest @ services/sahool-platform/api/routers/crop_cards.py:109,4,applied
 FM-005,api,GET /api/v1/crop-cards/variety/{variety_id}/salinity-suitability @ services/sahool-platform/api/routers/crop_cards.py:97,4,applied
 FM-005,api,GET /api/v1/crops/drought-resilience @ services/sahool-platform/api/routers/crops.py:24,2,applied
 FM-005,api,GET /api/v1/crops/{crop_id}/operations-calendar @ services/sahool-platform/api/routers/crop_operations.py:26,2,applied
@@ -1391,7 +1393,7 @@ FM-005,api,GET /api/v1/varieties/food-grains/{variety_id} @ services/sahool-plat
 FM-005,api,GET /api/v1/wofost/crop-types @ services/sahool-platform/api/routers/wofost.py:27,2,applied
 FM-005,api,POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:182,2,applied
 FM-005,api,POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:217,2,applied
-FM-005,api,POST /api/v1/crop-suitability @ services/sahool-platform/api/routers/crop_suitability.py:29,2,applied
+FM-005,api,POST /api/v1/crop-suitability @ services/sahool-platform/api/routers/crop_suitability.py:25,2,applied
 FM-005,api,POST /api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:261,2,applied
 FM-005,api,POST /api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:523,2,applied
 FM-005,api,POST /api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:319,2,applied
@@ -1478,14 +1480,14 @@ FM-006,api,GET /api/v1/economics/break-even @ services/sahool-platform/api/route
 FM-006,api,GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:329,4,applied
 FM-006,api,GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:477,2,applied
 FM-006,api,GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:539,2,applied
-FM-006,api,GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30,2,applied
+FM-006,api,GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:19,2,applied
 FM-006,api,GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/routers/registry.py:68,2,applied
 FM-006,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,2,applied
 FM-006,api,GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:443,2,applied
 FM-006,api,POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:650,2,applied
 FM-006,api,POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:335,2,applied
 FM-006,api,POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:430,2,applied
-FM-006,api,POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:144,2,applied
+FM-006,api,POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:145,2,applied
 FM-006,api,POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624,2,applied
 FM-006,api,POST /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:226,2,applied
 FM-006,test,services/sahool-platform/tests/test_cost_governance.py,3,applied
@@ -1859,13 +1861,13 @@ IRR-004,test,services/sahool-platform/tests/test_irrigation_depletion_wiring_gua
 IRR-004,test,services/sahool-platform/tests/test_water_balance.py,5,applied
 IRR-004,test,tests_v9/test_h5_water_balance_auto.py,5,applied
 IRR-005,api,GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:387,3,applied
-IRR-005,api,GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:747,3,applied
+IRR-005,api,GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:719,3,applied
 IRR-005,api,GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2355,3,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:210,7,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:734,3,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:451,3,applied
 IRR-005,api,POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:115,7,applied
-IRR-005,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:546,3,applied
+IRR-005,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:518,3,applied
 IRR-005,api,POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2666,3,applied
 IRR-005,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380,3,applied
 IRR-005,api,POST /v1/recommendation-outcomes @ services/decision-service/main.py:1388,2,applied
@@ -1936,7 +1938,7 @@ IRR-007,api,POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-pl
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:674,3,applied
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:699,3,applied
 IRR-007,api,POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:729,3,applied
-IRR-007,api,POST /api/v1/portfolio/command @ services/sahool-platform/api/routers/portfolio_command.py:71,3,applied
+IRR-007,api,POST /api/v1/portfolio/command @ services/sahool-platform/api/routers/portfolio_command.py:72,3,applied
 IRR-007,api,POST /v1/command @ services/actuator-service/routers/commands.py:60,5,applied
 IRR-007,api,POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2962,2,applied
 IRR-007,api,POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:3003,2,applied
@@ -3251,12 +3253,12 @@ WX-006,test,services/weather-service/tests/test_gdd.py,3,applied
 WX-006,test,services/weather-service/tests/test_gdd_agro_product.py,3,applied
 WX-006,test,services/weather-service/tests/test_gdd_view.py,3,applied
 WX-007,service,services/weather-service/main.py,10,applied
-WX-008,api,GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:282,4,applied
+WX-008,api,GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:289,4,applied
 WX-008,api,GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2282,4,applied
 WX-008,api,GET /v1/weather/operation-window @ services/weather-service/main.py:37,5,applied
 WX-008,service,services/weather-service/main.py,10,applied
-WX-009,api,GET /api/v1/crop-cards/variety/{variety_id}/disease-watch @ services/sahool-platform/api/routers/crop_cards.py:127,2,applied
-WX-009,api,GET /api/v1/fields/{field_id}/weather/disease-risk @ services/sahool-platform/api/routers/field_workspace_weather.py:484,2,applied
+WX-009,api,GET /api/v1/crop-cards/variety/{variety_id}/disease-watch @ services/sahool-platform/api/routers/crop_cards.py:126,2,applied
+WX-009,api,GET /api/v1/fields/{field_id}/weather/disease-risk @ services/sahool-platform/api/routers/field_workspace_weather.py:491,2,applied
 WX-009,mobile,mobile/sahool_app/lib/features/scouting/presentation/disease_symptoms_dialog.dart,2,applied
 WX-009,service,services/weather-service/main.py,10,applied
 WX-009,test,mobile/sahool_app/test/features/scouting/disease_symptoms_dialog_test.dart,3,applied

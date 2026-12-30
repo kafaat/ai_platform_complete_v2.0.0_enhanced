@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9007**
+- Files scanned: **9024**
 - Ambiguous artifacts queued: **352**
-- Unmapped artifacts queued: **4291**
+- Unmapped artifacts queued: **4301**
 
 ## Capability coverage
 
@@ -31,10 +31,10 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 52 | 62 | 100 | 79 | 32 | 36 | 100 | 7 |
+| FM-002 | farm_management | 52 | 62 | 100 | 79 | 34 | 36 | 100 | 7 |
 | FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
 | FM-004 | farm_management | 36 | 82 | 86 | 53 | 23 | 21 | 84 | 7 |
-| FM-005 | farm_management | 16 | 6 | 0 | 18 | 5 | 1 | 10 | 6 |
+| FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
 | FM-007 | farm_management | 9 | 19 | 8 | 1 | 1 | 4 | 9 | 7 |
 | FM-008 | farm_management | 12 | 32 | 5 | 3 | 0 | 0 | 11 | 5 |
@@ -47,14 +47,14 @@
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 11 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 2 | 2 |
-| IRR-002 | irrigation | 5 | 16 | 14 | 8 | 0 | 0 | 8 | 5 |
+| IRR-002 | irrigation | 5 | 16 | 14 | 8 | 0 | 0 | 9 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 2 | 0 | 0 | 4 | 4 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 9 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
 | IRR-008 | irrigation | 4 | 1 | 2 | 14 | 0 | 0 | 5 | 5 |
-| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 3 | 0 | 16 | 6 |
+| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 4 | 0 | 16 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 1 | 0 | 0 | 2 | 3 |
 | OPS-001 | operations | 0 | 0 | 24 | 12 | 0 | 1 | 5 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |

@@ -138,7 +138,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
   const [ecInput, setEcInput] = useState('');
   const [rainInput, setRainInput] = useState('');
   const [tempInput, setTempInput] = useState('');
-  const [irrigated, setIrrigated] = useState(true);
+  const [irrigated, setIrrigated] = useState('');
   const [fitReq, setFitReq] = useState<FieldFitInput | null>(null);
   const submitFit = () => {
     const crop = introInput.trim();
@@ -153,7 +153,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
       ec_dsm: ec,
       ...(rain != null ? { season_rain_mm: rain } : {}),
       ...(temp != null ? { temp_mean_c: temp } : {}),
-      irrigated,
+      irrigated: irrigated === '' ? null : irrigated === 'true',
     });
   };
   const fitQ = useIntroductionFieldFit(enabled && open === 'introduction' ? fitReq : null);
@@ -329,7 +329,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
               <Sprout className="w-3.5 h-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
               <label htmlFor="sc-intro" className="font-bold" style={{ color: T.ink }}>محصول الإدخال (اسم/مفتاح):</label>
-              <input id="sc-intro" type="text" value={introInput} onChange={(e) => setIntroInput(e.target.value)} placeholder="مانجو / olive" className="w-28 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
+              <input id="sc-intro" type="text" value={introInput} onChange={(e) => { setIntroInput(e.target.value); setFitReq(null); setIntroCrop(null); }} placeholder="مانجو / olive" className="w-28 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
               <button type="button" onClick={() => setIntroCrop(introInput.trim() || null)} disabled={introInput.trim() === ''} className="text-[10px] px-2 py-0.5 rounded-full font-semibold disabled:opacity-50" style={{ border: '1px solid #0c4a6e', color: '#7dd3fc', background: 'rgba(12,74,110,.25)' }}>
                 البطاقة
               </button>
@@ -369,15 +369,20 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
               <label htmlFor="sc-ph" className="font-bold" style={{ color: T.ink }}>الحموضة pH:</label>
-              <input id="sc-ph" type="number" step="0.1" value={phInput} onChange={(e) => setPhInput(e.target.value)} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
+              <input id="sc-ph" type="number" step="0.1" value={phInput} onChange={(e) => { setPhInput(e.target.value); setFitReq(null); }} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
               <label htmlFor="sc-ec" className="font-bold" style={{ color: T.ink }}>ملوحة التربة ECe (dS/m)</label>
-              <input id="sc-ec" type="number" step="0.1" value={ecInput} onChange={(e) => setEcInput(e.target.value)} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
-              <label htmlFor="sc-rain" className="font-bold" style={{ color: T.ink }}>المطر الموسمي (مم، اختياري):</label>
-              <input id="sc-rain" type="number" step="1" value={rainInput} onChange={(e) => setRainInput(e.target.value)} placeholder="—" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
-              <label htmlFor="sc-temp" className="font-bold" style={{ color: T.ink }}>متوسّط الحرارة (°م، اختياري):</label>
-              <input id="sc-temp" type="number" step="0.5" value={tempInput} onChange={(e) => setTempInput(e.target.value)} placeholder="—" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
+              <input id="sc-ec" type="number" step="0.1" value={ecInput} onChange={(e) => { setEcInput(e.target.value); setFitReq(null); }} placeholder="من قياس" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
+              <label htmlFor="sc-rain" className="font-bold" style={{ color: T.ink }}>المطر الموسمي للبعلي (مم):</label>
+              <input id="sc-rain" type="number" step="1" value={rainInput} onChange={(e) => { setRainInput(e.target.value); setFitReq(null); }} placeholder="—" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
+              <label htmlFor="sc-temp" className="font-bold" style={{ color: T.ink }}>متوسّط الحرارة (°م):</label>
+              <input id="sc-temp" type="number" step="0.5" value={tempInput} onChange={(e) => { setTempInput(e.target.value); setFitReq(null); }} placeholder="—" className="w-16 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
               <label className="inline-flex items-center gap-1 font-bold" style={{ color: T.ink }}>
-                <input type="checkbox" checked={irrigated} onChange={(e) => setIrrigated(e.target.checked)} /> مرويّ
+                الريّ
+                <select value={irrigated} style={inputStyle} onChange={(e) => { setIrrigated(e.target.value); setFitReq(null); }}>
+                  <option value="">غير محدّد</option>
+                  <option value="true">مرويّ</option>
+                  <option value="false">بعليّ</option>
+                </select>
               </label>
               <button type="button" onClick={submitFit} disabled={introInput.trim() === '' || phInput.trim() === '' || ecInput.trim() === ''} className="text-[10px] px-2 py-0.5 rounded-full font-semibold disabled:opacity-50" style={{ border: '1px solid #14532d', color: '#86efac', background: 'rgba(20,83,45,.25)' }}>
                 افحص الملاءمة
@@ -429,8 +434,11 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
             <input id="sc-area" type="number" min="0" step="0.1" value={areaInput} onChange={(e) => setAreaInput(e.target.value)} placeholder="من قياس" className="w-20 px-2 py-0.5 rounded-lg text-[11px]" style={inputStyle} />
           </div>
 
+          <div className="text-[11px]" style={{ color: '#fdba74' }}>
+            مثال حسابي فقط. لا تكفي المساحة لتحديد ملاءمة الأشجار أو توقّع الربح.
+          </div>
           {areaHa == null || areaHa <= 0 ? (
-            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل مساحة موجبة بالهكتار لتخطيط البستان المختلط.</div>
+            <div className="text-[10px]" style={{ color: T.faint }}>أدخِل مساحة موجبة بالهكتار لعرض المثال.</div>
           ) : planQ.isLoading ? (
             <div className="text-[11px]" style={{ color: T.faint }}>جارٍ تخطيط البستان…</div>
           ) : planQ.isError ? (
@@ -453,7 +461,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
                   <div className="flex flex-wrap gap-1.5">
                     {b.trees != null && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}><span style={{ color: T.faint }}>الأشجار:</span> {b.trees}{b.males_note_ar ?? ''}</span>}
                     {b.area_ha != null && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}><span style={{ color: T.faint }}>المساحة:</span> {b.area_ha} هـ</span>}
-                    {b.spacing_m && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}><span style={{ color: T.faint }}>المسافة:</span> {b.spacing_m}</span>}
+                    {b.spacing_m && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}><span style={{ color: T.faint }}>المسافة:</span> {b.spacing_m} م</span>}
                     {b.water_ar && <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}><span style={{ color: T.faint }}>الماء:</span> {b.water_ar}</span>}
                   </div>
                   {b.note_ar && <div className="text-[10px]" style={{ color: T.faint }}>{b.note_ar}</div>}
@@ -462,7 +470,7 @@ export default function SpecialtyCropsCard({ cropLabel, enabled = true }: Props)
               {planQ.data.total_trees != null && <div className="text-[11px]" style={{ color: T.muted }}><b style={{ color: T.ink }}>إجمالي الأشجار:</b> {planQ.data.total_trees}</div>}
               {timeline.length > 0 && (
                 <div className="flex flex-col gap-0.5">
-                  <div className="text-[11px] font-bold" style={{ color: T.ink }}>جدول التدفّق النقدي:</div>
+                  <div className="text-[11px] font-bold" style={{ color: T.ink }}>سنوات الإنتاج المفترضة:</div>
                   {timeline.map((t) => (
                     <div key={t.year} className="text-[10px]" style={{ color: T.muted }}>السنة {t.year}: {(t.events_ar ?? []).join('، ')}</div>
                   ))}

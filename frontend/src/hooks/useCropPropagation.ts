@@ -35,12 +35,39 @@ function isDisabled404(e: unknown): boolean {
 // ═══ 1. ملاءمة المحاصيل — POST /api/v1/crop-suitability (نقيّ ⇒ queryFn) ═══════
 
 export interface CropSuitabilityInput {
+  scenario?: Record<string, unknown>;
   ph: number;
   ec_dsm: number;
   season_rain_mm?: number | null;
   temp_mean_c?: number | null;
-  irrigated: boolean;
+  irrigated?: boolean | null;
   crops?: string[] | null;
+}
+
+export interface PlantingContext {
+  fieldId: string;
+  seasonId: string;
+  expectedAuthScope: string;
+}
+
+/** Never store a scenario or owner evidence in the shared query or mutation cache. */
+export async function comparePlanting(
+  input: CropSuitabilityInput,
+  signal: AbortSignal,
+  context?: PlantingContext,
+): Promise<CropSuitabilityResponse> {
+  if (!input.scenario || 'owner_scope' in input) throw new Error('Invalid planting input');
+  const body = context ? {
+    ...input, owner_scope: { field_id: context.fieldId, season_id: context.seasonId },
+  } : input;
+  const options = { signal, expectedAuthScope: context?.expectedAuthScope };
+  const { data } = await kongApi.post('/api/v1/crop-suitability', body, options);
+  const evidence = data.field_evidence;
+  if (context ? !evidence?.surface || evidence.field_id !== context.fieldId || evidence.season_id !== context.seasonId
+    : evidence != null) {
+    throw new Error('Unexpected planting evidence');
+  }
+  return data;
 }
 
 /** يرتّب المحاصيل بمعايير مرجّحة شفّافة — لا يُستدعى بلا pH/EC (يحجب الخادم دونهما). */
@@ -48,12 +75,7 @@ export function useCropSuitability(
   input: CropSuitabilityInput | null,
 ): UseQueryResult<CropSuitabilityResponse> {
   return useQuery<CropSuitabilityResponse>({
-    queryKey: [
-      'crop-suitability',
-      input?.ph ?? 'none', input?.ec_dsm ?? 'none',
-      input?.season_rain_mm ?? 'none', input?.temp_mean_c ?? 'none',
-      input?.irrigated ?? true, (input?.crops ?? []).join(',') || 'all',
-    ],
+    queryKey: ['crop-suitability', input],
     queryFn: () => kongApi
       .post('/api/v1/crop-suitability', input)
       .then((r) => r.data as CropSuitabilityResponse)

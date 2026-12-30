@@ -99,8 +99,7 @@ async def variety_salinity_suitability(
     measurement: VarietySalinityQuery = Query(),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
-    """ملاءمة ملوحة حقل لصنف: عتبة الصنف (عتبة المحصول + معامل تحمّل الصنف) مقابل
-    القياس + خسارة الغلّة المتوقّعة (Maas-Hoffman). 404 إن جُهِل الصنف."""
+    """مقارنة ECe بمنحنى الصنف إن وُجد. يُعرض مرجع المحصول الأمّ منفصلاً."""
     if load_variety_card(variety_id) is None:
         raise HTTPException(status_code=404, detail="بطاقة الصنف غير موجودة")
     return salinity_suitability(variety_id, measurement.ece)

@@ -3134,6 +3134,7 @@ function MapHubCore() {
           أصناف يمنيّة) على محصول الحقل النشط — كانت قدرة خلفيّة يتيمة عن الواجهة. */}
       {selected && fieldMode === 'expert' && (
         <CropKnowledgeCard
+          key={JSON.stringify(['crop-knowledge', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           cropLabel={selected.crop}
           sowingDate={activeSeason?.sowing_date ?? null}
           enabled={expertMode}
@@ -3195,6 +3196,7 @@ function MapHubCore() {
           المستخدم، الخادم يعلن أنّها ليست تنبّؤاً معايَراً والإخلاء يُعرَض بارزاً. */}
       {selected && fieldMode === 'expert' && (
         <WhatIfScenariosCard
+          key={JSON.stringify(['what-if', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           economicsEnabled={integrationsQ.data?.links.economics === true}
           fieldId={fieldId ?? null}
           cropLabel={selected.crop}
@@ -3207,8 +3209,11 @@ function MapHubCore() {
           كانت بلا مسار عمليّ في الواجهة. أحكام الخادم تُعرَض لا يُعاد الحكم. */}
       {selected && fieldMode === 'expert' && (
         <PlantingAdvisorCard
+          key={JSON.stringify(['planting-advisor', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          fieldId={selected.id}
+          farmId={!detailQ.isPlaceholderData && !detailQ.isError && detailQ.data?.field_id === selected.id
+            ? detailQ.data.farm_id : null}
           cropLabel={selected.crop}
-          todayIso={new Date().toISOString().slice(0, 10)}
           enabled={expertMode}
         />
       )}
@@ -3259,7 +3264,8 @@ function MapHubCore() {
       {/* المحاصيل المتخصّصة والتوقيت التراثيّ: عالية القيمة/متخصّصة/عطريّة/أعلاف + بطاقة
           الإدخال وملاءمة الحقل + تخطيط البستان واقتصاده + النجوم/التقويم الثقافيّ/الإقليميّ. */}
       {selected && fieldMode === 'expert' && (
-        <SpecialtyCropsCard cropLabel={selected.crop} enabled={expertMode} />
+        <SpecialtyCropsCard
+          key={JSON.stringify(['specialty-crops', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])} cropLabel={selected.crop} enabled={expertMode} />
       )}
 
       {/* المديريّات والطقس والتهيئة: معرفة إقليميّة (نوافذ الآفات) + توصية موقع +
@@ -3279,8 +3285,11 @@ function MapHubCore() {
           الإكثار الخضري والأصل + الأساليب + صمود الجفاف + تقييم البذار + العيّنات. */}
       {selected && fieldMode === 'expert' && (
         <CropPropagationCard
+          key={JSON.stringify([drawingOwnerScope, user?.role, selected.id, selected.crop, selectedActiveSeasonId])}
           fieldId={fieldId ?? null}
           seasonId={strictlyActiveSeason?.season_id ?? null}
+          expectedAuthScope={!auth.isDemoMode && selected.id === fieldId &&
+            selectedActiveSeasonId === strictlyActiveSeason?.season_id ? deleteScope : null}
           cropLabel={
             strictlyActiveSeason
               ? (strictlyActiveSeason.crops?.length === 1 ? strictlyActiveSeason.crops[0] : null)

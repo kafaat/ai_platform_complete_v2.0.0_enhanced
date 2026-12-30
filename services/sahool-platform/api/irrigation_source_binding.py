@@ -131,6 +131,8 @@ SELECT a.water_source_id,
        ions.sodium_meq_l,
        ions.calcium_meq_l,
        ions.magnesium_meq_l,
+       ions.boron_mg_l,
+       ions.chloride_mg_l,
        latest.id IS NULL AND state.any_sample AS non_decision_grade_sample_present,
        state.pending_hazard AS pending_hazard_present,
        state.unvalidated_hazard AS unvalidated_hazard_present,
@@ -145,7 +147,8 @@ CROSS JOIN LATERAL (
 LEFT JOIN irrigation_water_quality_samples latest
   ON latest.id = state.latest_id AND latest.tenant_id = a.tenant_id
 LEFT JOIN LATERAL jsonb_to_record(to_jsonb(latest)) AS ions(
-    sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
+    sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric,
+    boron_mg_l numeric, chloride_mg_l numeric
 ) ON true
 WHERE a.field_id = $1
   AND a.status = 'active'
@@ -320,7 +323,10 @@ async def resolve_active_bindings(
                 if hasattr(sampled_at, "isoformat")
                 else str(sampled_at),
                 "quality": row["quality"],
-                **{k: _sample_ion(row.get(k)) for k in BLEND_ION_FIELDS},
+                **{
+                    k: _sample_ion(row.get(k))
+                    for k in (*BLEND_ION_FIELDS, "boron_mg_l", "chloride_mg_l")
+                },
             }
             if include_lab_ph:
                 # Preserve the same authoritative sample and its corrections. No pH
@@ -349,7 +355,9 @@ async def resolve_active_bindings(
     return bindings
 
 
-def summarize_blend_water_quality(bindings: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_blend_water_quality(
+    bindings: list[dict[str, Any]], *, round_for_display: bool = True
+) -> dict[str, Any]:
     """EC/SAR of the water actually applied: the active sources blended by ``mixing_ratio``.
 
     EC is the volume-weighted mean of each source's decision-grade EC. SAR is computed only from
@@ -368,10 +376,10 @@ def summarize_blend_water_quality(bindings: list[dict[str, Any]]) -> dict[str, A
                 "source_id": b.get("water_source_id"),
                 "mixing_ratio": b.get("mixing_ratio"),
                 "ec_ds_m": wq.get("ec_ds_m"),
-                **{k: wq.get(k) for k in BLEND_ION_FIELDS},
+                **{k: wq.get(k) for k in (*BLEND_ION_FIELDS, "boron_mg_l", "chloride_mg_l")},
             }
         )
-    out = compute_blend_water_quality(components)
+    out = compute_blend_water_quality(components, round_for_display=round_for_display)
     out["gate_effect"] = "advisory_worst_source_gate_unchanged"
     return out
 

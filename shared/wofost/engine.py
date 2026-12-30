@@ -137,6 +137,8 @@ CROP_PARAMS = {
         "rdmax": 0.7,
     },
 }
+# The pickers now offer wheat as «قمح». Same table row: this model never told wheats apart.
+CROP_PARAMS["قمح"] = CROP_PARAMS["قمح صلب"]
 
 SOIL_PARAMS = {
     "loam": {"fc": 0.30, "wp": 0.12, "ksat": 25},

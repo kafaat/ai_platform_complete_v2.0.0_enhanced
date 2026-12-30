@@ -26,13 +26,15 @@ def _journey(monkeypatch, tmp_path, scenario):
         field = fields[0]
         tenant = await db.fetchval("SELECT tenant_id FROM fields WHERE field_id=$1", field)
         seasons = (uuid4().hex, uuid4().hex)
-        for season in seasons:
+        # A field has one active season (uq_seasons_one_active): the second one is already closed.
+        for season, status in zip(seasons, ("active", "closed"), strict=True):
             await db.execute(
-                "INSERT INTO seasons(tenant_id,field_id,season_id,sowing_date) "
-                "VALUES ($1,$2,$3,current_date-8)",
+                "INSERT INTO seasons(tenant_id,field_id,season_id,sowing_date,status,season_end) "
+                "VALUES ($1,$2,$3,current_date-8,$4::text,CASE WHEN $4::text='closed' THEN current_date END)",
                 tenant,
                 field,
                 season,
+                status,
             )
         stamp = datetime.now(UTC) - timedelta(days=1)
 

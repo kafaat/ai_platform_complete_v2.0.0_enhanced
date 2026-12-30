@@ -166,6 +166,27 @@ _INSERT_LISTING_SQL_PRE_V278 = (
 )
 
 
+async def _quality_refused(conn, harvest_lot_id: str, lot) -> bool:
+    """Refused by its status, its grade or a failed check in its chain.
+
+    The chain is read because a refused lot that was moved used to take the status of the move.
+    """
+    from core.engines.harvest_traceability import quality_check_failed
+
+    if lot["status"] == "rejected" or lot["quality_grade"] == "reject":
+        return True
+    checks = await conn.fetch(
+        "SELECT event_details FROM custody_chain_events "
+        "WHERE harvest_lot_id = $1 AND event_type = 'quality_check'",
+        harvest_lot_id,
+    )
+    for row in checks:
+        details = row["event_details"]
+        if quality_check_failed(_json.loads(details) if isinstance(details, str) else details):
+            return True
+    return False
+
+
 async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> None:
     """A listing that names a harvest lot may only offer what the lot still holds (v278).
 
@@ -176,13 +197,15 @@ async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> No
     reservation until a sale names it: that over-reserves (a refusal too many), never oversells.
     """
     lot = await conn.fetchrow(
-        "SELECT quantity_kg, status FROM harvest_lots WHERE harvest_lot_id = $1 FOR UPDATE",
+        "SELECT quantity_kg, status, quality_grade FROM harvest_lots "
+        "WHERE harvest_lot_id = $1 FOR UPDATE",
         harvest_lot_id,
     )
     if lot is None:
         raise HTTPException(404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
-    if lot["status"] in ("sold", "rejected"):
-        raise HTTPException(409, f"دفعة الحصاد في حالة {lot['status']} — لا تُعرَض للبيع")
+    if lot["status"] == "sold" or await _quality_refused(conn, harvest_lot_id, lot):
+        state = "sold" if lot["status"] == "sold" else "rejected"
+        raise HTTPException(409, f"دفعة الحصاد في حالة {state} — لا تُعرَض للبيع")
     sold = await conn.fetchval(
         "SELECT COALESCE(sum(quantity_kg), 0) FROM custody_chain_events "
         "WHERE harvest_lot_id = $1 AND event_type = 'sales'",
@@ -483,9 +506,13 @@ async def add_custody_event(
                         raise HTTPException(409, "duplicate_weighing")
                     if quantity is None or quantity <= 0 or quantity != lot["quantity_kg"]:
                         raise HTTPException(422, "matching_weighed_harvest_required")
+                status = lot["status"]
+                sale = req.event_type == "sales"
+                if (sale or status != "sold") and await _quality_refused(conn, harvest_lot_id, lot):
+                    status = "rejected"
                 refusal = transition_refusal(
                     req.event_type,
-                    lot["status"],
+                    status,
                     quality_grade=lot["quality_grade"],
                     event_details=req.event_details,
                 )
@@ -512,7 +539,7 @@ async def add_custody_event(
                 )
                 if invalid is not None:
                     raise HTTPException(status_code=422, detail=invalid)
-                new_status = status_for_event(req.event_type, lot["status"], req.event_details)
+                new_status = status_for_event(req.event_type, status, req.event_details)
                 if req.event_type == "sales":
                     if not quantity or quantity <= 0:
                         raise HTTPException(422, "positive_sale_quantity_required")
@@ -557,6 +584,13 @@ async def add_custody_event(
                         await conn.execute(
                             "UPDATE harvest_lots SET status = $1 WHERE harvest_lot_id = $2",
                             new_status,
+                            harvest_lot_id,
+                        )
+                    if new_status == "rejected" and await _listings_link_lots(conn):
+                        # Offers made before the refusal leave the market with it.
+                        await conn.execute(
+                            "UPDATE market_sales_listings SET status='withdrawn', updated_at=now() "
+                            "WHERE harvest_lot_id = $1 AND status = 'active'",
                             harvest_lot_id,
                         )
                     await _emit_domain_event(

@@ -29,14 +29,15 @@ def _client(user):
     return TestClient(app)
 
 
-def test_unselected_worker_calls_need_authority_even_without_origin(monkeypatch):
+@pytest.mark.parametrize("headers", [{}, {"Origin": "https://client.invalid"}])
+def test_dispatch_consumer_checks_authority_before_reporting_retirement(monkeypatch, headers):
     monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
     path = "/api/v1/decision/dispatch/consume"
     user = replace(MANAGER, role=UserRole.AGRONOMIST)
-    assert _client(user).post(path).status_code == 403
-    assert (
-        _client(MANAGER).post(path, headers={"Origin": "https://client.invalid"}).status_code == 422
-    )
+    assert _client(user).post(path, headers=headers).status_code == 403
+    response = _client(MANAGER).post(path, headers=headers)
+    assert response.status_code == 410
+    assert response.json()["detail"] == {"code": "legacy_consumer_retired"}
 
 
 @pytest.mark.parametrize("workflow,independent", [("authorization", False), ("execution", True)])

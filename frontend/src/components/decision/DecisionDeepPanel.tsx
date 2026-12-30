@@ -100,6 +100,7 @@ export default function DecisionDeepPanel() {
   const [locName, setLocName] = useState('');
   const [locLat, setLocLat] = useState('');
   const [locLon, setLocLon] = useState('');
+  const [locElevation, setLocElevation] = useState('');
   const [locPh, setLocPh] = useState('');
   const [locEc, setLocEc] = useState('');
   const [locEcMethod, setLocEcMethod] = useState('');
@@ -110,10 +111,13 @@ export default function DecisionDeepPanel() {
   const explainQ = useDecisionExplainDeep(explainParams);
 
   const draftParams = useMemo(() => buildForLocationParams({
-    location: locName, lat: locLat, lon: locLon, soilPh: locPh, soilEcDsm: locEc,
+    location: locName, lat: locLat, lon: locLon, elevationM: locElevation, soilPh: locPh, soilEcDsm: locEc,
     soilEcMethod: locEcMethod, areaHa: locArea,
-  }), [locName, locLat, locLon, locPh, locEc, locEcMethod, locArea]);
-  const canAsk = hasLocationInput(draftParams);
+  }), [locName, locLat, locLon, locElevation, locPh, locEc, locEcMethod, locArea]);
+  const validArea = draftParams.area_ha == null || draftParams.area_ha > 0;
+  const canAsk = hasLocationInput(draftParams) && validArea;
+  const examples = forLocQ.data?.example_districts_ar;
+  const districts = Array.isArray(examples) ? examples : Object.keys(examples ?? {});
 
   // ── الاقتصاد (قراءة — تُحدَّث المعاملات عند الطلب) ──
   const [ecoArea, setEcoArea] = useState('');
@@ -245,10 +249,15 @@ export default function DecisionDeepPanel() {
             <Compass className="w-4 h-4 text-sky-300" aria-hidden="true" /> قرار الموقع + شرحه
             <span className="text-[11px] font-normal" style={{ color: T.faint }}>· استشاريّ — لا يُنفَّذ</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: T.muted }}>
+          <div
+            className="flex flex-wrap items-center gap-2 text-[11px]"
+            style={{ color: T.muted }}
+            onChange={() => { setLocParams(null); setExplainParams(null); }}
+          >
             <input value={locName} onChange={(e) => setLocName(e.target.value)} placeholder="محافظة/مديريّة" className="w-32 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locLat} onChange={(e) => setLocLat(e.target.value)} placeholder="lat" className="w-20 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locLon} onChange={(e) => setLocLon(e.target.value)} placeholder="lon" className="w-20 px-2 py-1 rounded-lg" style={inputStyle} />
+            <input type="number" min="0" value={locElevation} onChange={(e) => setLocElevation(e.target.value)} aria-label="ارتفاع الحقل بالمتر" placeholder="الارتفاع (م)" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locPh} onChange={(e) => setLocPh(e.target.value)} placeholder="pH التربة" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
             <input type="number" value={locEc} onChange={(e) => setLocEc(e.target.value)} placeholder="EC (dS/m)" className="w-24 px-2 py-1 rounded-lg" style={inputStyle} />
             {locEc && (
@@ -268,7 +277,8 @@ export default function DecisionDeepPanel() {
               اشرح القرار
             </button>
           </div>
-          {!canAsk && <div className="mt-1 text-[11px]" style={{ color: T.faint }}>أدخِل اسم موقع أو زوج إحداثيّات (lat+lon).</div>}
+          {!validArea && <div role="status" className="mt-1 text-[11px]" style={{ color: '#fdba74' }}>أدخل مساحة موجبة بالهكتار أو اتركها فارغة.</div>}
+          {!hasLocationInput(draftParams) && <div className="mt-1 text-[11px]" style={{ color: T.faint }}>أدخِل اسم موقع أو زوج إحداثيّات (lat+lon).</div>}
           {forLocQ.isLoading && <div className="mt-2 text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>}
           {forLocQ.isError && <HonestError error={forLocQ.error} gated={false} />}
           {forLocQ.data && (
@@ -276,16 +286,19 @@ export default function DecisionDeepPanel() {
               {!forLocQ.data.supported ? (
                 <div style={{ color: '#fdba74' }}>
                   {forLocQ.data.message_ar ?? forLocQ.data.needs_clarification_ar ?? 'الموقع غير مدعوم.'}
-                  {(forLocQ.data.example_districts_ar ?? []).length > 0 && (
-                    <span style={{ color: T.faint }}> — أمثلة: {(forLocQ.data.example_districts_ar ?? []).join('، ')}</span>
+                  {districts.length > 0 && (
+                    <span style={{ color: T.faint }}> — أمثلة: {districts.join('، ')}</span>
                   )}
                 </div>
               ) : (
                 <>
+                  {forLocQ.data.location_warning_ar && <div style={{ color: '#fdba74' }}>{forLocQ.data.location_warning_ar}</div>}
+                  {forLocQ.data.orchard_note_ar && <div style={{ color: '#fdba74' }}>{forLocQ.data.orchard_note_ar}</div>}
                   {forLocQ.data.decision_summary_ar && <div style={{ color: T.ink }}>{forLocQ.data.decision_summary_ar}</div>}
-                  {(forLocQ.data.suited_crops_ar ?? []).length > 0 && <div>الأنسب: {(forLocQ.data.suited_crops_ar ?? []).join('، ')}</div>}
+                  {(forLocQ.data.suited_crops_ar ?? []).length > 0 && <div>مرشّحات إقليمية: {(forLocQ.data.suited_crops_ar ?? []).join('، ')}</div>}
                   {(forLocQ.data.avoid_ar ?? []).length > 0 && <div style={{ color: '#fdba74' }}>تجنّب: {(forLocQ.data.avoid_ar ?? []).join('، ')}</div>}
                   {forLocQ.data.water_strategy_ar && <div>💧 {forLocQ.data.water_strategy_ar}</div>}
+                  {forLocQ.data.field_review_ar && <div style={{ color: '#fdba74' }}>{forLocQ.data.field_review_ar}</div>}
                   {forLocQ.data.salinity_alert_ar && <div style={{ color: '#fca5a5' }}>{forLocQ.data.salinity_alert_ar}</div>}
                   {forLocQ.data.salinity_note_ar && <div style={{ color: '#fdba74' }}>{forLocQ.data.salinity_note_ar}</div>}
                   {forLocQ.data.alkalinity_alert_ar && <div style={{ color: '#fca5a5' }}>{forLocQ.data.alkalinity_alert_ar}</div>}

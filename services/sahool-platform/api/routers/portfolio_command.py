@@ -28,6 +28,7 @@ from api.portfolio_command import (
     PolicyScenario,
     compare_portfolio_policies,
 )
+from shared.agronomy.numeric_validation import FiniteNumber
 
 router = APIRouter()
 
@@ -41,16 +42,16 @@ def _portfolio_command_enabled() -> bool:
 
 class CommandFieldModel(BaseModel):
     field_id: str
-    expected_margin: float  # هامش الحقل تحت هذه السياسة (من profit-aware)
-    water_demand_m3: float  # احتياجه المائيّ تحت هذه السياسة (م³)
-    priority: int = 1
-    min_water_fraction: float = 0.0
+    expected_margin: FiniteNumber  # هامش الحقل تحت هذه السياسة (من profit-aware)
+    water_demand_m3: FiniteNumber = Field(ge=0)  # احتياجه المائيّ تحت هذه السياسة (م³)
+    priority: int = Field(default=1, strict=True, ge=0, le=2147483647)
+    min_water_fraction: FiniteNumber = Field(default=0, ge=0, le=1)
     source_ids: list[str] = Field(default_factory=list)  # تغطية المحور = مصادر بعينها
 
 
 class CommandSourceModel(BaseModel):
     source_id: str
-    capacity_m3: float
+    capacity_m3: FiniteNumber = Field(ge=0)
     kind: str = "well"  # well | pump | pivot | network
     max_rate_m3_per_day: float | None = None  # حدّ تدفّق المضخّة (م³/يوم)
     window_days: float | None = None  # نافذة التخطيط لتحويل التدفّق إلى سعة فعّالة
@@ -110,6 +111,9 @@ def portfolio_command_endpoint(
         )
         for sc in req.scenarios
     ]
-    out = compare_portfolio_policies(scenarios, risk_aversion=req.risk_aversion)
+    try:
+        out = compare_portfolio_policies(scenarios, risk_aversion=req.risk_aversion)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذه المقارنة
     return out

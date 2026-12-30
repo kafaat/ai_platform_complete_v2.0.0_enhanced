@@ -224,11 +224,11 @@ def test_crop_suitability():
     from api.crop_suitability import FieldConditions, rank_crops
 
     r = []
-    res = rank_crops(FieldConditions(ph=7.8, ec_dsm=5.0, irrigated=True))
+    res = rank_crops(FieldConditions(ph=7.8, ec_dsm=5.0, irrigated=True, temp_mean_c=20))
     tomato = [s for s in res["ranked"] if s["crop"] == "tomato"][0]
     barley = [s for s in res["ranked"] if s["crop"] == "barley"][0]
-    if tomato["rating_ar"] == "غير مناسب":
-        r.append(("✓", "الطماطم غير مناسبة عند الملوحة العالية"))
+    if tomato["decision"] == "REJECT":
+        r.append(("✓", "استبعاد الطماطم خارج نطاق الحموضة الحاكم"))
     if barley["score"] > tomato["score"]:
         r.append(("✓", "الشعير يتحمّل الملوحة (أعلى)"))
     if res["disclaimer_ar"]:
@@ -706,17 +706,19 @@ def test_crop_introduction():
     from api.crop_introduction import check_field_fit, crop_card, list_candidates
 
     r = []
-    if len(list_candidates()["candidates"]) == 23:
-        r.append(("✓", "23 مرشّحاً (فواكه+زيتيّة+صناعيّة+خضروات+بقوليّات)"))
+    if len(list_candidates()["candidates"]) == 30:
+        r.append(("✓", "30 مرشّحاً (فواكه+زيتيّة+صناعيّة+خضروات+بقوليّات)"))
     if all(crop_card(c)["supported"] for c in ["بامية", "خيار", "فلفل", "باذنجان", "لوبيا", "ماش"]):
         r.append(("✓", "خضروات صيفيّة + بقوليّات (6 جديدة بالعربي)"))
     if crop_card("سمسم")["supported"] and "يمني أصيل" in crop_card("سمسم")["inspiration_ar"]:
         r.append(("✓", "السمسم: محصول يمني أصيل + استلهام جازان"))
-    fit_good = check_field_fit("mango", ph=6.5, ec_dsm=1.5, season_rain_mm=700, temp_mean_c=30)
-    fit_salty = check_field_fit("mango", ph=8.5, ec_dsm=8.0, temp_mean_c=30)
+    fit_good = check_field_fit(
+        "mango", ph=6.5, ec_dsm=1.5, season_rain_mm=700, temp_mean_c=30, irrigated=True
+    )
+    fit_salty = check_field_fit("mango", ph=8.5, ec_dsm=8.0, temp_mean_c=30, irrigated=True)
     if fit_good["scored"] and fit_good["score"] > fit_salty["score"]:
         r.append(("✓", "الربط الآلي بالملاءمة: تربة جيّدة > مالحة للمانجو"))
-    fit_palm = check_field_fit("date_palm", ph=8.0, ec_dsm=8.0, temp_mean_c=35)
+    fit_palm = check_field_fit("date_palm", ph=8.0, ec_dsm=8.0, temp_mean_c=35, irrigated=True)
     if fit_palm["score"] > fit_salty["score"]:
         r.append(("✓", "النخيل يتفوّق على المانجو في التربة المالحة (صحيح علميّاً)"))
     if check_field_fit("تفاح", ph=6.5, ec_dsm=1.0)["scored"] is False:
@@ -860,14 +862,16 @@ def test_agro_climate_zones():
         r.append(("✓", "تهامة: نخيل/مانجو ملائم، تفاح/بنّ مُتجنّب (صادق)"))
     if (
         identify_zone("صنعاء")["zone"] == "central_highlands"
-        and identify_zone("الحديدة")["zone"] == "tihama"
+        and identify_zone("الحديدة")["multi_zone"]
+        and identify_zone("مدينة الحديدة")["zone"] == "tihama"
     ):
-        r.append(("✓", "تحديد الإقليم من المحافظة (صنعاء→الوسطى، الحديدة→تهامة)"))
+        r.append(("✓", "تحديد الإقليم من المحافظة (صنعاء→الوسطى، مدينة الحديدة→تهامة)"))
     if (
-        identify_zone("حضرموت")["zone"] == "eastern_plateau"
+        identify_zone("حضرموت")["multi_zone"]
+        and identify_zone("سيئون")["zone"] == "eastern_plateau"
         and identify_zone("الجوف")["zone"] == "inland_desert"
     ):
-        r.append(("✓", "حضرموت→الهضبة الشرقيّة، الجوف→الصحراء الداخليّة"))
+        r.append(("✓", "سيئون→الهضبة الشرقيّة، الجوف→الصحراء الداخليّة"))
     w = suited_for_zone("western_highlands")
     if w["rainfed_possible"] and "البنّ" in str(w["suited_crops_ar"]):
         r.append(("✓", "المرتفعات الغربيّة: بعليّ ممكن + البنّ ملائم (موطنه التاريخي)"))
@@ -1136,8 +1140,13 @@ def test_orchard_planner():
     if "pistachio" in _CARDS and "almond" in _CARDS:
         r.append(("✓", "بطاقتا الفستق واللوز أُضيفتا (مكسّرات صحراويّة عالية القيمة)"))
     pl = mixed_orchard_plan(1.0)
-    if pl["supported"] and pl["blocks"][0]["crop_ar"] == "اللوز" and len(pl["blocks"]) == 3:
-        r.append(("✓", "بستان مختلط: لوز(50%)+زيتون(30%)+فستق(20%) — توازن سرعة/استقرار/ربح"))
+    if (
+        pl["supported"]
+        and not pl["is_recommendation"]
+        and pl["blocks"][0]["crop_ar"] == "اللوز"
+        and len(pl["blocks"]) == 3
+    ):
+        r.append(("✓", "مثال بستان مختلط لوز(50%)+زيتون(30%)+فستق(20%)"))
     if "arid_warning_ar" in pl and "cash_flow_timeline_ar" in pl:
         r.append(("✓", "تحذير الكثافة الصحراويّة (تنافس مائي) + جدول تدفّق نقدي زمني"))
     fistuq = [b for b in pl["blocks"] if b["crop_ar"] == "الفستق"][0]
@@ -1147,8 +1156,8 @@ def test_orchard_planner():
     if e["establishment_usd_range"] == [4000, 8000] and "سيناريو لا وعد" in e["disclaimer_ar"]:
         r.append(("✓", "اقتصاد تقديري: تأسيس 4-8 آلاف$ + تنويه صريح (سيناريو لا وعد)"))
     p10 = mixed_orchard_plan(10.0)
-    if p10["total_trees"] == pl["total_trees"] * 10:
-        r.append(("✓", "يتناسب خطّيّاً (10 هكتار = 10× أشجار)"))
+    if p10["total_trees"] == 2000 + 833 + 555 and pl["total_trees"] == 200 + 83 + 55:
+        r.append(("✓", "تُحسَب الأعداد حسب مساحة كل كتلة ومسافاتها وتُقرّب للأسفل"))
     return r
 
 

@@ -117,6 +117,22 @@ def gdd_to_maturity(crop_id: str | None) -> float | None:
     return float(value)
 
 
+# Caps are the season model's existing defaults. Cards own base and maturity.
+_CARD_CAPS_C = {"wheat": 30.0, "barley": 30.0, "sorghum": 34.0}
+CARD_THERMAL_CROPS = frozenset(_CARD_CAPS_C)
+SEASON_GDD_METHOD = "modified"
+
+
+def card_thermal_parameters(crop: str) -> tuple[float, float, float]:
+    """Base, upper cutoff and maturity for crops with reconciled thermal policies."""
+    base = finite_number(gdd_base_c(crop))
+    maturity = finite_number(gdd_to_maturity(crop))
+    cap = _CARD_CAPS_C[crop]
+    if base is None or maturity is None or base >= cap:
+        raise RuntimeError(f"invalid or missing thermal parameters for {crop}")
+    return base, cap, maturity
+
+
 def gdd_stage_thresholds(crop_id: str | None) -> list[dict]:
     """عتبات GDD لكلّ مرحلة طوريّة (مشتقّة من stage_days نسبيّاً × gdd_to_maturity).
 

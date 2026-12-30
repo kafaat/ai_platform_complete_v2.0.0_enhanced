@@ -5994,6 +5994,7 @@
       "integration_test_paths": [
         "tests_v9/test_aquifer_budget_live_pg.py",
         "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
+        "tests_v9/test_planting_owner_live_pg.py",
         "tests_v9/test_water_quality_writer_live_pg.py",
         "tests_v9/test_water_source_assignment_journey_live_pg.py"
       ],
@@ -6032,6 +6033,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_planting_owner_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {

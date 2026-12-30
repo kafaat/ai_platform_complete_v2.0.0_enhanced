@@ -465,14 +465,14 @@ def generate_crop_candidates(
 ):
     """يولّد بدائل زراعيّة مُقيَّمة حسب هدف المزارع — كلّ الخيارات مرئيّة (الوكالة).
 
-    candidates: قائمة خيارات، كلّ منها dict بصفات موثّقة (crop_id, name_ar, is_suited,
+    candidates: قائمة خيارات بصفات يقدّمها المستخدم للمقارنة فقط (crop_id, name_ar, is_suited,
     water_need_level, upfront_cost_level, profit_potential_level, is_staple, drought_score)
-    — تُملأ من محرّكات سهول (الملاءمة/الماء/الاقتصاد/تحمّل الجفاف). تقييم حتميّ شفّاف.
+    لا نمنح هذه المدخلات صفة التحقّق الخادميّ.
     goal ∈ {max_profit, food_security, min_water, drought_resilience}.
     """
     from core.engines.candidate_generator import (
-        CropCandidate,
         FarmerGoal,
+        candidates_from_request,
         generate_candidates,
     )
 
@@ -483,42 +483,14 @@ def generate_crop_candidates(
     if not isinstance(top_n, int) or top_n < 1:
         raise HTTPException(status_code=422, detail="top_n يجب أن يكون عدداً صحيحاً موجباً")
 
-    def _req_bool(c: dict, key: str) -> bool:
-        # JSON يجب أن يكون true/false صريحاً (لا "false" نصّاً تصبح True بصمت)
-        v = c.get(key, False)
-        if not isinstance(v, bool):
-            raise HTTPException(status_code=422, detail=f"{key} يجب أن يكون true/false")
-        return v
+    if not candidates:
+        raise HTTPException(status_code=422, detail="أضف خياراً واحداً على الأقلّ")
 
-    def _req_score(c: dict):
-        v = c.get("drought_score")
-        if v is None:
-            return None
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise HTTPException(status_code=422, detail="drought_score يجب أن يكون رقماً [0,1]")
-        v = float(v)
-        if not 0.0 <= v <= 1.0:
-            raise HTTPException(status_code=422, detail="drought_score خارج المدى [0,1]")
-        return v
-
-    objs: list = []
-    for c in candidates:
-        if not isinstance(c, dict) or "crop_id" not in c:
-            raise HTTPException(status_code=422, detail="كلّ خيار يجب أن يكون كائناً فيه crop_id")
-        objs.append(
-            CropCandidate(
-                crop_id=str(c["crop_id"]),
-                name_ar=str(c.get("name_ar", c["crop_id"])),
-                is_suited=_req_bool(c, "is_suited"),
-                water_need_level=str(c.get("water_need_level", "mid")),
-                upfront_cost_level=str(c.get("upfront_cost_level", "mid")),
-                profit_potential_level=str(c.get("profit_potential_level", "unknown")),
-                is_staple=_req_bool(c, "is_staple"),
-                drought_score=_req_score(c),
-            )
-        )
-
-    return generate_candidates(objs, g, top_n=top_n)
+    try:
+        objs = candidates_from_request(candidates)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return generate_candidates(objs, g, top_n=top_n, client_supplied=True)
 
 
 async def _cutover_outcome_labels(user, req: OutcomeRecordRequest) -> dict:

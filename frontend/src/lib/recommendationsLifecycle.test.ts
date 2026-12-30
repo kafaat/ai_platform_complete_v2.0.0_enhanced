@@ -91,6 +91,10 @@ describe('candidate drafts — mirrors server 422 rules, empty score is null not
     expect(body.crop_id).toBe('wheat');
     expect(body.name_ar).toBe('wheat'); // نفس تعويض الخادم — صريحاً
     expect(body.drought_score).toBeNull();
+    expect(body.is_suited).toBeNull();
+    expect(body.is_staple).toBeNull();
+    expect(body.water_need_level).toBe('unknown');
+    expect(body.upfront_cost_level).toBe('unknown');
     expect(body.profit_potential_level).toBe('unknown'); // صدق: مجهول حتى يُوثَّق
     const scored = buildCandidateBodies([
       { ...emptyCandidateDraft(), crop_id: 'sorghum', name_ar: 'ذرة رفيعة', drought_score: '0.9' },

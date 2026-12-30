@@ -10,26 +10,27 @@
 from __future__ import annotations
 
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.field_portfolio import FieldInput, optimize_field_portfolio
 from api.platform_runtime import get_current_user
 from api.portfolio_allocation import PortfolioField, WaterSource, allocate_portfolio
+from shared.agronomy.numeric_validation import FiniteNumber
 
 router = APIRouter()
 
 
 class PortfolioFieldModel(BaseModel):
     field_id: str
-    expected_margin: float  # هامش الحقل عند الريّ الكامل (من economic_state)
-    water_demand_m3: float  # احتياجه المائيّ الكلّيّ (م³)
-    area_ha: float = 1.0
+    expected_margin: FiniteNumber  # هامش الحقل عند الريّ الكامل (من economic_state)
+    water_demand_m3: FiniteNumber = Field(ge=0)  # احتياجه المائيّ الكلّيّ (م³)
+    area_ha: FiniteNumber = Field(default=1, gt=0)
 
 
 class FieldPortfolioRequest(BaseModel):
     fields: list[PortfolioFieldModel] = Field(default_factory=list)
-    total_water_m3: float = 0.0
+    total_water_m3: FiniteNumber = Field(default=0, ge=0)
 
 
 @router.post("/api/v1/field-portfolio/optimize")
@@ -51,21 +52,24 @@ def optimize_portfolio(
         )
         for f in req.fields
     ]
-    return optimize_field_portfolio(fields, total_water_m3=req.total_water_m3)
+    try:
+        return optimize_field_portfolio(fields, total_water_m3=req.total_water_m3)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
 
 
 class AllocFieldModel(BaseModel):
     field_id: str
-    expected_margin: float
-    water_demand_m3: float
-    priority: int = 1
-    min_water_fraction: float = 0.0
+    expected_margin: FiniteNumber
+    water_demand_m3: FiniteNumber = Field(ge=0)
+    priority: int = Field(default=1, strict=True, ge=0, le=2147483647)
+    min_water_fraction: FiniteNumber = Field(default=0, ge=0, le=1)
     source_ids: list[str] = Field(default_factory=list)
 
 
 class WaterSourceModel(BaseModel):
     source_id: str
-    capacity_m3: float
+    capacity_m3: FiniteNumber = Field(ge=0)
 
 
 class PortfolioAllocationRequest(BaseModel):
@@ -93,4 +97,7 @@ def allocate_portfolio_endpoint(
         for f in req.fields
     ]
     sources = [WaterSource(source_id=s.source_id, capacity_m3=s.capacity_m3) for s in req.sources]
-    return allocate_portfolio(fields, sources)
+    try:
+        return allocate_portfolio(fields, sources)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc

@@ -1686,4 +1686,9 @@ it('reads the sowing depth of the season the seasons list names, and of no other
   await switchTo(B);
   await waitFor(() => expect(read()).toBeDisabled());
   expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
+  await switchTo(A);
+  // A repeated key leaves the card of the field left behind on the screen.
+  for (const card of ['crop-knowledge', 'what-if-scenarios', 'planting-advisor', 'specialty-crops']) {
+    expect(screen.getAllByTestId(card), card).toHaveLength(1);
+  }
 });

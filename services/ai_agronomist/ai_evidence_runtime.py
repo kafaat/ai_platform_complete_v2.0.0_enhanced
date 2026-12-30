@@ -11,6 +11,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -2444,6 +2445,7 @@ async def build_evidence_response(
     focused = None
     eligible_indices = scene_indices
     review_only = False
+    planting = False
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
@@ -2451,7 +2453,13 @@ async def build_evidence_response(
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
     if not safety and endpoint_mode == "chat" and not voice_read_only:
-        from .evidence_answer import REVIEW_ONLY, evidence_lead, permits_measurement_selection
+        from .evidence_answer import (
+            _PERSON_END,
+            ASK_WHAT,
+            REVIEW_ONLY,
+            evidence_lead,
+            permits_measurement_selection,
+        )
 
         lead, answer_gap = evidence_lead(
             req.question,
@@ -2468,12 +2476,18 @@ async def build_evidence_response(
                 (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
             ),
         )
-        from .field_answer import dated_indices, field_answer
+        from .field_answer import dated_indices, field_answer, planting_answer, planting_question
 
         if day and scene_indices:
             eligible_indices = dated_indices(
                 req.question, field_state, scene_indices, req.field_id, tenant_id
             )
+        planting = (
+            not day
+            and not reclamation
+            and answer_gap in {"question_needs_context", "surface_sample_verification_required"}
+            and planting_question(req.question)
+        )
         if req.current_field_state is None:
             focused = field_answer(
                 req.question,
@@ -2486,6 +2500,23 @@ async def build_evidence_response(
                 evidence_ids=evidence_ids,
                 harvest=_harvest_measure(ai_pack) if ai_pack else None,
             )
+        if planting:
+            planned = planting_answer(
+                req.question,
+                owner=req.current_field_state is None,
+                ordinary=focused,
+                lead="" if lead.startswith(ASK_WHAT) else lead,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=None,
+                scene_indices=(),
+                evidence_ids=evidence_ids,
+                harvest=None,
+            )
+            if _PERSON_END in lead and _PERSON_END not in planned.text:
+                planned = replace(planned, text=planned.text + _PERSON_END)
+            focused = planned
         review_only = (
             answer_gap in REVIEW_ONLY
             or answer_gap == "question_needs_context"
@@ -2582,7 +2613,7 @@ async def build_evidence_response(
             voice_read_only=voice_read_only,
             deadline=work_deadline,
         )
-    generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
+    generate_chat = endpoint_mode == "chat" and not planting and _generation_allowed(tenant_id)
     selection = None
     if (
         not safety

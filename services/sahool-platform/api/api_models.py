@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from core.irrigation_water_analysis import WaterSourceType
+from core.variety_suitability import PlantingScenario
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from pydantic import (
@@ -544,7 +545,7 @@ class WhatIfRequest(BaseModel):
     """
 
     field_id: str
-    crop: str = "قمح صلب"
+    crop: str = "قمح"
     lat: float | None = None
     lon: float | None = None
     soil_type: str = "loam"
@@ -733,10 +734,19 @@ class _CropFieldConditions(FiniteNumericInput):
     ec_quantity: Literal["soil_ece"] = "soil_ece"
     season_rain_mm: FiniteNumber | None = Field(default=None, ge=0)
     temp_mean_c: FiniteNumber | None = None
-    irrigated: bool = True
+    irrigated: bool | None = Field(default=None, strict=True)
+
+
+class PlantingEvidenceScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    field_id: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f]+$")
+    season_id: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f]+$")
 
 
 class CropSuitabilityRequest(_CropFieldConditions):
+    owner_scope: PlantingEvidenceScope | None = None
+    scenario: PlantingScenario | None = None
     crops: list[str] | None = None
 
 

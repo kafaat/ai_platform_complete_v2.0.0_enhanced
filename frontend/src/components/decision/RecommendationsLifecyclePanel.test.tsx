@@ -3,15 +3,19 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+const candidate = vi.hoisted(() => ({ mutate: vi.fn(), data: undefined as unknown }));
 const econ = vi.hoisted(() => ({ mutate: vi.fn(), reset: vi.fn() }));
-vi.mock('../../hooks/useRecommendationsLifecycle', async original => ({
-  ...(await original<typeof import('../../hooks/useRecommendationsLifecycle')>()),
+vi.mock('../ds', () => ({ T: {} }));
+vi.mock('../../services/api', () => ({ kongApi: {} }));
+vi.mock('../../lib/inspectionSession', () => ({ assertInspectionSession: vi.fn() }));
+vi.mock('../../hooks/useRecommendationsLifecycle', () => ({
+  isRecommendationsDisabled: () => false,
   useRecommendationEngines: () => ({ data: { engines: [{
     id: 'salinity_caution', category: 'irrigation', name_ar: 'تنبيه الملوحة',
     required_inputs: [], any_input: ['salinity_class', 'critical_ece'],
   }] } }),
   useCapacityProfiles: () => ({ data: undefined }),
-  useGenerateCandidates: () => ({ mutate: vi.fn() }),
+  useGenerateCandidates: () => candidate,
   useRecordRecommendationOutcome: () => ({ mutate: vi.fn() }),
   useEconomicAdaptation: () => econ,
 }));
@@ -28,7 +32,11 @@ const type = (box: RegExp, text: string) =>
   fireEvent.change(screen.getByPlaceholderText(box), { target: { value: text } });
 const press = () => fireEvent.click(screen.getByRole('button', { name: 'كيّف الخيارات' }));
 
-beforeEach(() => { econ.mutate.mockReset(); econ.reset.mockReset(); });
+beforeEach(() => {
+  candidate.data = undefined;
+  econ.mutate.mockReset();
+  econ.reset.mockReset();
+});
 afterEach(cleanup);
 
 it.each([['50', '٥٠٠', 50, 500], ['', '', null, null], ['٥٠', ' ', 50, null]])(
@@ -56,4 +64,15 @@ it.each([[AREA, 'المساحة'], [INCOME, 'الدخل السنويّ']])('refu
 it('labels alternatives separately from mandatory inputs', () => {
   render(<RecommendationsLifecyclePanel />);
   expect(screen.getByText(/أحد المدخلات المطلوبة.*salinity_class أو critical_ece/)).toBeVisible();
+});
+
+it('never promotes an unverified client option even against a stale response', () => {
+  candidate.data = {
+    total_candidates: 1,
+    candidates: [{ crop_id: 'test', name_ar: 'تجربة', rank: 1, score: 1, is_suited: true, highlighted: true, flags_ar: [] }],
+  };
+  render(<RecommendationsLifecyclePanel />);
+  expect(screen.getByText(/تجربة/)).toBeTruthy();
+  expect(screen.queryByText('ضمن المُقترَح')).toBeNull();
+  expect(screen.getByText(/مقارنة افتراضيّة/)).toBeTruthy();
 });

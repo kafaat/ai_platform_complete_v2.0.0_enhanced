@@ -211,8 +211,8 @@ def build_water_profile(s: IrrigationWaterSample) -> IrrigationWaterProfile:
     ):
         sar = s.na_meq_l / math.sqrt((s.ca_meq_l + s.mg_meq_l) / 2)
     rsc = None
-    if None not in (s.hco3_meq_l, s.ca_meq_l, s.mg_meq_l):
-        rsc = (s.co3_meq_l or 0) + s.hco3_meq_l - s.ca_meq_l - s.mg_meq_l
+    if None not in (s.co3_meq_l, s.hco3_meq_l, s.ca_meq_l, s.mg_meq_l):
+        rsc = s.co3_meq_l + s.hco3_meq_l - s.ca_meq_l - s.mg_meq_l
     sal = (
         None
         if s.ecw_ds_m is None
