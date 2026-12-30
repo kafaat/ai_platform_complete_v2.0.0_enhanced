@@ -13923,3 +13923,5 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 
 ## 2026-12-30 — وحدة خرجت من قائمة «بلا مستعمل» في 2271
 `core/impact_measurement.py` صار يستورد من `core/field_trial_design.py`، فأُزيلت الثانية من قائمة `INHERITED_UNREACHABLE` في `scripts/ci/platform_module_reachability_guard.py`. كشفه المختبر باختبار وحدة؛ الحارس يطبع اسم الوحدة ولا يفشل، والبوابات السريعة لا تراه. **درس:** شغّل اختبارات الوحدة كاملة قبل الدفع متى أضاف الحامل استيرادًا بين وحدات المنصّة.
+
+- 2026-12-30 — **بديل PR 2094 فوق main** (الفرع `claude/raster-r9-final-20261230`): قياسُ مئة حقل على MinIO حقيقيّ كشف أنّ أوّل قراءةٍ بعد التشغيل تبني ثمانية عملاء للمخزن معًا، فتبلغ 3.1 ثانية بدل 1.0. صار البناء خلف قفل (`services/raster-service/object_store.py`) فنزلت إلى 1.5. الشاهد: `test_object_store_reads.py::test_first_readers_together_build_one_client`. **درس:** `lru_cache` لا يمنع بناءً متزامنًا لأوّل قيمة.

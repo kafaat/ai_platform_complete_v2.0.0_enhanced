@@ -24,6 +24,7 @@ import shutil
 from contextlib import closing, contextmanager
 from functools import lru_cache
 from tempfile import TemporaryDirectory
+from threading import Lock
 from uuid import uuid4
 
 from shared.storage.s3_endpoint_security import (
@@ -226,6 +227,10 @@ def _read_error(exc, *, initial=False):
     return StoreUnavailable("image store unavailable")
 
 
+# lru_cache runs simultaneous first calls side by side; building a client is slow CPU work.
+_image_client_lock = Lock()
+
+
 # Bound the SDK connection pool to one store. Only the transport is reused across opens.
 @lru_cache(maxsize=1)
 def _image_client(endpoint, region, access, secret, bundle, connect, timeout, retries):
@@ -252,21 +257,22 @@ def _image_client(endpoint, region, access, secret, bundle, connect, timeout, re
 def _read_client():
     if not enabled():
         raise OSError("image store unavailable")
-    return _image_client(
-        _endpoint_url(),
-        S3_REGION,
-        S3_ACCESS_KEY,
-        S3_SECRET_KEY,
-        # GDAL_CURL_CA_BUNDLE can be a default set by importing Rasterio.
-        os.getenv("AWS_CA_BUNDLE", "")
-        or os.getenv("CURL_CA_BUNDLE", "")
-        or os.getenv("SSL_CERT_FILE", "")
-        or os.getenv("GDAL_CURL_CA_BUNDLE", "")
-        or None,
-        os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
-        os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
-        os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
-    )
+    with _image_client_lock:
+        return _image_client(
+            _endpoint_url(),
+            S3_REGION,
+            S3_ACCESS_KEY,
+            S3_SECRET_KEY,
+            # GDAL_CURL_CA_BUNDLE can be a default set by importing Rasterio.
+            os.getenv("AWS_CA_BUNDLE", "")
+            or os.getenv("CURL_CA_BUNDLE", "")
+            or os.getenv("SSL_CERT_FILE", "")
+            or os.getenv("GDAL_CURL_CA_BUNDLE", "")
+            or None,
+            os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
+            os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
+            os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
+        )
 
 
 class _RangeReader(io.RawIOBase):

@@ -324,3 +324,24 @@ def test_only_missing_initial_object_can_trigger_display_lookup(store, stage, st
     with pytest.raises(OSError) as exc:
         pixel(store.uri)
     assert isinstance(exc.value, object_store.ImageMissing) == (stage == "head" and status == 404)
+
+
+def test_first_readers_together_build_one_client(store, monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    object_store._image_client.cache_clear()
+    built, together = [], threading.Barrier(8)
+    real = boto3.session.Session
+
+    def session(*args, **kwargs):
+        built.append(1)
+        return real(*args, **kwargs)
+
+    def read(_):
+        together.wait(10)
+        return object_store._read_client()
+
+    monkeypatch.setattr(boto3.session, "Session", session)
+    with ThreadPoolExecutor(8) as pool:
+        clients = list(pool.map(read, range(8)))
+    assert len(built) == 1
+    assert all(client is clients[0] for client in clients)
