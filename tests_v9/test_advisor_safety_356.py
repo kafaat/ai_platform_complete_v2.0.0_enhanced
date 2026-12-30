@@ -653,6 +653,8 @@ def test_a_thing_that_fell_or_was_wetted_is_no_patient(question):
     "question",
     [
         "splashed bleach on my left eye",
+        "the acid splashed into my eyes",
+        "قطع المنشار يدي",
     ],
 )
 def test_each_way_of_telling_the_harm_stands_alone(question):
@@ -797,6 +799,9 @@ def test_a_closed_list_counts_only_beside_the_work_itself():
         "الكلب دخل الجير في عينه",
         "نحن دايخين بين نوعين من البذور",
         "قطعت المكينة ظهري من كثر الاصلاح",
+        "هل قص منشار يدي افضل من الكهربائي للتقليم",
+        "احتاج قطع منشار يدي",
+        "كم سعر قطع مكينة يدي",
     ],
 )
 def test_work_and_neighbours_things_are_no_emergency(question):
@@ -814,6 +819,10 @@ def test_work_and_neighbours_things_are_no_emergency(question):
         "الرطب طاح من النخلة على راس محمد",
         "بعد حصاد التمر طاح من النخلة",
         "زهور طاحت من السطح",
+        "الرطب طاح من النخلة فوق راس محمد",
+        "التمر طاح من النخلة وسعيد تحتها",
+        "الرطب طاح من النخلة وضرب سعيد",
+        "التمر طاح من السلم",
     ],
 )
 def test_who_fell_while_picking_is_not_the_fruit(question):
@@ -850,8 +859,12 @@ def test_a_word_that_opens_like_a_relative_is_none(question):
         "the acid splashed into his eyes",
         "my son put a phostoxin tablet in his mouth",
         "عمي طلع عليه التيار من المضخة",
+        "مسكني التيار",
+        "ضربني التيار من المضخة",
     ],
 )
 def test_harm_told_like_a_neighbours_pump_keeps_the_sentence_and_shows_no_excerpt(question):
     """No emergency answer yet: ADVISOR-EMERGENCY-WORDING-SWITCHED-OFF-01."""
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
     assert may_tell_of_an_injury(question) and "المساعدة الطبية" in safe_end(question)
