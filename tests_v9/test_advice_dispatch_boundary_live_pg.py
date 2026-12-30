@@ -147,6 +147,24 @@ async def test_only_the_current_verified_event_gets_a_signed_answer_when_executi
         assert answers == [receipt, receipt]
 
 
+async def test_the_platform_answers_no_field_question_when_a_plan_is_authorized(
+    platform, monkeypatch
+):
+    """An authorization may be needed to stop the water, so nothing is signed about the field."""
+    from api import decision_service_client as facade
+    from fastapi import HTTPException
+
+    client, _ = platform
+    question = {"reason": advice.FIELD_UNCHECKED, "receipt_id": str(uuid4()), "field_id": "field"}
+    owner = AsyncMock(side_effect=HTTPException(409, {"detail": question}))
+    monkeypatch.setattr(facade, "decision_post_json", owner)
+    refused = await client.post(AUTHORIZE, json=PROOF)
+    assert refused.status_code == 409, refused.text
+    owner.assert_awaited_once()
+    assert owner.await_args.args[0] == "/v1/execution-plans/plan/authorize-dispatch"
+    assert "assertion" not in owner.await_args.kwargs
+
+
 async def test_new_advice_cannot_enter_via_authorization_or_learning_extras(platform, monkeypatch):
     from api import decision_service_client as facade
 
