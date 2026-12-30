@@ -47275,7 +47275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aa348eb49faea19a4ae22591a7be951abb12707e9831a704dd4ab7de2aa5cb1f"
+          "content": "53e05982df590d019fa9a4d1b9b742fba5ac30f819b385a68891398e56f4a25b"
         }
       ],
       "name": "services/supervisor-agent/router.py",
@@ -47385,7 +47385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0cec2788d92f8ba1d769ddb27b88ba87ee0d21f4aec22f0924fe6f99180e025a"
+          "content": "797110ef9c928fc33ea8a58816b53bf5e3f88682f35ab6a9225e107bd472c930"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -47465,7 +47465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e293d93770b9c823ca1ee30bee040d533cc3385e7836f7f082438a379c659ff0"
+          "content": "ebff4598118545758f47448f592a0e10d723a3666f592b20bbcfd92e6b9f25f0"
         }
       ],
       "name": "services/supervisor-agent/test_router.py",
@@ -47475,7 +47475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d3b84836ee15f47e1f1eb78338ffbe4e30ed7d3093485302fae7d8c844ecb0a"
+          "content": "62abccc1d46c562958231c8956bed8341f760b493494a094efc78369efa26240"
         }
       ],
       "name": "services/supervisor-agent/test_skill_execution.py",
