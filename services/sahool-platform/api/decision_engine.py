@@ -19,6 +19,8 @@ api/decision_engine.py — محرّك القرار الزراعي الموحّد
 
 from __future__ import annotations
 
+import math
+
 from core.thresholds import HIGH_PH_THRESHOLD, SALINITY_MODERATE_ECE
 
 from shared.agronomy.crop_salinity import EC_METHOD_UNKNOWN_AR, is_ece
@@ -39,7 +41,20 @@ def decide_for_location(
     يُدخل المزارع إمّا اسم محافظة/مديريّة أو إحداثيّات GPS (+ارتفاع)،
     واختياريّاً تربة (pH/EC) ومساحة. يُخرج المحرّك قراراً مرتّباً.
     """
-    result: dict = {"supported": True, "steps_ar": []}
+    if area_ha is not None and (not math.isfinite(area_ha) or area_ha <= 0):
+        return {"supported": False, "message_ar": "أدخل مساحة موجبة بالهكتار أو اتركها فارغة."}
+    if any(
+        v is not None and (isinstance(v, bool) or not math.isfinite(v) or v < 0)
+        for v in (soil_ph, soil_ec_dsm)
+    ) or (soil_ph is not None and soil_ph > 14):
+        return {"supported": False, "message_ar": "تحقّق من ملوحة التربة وحموضتها."}
+    result: dict = {
+        "supported": True,
+        "steps_ar": [],
+        "evidence_role": "regional_screening",
+        "decision": "HOLD",
+        "display_only": True,
+    }
 
     # ── الخطوة ١: تحديد الإقليم المناخي ──
     zone_key = None
@@ -90,10 +105,47 @@ def decide_for_location(
     from api.agro_climate_zones import suited_for_zone
 
     suited = suited_for_zone(zone_key)
+    # Do not keep a contradictory regional example in the headline or explanation.
+    # This route lacks root-zone evidence, so defer for sampling rather than reject.
+    if soil_ph is not None or (soil_ec_dsm is not None and is_ece(soil_ec_method)):
+        from core.season_phenology import resolve_crop_id
+
+        from api.crop_suitability import _governing_limits
+
+        remaining, review = [], []
+        for label in suited.get("suited_crops_ar") or []:
+            names = label.split(" (", 1)[0].split("/")
+            for name in names:
+                crop = "date_palm" if name == "النخيل" else resolve_crop_id(name)
+                lo, hi, maximum = _governing_limits(crop) if crop else (None, None, None)
+                if (
+                    soil_ph is not None
+                    and lo is not None
+                    and hi is not None
+                    and not lo <= soil_ph <= hi
+                ):
+                    review.append(f"{name} بسبب الحموضة")
+                elif (
+                    soil_ec_dsm is not None
+                    and is_ece(soil_ec_method)
+                    and maximum is not None
+                    and soil_ec_dsm > maximum
+                ):
+                    review.append(f"{name} بسبب تجاوز ECe حدّ البطاقة {maximum:g} dS/m")
+                else:
+                    remaining.append(label if len(names) == 1 else name)
+        if review:
+            suited = {**suited, "suited_crops_ar": remaining}
+            result["field_review_ar"] = (
+                "عُلّقت من القائمة الإقليمية "
+                + "، ".join(review)
+                + ". تحقّق من عمق القياس ومنطقة الجذور قبل الحكم النهائي."
+            )
     result["suited_crops_ar"] = suited.get("suited_crops_ar")
     result["avoid_ar"] = suited.get("avoid_ar")
     result["water_strategy_ar"] = suited.get("water_note_ar")
-    result["rainfed_possible"] = suited.get("rainfed_possible")
+    result["rainfed_possible"] = suited["rainfed_possible"]
+    result["rainfed_scope"] = suited["rainfed_scope"]
     result["steps_ar"].append("② جُلبت محاصيل الإقليم الملائمة + استراتيجيّة الماء")
 
     # ── الخطوة ٣: الدليل العالمي (للصحراء الداخليّة فقط) ──
@@ -105,7 +157,8 @@ def decide_for_location(
             "regions_ar": analogs.get("analog_regions_ar"),
             "evidence_ar": analogs.get("evidence_ar"),
             "strategic_crops_ar": analogs.get("proven_strategic_crops_ar"),
-            "direction_ar": analogs.get("strategic_direction_ar"),
+            "direction_ar": "أمثلة من مناطق أخرى للمقارنة، لا تثبت ملاءمة حقلك.",
+            "evidence_role": "context_only",
         }
         # التصنيف الاستراتيجي (أشجار أساسيّة أوّلاً)
         tiers = strategic_tiers()
@@ -113,23 +166,13 @@ def decide_for_location(
             t: [c["crop_ar"] for c in crops]
             for t, crops in list(tiers["tiers"].items())[:2]  # أعلى فئتين
         }
-        # نموذج البستان المختلط الاستثماري (للصحراء — لوز/زيتون/فستق)
-        from api.orchard_planner import mixed_orchard_plan
-
-        _orchard = mixed_orchard_plan(area_ha or 1.0)
-        if _orchard.get("supported"):
-            result["mixed_orchard_ar"] = {
-                "model_ar": _orchard["model_ar"],
-                "blocks_summary_ar": [
-                    f"{b['crop_ar']}: {b['trees']} شجرة ({b['role_ar']})"
-                    for b in _orchard["blocks"]
-                ],
-                "strategy_ar": _orchard["strategy_ar"],
-                "arid_warning_ar": _orchard["arid_warning_ar"],
-            }
-        result["steps_ar"].append(
-            "③ أُرفق الدليل العالمي + التصنيف الاستراتيجي + نموذج البستان (صحراء)"
+        # A regional analogy cannot approve the mix. The independent geometry
+        # calculator has no cultivar, hourly chill, soil, water or market evidence.
+        result["orchard_note_ar"] = (
+            "لا تتوفر أدلة كافية لاقتراح بستان مختلط. تحقّق من مساحة الغرس، "
+            "وساعات البرودة في الموقع واحتياج كل صنف، وملوحة التربة ومياه الري وكميتها والسوق."
         )
+        result["steps_ar"].append("③ أُرفقت أمثلة من مناطق مشابهة للمقارنة فقط")
         # طبقات الفرص عالية القيمة (للصحراء — موثّقة)
         from api.high_value_crops import list_high_value_crops
         from api.niche_export_crops import list_niche_crops
@@ -137,7 +180,7 @@ def decide_for_location(
         _hv = list_high_value_crops()
         result["high_value_opportunities_ar"] = {
             "top_3_ar": _hv.get("top_3_for_jawf_ar"),
-            "note_ar": "محاصيل عالية القيمة مثبتة للصحراء — راجع /high-value-crops للتفصيل.",
+            "note_ar": "أمثلة للمقارنة فقط — راجع /high-value-crops للتفصيل.",
         }
         _niche = list_niche_crops()
         result["niche_export_opportunities_ar"] = {
@@ -160,10 +203,15 @@ def decide_for_location(
     if chill.get("supported"):
         result["chill_hours_ar"] = {
             "estimated": chill["estimated_chill_hours"],
+            "threshold_set": chill["threshold_set"],
+            "evidence_role": chill["evidence_role"],
             "verdict_ar": chill["verdict_ar"],
         }
     # بيانات طقس فعليّة مرجعيّة (للجوف — من 5 سنوات NASA POWER موثّقة)
-    if zone_key == "inland_desert":
+    is_jawf = result["location_ar"].get("governorate_ar") == "الجوف" or (
+        result["location_ar"].get("input_ar", "").strip() in {"الجوف", "محافظة الجوف"}
+    )
+    if zone_key == "inland_desert" and is_jawf:
         _ref = _load_jawf_climate_ref()
         if _ref:
             result["actual_climate_data_ar"] = {
@@ -173,7 +221,7 @@ def decide_for_location(
                 "temp_record_ar": f"سُجّل من {_ref.get('temp_min_record')}° إلى "
                 f"{_ref.get('temp_max_record')}°م",
                 "note_ar": (
-                    "بيانات فعليّة (5 سنوات) لا تقديرات — "
+                    "مرجع مناخي للجوف (5 سنوات)، لا قياس للحقل. "
                     f"~{_ref.get('heat_stress_days_per_year')} يوم إجهاد حراري/سنة، "
                     "خطّط لتجنّب الإزهار في الذروة."
                 ),
@@ -183,15 +231,28 @@ def decide_for_location(
     # ── الخطوة ٥: فحص ملاءمة الحقل المحدّد (إن توفّرت التربة) ──
     if soil_ph is not None or soil_ec_dsm is not None:
         result["field_fit_note_ar"] = (
-            f"بيانات حقلك (pH={soil_ph}, EC={soil_ec_dsm}) — افحص ملاءمة "
+            "بيانات حقلك ("
+            + "، ".join(
+                v
+                for v in (
+                    f"pH={soil_ph}" if soil_ph is not None else "",
+                    f"EC={soil_ec_dsm} dS/m" if soil_ec_dsm is not None else "",
+                )
+                if v
+            )
+            + ") — افحص ملاءمة "
             "محصول محدّد عبر محرّك الملاءمة (crop-suitability) للحصول على "
             "نتيجة كمّيّة. "
         )
         # تنبيه ملوحة مبكّر (عتبة الملوحة المتوسّطة الموحّدة)
         if soil_ec_dsm is not None and soil_ec_dsm >= SALINITY_MODERATE_ECE:
             result["salinity_alert_ar"] = (
-                f"⚠ ملوحة مرتفعة (EC={soil_ec_dsm}) — اختر محاصيل/أصولاً "
-                "متحمّلة (نخيل/زيتون/رمّان) وراجع وحدة إدارة الملوحة."
+                f"⚠ ملوحة التربة تستدعي التحقّق (EC={soil_ec_dsm} dS/m). "
+                + (
+                    "راجع حدود تحمّل الصنف لملوحة ECe."
+                    if is_ece(soil_ec_method)
+                    else f"تنبيه احترازي فقط. {EC_METHOD_UNKNOWN_AR}."
+                )
             )
         elif soil_ec_dsm is not None and not is_ece(soil_ec_method):
             result["salinity_note_ar"] = f"EC={soil_ec_dsm}: {EC_METHOD_UNKNOWN_AR}."
@@ -201,23 +262,21 @@ def decide_for_location(
                 "محتمل. راجع برنامج التسميد (4R)."
             )
             # إرشاد موثّق من دراسة السنيدار الحكوميّة (نفس ظروف الجوف القلويّة)
-            if zone_key == "inland_desert":
+            if zone_key == "inland_desert" and is_jawf:
                 result["sunaydar_guidance_ar"] = (
-                    "بيانات السنيدار الأرضيّة (شرق الحزم، pH~8.2، كلس 31%) تؤكّد "
-                    "هذا النمط. توصيات الدراسة الحكوميّة: فوسفور عالٍ عند الزراعة "
-                    "(لمواجهة التثبيت) + سماد عضوي لرفع المادة العضوية + رشّ "
-                    "حديد/زنك ورقي (chelated) + ريّ تنقيط لتفادي ترسّب الأملاح."
+                    "مرجع السنيدار بشرق الحزم يصف تربة قلويّة. حدّد الاحتياج إلى العناصر "
+                    "بتحليل الحقل قبل اختيار برنامج التسميد."
                 )
         result["steps_ar"].append("⑤ فُحصت بيانات التربة (تنبيهات ملوحة/قلويّة)")
 
     # ── الخطوة ٦: اعتبار المساحة (إن توفّرت) ──
     if area_ha is not None:
         if area_ha < 2:
-            scale_ar = "حقل صغير — مناسب لمحاصيل عالية القيمة/زراعة محميّة."
+            scale_ar = "حقل صغير."
         elif area_ha > 50:
-            scale_ar = "حقل كبير — يحتمل المكننة (حبوب/أعلاف) + مناطق متخصّصة."
+            scale_ar = "حقل كبير."
         else:
-            scale_ar = "حقل متوسّط — مرونة في المزج بين الأشجار والمحاصيل."
+            scale_ar = "حقل متوسّط."
         result["area_note_ar"] = f"{area_ha} هكتار: {scale_ar}"
         result["steps_ar"].append("⑥ روعيت مساحة الحقل")
 
@@ -241,18 +300,17 @@ def _build_summary(zone_key, suited, analogs, chill, ec) -> str:
     parts = []
     crops = suited.get("suited_crops_ar") or []
     if crops:
-        parts.append(f"الأنسب لإقليمك: {'، '.join(crops[:4])}")
+        parts.append(f"مرشّحات إقليمية تحتاج فحص الحقل: {'، '.join(crops[:4])}")
     if analogs.get("applicable"):
-        parts.append(
-            "محاصيل صحراويّة استراتيجيّة مثبتة عالميّاً (نخيل/زيتون/رمّان/عنب) "
-            "— توجّه لزراعة فاخرة عالية القيمة لا الكمّ المستنزف"
-        )
-    if chill.get("supported") and chill["estimated_chill_hours"] == 0:
-        parts.append("تجنّب الأشجار المحتاجة للبرودة (تفاح) — لا برودة كافية")
-    if not suited.get("rainfed_possible"):
-        parts.append("الريّ ضروري — أدِر الماء بدقّة (تنقيط/عجز محسوب)")
-    if ec is not None and ec >= 4:
-        parts.append("راعِ الملوحة باختيار محاصيل وأصول متحمّلة")
+        parts.append("الأمثلة من مناطق صحراويّة أخرى للمقارنة فقط")
+    if chill.get("supported"):
+        parts.append(chill["verdict_ar"].rstrip("."))
+    if suited.get("rainfed_possible") is False:
+        parts.append("الريّ ضروري عادةً، تحقّق من ميزانية المياه")
+    elif suited.get("rainfed_possible") is None:
+        parts.append("كفاية المطر غير محسومة")
+    if ec is not None and ec >= SALINITY_MODERATE_ECE:
+        parts.append("تحقّق من طريقة قياس الملوحة ومقدارها قبل اختيار الصنف")
     return ". ".join(parts) + "."
 
 

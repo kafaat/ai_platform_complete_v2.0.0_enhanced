@@ -3613,7 +3613,7 @@
     "candidates": [
       {
         "capability_id": "INT-002",
-        "score": 10,
+        "score": 11,
         "signals": [
           "content:jetstream",
           "content:nats"

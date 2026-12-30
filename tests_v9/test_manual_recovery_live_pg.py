@@ -25,16 +25,34 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
         )
         field, eid = fields[0], str(uuid4())
         farm = await db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", field)
+        # v190 takes an execution only from the registered plan it copies.
+        plan = uuid4().hex
+        await db.execute(
+            """
+            INSERT INTO irrigation_manual_execution_sources
+            (tenant_id,execution_plan_id,decision_id,review_id,candidate_lineage_id,field_id,season_id,
+             system_id,target_depth_mm,target_volume_m3,valid_from,valid_until,water_truth_digest,
+             plan_digest,source_payload,created_by)
+            SELECT tenant_id,$2,'dec','rev','cand',field_id,'s','sys',1,10,now()-interval '2 hours',
+              now()+interval '1 hour',repeat('b',64),$3,'{}','operator' FROM fields WHERE field_id=$1
+            """,
+            field,
+            plan,
+            plan * 2,
+        )
         await db.execute(
             """
             INSERT INTO irrigation_manual_executions
             (execution_id,tenant_id,field_id,season_id,system_id,recommendation_id,recommendation_digest,
-             execution_mode,state,target_depth_mm,target_volume_m3,valid_from,valid_until,idempotency_key,created_by)
-            SELECT $1,tenant_id,field_id,'s','sys','rec',repeat('a',64),'manual_measured','stopped',
-              1,10,now()-interval '2 hours',now()+interval '1 hour',$3,'operator' FROM fields WHERE field_id=$2
+             execution_mode,state,target_depth_mm,target_volume_m3,valid_from,valid_until,idempotency_key,
+             created_by,decision_id,execution_plan_id,plan_digest,water_truth_digest)
+            SELECT $1,tenant_id,field_id,season_id,system_id,'rec',repeat('a',64),'manual_measured',
+              'stopped',target_depth_mm,target_volume_m3,valid_from,valid_until,$3,'operator',
+              decision_id,execution_plan_id,plan_digest,water_truth_digest
+              FROM irrigation_manual_execution_sources WHERE execution_plan_id=$2
             """,
             eid,
-            field,
+            plan,
             uuid4().hex,
         )
         path = f"/api/v1/irrigation/engineering/manual-executions/{eid}/confirm"
@@ -73,6 +91,11 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
         assert repeated.json() == first.json()
         assert first.json()["execution_id"] == eid and first.json()["as_applied_digest"]
         assert (await send({**data, "recovery_farm_id": "other"})).status_code == 403
+        # The reason matters: the reused key alone would also answer 409.
+        assert (
+            "manual_recovery_scope_missing"
+            in (await send({**data, "recovery_field_id": "other"})).text
+        )
         assert (
             await send({**data, "confirmation": {**data["confirmation"], "meter_start_m3": 11}})
         ).status_code == 409

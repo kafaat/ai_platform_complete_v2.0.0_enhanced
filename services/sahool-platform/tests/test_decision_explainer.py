@@ -145,13 +145,10 @@ def test_offline_unsupported_falls_back_to_message_then_default():
 def test_offline_supported_full_text_covers_all_branches():
     text = offline_explanation(_rich_decision())
     assert "حقلك في الجوف يقع ضمن «السهل الشرقي»." in text
-    # محاصيل مقصوصة لأربعة.
-    assert "الأنسب لمناخك: قمح، شعير، ذرة، سمسم." in text
-    # rainfed_possible=False → جملة الريّ.
-    assert "الأمطار لا تكفي" in text
-    assert "انتبه للملوحة" in text
-    # chill estimated==0 → جملة تجنّب أشجار البرودة.
-    assert "تجنّب الأشجار المحتاجة لبرودة شتويّة" in text
+    assert "ريّ بالتنقيط" in text
+    assert "تنبيه ملوحة مرتفعة" in text
+    assert "تنبيه قلويّة" in text
+    assert "غير كافية للأشجار" in text
     assert "أرضك ملائمة للحبوب مع إدارة الماء." in text
     # تذييل ثابت دائماً.
     assert "القرار النهائي لك" in text
@@ -227,3 +224,15 @@ def test_explain_rag_used_flag_reflects_context():
 def test_explain_supported_defaults_false_when_absent():
     out = explain_decision({}, ai_response_text="نصّ")
     assert out["supported"] is False
+
+
+def test_fallback_names_up_to_four_regional_candidates_and_preserves_unknown_water_status():
+    decision = _rich_decision()
+    del decision["decision_summary_ar"]
+    decision["rainfed_possible"] = None
+    decision["water_strategy_ar"] = "كفاية المطر غير محسومة."
+    text = offline_explanation(decision)
+    assert "قمح، شعير، ذرة، سمسم" in text and "دخن" not in text
+    assert "مرشّحات إقليمية" in text
+    assert "كفاية المطر غير محسومة" in text
+    assert "الريّ ضروري" not in text

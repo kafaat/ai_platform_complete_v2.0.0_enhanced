@@ -11,13 +11,27 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 PRODUCT_ID = "pollination_weather_risk"
-PRODUCT_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.1.0"
 THRESHOLD_SET_VERSION = "pollination_thresholds_v1_uncalibrated"
 
 FLOWERING_STAGES = {"flowering", "bloom", "anthesis", "silking", "tasseling", "fruit_set"}
+
+NON_FLOWERING_STAGES = {
+    "germination",
+    "emergence",
+    "seedling",
+    "vegetative",
+    "tillering",
+    "grain_filling",
+    "ripening",
+    "maturity",
+    "harvest",
+    "dormancy",
+}
 
 # عتبات الإزهار (°م ورياح م/ث): heat = فوقها تعقيم لقاح؛ cold = تحتها ضرر برد؛
 # frost = تلف؛ wind = فوقها إعاقة نقل. قيم أدبيّة عامّة غير مُعايَرة محليّاً.
@@ -57,14 +71,14 @@ def compute_pollination_risk(
     thresholds = resolve_thresholds(crop)
     stage_key = (stage or "").strip().lower()
 
-    if thresholds is None:
+    if thresholds is None or stage_key not in FLOWERING_STAGES | NON_FLOWERING_STAGES:
         return {
             "status": "insufficient_context",
             "crop": crop,
             "growth_stage": stage,
             "risk": None,
             "evidence_role": "supporting",
-            "limiting_factors": ["unknown_crop"],
+            "limiting_factors": ["unknown_crop" if thresholds is None else "unknown_stage"],
             "provenance": provenance,
         }
     if stage_key not in FLOWERING_STAGES:
@@ -78,7 +92,15 @@ def compute_pollination_risk(
             "reason": "outside_flowering_window",
             "provenance": provenance,
         }
-    if day_max_c is None or night_min_c is None:
+    if (
+        day_max_c is None
+        or night_min_c is None
+        or not all(
+            math.isfinite(v)
+            for v in (day_max_c, night_min_c, max_wind_mps, rain_mm)
+            if v is not None
+        )
+    ):
         return {
             "status": "insufficient_context",
             "crop": crop,

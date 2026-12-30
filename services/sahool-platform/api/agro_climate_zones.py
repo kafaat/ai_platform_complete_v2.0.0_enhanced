@@ -20,6 +20,8 @@ api/agro_climate_zones.py — تصنيف الأقاليم المناخيّة-ا�
 
 from __future__ import annotations
 
+import math
+import re
 from enum import Enum
 
 
@@ -67,20 +69,20 @@ _ZONES: dict[str, dict] = {
         "annual_rain_mm": (760, 1500),  # الأعلى في الجزيرة العربيّة
         "humidity_pct": (40, 70),
         "climate_ar": "معتدل، صيف ممطر (رياح موسميّة)، تباين حراري نهاري كبير، ضباب",
-        "water_source_ar": "أمطار موسميّة كافية + مدرّجات تحجز الماء والتربة + سيول",
+        "water_source_ar": "أمطار موسميّة متغيّرة + مدرّجات تحجز الماء والتربة + سيول",
         "suited_crops_ar": [
             "البنّ (موطنه التاريخي)",
             "القات",
             "الحبوب (قمح/شعير/ذرة رفيعة)",
-            "التفاح والفواكه المعتدلة (خوخ/كمّثرى)",
+            "الخوخ (بحسب احتياج الصنف للبرودة)",
             "العنب",
             "الخضروات",
             "البقوليّات",
         ],
         "avoid_ar": ["محاصيل السهول الحارّة البحتة (نخيل التمر التجاري)"],
         "yemen_note_ar": (
-            "الإقليم الوحيد بأمطار كافية لزراعة بعليّة. نظام المدرّجات إرث عريق. "
-            "هنا فقط ينجح البنّ والفواكه المعتدلة التي تحتاج برودة."
+            "تساعد المدرّجات في حصاد المطر. راجع توزيع الأمطار حسب الموسم "
+            "واحتياج الصنف إلى الماء والبرودة."
         ),
     },
     "central_highlands": {
@@ -141,12 +143,11 @@ _ZONES: dict[str, dict] = {
             "النخيل (متحمّل للحرارة والملوحة)",
             "الحمضيات (بأصول مقاومة)",
             "الذرة الرفيعة/الدخن",
-            "الأعلاف المقاومة (برسيم)",
-            "الرمّان",
-            "العنب",
+            "الأعلاف (بعد فحص ميزانية المياه)",
         ],
         "avoid_ar": [
-            "محاصيل عالية الاحتياج المائي (موز)",
+            "محاصيل عالية الاحتياج المائي (موز/برسيم كثيف)",
+            "العنب والرمّان دون التحقق من برودة الموقع واحتياج الصنف",
             "محاصيل المرتفعات الباردة",
             "محاصيل حسّاسة للملوحة (الأفوكادو دون أصل مقاوم)",
         ],
@@ -261,14 +262,20 @@ def zone_profile(zone: str) -> dict:
     }
 
 
+def _place_name(location: str) -> str:
+    # Preserve "مدينة": a city and its governorate do not have the same scope.
+    unmarked = re.sub(r"[ً-ْـ]", "", location)
+    words = re.sub(r"[،,/-]", " ", unmarked)
+    return " ".join(w for w in words.split() if w not in {"محافظة", "مديرية"})
+
+
 def identify_zone(location: str) -> dict:
-    """يحدّد الإقليم المناخي من اسم محافظة/منطقة."""
-    loc = location.strip()
-    zone_key = None
-    for name, zk in _LOCATION_TO_ZONE.items():
-        if name in loc or loc in name:
-            zone_key = zk
-            break
+    """Resolve a complete place name using the same multi-zone guard as v2."""
+    return identify_zone_v2(location)
+
+
+def _single_zone(location: str) -> dict:
+    zone_key = _LOCATION_TO_ZONE.get(_place_name(location))
     if not zone_key:
         return {
             "supported": False,
@@ -288,8 +295,19 @@ def suited_for_zone(zone: str, irrigated: bool = True) -> dict:
     z = _ZONES.get(zone.strip().lower())
     if not z:
         return {"supported": False, "message_ar": f"لا إقليم «{zone}»."}
-    rain_max = z["annual_rain_mm"][1]
-    rainfed_possible = rain_max >= 400  # بعليّ ممكن فوق ~400مم
+    # Regional screening only. A high annual maximum cannot establish seasonal supply.
+    low, high = z["annual_rain_mm"]
+    rainfed_possible = True if low >= 400 else False if high < 400 else None
+    if rainfed_possible is False:
+        water_note = "زراعة مرويّة ضروريّة عادةً في الإقليم. تحقّق من مصدر الماء وكميّته."
+    else:
+        water_note = (
+            "قد تناسب الزراعة البعليّة بعض المواقع. "
+            if rainfed_possible
+            else "كفاية المطر غير محسومة. "
+        ) + "قارن توزيع المطر الفعّال خلال الموسم باحتياج المحصول وخزن التربة."
+    if not irrigated:
+        water_note += " تحقّق من إمكان تغطية العجز قبل البذر."
 
     # ربط المناطق العالميّة المشابهة (للصحراء الداخليّة الجافّة فقط)
     from api.climate_analogs import analogs_for_zone
@@ -303,15 +321,11 @@ def suited_for_zone(zone: str, irrigated: bool = True) -> dict:
         "suited_crops_ar": z["suited_crops_ar"],
         "avoid_ar": z["avoid_ar"],
         "rainfed_possible": rainfed_possible,
-        "water_note_ar": (
-            "زراعة بعليّة ممكنة (أمطار كافية)."
-            if rainfed_possible
-            else "زراعة مرويّة ضروريّة (الأمطار لا تكفي) — أدِر الماء بعناية، "
-            "راجع وحدتي حصاد المياه وحساسيّة الريّ."
-        ),
+        "water_note_ar": water_note,
+        "rainfed_scope": "regional_screening",
         "global_analogs_ar": (
             {
-                "intro_ar": "مناطق عالميّة مطابقة مناخيّاً أثبتت محاصيل بعينها:",
+                "intro_ar": "أمثلة من أقاليم أخرى للمقارنة فقط.",
                 **analogs,
             }
             if analogs.get("applicable")
@@ -416,7 +430,7 @@ def zone_by_elevation(altitude_m: float, is_coastal: bool = False, is_western: b
       is_coastal: قرب البحر (يميّز السهل الساحلي)
       is_western: الجهة الغربيّة (يميّز المرتفعات الغربيّة الممطرة عن الوسطى)
     """
-    if altitude_m < 0:
+    if not math.isfinite(altitude_m) or altitude_m < 0:
         return {"supported": False, "message_ar": "أدخل ارتفاعاً صحيحاً (متر)."}
 
     if altitude_m <= 300:
@@ -446,36 +460,46 @@ def zone_by_elevation(altitude_m: float, is_coastal: bool = False, is_western: b
 def identify_zone_v2(
     location: str, altitude_m: float | None = None, is_western: bool = True
 ) -> dict:
-    """تحديد الإقليم بذكاء: للمحافظات متعدّدة الأقاليم يطلب الارتفاع/المديريّة.
-
-    أصدق من identify_zone للمحافظات الجبليّة-الساحليّة (كتعز).
-    """
-    loc = location.strip()
-
-    # ١) مديريّة معروفة داخل أيّ محافظة متعدّدة الأقاليم؟ (نبحث المديريّات أوّلاً)
+    """Match complete names. Never resolve a governorate as a substring of its city."""
+    loc = _place_name(location)
+    if altitude_m is not None and (not math.isfinite(altitude_m) or altitude_m < 0):
+        return {"supported": False, "message_ar": "أدخل ارتفاعاً صحيحاً (متر)."}
     for gov, info in _MULTI_ZONE_GOVERNORATES.items():
-        for sub, zk in info["examples_ar"].items():
-            if sub in loc or loc in sub:
-                prof = zone_profile(zk)
-                prof["identified_from_ar"] = f"{location} (مديريّة في {gov})"
-                return prof
-
-    # ٢) اسم محافظة متعدّدة الأقاليم وحدها (بلا مديريّة)؟
-    for gov, info in _MULTI_ZONE_GOVERNORATES.items():
-        if gov in loc or loc in gov:
+        if loc == gov:
             if altitude_m is not None:
-                return zone_by_elevation(altitude_m, is_western=is_western)
+                # The generic elevation bands can select a desert in a coastal governorate.
+                # Only resolve among this governorate's known regions.
+                if altitude_m <= 300:
+                    candidate = (
+                        "tihama"
+                        if "tihama" in info["spans_ar"] and is_western
+                        else "southern_coast"
+                    )
+                elif gov == "حضرموت" and altitude_m <= 1500:
+                    candidate = "eastern_plateau"
+                elif altitude_m > 1000:
+                    candidate = "western_highlands"
+                else:
+                    candidate = None
+                if candidate in info["spans_ar"]:
+                    prof = zone_profile(candidate)
+                    prof["identified_by_ar"] = f"{gov}، ارتفاع {altitude_m:.0f}م"
+                    return prof
             return {
                 "supported": False,
                 "multi_zone": True,
                 "governorate_ar": gov,
                 "spans_ar": [_ZONES[z]["name_ar"] for z in info["spans_ar"]],
                 "message_ar": (
-                    f"محافظة {gov} تمتدّ عبر أكثر من إقليم مناخي. {info['note_ar']} "
-                    "أدخل اسم المديريّة أو ارتفاعها (متر) للتحديد الدقيق."
+                    f"لا يكفي ارتفاع {altitude_m:.0f}م لتحديد الإقليم داخل {gov}. حدّد اسم المديريّة."
+                    if altitude_m is not None
+                    else f"محافظة {gov} تمتدّ عبر أكثر من إقليم مناخي. {info['note_ar']}"
                 ),
                 "example_districts_ar": info["examples_ar"],
             }
-
-    # ٣) محافظة أحاديّة الإقليم — التحديد المباشر
-    return identify_zone(location)
+        for sub, zk in info["examples_ar"].items():
+            if loc in {sub, f"{gov} {sub}", f"{sub} {gov}"}:
+                prof = zone_profile(zk)
+                prof["identified_from_ar"] = f"{location} (مديريّة في {gov})"
+                return prof
+    return _single_zone(location)

@@ -27,7 +27,8 @@ export default function CropKnowledgeCard({ cropLabel, sowingDate, enabled = tru
   const facts = useMemo(() => summarizeCropCard(cardQ.data?.card), [cardQ.data]);
 
   const varieties = cardQ.data?.varieties ?? [];
-  const [varietyId, setVarietyId] = useState<string | null>(null);
+  const [selectedVariety, setVarietyId] = useState<string | null>(null);
+  const varietyId = selectedVariety && varieties.includes(selectedVariety) ? selectedVariety : null;
   const [eceInput, setEceInput] = useState('');
   const ece = useMemo(() => {
     const v = Number(eceInput);
@@ -142,7 +143,7 @@ export default function CropKnowledgeCard({ cropLabel, sowingDate, enabled = tru
                   style={{ border: `1px solid ${T.line}`, background: 'rgba(2,6,23,.5)', color: T.ink }}
                 />
                 {salinityQ.data && (
-                  salinityQ.data.class ? (
+                  salinityQ.data.decision === 'PROVISIONAL' && salinityQ.data.class ? (
                     <span style={{ color: salinityQ.data.class === 'suitable' ? '#86efac' : '#fdba74' }}>
                       {salinityQ.data.class === 'suitable' ? 'ملائم' : salinityQ.data.class}
                       {salinityQ.data.expected_yield_loss_pct != null && salinityQ.data.expected_yield_loss_pct > 0
@@ -151,7 +152,13 @@ export default function CropKnowledgeCard({ cropLabel, sowingDate, enabled = tru
                       {salinityQ.data.threshold_ece_ds_m != null ? ` (العتبة ${salinityQ.data.threshold_ece_ds_m})` : ''}
                     </span>
                   ) : (
-                    <span style={{ color: T.faint }}>{salinityQ.data.note_ar ?? 'بيانات غير كافية'}</span>
+                    <span style={{ color: T.muted }}>
+                      {salinityQ.data.decision === 'HOLD' ? salinityQ.data.note_ar : 'بيانات الصنف غير كافية'}
+                      {salinityQ.data.parent_reference && (
+                        <> مرجع المحصول الأمّ وحده يقدّر فقد الغلّة بنسبة {salinityQ.data.parent_reference.expected_yield_loss_pct}٪
+                          عند هذه القراءة ({salinityQ.data.parent_reference.source_id}).</>
+                      )}
+                    </span>
                   )
                 )}
               </div>

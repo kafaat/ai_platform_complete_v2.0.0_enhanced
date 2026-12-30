@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from enum import Enum
 
+from api.crop_suitability import CROP_TOLERANCES, CropTolerance, FieldConditions, score_crop
 from shared.agronomy.crop_salinity import (
     MeasurementMethod,
     Quantity,
@@ -615,7 +616,19 @@ def _resolve(crop: str) -> str | None:
 
 def list_candidates(zone: str | None = None) -> dict:
     """قائمة المحاصيل/الأشجار المرشّحة للإدخال (كلّها أو حسب المنطقة)."""
-    z = (zone or "").strip().lower()
+    z = "all" if zone is None else zone.strip().lower()
+    if z not in {
+        "all",
+        "tihama",
+        "تهامة",
+        "jawf",
+        "الجوف",
+        "جوف",
+        "highland",
+        "المرتفعات",
+        "مرتفعات",
+    }:
+        raise ValueError("المنطقة غير معروفة. اختر تهامة أو الجوف أو المرتفعات.")
     cards = []
     for k, v in _CARDS.items():
         if z and z in ("tihama", "تهامة"):
@@ -716,7 +729,7 @@ _INTRO_TOLERANCE: dict[str, dict] = {
         "ph_tol": (6.0, 9.0),
         "ec_max": 12.0,
         "rain_min": 100,
-        "temp": (20, 42),
+        "temp": next(t.temp_range_c for t in CROP_TOLERANCES if t.crop == "date_palm"),
     },
     "olive": {
         "ph_opt": (7.0, 8.5),
@@ -874,7 +887,7 @@ def check_field_fit(
     ec_dsm: float,
     season_rain_mm: float | None = None,
     temp_mean_c: float | None = None,
-    irrigated: bool = True,
+    irrigated: bool | None = None,
 ) -> dict:
     """يفحص ملاءمة تربة/ظروف حقل لمحصول إدخال مرشّح — ربط آلي بـcrop_suitability.
 
@@ -882,12 +895,18 @@ def check_field_fit(
     """
     key = _resolve(crop)
     if not key:
-        return {"supported": False, "message_ar": f"المحصول «{crop}» غير متاح للإدخال."}
+        return {
+            "supported": False,
+            "scored": False,
+            "decision": "HOLD",
+            "message_ar": f"المحصول «{crop}» غير متاح للإدخال.",
+        }
     t = _INTRO_TOLERANCE.get(key)
     if not t:
         return {
             "supported": True,
             "scored": False,
+            "decision": "HOLD",
             "crop_ar": _CARDS[key]["name_ar"],
             "message_ar": (
                 "هذا المحصول له بطاقة تعريفيّة لكن بلا نطاقات تحمّل كمّيّة بعد "
@@ -897,8 +916,6 @@ def check_field_fit(
 
     # استخدم محرّك الملاءمة القائم (لا تكرار للمنطق)
     try:
-        from api.crop_suitability import CropTolerance, FieldConditions, score_crop
-
         cond = FieldConditions(
             ph=ph,
             ec_dsm=ec_dsm,
@@ -916,10 +933,24 @@ def check_field_fit(
             temp_range_c=t["temp"],
         )
         result = score_crop(cond, tol, source=INTRO_SALINITY_SOURCE).to_dict()
-    except Exception as exc:  # pragma: no cover
-        return {"supported": True, "scored": False, "message_ar": f"تعذّر التقييم الكمّي: {exc}"}
+    except ValueError:
+        return {
+            "supported": True,
+            "scored": False,
+            "decision": "HOLD",
+            "message_ar": "تحقّق من قياسات التربة والمناخ.",
+        }
 
-    result["yemen_fit_ar"] = _CARDS[key]["yemen_fit_ar"]
+    if result["score"] is None:
+        return {
+            "supported": True,
+            "scored": False,
+            **result,
+            "message_ar": result["rating_ar"] + " — " + " ".join(result["reasons_ar"]),
+        }
+
+    if result["decision"] == "PROVISIONAL":
+        result["yemen_fit_ar"] = _CARDS[key]["yemen_fit_ar"]
     result["caution_ar"] = _CARDS[key]["caution_ar"]
     result["disclaimer_ar"] = (
         "تقييم كمّي بمحرّك الملاءمة (نطاقات FAO إرشاديّة). يفحص تربة حقلك مقابل "

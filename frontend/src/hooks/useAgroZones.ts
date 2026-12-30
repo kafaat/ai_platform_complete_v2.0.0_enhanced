@@ -34,7 +34,7 @@ export interface SuitedCropsResult {
   // أسماء الخادم الفعليّة (agro_climate_zones.suited_for_zone).
   suited_crops_ar?: string[];
   avoid_ar?: string[];
-  rainfed_possible?: boolean;
+  rainfed_possible?: boolean | null;
   water_note_ar?: string;
   [k: string]: unknown;
 }

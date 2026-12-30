@@ -108,10 +108,18 @@ describe('honest display helpers', () => {
     expect(mmToCubicMeters(null, 2)).toBeNull();
   });
   it('cropKeyFromLabel maps Arabic field labels without guessing unknowns', () => {
-    expect(cropKeyFromLabel('قمح صلب')).toBe('wheat');
+    expect(cropKeyFromLabel('قمح صلب')).toBeNull();
     expect(cropKeyFromLabel('ذرة رفيعة بيضاء')).toBe('sorghum');
     expect(cropKeyFromLabel('ذرة شاميّة')).toBe('maize');
     expect(cropKeyFromLabel('مانجو')).toBeNull();
+    expect(cropKeyFromLabel(' Barley ')).toBe('barley');
+    expect(cropKeyFromLabel('ذرة')).toBe('sorghum');
+    expect(cropKeyFromLabel('الذرة الرفيعة')).toBe('sorghum');
+    expect(cropKeyFromLabel('سورغم')).toBe('sorghum');
+    expect(cropKeyFromLabel('الذرة الشاميّة')).toBe('maize');
+    expect(cropKeyFromLabel('ذرة صفراء')).toBe('maize');
+    expect(cropKeyFromLabel('ذرة غير معروفة')).toBeNull();
+    expect(cropKeyFromLabel('قمح وشعير')).toBeNull();
     expect(cropKeyFromLabel(null)).toBeNull();
   });
 });

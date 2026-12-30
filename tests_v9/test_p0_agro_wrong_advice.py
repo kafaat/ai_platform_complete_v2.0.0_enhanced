@@ -161,7 +161,7 @@ def _warm(n):
 def test_unrecognized_crop_gets_no_yield():
     from api.season_simulation import SimContext, simulate_season
 
-    gdd = [12.0] * 120  # GDD comes only from the weather engine (injected series)
+    gdd = [20.0] * 120  # from the weather engine only; 2400 passes the wheat card's maturity
     r = simulate_season(SimContext(crop="dragonfruit", weather=_warm(120), gdd_daily_override=gdd))
     assert r.crop_recognized is False
     assert r.yield_kg_ha is None and r.yield_low_kg_ha is None and r.yield_high_kg_ha is None
@@ -277,7 +277,7 @@ def _ui_crop_labels(rel: str) -> list[str]:
 
 
 _EXPECTED_UI = {
-    "قمح صلب": "wheat",
+    "قمح": "wheat",
     "شعير": "barley",
     "ذرة صفراء": "maize",
     "سورغم": "sorghum",
@@ -337,6 +337,9 @@ def test_failing_quality_check_rejects_lot():
     assert status_for_event("quality_check", "stored", {"grade": "reject"}) == "rejected"
     assert status_for_event("quality_check", "stored", {"result": "pass"}) == "stored"
     assert status_for_event("quality_check", "rejected", {"result": "pass"}) == "rejected"
+    # Moving or storing a refused lot changes where it is, not the verdict on it.
+    for move in ("transport", "storage", "harvest", "sales"):
+        assert status_for_event(move, "rejected") == "rejected"
 
 
 def test_transition_refusals():
@@ -364,7 +367,8 @@ def test_router_refuses_with_409_before_any_write():
     assert "FOR UPDATE" in src
     refusal = src.index("transition_refusal(")
     assert src.index("status_code=409", refusal) < src.index("INSERT INTO custody_chain_events")
-    assert 'status_for_event(req.event_type, lot["status"], req.event_details)' in src
+    assert src.index('status = lot["status"]') < refusal
+    assert "status_for_event(req.event_type, status, req.event_details)" in src
 
 
 # ── N6: a persisted ledger is consumed only when fresh and for the same crop ──

@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import math
+from collections import deque
 from dataclasses import dataclass, field
 
 
@@ -49,6 +51,22 @@ def allocate_portfolio(fields: list[PortfolioField], sources: list[WaterSource])
     مرحلتان: حماية الأرضيّات بالأولويّة، ثمّ تعظيم بالأولويّة/الإنتاجيّة. يظهر صراحةً
     أيّ حقل أُجهِد (deficit) لحماية أعلى أولويّةً. صدق: التوزيع الجزئيّ خطّيّ تقريبيّ.
     """
+    by_id = {f.field_id: f for f in fields}
+    if len(by_id) != len(fields) or len({s.source_id for s in sources}) != len(sources):
+        raise ValueError("duplicate_field_or_source")
+    if any(
+        isinstance(s.capacity_m3, bool) or not math.isfinite(s.capacity_m3) or s.capacity_m3 < 0
+        for s in sources
+    ):
+        raise ValueError("invalid_capacity")
+    for f in fields:
+        values = (f.expected_margin, f.water_demand_m3, f.min_water_fraction, f.priority)
+        if (
+            not all(not isinstance(v, bool) and math.isfinite(v) for v in values)
+            or f.water_demand_m3 < 0
+            or not 0 <= f.min_water_fraction <= 1
+        ):
+            raise ValueError("invalid_field")
     remaining: dict[str, float] = {s.source_id: max(0.0, s.capacity_m3) for s in sources}
     all_source_ids = list(remaining.keys())
     allocated: dict[str, float] = {f.field_id: 0.0 for f in fields}
@@ -59,18 +77,48 @@ def allocate_portfolio(fields: list[PortfolioField], sources: list[WaterSource])
         return [s for s in ids if s in remaining]
 
     def _draw(f: PortfolioField, amount: float) -> None:
-        """يسحب حتى amount م³ لحقل من مصادره المؤهَّلة (بترتيبها)."""
-        need = amount
-        for sid in _eligible(f):
-            if need <= 1e-9:
-                break
-            take = min(remaining[sid], need)
-            if take <= 0:
-                continue
-            remaining[sid] -= take
-            need -= take
+        """Find residual paths, preserving every previously awarded volume."""
+        while amount > 1e-9 and any(left > 1e-9 for left in remaining.values()):
+            queue = deque([f.field_id])
+            # field -> source to release, source -> field requesting its water
+            release: dict[str, str] = {}
+            request: dict[str, str] = {}
+            free = None
+            # A source is asked for once: with every one of them asked, nothing is left to find.
+            while queue and free is None and len(request) < len(remaining):
+                fid = queue.popleft()
+                for sid in _eligible(by_id[fid]):
+                    if sid in request:
+                        continue
+                    request[sid] = fid
+                    if remaining[sid] > 1e-9:
+                        free = sid
+                        break
+                    for donor, used in sources_used.items():
+                        if donor != f.field_id and donor not in release and used.get(sid, 0) > 1e-9:
+                            release[donor] = sid
+                            queue.append(donor)
+            if free is None:
+                return
+            take = min(amount, remaining[free])
+            node = free
+            while (fid := request[node]) != f.field_id:
+                node = release[fid]
+                take = min(take, sources_used[fid][node])
+            remaining[free] -= take
+            node = free
+            while True:
+                fid = request[node]
+                used = sources_used[fid]
+                used[node] = used.get(node, 0.0) + take
+                if fid == f.field_id:
+                    break
+                node = release[fid]
+                used[node] -= take
+                if used[node] == 0:
+                    del used[node]
             allocated[f.field_id] += take
-            sources_used[f.field_id][sid] = sources_used[f.field_id].get(sid, 0.0) + take
+            amount -= take
 
     # ترتيب القرار: الأولويّة الأعلى أوّلاً، ثمّ إنتاجيّة الماء.
     order = sorted(

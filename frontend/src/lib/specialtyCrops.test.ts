@@ -137,6 +137,10 @@ describe('introductionRequirementRows + fieldFitFacts — supported/scored gatin
     expect(rows.map((r) => r.value)).toEqual(['حارّ', 'متوسّط', 'خصبة']);
     expect(introductionRequirementRows({ supported: false, message_ar: 'لا بطاقة' })).toEqual([]);
   });
+  it('withholds a positive score on HOLD', () => {
+    const facts = fieldFitFacts({ supported: true, scored: true, score: 0.86, decision: 'HOLD', rating_ar: 'ممتاز' });
+    expect(facts).toEqual([{ label: 'التقييم', value: 'معلّق للمراجعة' }]);
+  });
   it('facts only when scored=true; score→٪, rating passed through', () => {
     const facts = fieldFitFacts({ supported: true, scored: true, score: 0.723, rating_ar: 'جيّد' });
     expect(facts).toEqual([

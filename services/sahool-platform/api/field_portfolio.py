@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -38,6 +39,11 @@ def optimize_field_portfolio(fields: list[FieldInput], total_water_m3: float) ->
     يرتّب الحقول تنازليّاً بإنتاجيّة الماء (هامش/م³)، ويملأ الأعلى حتى نفاد المورد؛ آخر
     حقل قد يأخذ ريّاً جزئيّاً (هامش متناسب خطّيّاً — تبسيط). صدق: لا اختلاق هوامش.
     """
+    if len({f.field_id for f in fields}) != len(fields):
+        raise ValueError("duplicate_field")
+    values = [total_water_m3, *(f.water_demand_m3 for f in fields)]
+    if not all(not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in values):
+        raise ValueError("invalid_volume")
     warnings_ar: list[str] = [
         "توزيع جشِع بإنتاجيّة الماء (هامش/م³)؛ التوزيع الجزئيّ خطّيّ تقريبيّ — غير معايَر",
     ]
