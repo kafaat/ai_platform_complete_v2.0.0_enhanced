@@ -99,7 +99,7 @@ export interface FieldFitInput {
   ec_dsm: number;
   season_rain_mm?: number | null;
   temp_mean_c?: number | null;
-  irrigated?: boolean;
+  irrigated?: boolean | null;
 }
 
 /** api/crop_introduction.py — check_field_fit(): ثلاث حالات (غير مدعوم/بلا نطاقات
@@ -111,7 +111,9 @@ export interface FieldFitResponse {
   crop?: string;
   crop_ar?: string;
   name_ar?: string;
-  score?: number; // 0-1 من الخادم
+  score?: number | null;
+  decision?: 'HOLD' | 'PROVISIONAL' | 'REJECT';
+  source_id?: string;
   rating_ar?: string; // ممتاز/جيّد/حدّي/غير مناسب — حكم الخادم
   reasons_ar?: string[];
   yemen_fit_ar?: string;
@@ -463,6 +465,8 @@ export function introductionRequirementRows(resp: IntroductionCardResponse | nul
  *  حكم الخادم حرفيّاً). غير مُهدَّف ⇒ [] (message_ar يُعرَض منفصلاً في الواجهة). */
 export function fieldFitFacts(resp: FieldFitResponse | null | undefined): DisplayFact[] {
   if (!resp || resp.scored !== true) return [];
+  if (resp.decision === 'HOLD') return [{ label: 'التقييم', value: 'معلّق للمراجعة' }];
+  if (resp.decision === 'REJECT') return [{ label: 'التقييم', value: 'غير مناسب' }];
   const facts: DisplayFact[] = [];
   if (typeof resp.score === 'number' && Number.isFinite(resp.score)) {
     facts.push({ label: 'الدرجة', value: `${Math.round(resp.score * 100)}٪` });

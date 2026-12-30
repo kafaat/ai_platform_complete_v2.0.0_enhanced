@@ -230,4 +230,6 @@ async def test_valid_undated_previews_keep_landmarks_separate_from_season_stages
     assert tracker["stage_kind"] == scenario["stage_kind"] == "thermal_landmark"
     assert tracker["current_stage"] == scenario["baseline_stage"] == "tillering"
     assert tracker["cumulative_gdd"] == 800
-    assert all(call.kwargs["method"] == "simple" for call in owner.await_args_list)
+    # Wheat's base, cap and maturity come from its card, read with the season model's method.
+    assert owner.await_args_list
+    assert all(call.kwargs["method"] == "modified" for call in owner.await_args_list)

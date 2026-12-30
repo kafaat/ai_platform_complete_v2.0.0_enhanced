@@ -42,7 +42,7 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
 
   const inferredCrop = cropKeyFromLabel(cropLabel);
   // حرارة
-  const [crop, setCrop] = useState(inferredCrop ?? 'wheat');
+  const [crop, setCrop] = useState(inferredCrop ?? '');
   const [stage, setStage] = useState('mid');
   const [tMin, setTMin] = useState('');
   const [tMax, setTMax] = useState('');
@@ -54,7 +54,7 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
   const rainM = useScenarioRainfall();
   // موعد الزراعة (GDD)
   const [gddCrop, setGddCrop] = useState(
-    inferredCrop && (GDD_CROPS as readonly string[]).includes(inferredCrop) ? inferredCrop : 'wheat',
+    inferredCrop && (GDD_CROPS as readonly string[]).includes(inferredCrop) ? inferredCrop : '',
   );
   const [horizon, setHorizon] = useState('30');
   const [bTMin, setBTMin] = useState('');
@@ -133,7 +133,8 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
   const cropStageSelects = (
     <>
       {labeled('المحصول', (
-        <select value={crop} onChange={(e) => setCrop(e.target.value)} className="px-2 py-1 rounded-lg text-[11px]" style={inputStyle} aria-label="المحصول">
+        <select value={crop} onChange={(e) => { setCrop(e.target.value); tempM.reset(); rainM.reset(); }} className="px-2 py-1 rounded-lg text-[11px]" style={inputStyle} aria-label="المحصول">
+          <option value="" disabled>اختر المحصول</option>
           {WATER_CROPS.map((c) => <option key={c} value={c}>{CROP_AR[c] ?? c}</option>)}
         </select>
       ))}
@@ -248,7 +249,8 @@ export default function WhatIfScenariosCard({ fieldId, cropLabel, areaHa, enable
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {labeled('المحصول (GDD)', (
-              <select value={gddCrop} onChange={(e) => setGddCrop(e.target.value)} className="px-2 py-1 rounded-lg text-[11px]" style={inputStyle} aria-label="محصول GDD">
+              <select value={gddCrop} onChange={(e) => { setGddCrop(e.target.value); plantM.reset(); }} className="px-2 py-1 rounded-lg text-[11px]" style={inputStyle} aria-label="محصول GDD">
+                <option value="" disabled>اختر محصولًا مدعومًا</option>
                 {GDD_CROPS.map((c) => <option key={c} value={c}>{CROP_AR[c] ?? c}</option>)}
               </select>
             ))}

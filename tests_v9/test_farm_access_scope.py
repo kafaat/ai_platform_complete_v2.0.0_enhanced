@@ -126,10 +126,23 @@ def _transaction_body() -> list[ast.stmt]:
     assert [ast.unparse(target) for target in options.targets] == ["options"]
     assert isinstance(options.value, ast.IfExp)
     assert ast.unparse(options.value.test) == "read_only"
-    assert ast.literal_eval(options.value.body) == {"isolation": "read_committed", "readonly": True}
+    assert ast.unparse(options.value.body) == "{'isolation': isolation, 'readonly': True}"
     assert ast.literal_eval(options.value.orelse) == {}
+    # One snapshot for several reads is asked for by name, only for reads. Otherwise as before.
+    isolation = next(
+        s
+        for s in _body(fn)
+        if isinstance(s, ast.Assign) and ast.unparse(s.targets[0]) == "isolation"
+    )
+    assert ast.unparse(isolation.value) == (
+        "'repeatable_read' if consistent_snapshot else 'read_committed'"
+    )
+    guard = next(s for s in _body(fn) if isinstance(s, ast.If))
+    assert ast.unparse(guard.test) == "consistent_snapshot and (not read_only)"
+    assert isinstance(guard.body[0], ast.Raise)
     defaults = dict(zip((arg.arg for arg in fn.args.kwonlyargs), fn.args.kw_defaults, strict=True))
     assert ast.literal_eval(defaults["read_only"]) is False
+    assert ast.literal_eval(defaults["consistent_snapshot"]) is False
     return transaction.body
 
 

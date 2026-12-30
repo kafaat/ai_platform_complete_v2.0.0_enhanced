@@ -51,6 +51,7 @@ export interface CandidateBreakdownComponent {
   value: number;
   weight: number;
   contribution: number;
+  source?: 'internal' | 'client_unverified';
   source_ar: string;
   known: boolean;
 }
@@ -59,7 +60,7 @@ export interface ScoredCandidate {
   crop_id: string;
   name_ar: string;
   score: number;
-  is_suited: boolean;
+  is_suited: boolean | null;
   breakdown: Record<string, CandidateBreakdownComponent>;
   flags_ar: string[];
   rank: number;
@@ -67,6 +68,8 @@ export interface ScoredCandidate {
 }
 
 export interface CandidatesResponse {
+  source?: 'internal' | 'client_unverified';
+  decision?: 'PROVISIONAL' | 'HOLD';
   goal: string;
   goal_ar: string;
   display_only: boolean;
@@ -83,11 +86,11 @@ export interface CandidatesResponse {
 export interface CropCandidateBody {
   crop_id: string;
   name_ar: string;
-  is_suited: boolean;
+  is_suited: boolean | null;
   water_need_level: string;
   upfront_cost_level: string;
   profit_potential_level: string;
-  is_staple: boolean;
+  is_staple: boolean | null;
   drought_score: number | null;
 }
 
@@ -224,11 +227,11 @@ export function suitedColor(isSuited: boolean | null | undefined): string {
 export interface CandidateDraft {
   crop_id: string;
   name_ar: string;
-  is_suited: boolean;
+  is_suited: boolean | null;
   water_need_level: string;
   upfront_cost_level: string;
   profit_potential_level: string;
-  is_staple: boolean;
+  is_staple: boolean | null;
   drought_score: string; // '' = غير مقيس ⇒ null (الخادم يعامله محايداً ويُعلِنه)
 }
 
@@ -236,11 +239,11 @@ export function emptyCandidateDraft(): CandidateDraft {
   return {
     crop_id: '',
     name_ar: '',
-    is_suited: false, // الافتراضيّ الحذر — لا نفترض ملاءمة غير موثّقة
-    water_need_level: 'mid',
-    upfront_cost_level: 'mid',
+    is_suited: null,
+    water_need_level: 'unknown',
+    upfront_cost_level: 'unknown',
     profit_potential_level: 'unknown', // صدق: الربح مجهول حتى يُوثَّق
-    is_staple: false,
+    is_staple: null,
     drought_score: '',
   };
 }

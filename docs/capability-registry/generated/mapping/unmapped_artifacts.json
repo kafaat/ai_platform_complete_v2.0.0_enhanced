@@ -312,6 +312,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/decision/DecisionDeepPanel.region.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/decision/DecisionDeepPanel.tsx",
     "kind": "web"
   },
@@ -640,7 +644,19 @@
     "kind": "web"
   },
   {
-    "path": "frontend/src/components/fieldview/PlantingAdvisorCard.tsx",
+    "path": "frontend/src/components/fieldview/PlantingScenarioForm.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/PlantingScenarioPanel.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/PlantingZoneMap.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/components/fieldview/PlantingZoneMap.tsx",
     "kind": "web"
   },
   {
@@ -1666,10 +1682,6 @@
   {
     "path": "frontend/src/lib/fieldCropCard.test.ts",
     "kind": "tests"
-  },
-  {
-    "path": "frontend/src/lib/fieldCropCard.ts",
-    "kind": "web"
   },
   {
     "path": "frontend/src/lib/fieldDiagnostics.test.ts",
@@ -9564,6 +9576,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_climate_zone_names.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_closed_agronomic_loop_weather_binding.py",
     "kind": "tests"
   },
@@ -10557,6 +10573,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_pivot_update_drift.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_planting_advisor_contract.py",
     "kind": "tests"
   },
   {
@@ -12493,6 +12513,10 @@
   },
   {
     "path": "tests_v9/test_advisor_owner_activities.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_advisor_planting_choice.py",
     "kind": "tests"
   },
   {
@@ -14885,6 +14909,22 @@
   },
   {
     "path": "tests_v9/test_pip_audit_resolution_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_planting_field_evidence.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_planting_outcomes.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_planting_receipt_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_planting_scenario.py",
     "kind": "tests"
   },
   {

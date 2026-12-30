@@ -40,6 +40,8 @@ rt = importlib.import_module("weather_runtime")
 
 pytestmark = pytest.mark.unit
 
+_DEC_1_2_UTC = [f"2025-12-0{day}T{hour:02d}:00" for day in (1, 2) for hour in range(24)]
+
 
 # (المُعرِّف، المسار، المعاملات، اسم دالّة الجلب، حمولتان تُنتجان منتَجَين **مختلفَين**)
 # اختلاف الحمولتين متعمَّد: عدّاد النداءات وحده لا يُثبِت أيّ سلسلةٍ استُهلكت فعلاً.
@@ -108,7 +110,10 @@ _CASES = [
             "end_date": "2025-12-02",
         },
         "fetch_archive_hourly_temps",
-        ({"hourly_temp_c": [20.0] * 48}, {"hourly_temp_c": [5.0] * 48}),
+        (
+            {"hourly_temp_c": [20.0] * 48, "hourly_time": _DEC_1_2_UTC},
+            {"hourly_temp_c": [5.0] * 48, "hourly_time": _DEC_1_2_UTC},
+        ),
         id="chill-accumulation",
     ),
 ]

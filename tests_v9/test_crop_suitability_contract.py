@@ -6,7 +6,7 @@
 
   • ECe للتربة وECw لماء الريّ لا يُخلطان (رفض بالنوع والكمّيّة).
   • أرقام كلّ مصدر محفوظة حرفيّاً في العقد، موسومة بمعناها ومصدرها وإصداره.
-  • مخرجات الخدمات الحاليّة لم تتغيّر على مجموعة مدخلات ثابتة — لقطة التُقطت على الشيفرة
+  • الدرجات التاريخيّة محفوظة في مقارنة منفصلة بشروط المناخ القديمة — لقطة التُقطت على الشيفرة
     **قبل** إعادة الهيكلة (``fixtures/crop_suitability_behaviour_snapshot.json``، 58c2cb22).
   • السياسة المرجعيّة تُعيد قيم Maas–Hoffman المحسوبة يدويّاً (ذرة رفيعة a=6.8 b=16 وغيرها).
   • أيّ خلاف **غير موثّق** بين المصادر (المعنى نفسه، رقم مختلف) يُسقِط؛ الموثّق بسببه يمرّ.
@@ -311,7 +311,7 @@ def test_the_reference_policy_is_documented_but_not_operational():
     assert SuitabilityPolicy.EXPECTED_RELATIVE_YIELD_MAAS_HOFFMAN not in declared
 
 
-# ─── ٤. مخرجات الخدمات اليوم لم تتغيّر (لقطة قبل إعادة الهيكلة) ─────────────
+# ─── ٤. مقارنة الدرجات التاريخيّة على لقطة قبل إعادة الهيكلة ─────────────
 
 
 def _snapshot() -> dict:
@@ -329,37 +329,70 @@ def test_snapshot_covers_every_profile_of_both_services():
     )
 
 
-def test_soil_service_outputs_unchanged_on_the_fixed_input_set():
+def _legacy_soil_projection(row):
+    # A partial soil minimum used to be labelled as a complete score.
+    score = row["score"] if row["score"] is not None else row["provisional_score"]
+    return row["crop"], row["label_ar"], score, row["factors"]
+
+
+def test_soil_service_preserves_all_legacy_factor_values_and_minima():
     for case in _snapshot()["soil_service"]:
         crop, ph, ec, tex = case["in"]
         got = soil_science.crop_suitability(crop=crop, ph=ph, ec=ec, texture_key=tex)
-        assert got == case["out"], case["in"]
+        old = case["out"]
+        assert _legacy_soil_projection(got) == (crop, old["label_ar"], old["score"], old["factors"])
+        if ph is None or ec is None:
+            assert got["decision"] != "PROVISIONAL" and got["score"] is None
+        else:
+            if old["score"] == 0:
+                assert got["decision"] == "HOLD"
+            else:
+                assert got["rating_ar"] == old["rating_ar"]
     for case in _snapshot()["soil_service_rank"]:
         ph, ec, tex = case["in"]
-        assert soil_science.rank_crops(ph=ph, ec=ec, texture_key=tex) == case["out"], case["in"]
+        got = soil_science.rank_crops(ph=ph, ec=ec, texture_key=tex)
+        assert [_legacy_soil_projection(row) for row in got] == [
+            (r["crop"], r["label_ar"], r["score"], r["factors"]) for r in case["out"]
+        ]
 
 
-def test_platform_outputs_unchanged_on_the_fixed_input_set():
+def test_platform_preserves_legacy_numbers_only_with_explicit_climate_controls():
+    # 20°C is inside every legacy profile's range. Compare all numbers without
+    # importing the old assumption, labels or ranking into live requests.
     tols = {t.crop: t for t in crop_suitability.CROP_TOLERANCES}
     for case in _snapshot()["platform"]:
         crop, ph, ec, irr, rain, temp = case["in"]
-        cond = crop_suitability.FieldConditions(
-            ph=ph, ec_dsm=ec, season_rain_mm=rain, temp_mean_c=temp, irrigated=irr
-        )
-        assert crop_suitability.score_crop(cond, tols[crop]).to_dict() == case["out"], case["in"]
+        cond = crop_suitability.FieldConditions(ph, ec, rain, temp, irr)
+        if temp is None:
+            assert crop_suitability.score_crop(cond, tols[crop]).score is None
+            cond = dataclasses.replace(cond, temp_mean_c=20)
+        got = crop_suitability.score_crop(cond, tols[crop]).to_dict()
+        assert got["score"] == case["out"]["score"], case["in"]
+        assert got["reasons_ar"] and got["name_ar"] == case["out"]["name_ar"]
+        if got["decision"] == "PROVISIONAL":
+            assert got["rating_ar"] == case["out"]["rating_ar"]
     for case in _snapshot()["platform_rank"]:
         ph, ec, irr, rain, temp, crops = case["in"]
-        cond = crop_suitability.FieldConditions(
-            ph=ph, ec_dsm=ec, season_rain_mm=rain, temp_mean_c=temp, irrigated=irr
-        )
-        assert crop_suitability.rank_crops(cond, crops) == case["out"], case["in"]
+        cond = crop_suitability.FieldConditions(ph, ec, rain, 20 if temp is None else temp, irr)
+        got = crop_suitability.rank_crops(cond, crops)["ranked"]
+        assert {r["crop"]: r["score"] for r in got} == {
+            r["crop"]: r["score"] for r in case["out"]["ranked"]
+        }
+        priority = {"PROVISIONAL": 0, "HOLD": 1, "REJECT": 2}
+        keys = [(priority[r["decision"]], -r["score"]) for r in got]
+        assert keys == sorted(keys)
 
 
-def test_crop_introduction_scores_unchanged_on_the_fixed_input_set():
+def test_crop_introduction_preserves_legacy_numbers_only_with_explicit_climate_controls():
     for case in _snapshot()["platform_crop_introduction"]:
         crop, ph, ec = case["in"]
-        out = crop_introduction.check_field_fit(crop, ph, ec)
-        assert {k: out.get(k) for k in case["out"]} == case["out"], case["in"]
+        assert not crop_introduction.check_field_fit(crop, ph, ec)["scored"]
+        temp = sum(crop_introduction._INTRO_TOLERANCE[crop]["temp"]) / 2
+        out = crop_introduction.check_field_fit(crop, ph, ec, temp_mean_c=temp, irrigated=True)
+        if out["decision"] == "PROVISIONAL":
+            assert out["rating_ar"] == case["out"]["rating_ar"]
+        for key in ("crop", "score", "supported", "scored"):
+            assert out[key] == case["out"][key], case["in"]
 
 
 # ─── ٥. السياسة المرجعيّة تُعيد Maas–Hoffman المحسوبة يدويّاً ────────────────
@@ -553,6 +586,7 @@ def test_impact_document_matches_the_renderer():
 
 def test_impact_rows_show_the_sorghum_meaning_gap():
     rows = {(r.crop, r.ece): r for r in impact.comparison_rows()}
+    assert len(rows) == 146
     at8 = rows[("sorghum", 8.0)]
     assert at8.cells["soil"].unsuitable and at8.cells["platform"].unsuitable
     assert at8.yr == pytest.approx(80.8)
@@ -608,7 +642,9 @@ def test_same_soil_response_distinct_policy_and_unit():
     soil = soil_science.crop_suitability(crop="wheat", ph=5.75, ec=4.5)
     assert soil["factors"] == {"ph": 0.5, "salinity": 0.5}
     assert soil["score"] == 0.5
-    ranked = crop_suitability.rank_crops(crop_suitability.FieldConditions(5.75, 4.5), ["wheat"])
+    ranked = crop_suitability.rank_crops(
+        crop_suitability.FieldConditions(5.75, 4.5, temp_mean_c=20, irrigated=True), ["wheat"]
+    )
     assert ranked["ranked"][0]["score"] == 0.7
     # The offline evaluator uses the same pH shoulders, on its historical 0..100 scale.
     ph = ModifyingFactor("ph", "pH", 5.75, TrapezoidParams(5.5, 6, 7.5, 8.5), 2, 0.05, "lab")
@@ -639,7 +675,16 @@ def test_suitability_endpoints_share_the_ec_boundary_and_keep_field_permissions(
         name_ar="مدير",
     )
     app.dependency_overrides[get_current_user] = lambda: user
-    assert client.get(url, params={"ece": 2}).json()["expected_yield_loss_pct"] == 19
+    result = client.get(url, params={"ece": 2}).json()
+    assert result["expected_yield_loss_pct"] is None
+    assert result["parent_reference"]["expected_yield_loss_pct"] == 19
+    assert client.get("/api/v1/introduction/candidates", params={"zone": "oops"}).status_code == 422
+    assert (
+        client.post(
+            "/api/v1/crop-suitability", json={"ph": 7, "ec_dsm": 1, "crops": []}
+        ).status_code
+        == 422
+    )
     assert client.get(url, params={"ece": 2, "ec_quantity": "soil_ece"}).status_code == 200
     invalid = [{"ec_quantity": "irrigation_water_ecw"}, {"ec_method": "soil_water_1_5"}]
     for extra in [*invalid, {"ece": -1}, {"ece": "NaN"}]:
@@ -651,6 +696,7 @@ def test_suitability_endpoints_share_the_ec_boundary_and_keep_field_permissions(
         body = {"ph": 6.5, "ec_dsm": 1.0, **crop}
         legacy = client.post(route, json=body)
         assert legacy.status_code == 200
+        assert legacy.json()["decision"] == "HOLD"
         assert legacy.json() == client.post(route, json={**body, "ec_quantity": "soil_ece"}).json()
         for extra in [*invalid, {"ec_dsm": False}, {"ph": 16}, {"season_rain_mm": -2}]:
             assert client.post(route, json={**body, **extra}).status_code == 422
@@ -724,3 +770,23 @@ def test_governing_factor_requires_real_measurements_before_classification(chang
     if "measurement_error" in change:
         with pytest.raises(ValueError):
             evaluate_suitability("wheat", [gate], [dataclasses.replace(ph, **change)])
+
+
+def test_partial_soil_projection_does_not_assert_good_salinity():
+    result = soil_science.crop_suitability(crop="wheat", ph=6.5)
+    assert result["decision"] == "HOLD" and result["rating_ar"] != "ممتاز"
+    assert "ECe" in result["limiting_ar"] and "salinity" not in result["factors"]
+    assert result["score"] is None and result["provisional_score"] == 1
+
+
+def test_soil_limit_keeps_the_limiting_factor_and_explains_the_zero():
+    row = soil_science.crop_suitability(crop="tomato", ph=6.4, ec=2.5)
+    assert row["limiting_ar"] == "الملوحة (EC)"
+    assert row["decision"] == "HOLD" and "صفر" in row["salinity_note_ar"]
+
+
+@pytest.mark.parametrize("ece", [5.999, 6, 6.4])
+def test_soil_component_never_acts_as_a_crop_knockout(ece):
+    result = soil_science.crop_suitability(crop="wheat", ph=6.5, ec=ece)
+    assert result["decision"] == "HOLD"
+    assert bool(result["salinity_note_ar"]) is (ece >= 6)

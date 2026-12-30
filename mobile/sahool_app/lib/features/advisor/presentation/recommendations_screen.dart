@@ -23,7 +23,7 @@ import 'package:sahool_app/features/fields/data/fields_api.dart';
 /// الحقل محصولاً. كلّ تسمية تُحلّ خادميّاً إلى بطاقة محصول (resolve_crop_id) — يحرسها
 /// tests_v9/test_crop_picker_options_resolve.py.
 const List<String> kEngineCrops = [
-  'قمح صلب',
+  'قمح',
   'شعير',
   'ذرة صفراء',
   'سورغم',

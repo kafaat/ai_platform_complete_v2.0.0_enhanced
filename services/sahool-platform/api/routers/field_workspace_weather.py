@@ -235,10 +235,13 @@ async def field_weather_crop_stress(
     except Exception as exc:  # noqa: BLE001
         raise _db_unavailable("قراءة سياق طقس الحقل", exc) from exc
 
-    if not (chill_start_date and chill_end_date):
+    if (chill_start_date is None) != (chill_end_date is None):
+        raise HTTPException(status_code=422, detail="حدّد بداية فترة البرودة ونهايتها معاً.")
+    default_window = chill_start_date is None and chill_end_date is None
+    if default_window:
         today = datetime.now(UTC).date()
         chill_end_date = (today - timedelta(days=1)).isoformat()
-        chill_start_date = (today - timedelta(days=121)).isoformat()
+        chill_start_date = (today - timedelta(days=120)).isoformat()
 
     products: dict[str, Any] = {}
     errors: dict[str, str] = {}
@@ -266,6 +269,10 @@ async def field_weather_crop_stress(
         ),
     )
 
+    if isinstance(products.get("chill_accumulation"), dict):
+        products["chill_accumulation"]["window_basis"] = (
+            "rolling_120_utc_days" if default_window else "user_supplied"
+        )
     if not products:
         raise HTTPException(status_code=503, detail="تعذّر جلب منتجات إجهاد المحصول من خدمة الطقس.")
     return {

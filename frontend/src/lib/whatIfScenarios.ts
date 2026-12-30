@@ -45,19 +45,22 @@ export const STAGE_AR: Record<string, string> = {
   initial: 'ابتدائيّة', development: 'نموّ', mid: 'منتصف', late: 'نهاية',
 };
 
-/** استدلال مفتاح المحصول من التسمية العربيّة للحقل (مثل «قمح صلب») — بلا تخمين:
- *  غير المطابق ⇒ null (الواجهة تترك الاختيار للمستخدم). الترتيب مهمّ (ذرة رفيعة قبل ذرة). */
+/** الأسماء المطابقة فقط. «ذرة» المفردة تتبع قرار core.season_phenology في اليمن. */
+const CROP_ALIASES = new Map<string, string>([
+  ['قمح', 'wheat'], ['قمح طري', 'wheat'], ['شعير', 'barley'],
+  ['ذرة', 'sorghum'], ['سورغم', 'sorghum'], ['ذرة رفيعة', 'sorghum'], ['ذرة رفيعة بيضاء', 'sorghum'],
+  ['ذرة شامية', 'maize'], ['ذرة صفراء', 'maize'], ['دخن', 'millet'], ['طماطم', 'tomato'],
+  ['بندورة', 'tomato'], ['بطاط', 'potato'], ['بطاطس', 'potato'], ['بطاطا', 'potato'],
+  ['بصل', 'onion'], ['برسيم', 'alfalfa'], ['حمضيات', 'citrus'], ['برتقال', 'citrus'],
+  ['ليمون', 'citrus'], ['نخيل', 'dates'], ['تمر', 'dates'], ['date palm', 'dates'],
+]);
+
 export function cropKeyFromLabel(label: string | null | undefined): string | null {
-  const s = (label ?? '').trim();
-  if (!s) return null;
-  const pairs: [string, string][] = [
-    ['قمح', 'wheat'], ['شعير', 'barley'], ['ذرة رفيعة', 'sorghum'], ['ذرة شامية', 'maize'],
-    ['ذرة شاميّة', 'maize'], ['ذرة', 'maize'], ['دخن', 'millet'], ['طماطم', 'tomato'],
-    ['بندورة', 'tomato'], ['بطاط', 'potato'], ['بصل', 'onion'], ['برسيم', 'alfalfa'],
-    ['حمضي', 'citrus'], ['برتقال', 'citrus'], ['ليمون', 'citrus'], ['نخيل', 'dates'], ['تمر', 'dates'],
-  ];
-  for (const [needle, key] of pairs) if (s.includes(needle)) return key;
-  return null;
+  const key = (label ?? '').trim().toLowerCase();
+  if ((WATER_CROPS as readonly string[]).includes(key)) return key;
+  const name = key.replace(/\u0640|[\u064b-\u0652]|\u0670/g, '').split(/[_\s]+/)
+    .map(word => word.replace(/^ال/, '')).join(' ');
+  return CROP_ALIASES.get(name) ?? null;
 }
 
 // ── أنواع الاستجابة (مطابقة حرفيّاً لأشكال return الخادميّة) ─────────────────────
