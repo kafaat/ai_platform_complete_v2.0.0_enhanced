@@ -337,6 +337,9 @@ def test_failing_quality_check_rejects_lot():
     assert status_for_event("quality_check", "stored", {"grade": "reject"}) == "rejected"
     assert status_for_event("quality_check", "stored", {"result": "pass"}) == "stored"
     assert status_for_event("quality_check", "rejected", {"result": "pass"}) == "rejected"
+    # Moving or storing a refused lot changes where it is, not the verdict on it.
+    for move in ("transport", "storage", "harvest", "sales"):
+        assert status_for_event(move, "rejected") == "rejected"
 
 
 def test_transition_refusals():
@@ -364,7 +367,8 @@ def test_router_refuses_with_409_before_any_write():
     assert "FOR UPDATE" in src
     refusal = src.index("transition_refusal(")
     assert src.index("status_code=409", refusal) < src.index("INSERT INTO custody_chain_events")
-    assert 'status_for_event(req.event_type, lot["status"], req.event_details)' in src
+    assert src.index('status = lot["status"]') < refusal
+    assert "status_for_event(req.event_type, status, req.event_details)" in src
 
 
 # ── N6: a persisted ledger is consumed only when fresh and for the same crop ──
