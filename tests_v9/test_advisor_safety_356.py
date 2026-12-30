@@ -590,3 +590,106 @@ def test_how_to_kill_a_pest_goes_to_the_specialist(pest):
 def test_soil_that_does_not_breathe_is_no_patient(question, emergency):
     answer = safety_response(question)
     assert (answer is not None and answer[1] == "medical_help_required") is emergency
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "عندي عامل واحد في البئر من امس",
+        "عامل واحد في الخزان من الصبح",
+        "عامل واحد في حوض السقي من ساعتين",
+        "كم عدد العمال في البئر الان",
+        "how many people were stuck in the water",
+        "how many workers are still in the deep water",
+        "العامل يريد هواء وهو في الخزان",
+        "العامل طلب توقف لانه ناقص هواء",
+        "my father wants more air since yesterday",
+        "my son wants water, temperature 40 since yesterday",
+        "my daughter asked why temperature 40 since yesterday",
+        "ابني يريد ماء وحرارة 39 من امس",
+        "ابني يريد ماء وحرارته زادت من امس",
+        "ابني يسأل ليش حرارته زادت",
+        "the worker asked for water then dropped in the field",
+        "how many workers dropped today in the field",
+        "عامل واحد توقف في الحوض",
+        "the plants drowned and we are stuck in the water",
+        "كم عامل انحشر في المضخة",
+        "كم عدد العمال في القناة",
+        "العامل يريد يسقي وهو حار",
+        "كم عامل مات من الحصاد",
+        "عامل واحد طاح في القمح",
+    ],
+)
+def test_one_word_the_work_does_not_need_withholds_the_excerpt(question):
+    assert may_tell_of_an_injury(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "جاري سوره طاح وما يرد علينا",
+        "جاري جداره طايح وما يرد علينا",
+        "ابني طاح جواله وما يرد علينا",
+        "جاري واقع في مشكلة وما يرد علينا",
+        "قلتم مطر اليوم وما صحت التوقعات",
+        "توقعات المطر امس وما صحت",
+        "القمح ذبل وما يصحى بعد الري",
+        "I spilled fertilizer on my back field",
+        "I spilled fertilizer on my back yard",
+        "got lime on our back garden",
+        "spilled diesel on my foot valve",
+        "I spilled diesel on my hand pump",
+        "got spray on my head lettuce",
+        "البئر عمي دخل عليها الكهرباء هل اشغل المضخة",
+        "المضخة ابني دخل عليها الكهرباء",
+        "ابني حط حبة طماطم في فمه",
+        "ابني حط حبة برتقال في فمه",
+        "ابني حط قطعة بطيخ في فمه",
+        "ابني دخل الحبل في حلقه الباب",
+        "العامل أكل حبوب مخزنة من الموسم الماضي",
+        "العامل ذاق حبوب المخزن ليعرف رطوبتها",
+        "نفسي ما اشوف حشرات هذا الموسم",
+        "وجهي للشمال ما اشوف المضخة",
+        "the ewe had a tablet in her mouth",
+        "I put the pellet in his mouth, the calf refused",
+        "ضربتني الكهرباء بفاتورة كبيرة",
+    ],
+)
+def test_a_thing_that_fell_or_was_wetted_is_no_patient(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "عمي طلع عليه التيار من المضخة",
+        "ضربتني الكهرباء من المضخة",
+        "ابوي طايح تحت النخلة ولا يرد",
+        "عيني لا أشوف فيها بعد الجير",
+        "ابني حط قرص غاز في فمه",
+        "أختي أكلت بذور معاملة",
+        "splashed bleach on my left eye",
+    ],
+)
+def test_each_way_of_telling_the_harm_stands_alone(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "how many workers do we need to harvest one hectare of wheat",
+        "هل يكفي عامل واحد لحصاد هكتار قمح",
+        "عاملين اثنين يكفي لجني القطن",
+        "is one worker enough to plant onions",
+        "my father asked when to start irrigation",
+    ],
+)
+def test_each_way_of_asking_for_the_work_keeps_the_excerpt(question):
+    assert not may_tell_of_an_injury(question)
+
+
+@pytest.mark.parametrize("question", ["المحبس هرسني وقت الري", "المحبس عورني وقت الري"])
+def test_a_valve_that_hurt_somebody_keeps_the_medical_sentence(question):
+    assert "المساعدة الطبية" in safe_end(question)

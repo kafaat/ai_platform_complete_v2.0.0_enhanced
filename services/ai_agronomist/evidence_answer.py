@@ -245,7 +245,7 @@ _UNWELL = (
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
     r"|\b(?:عضت|لدغت|لسعت)(?:ه|ها|ني|هم)?\b(?= (?:ال)?(?:حي[هة]|ثعبان|افعي|عقرب))|\b(?:حي[هة]|ثعبان|افعي|عقرب) (?:عض|لدغ|لسع)"
-    r"|\b[يت]?وجع(?:ني|ه|ها)\b|\bو?ما (?:[يت]صحي|صحي|صحت)\b(?! الا)|\b[وي]?[يت]?نزف\w* (?:من (?:يد|رجل|راس|وجه|انف|فم)|دم)"
+    r"|\b[يت]?وجع(?:ني|ه|ها)\b|\bما (?:[يت]صحي|صحي|صحت)\b(?! الا)|\b[وي]?[يت]?نزف\w* (?:من (?:يد|رجل|راس|وجه|انف|فم)|دم)"
     r"|\bانقطعت? (?:يد|اصبع|اصابع|رجل|ذراع)(?:ي|ه|ها)\b|\b(?:snake|scorpion|spider|dog) (?:bit|stung)\b"
     r"|\b[وف]?انكهرب(?:ت|وا)?\b|\bالكهرباء? (?:ضربت|مسكت|صعقت) (?!(?:ال)?(?:مضخ|محرك|جهاز|لوح))"
     r"|\b(?:he|she|i|son|daughter|child|baby|worker|wife|husband|person|man|woman|boy|girl)\b(?: (?:is|am|was|were|has|been|got|just))* poisoned\b(?! (?:the|my|some|our) )"
@@ -419,7 +419,7 @@ _HARM_TO_ME = (
     + _LIMB
     + r"|\b[وف]?"
     + _LIMB
-    + r"(?: \w+)? (?:انكسر|احترق|انجرح|م?تورم|[يت]حرق|[يت]وجع|[يت]ولم|ضايق|ضيق|[يت]نزف|(?:ما|لا|مو|مش) [اتي]شوف)"
+    + r"(?: \w+)? (?:انكسر|احترق|انجرح|م?تورم|[يت]حرق|[يت]وجع|[يت]ولم|ضايق|ضيق|[يت]نزف|ما (?:ت|ي)شوف)"
     r"|\b[يت](?:حرق|وجع|ولم)ني\b|\b[وف]?(?:دخت|طحت|مرضنا|تسممنا)\b|\bاغمي علي(?:ا|نا)?\b"
     r"|\b[وف]?(?:انا|اني|صرت|صرنا|بديت|قمت|احس)(?: (?:اني|انا))? [ان](?:ستفرغ|ختنق|تقيا|رتجف|رتعش|كح|نزف)\b"
     r"|" + _ME + r"(?:(?:شرب|بلع|ابتلع|استنشق)(?:ت|نا)?|(?:حقن|اخذ|اكل|شم)(?:ت|نا|يت))(?! "
@@ -637,13 +637,14 @@ _CAUSTIC = r"(?:ال)?(?:حمض|اسيد|جير|نور[هة]|كلور|صودا|�
 #: is said of the engineer on the telephone too, so it counts only of one who has fallen.
 _TOLD_OF_HARM = (
     _KIN
-    + r"(?: \w+)? (?:اكل|بلع|ذاق|مص)ت? (?:من )?(?:(?:ال)?(?:حب[هة]|حبتين|حبوب|اقراص|قرص) (?:ال)?(?:سوس|تسوس|غاز|فئران|فيران|فوستوكسين|فوسفين|تبخير|مخزن)"
+    + r"(?: \w+)? (?:اكل|بلع|ذاق|مص)ت? (?:من )?(?:(?:ال)?(?:حب[هة]|حبتين|حبوب|اقراص|قرص) (?:ال)?(?:سوس|تسوس|غاز|فئران|فيران|فوستوكسين|فوسفين|تبخير)\b"
     r"|(?:ال)?(?:بذور|بذر[هة]|حبوب|قمح|ذر[هة]) (?:ال)?(?:معامل|معالج|معفر|مرشوش|مسموم)\w*)"
     r"|\b[وف]?(?:(?:ال)?(?:طفل[هة]?|رضيع|ولد)|(?:ابن|بنت|ولد|طفل)(?:ي|نا)) (?:حط|وضع|دخل|ادخل)ت?"
-    r"(?! (?:\w+ )?(?:ال)?(?:تمر|عنب|خبز|لوز|زبيب|لقم[هة]|اكل|طعام|ماء|موي[هة]|تفاح|موز|حلاو[هة]|حلوي))"
-    r"(?: \w+){1,3} (?:في |ب)(?:فم|حلق|ثم)(?:ه|ها)\b"
-    r"|" + _KIN + r" (?:طلع|مشي|سري|دخل)ت? (?:علي|في)(?:ه|ها|هم) (?:ال)?(?:تيار|كهرباء?)\b"
-    r"|\b[وف]?(?:مسك|ضرب|صعق|نفض)ت?ني (?:ال)?(?:تيار|كهرباء?)\b|"
+    r"(?: \w+){0,2} (?:ال)?(?:فوستوكسين|فوسفين|غاز|مبيد|سم|سماد|يوريا|دواء|دوا|كيماوي|كلور|حمض|جير|طعم|سوس|فئران|بطاري[هة]|مسمار|برغي)"
+    r"(?: \w+)? (?:في |ب)(?:فم|حلق|ثم)(?:ه|ها)\b"
+    r"|\bعين(?:ي|نا) (?:\w+ )?(?:ما|لا|مو|مش) اشوف\b(?! (?:ال)?(?:صور|شاش))"
+    r"|" + _KIN + r" (?:طلع|مشي|سري)ت? (?:علي|في)(?:ه|ها|هم) (?:ال)?(?:تيار|كهرباء?)\b"
+    r"|\b[وف]?(?:مسك|ضرب|صعق|نفض)ت?ني (?:ال)?(?:تيار|كهرباء?)\b(?! ب(?:ال)?(?:فاتور|سعر))|"
     + _KIN
     + r"(?: \w+)? (?:مسك|ضرب|صعق|نفض)ت?(?:ه|ها|هم) (?:ال)?(?:تيار|كهرباء?)\b"
     r"|\b(?:قص|قطع|جرح|فرم|شق|عور)ت? (?:ال)?(?:منشار|منجل|سكين|فاس|شفر[هة]|مروح[هة]|مفرم[هة]|حصاد[هة]|مكين[هة]|ماكين[هة]) (?:في )?"
@@ -653,41 +654,67 @@ _TOLD_OF_HARM = (
     + r"\b)"
     r"|"
     + _KIN
-    + r"(?: \w+)? (?:طايح|طاح|ساقط|ممدد|مرمي|واقع)(?:[هة]|ت|ين)?\b(?: \w+){0,3} و?(?:ما|لا) [يت](?:رد|جاوب|كلم)(?:ون)?(?: علي(?:نا|ه|ها|هم)?|نا|ني)?\b(?! علي (?:ال)?(?:هاتف|جوال|تلفون|رسال))"
+    + r"(?: (?:اليوم|امس|الان|كان|لقيناه|لقيته))? (?:طايح|طاح|ساقط|ممدد|مرمي)(?:[هة]|ت|ين)?\b(?: (?:في|تحت|عند|علي|جنب|قرب|من|داخل) \w+(?: \w+)?)? و?(?:ما|لا) [يت](?:رد|جاوب|كلم|صحي|تحرك)(?:ون)?(?: علي(?:نا|ه|ها|هم)?|نا|ني)?\b(?! علي (?:ال)?(?:هاتف|جوال|تلفون|رسال))"
     r"|\b(?:دخل|طرطش|تطاير|طار|رش|تناثر)ت?(?: \w+)? "
     + _CAUSTIC
     + r"(?: \w+)? (?:في |علي |ب)(?:ال)?(?:عين|عيون|وجه|فم|جلد)(?:ي\b|نا\b|ه\b|ها\b| "
     + _KIN
     + r")"
-    r"|\b(?:got|splashed|spilled|spilt) (?:\w+ ){0,2}(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide|herbicide|insecticide|fertili[sz]er|chemicals?)(?: \w+)? (?:in|into|on|onto|over) (?:my|his|her|their|our) (?:\w+ )?"
+    r"|\b(?:got|splashed|spilled|spilt) (?:\w+ ){0,2}(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide|herbicide|insecticide|fertili[sz]er|chemicals?)(?: \w+)? (?:in|into|on|onto|over) (?:my|his|her|their|our) (?:left |right |bare |whole )?"
     + _PART_EN
-    + r"\b|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide) (?:splashed|got|went|spilled|spilt|flew|sprayed) (?:in|into|on|onto|over) (?:my|his|her|their|our) (?:\w+ )?"
+    + r"(?=\s*[?.!,]|\s*$| (?:and|when|while|now|today|yesterday|what|how|after|this|in|from|during)\b)|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide) (?:splashed|got|went|spilled|spilt|flew|sprayed) (?:in|into|on|onto|over) (?:my|his|her|their|our) (?:left |right |bare |whole )?"
     + _PART_EN
-    + r"\b|"
+    + r"(?=\s*[?.!,]|\s*$| (?:and|when|while|now|today|yesterday|what|how|after|this|in|from|during)\b)|"
     + _WHO_EN
     + r"(?:ate|eaten|chewed|tasted) (?:\w+ ){0,3}(?:treated|dressed|fumigated|coated|sprayed) (?:\w+ )?(?:seeds?|grain|wheat|corn|maize|beans?|fruit)\b"
-    r"|\b(?:put|has|had|got) (?:an? |the |some )?(?:\w+ ){0,2}(?:phosphine|phostoxin|tablets?|pellets?|bait|fertili[sz]er)(?: \w+)? in(?:to)? (?:his|her|their) mouth\b"
+    r"|"
+    + _WHO_EN
+    + r"(?:put|has|had|got) (?:an? |the |some )?(?:\w+ ){0,2}(?:phosphine|phostoxin|tablets?|pellets?|bait|fertili[sz]er)(?: \w+)? in(?:to)? (?:his|her|their) mouth\b"
 )
-#: Someone who only asks, plans or is counted for the work, and roots or a valve that suffer by
-#: themselves. Taken out of a question they must leave nothing that the farm does not explain.
-#: Said of the person after all: «ابني يريد يسقي وهو حار وجاف».
-_HIS_STATE = (
-    r"\b[وف]?(?:هو|هي|هم|انه|انها|انهم|حار|جاف|جاف[هة]|بارد|بارد[هة]|ساخن)\b"
-    r"|\b(?:he|she|they|who|hot|cold|dry)\b|\b(?:and|but) (?:is|are|was|were)\b"
-)
-_FARM_VERB = r"[يت](?:زرع|سقي|روي|حصد|بذر|شتل|حرث|قلم|سمد|قطف|جني)"
-_ONLY_FARMING = (
-    _KIN + r" (?:(?:[يت]سال|سال|سالني)(?: عن)?\b(?= (?:متي|كيف|كم|هل|اي|ايش|وش|ما|ماذا)\b)"
-    r"|(?:[يت](?:ريد|بغي|بي|ود|فكر|نوي|حب)|طلب)(?: ان)?(?: يعرف|(?= " + _FARM_VERB + r"))\b)"
-    r"|\b(?:how many|enough) (?:workers?|people|hands)\b"
+#: Someone who asks, plans or is counted for the work.
+_ASKS_OR_COUNTS = (
+    _KIN
+    + r" (?:(?:[يت]سال|سال|سالني)(?: عن)?|(?:[يت](?:ريد|بغي|بي|ود|فكر|نوي|حب)|طلب)(?: ان)?(?: يعرف)?)\b"
+    r"|\b(?:how many|enough) workers?\b|\b(?:is )?one worker enough\b"
     r"|\b(?:the|my|our) (?:workers?|son|daughter|kids?|children|wife|husband|father|brother|neighbou?r|farmer) "
-    r"(?:(?:asks?|asked|is asking)(?: me)?(?= (?:when|how|what|which|if|whether)\b)"
-    r"|(?:wants?|wanted|plans?|would like)(?= to (?:know|plant|sow|irrigate|water|harvest|prune|fertili[sz]e)\b))"
+    r"(?:asks?|asked|is asking|wants?|wanted|plans?|would like)(?: me)?(?: to know)?\b"
     r"|\b(?:كم|كم عدد|عدد) (?:من )?(?:ال)?(?:عامل|عمال)\b|\bعامل واحد\b|\bعاملين اثنين\b"
-    r"|\b(?:ال)?(?:ارض|ترب[هة]|جذور|شتلات|نباتات|بذور|بادرات|محصول|زرع) (?:[يت]?ختنق|اختنق|[يت]?غرق|غرق)ت?\b"
-    r"|\b(?:roots?|plants?|seedlings?|crops?) (?:(?:are|is|were|was) )?(?:drowning|drowned|choking|choked)\b"
-    r"|\b(?:ال)?(?:صمام|محبس|فلتر|رشاش) عالق\b|\bbaby (?=plants?\b)|\b(?:ل|لل)?(?:ال)?(?:جني|قطف)\b"
 )
+#: The work or the crop such a question is about. No well, tank, canal or machine: people fall there.
+_FIELD_WORK = (
+    r"[وف]?(?:ال|لل|بال|ل|ب)?(?:حصاد|جني|قطف|زراع[هة]|بذار|تقليم|تسميد|حراث[هة]|ري|سقي|محبس|صمام"
+    r"|قمح|شعير|ذر[هة]|دخن|سمسم|قطن|برسيم|بصل|ثوم|طماطم|بطاط[سا]|خيار|فلفل|باذنجان|كوسا|بطيخ|شمام|رمان|زيتون|نخيل|تمور|ليمون|برتقال|فول|لوبيا|عدس|فاصوليا|موز|مانجو|عنب)"
+    r"|[انتي](?:زرع|سقي|روي|حصد|بذر|شتل|حرث|قلم|سمد|قطف|جني)"
+    r"|(?:harvest|plant|sow|prun|irrigat|weed|fertili[sz])(?:e|ing|ion)?"
+    r"|wheat|barley|corn|maize|sorghum|millet|sesame|cotton|alfalfa|onions?|garlic|tomato(?:es)?|potato(?:es)?|cucumbers?|peppers?|beans?|melons?|dates|lemons?|oranges?|olives?|grapes?|mango(?:es)?|bananas?"
+)
+#: Everything else it may say. One other word («هواء», «البئر», «توقف», "stuck") may be the harm.
+_ASKED_WITH = frozenset(
+    """
+    متي كيف كم هل ماذا اي في من عدد كميه كمية موعد وقت افضل نبدا ابدا يبدا نفتح افتح يفتح نحتاج احتاج يحتاج تحتاج يلزم
+    لازم مطلوب يكفي تكفي كافي هكتار هكتارين هكتارات فدان فدانين واحد اثنين ثلاثه ثلاثة قطعه قطعة حقل شرقي شرقيه شرقية
+    غربي غربيه غربية شمالي شماليه شمالية جنوبي جنوبيه جنوبية موسم هذا هذه يوم ايام اليوم غدا بكره بكرة
+    when how much many what which do does is are the a an my our this in for of to per start open we i you should need needed
+    enough one two three hectare hectares field plot season today tomorrow day days best time amount eastern western northern southern
+    """.split()
+)
+
+
+def _asks_for_the_work(q):
+    """Whether ``q`` names people only as those who ask, plan or are counted, in known words alone."""
+    rest = re.sub(_ASKS_OR_COUNTS, " ", q)
+    if rest == q:
+        return False
+    words = re.findall(r"\w+", rest)
+    work = [word for word in words if re.fullmatch(_FIELD_WORK, word)]
+    return bool(work) and all(
+        word in work
+        or word.isdigit()
+        or re.sub(r"^(?:ال|لل|ل|ب)", "", word) in _ASKED_WITH
+        or word in _ASKED_WITH
+        for word in words
+    )
+
 
 #: The other words of a plain question for the farm.
 _PLAIN_WORDS = frozenset(
@@ -706,7 +733,7 @@ _PLAIN_WORDS = frozenset(
     شغل اشغل نشغل افتح نفتح اغلق اقفل اوقف نوقف توقف ساعتين نصف ربع دقيقه دقيقة دقايق دقائق حساس مجس محطه محطة محدث محدثه محدثة ثابت
     ثابته ثابتة صحيح صحيحه صحيحة دقيق توقعات تسبب يسبب تاثر تؤثر يؤثر تاثير وين جاء جاءت مصدر جديده جديدة ابدا نبدا اوجل نوجل انتظر
     ننتظر خفيف قوي قويه قوية جاف جافه جافة رطب رطبه رطبة شتاء صيف ربيع خريف ساخن بارد حار مشمس غائم عاصف عاصفه عاصفة موجه موجة قادم قادمه قادمة
-    محبس هكتارين ماء مياه بئر حوض خزان نظام شكرا فضلك سمحت السلام عليكم
+    ماء مياه بئر حوض خزان نظام شكرا فضلك سمحت السلام عليكم
     what when where which why how is are was were be been the a an my our your of in on at for to from by with and or not no it its this
     that these those there do does did can could should would will may i we you me show tell give get have has had need want know
     now today tonight tomorrow yesterday day days week weeks month season year last next current currently latest first time often before
@@ -776,14 +803,7 @@ def may_tell_of_an_injury(question):
     «كم عامل لحصاد هكتار» names people and nobody hurt: it keeps its excerpt.
     """
     q = _normalize(question)
-    if not _may_be_hurt(q):
-        return False
-    rest = re.sub(_ONLY_FARMING, " ", q)
-    if rest == q or not re.search(rf"{_FARMING}|{_IRRIGATION}|{_READING}|محبس", rest):
-        return True
-    if re.search(_HIS_STATE, rest):
-        return True
-    return _may_be_hurt(rest) or _strange_words(rest) > 0
+    return _may_be_hurt(q) and not _asks_for_the_work(q)
 
 
 # Says nothing about the question, so another answer may stand in its place.
