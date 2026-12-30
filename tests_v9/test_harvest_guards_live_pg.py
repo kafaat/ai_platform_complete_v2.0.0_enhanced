@@ -287,7 +287,7 @@ class World:
 
 def _no_database():
     """A certifying runner without a database is a failure, never a silent pass."""
-    if os.getenv("HARVEST_CUSTODY_CERTIFICATION_REQUIRED") == "1":
+    if os.getenv("HARVEST_GUARDS_CERTIFICATION_REQUIRED") == "1":
         pytest.fail("TEST_DATABASE_URL is required on a certifying runner")
     pytest.skip("needs migrated disposable PostgreSQL")
 
