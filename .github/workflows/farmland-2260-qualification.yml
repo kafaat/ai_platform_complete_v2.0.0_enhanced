@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      BASE: b620ba8934514e25478743f6483656855fb3b881
+      BASE: 5069cf433a790a5409fea07609ed4db82634dd6e
       CANDIDATE: 2391799eb6417f6b492956e36f8ff392bd2ea9ab
       SOURCE: services/sahool-platform/api/canonical_energy_microgrid_capability.py
       TEST: tests_v9/test_energy_horizon_budget.py
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: b620ba8934514e25478743f6483656855fb3b881
+          ref: 5069cf433a790a5409fea07609ed4db82634dd6e
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
