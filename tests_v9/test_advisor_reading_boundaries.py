@@ -469,3 +469,49 @@ def test_unresolved_ec_disagreements_still_block(monkeypatch, current, defect):
         conflict["simultaneous"] = True
     for question in ("ما ملوحة السطح؟", INVENTORY):
         assert "6.4" not in _chat(monkeypatch, current, question)["answer_ar"]
+
+
+def test_weather_older_than_an_hour_is_not_told_as_current(monkeypatch, current):
+    question = QUESTIONS["weather"][0]
+    assert "24.2" in _chat(monkeypatch, current, question)["answer_ar"]
+    stamp = datetime.fromisoformat(current["as_of_time"]) - timedelta(minutes=90)
+    current["weather"]["products"]["current"].update(
+        dict.fromkeys(("time", "valid_time", "observed_at"), stamp.isoformat())
+    )
+    assert "24.2" not in _chat(monkeypatch, current, question)["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "defect", ["out_of_range", "unverified", "another_value", "tomorrow", "not_a_number"]
+)
+def test_an_index_that_is_not_proved_is_not_told(monkeypatch, current, defect):
+    question = QUESTIONS["imagery"][0]
+    assert "0.61" in _chat(monkeypatch, current, question)["answer_ar"]
+    image = current["spectral"]
+    record = image["index_provenance"]["ndvi"]
+    if defect == "out_of_range":
+        image["indices"]["ndvi"] = record["value"] = 1.61
+    elif defect == "unverified":
+        record["quality_status"] = "degraded"
+    elif defect == "another_value":
+        record["value"] = 0.42
+    elif defect == "not_a_number":
+        record["value"] = "0.61"
+    else:
+        day = datetime.fromisoformat(current["as_of_time"]) + timedelta(days=1)
+        image["acquisition_date"] = record["acquisition_date"] = day.date().isoformat()
+    shown = _chat(monkeypatch, current, question)["answer_ar"]
+    assert "0.61" not in shown and "0.42" not in shown and "1.61" not in shown
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"confidence": None}, {"confidence": 0.79}, {"confidence": 1.5}, {"value": -6.4}, "a year"],
+)
+def test_inventory_omits_a_laboratory_salinity_that_does_not_count(monkeypatch, current, change):
+    assert "6.4" in _chat(monkeypatch, current, INVENTORY)["answer_ar"]
+    if change == "a year":
+        old = datetime.fromisoformat(current["as_of_time"]) - timedelta(days=365)
+        change = {"observed_at": old.isoformat()}
+    current["soil"]["layers"][0]["properties"]["ec"].update(change)
+    assert "6.4" not in _chat(monkeypatch, current, INVENTORY)["answer_ar"]

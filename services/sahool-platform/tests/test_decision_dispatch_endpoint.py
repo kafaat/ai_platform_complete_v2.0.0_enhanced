@@ -476,6 +476,32 @@ async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra
     assert "private-" not in args[2] and "open_valve" not in args[2]
 
 
+async def test_each_retired_path_leaves_a_record_of_its_refusal(monkeypatch):
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    for handler, kwargs in (
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+        ),
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+        ),
+    ):
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+    kept = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert sorted(r["action"] for r in kept) == ["consume", "execute", "ledger"]
+    assert all(r["detail"]["status_code"] == 410 for r in kept)
+
+
 async def test_retirement_survives_an_audit_outage(monkeypatch):
     from api.routers import decision_dispatch as route
 

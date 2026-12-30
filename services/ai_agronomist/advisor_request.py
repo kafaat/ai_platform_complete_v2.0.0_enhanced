@@ -260,6 +260,7 @@ async def run_advisor_request(
         from .evidence_answer import (
             REVIEW_ONLY,
             evidence_lead,
+            may_tell_of_an_injury,
             permits_measurement_selection,
             safe_end,
             safety_response,
@@ -288,6 +289,12 @@ async def run_advisor_request(
             or cached.get("pending_approvals")
             or cached.get("generation_status") != "not_attempted"
             or f"gap:{safety[1]}" not in (cached.get("advisory") or {}).get("evidence_missing", [])
+        ):
+            raise HTTPException(409, "advisor_response_not_retained")
+        if (
+            endpoint_mode == "chat"
+            and may_tell_of_an_injury(req.question)
+            and (cached.get("annotations") or {}).get("rag")
         ):
             raise HTTPException(409, "advisor_response_not_retained")
         if not safety and endpoint_mode == "chat" and not req.voice_read_only:

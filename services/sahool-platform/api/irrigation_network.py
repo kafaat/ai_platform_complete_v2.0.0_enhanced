@@ -102,6 +102,7 @@ def check_network_feasibility(nodes: list[NetworkNode], edges: list[NetworkEdge]
 
     # تمرير ١: مسار كلّ منطقة + تجميع الحِمل على البئر والعُقَد الناقلة.
     paths: dict[str, list[str] | None] = {}
+    unknown_demand_wells: set[str] = set()
     for z in zones:
         path = _trace_to_well(z.node_id, parents, kinds)
         paths[z.node_id] = path
@@ -111,6 +112,8 @@ def check_network_feasibility(nodes: list[NetworkNode], edges: list[NetworkEdge]
                 node_load[node_id] += demand
             well_id = path[-1]
             well_load[well_id] += demand
+            if z.demand_m3 is None:
+                unknown_demand_wells.add(well_id)
 
     # تمرير ٢: حكم الجدوى لكلّ منطقة.
     out_zones: list[dict] = []
@@ -129,6 +132,9 @@ def check_network_feasibility(nodes: list[NetworkNode], edges: list[NetworkEdge]
             status = "infeasible"
         else:
             well = by_id[path[-1]]
+            # Known demand is a lower bound, not proof of spare capacity.
+            if well.node_id in unknown_demand_wells:
+                unchecked.append(f"shared_demand:{well.node_id}")
             # توفّر الماء (على مستوى البئر، حِمله الكلّيّ).
             if well.capacity_m3 is None:
                 unchecked.append(f"well_capacity:{well.node_id}")
@@ -195,6 +201,11 @@ def check_network_feasibility(nodes: list[NetworkNode], edges: list[NetworkEdge]
         "فحص جدوى شبكة الريّ — **توصية فقط، لا تنفيذ ولا فتح صمّامات**.",
         "القيد غير المحدَّد يُعلَن unchecked (لا يُفترَض نجاحه) — العتبات تقديريّة غير معايَرة.",
     ]
+    if unknown_demand_wells:
+        warnings_ar.append(
+            "حِمل الآبار التالية مجموع الطلبات المعروفة فقط، وليس الحِمل الكلّيّ: "
+            + "، ".join(sorted(unknown_demand_wells))
+        )
     disconnected = [z["zone_id"] for z in out_zones if z["path"] is None]
     if disconnected:
         warnings_ar.append("مناطق مقطوعة عن أيّ بئر: " + "، ".join(disconnected))

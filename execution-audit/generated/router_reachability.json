@@ -2623,7 +2623,7 @@
     },
     {
       "expression": "router",
-      "line": 1637,
+      "line": 1661,
       "module": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "prefix": null,
       "resolved": false,
@@ -3612,7 +3612,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "f79dcae1846a89d6f6c97777fad5c08d9f507a689485dd627aada8664904967d",
+  "inventory_sha256": "fa6db6d49b615e6ce31182d248d596f6d148809e3eb113119205d507e22dfb64",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -6070,7 +6070,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-      "line": 1637,
+      "line": 1661,
       "module": "services.decision-service.tests.test_wx10_10_dispatch_authorization",
       "source": null,
       "target_expression": "router"
