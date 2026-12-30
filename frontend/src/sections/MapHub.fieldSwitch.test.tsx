@@ -1699,7 +1699,7 @@ it.each([['on', true], ['off', false], ['unread', null]])(
     let asked = 0;
     const get = vi.mocked(kongApi.get).getMockImplementation()!;
     vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
-      if (path === field && config?.params?.view === 'integrations') {
+      if (path === field && (config?.params as { view?: string } | undefined)?.view === 'integrations') {
         asked += 1;
         if (economics === null) throw new Error('settings unread');
         const links = { salinity: false, stress: false, observations: false, economics, manual: false, leases: false };
