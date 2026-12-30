@@ -718,6 +718,33 @@ def test_unreadable_plan_end_fails_closed():
     assert persistence._plan_expired(None, NOW) is False
 
 
+@pytest.mark.parametrize(
+    "end,over",
+    [
+        ("2000-01-01T00:00:00+00:00", True),
+        ("2999-01-01T00:00:00+00:00", False),
+        ("2999-01-01T00:00:00", True),
+        ("next week", True),
+        ("", True),
+        (None, True),
+    ],
+)
+def test_a_dispatch_policy_without_a_readable_end_is_over(end, over):
+    policy = {
+        "policy_version": "p1",
+        "weather_snapshot_id": "w1",
+        "resource_snapshot_id": "r1",
+        "valid_until": end,
+    }
+    assert persistence._dispatch_policy_over({"dispatch_evidence": policy}, NOW) is over
+
+
+def test_only_a_decision_with_a_dispatch_policy_can_outlive_it():
+    assert persistence._dispatch_policy_over({"dispatch_evidence": None}, NOW) is True
+    assert persistence._dispatch_policy_over({"action_type": "irrigation"}, NOW) is False
+    assert persistence._dispatch_policy_over(None, NOW) is False
+
+
 # ── `duration_sec` is canonical on equipment requests (the actuator converts nothing) ──
 @pytest.mark.parametrize(
     ("layers", "reason"),

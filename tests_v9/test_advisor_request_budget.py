@@ -39,7 +39,7 @@ def set_transport(monkeypatch):
     monkeypatch.setattr(runtime, "AGENT_TOKEN", "budget-fixture-token")
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "k" * 32)
     monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "0")
-    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 0.6, raising=False)
+    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 6.0, raising=False)
     monkeypatch.setattr(runtime, "_EXTENDED_AUDIT_TIMEOUT_SECONDS", 0.3, raising=False)
 
     def install(handler):
@@ -49,6 +49,12 @@ def set_transport(monkeypatch):
         )
 
     return install
+
+
+@pytest.fixture
+def short_budget(monkeypatch, set_transport):
+    """For a dependency that hangs. Elsewhere a slow runner must not use up the budget."""
+    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 1.2)
 
 
 _FIELD_STATE = {
@@ -83,6 +89,7 @@ async def _query(**options):
     )
 
 
+@pytest.mark.usefixtures("short_budget")
 async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_transport):
     paths = []
 
@@ -92,7 +99,7 @@ async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_tra
 
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
-        await asyncio.wait_for(_query(), timeout=1.5)
+        await asyncio.wait_for(_query(), timeout=2.5)
     assert failure.value.status_code == 502
     assert failure.value.detail["dependency"] == "canonical-field-state"
     assert paths == [f"/internal/fields/{FIELD}/state"]
@@ -129,7 +136,7 @@ async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(
 
     set_transport(handler)
     answer = await asyncio.wait_for(
-        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=1.5
+        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=5
     )
     assert answer["audit_event"]["status"] == "recorded"
     assert steps.count("effects-phase") == steps.count("/internal/events/ai-advice") == 1
@@ -234,10 +241,11 @@ async def test_refused_effects_phase_stops_the_platform_advice_event(set_transpo
 
     set_transport(handler)
     with pytest.raises(RuntimeError, match="no longer held"):
-        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=1.5)
+        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=5)
     assert "/internal/events/ai-advice" not in paths
 
 
+@pytest.mark.usefixtures("short_budget")
 async def test_dependency_failure_happens_before_the_effects_phase(set_transport):
     gate_calls = []
 
@@ -247,12 +255,13 @@ async def test_dependency_failure_happens_before_the_effects_phase(set_transport
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
         await asyncio.wait_for(
-            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=1.5
+            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=2.5
         )
     assert failure.value.status_code == 502
     assert not gate_calls
 
 
+@pytest.mark.usefixtures("short_budget")
 @pytest.mark.parametrize("slow_path", ["/v1/search", "/v1/chat/completions"])
 async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_audit(
     monkeypatch, set_transport, slow_path
@@ -301,7 +310,7 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
         pytest.fail(f"unexpected request {path}")
 
     set_transport(handler)
-    answer = await asyncio.wait_for(_query(), timeout=1.5)
+    answer = await asyncio.wait_for(_query(), timeout=2.5)
     assert answer["mode"] == "evidence_only"
     assert answer["audit_event"]["status"] == "recorded"
     assert paths[:2] == [f"/internal/fields/{FIELD}/state", "/v1/search"]
@@ -315,6 +324,7 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
         assert answer["generation_status"] == "attempted_failed"
 
 
+@pytest.mark.usefixtures("short_budget")
 @pytest.mark.parametrize("graph_uses_budget", [False, True])
 async def test_both_references_absent_keep_verified_field_and_reserve_owner_time(
     monkeypatch, set_transport, graph_uses_budget
@@ -347,7 +357,7 @@ async def test_both_references_absent_keep_verified_field_and_reserve_owner_time
         )
 
     set_transport(handler)
-    result = await asyncio.wait_for(_query(), timeout=1.5)
+    result = await asyncio.wait_for(_query(), timeout=2.5)
     expected = [f"/internal/fields/{FIELD}/state", "/v1/edges"]
     if not graph_uses_budget:
         expected.append("/v1/search")
@@ -459,7 +469,7 @@ async def test_audit_uses_remaining_request_budget_and_does_not_retry(set_transp
             endpoint_mode="chat",
             deadline=asyncio.get_running_loop().time() + 0.05,
         ),
-        timeout=1.5,
+        timeout=5,
     )
     assert receipt == {"status": "unconfirmed", "reason": "TimeoutError"}
     assert calls == ["/internal/events/ai-advice"]

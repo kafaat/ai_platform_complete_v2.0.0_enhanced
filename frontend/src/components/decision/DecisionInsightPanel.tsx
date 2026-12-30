@@ -8,6 +8,8 @@ import {
   percentLabel, suggestionKindColor, suggestionKindLabel,
 } from '../../lib/decisionInsight';
 import { T } from '../ds';
+import { ErrorState } from '../StateViews';
+import Unread from './Unread';
 
 /** لوحة رؤى القرار: سجلّ القرارات المُدامة + سلسلة الشرح (لماذا؟) + اقتراحات التعلُّم
  *  المُسنَدة بالأثر + الأثر المُحقَّق (هل نفع؟). قراءة فقط — لا كتابة من هذه اللوحة.
@@ -29,11 +31,13 @@ export default function DecisionInsightPanel() {
       <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <History className="w-4 h-4 text-emerald-300" aria-hidden="true" /> سجلّ القرارات المُدامة
-          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {recordsQ.data?.count ?? '—'}</span>
+          <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {recordsQ.isError ? '—' : recordsQ.data?.count ?? '—'}</span>
         </div>
         {recordsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
-        ) : recordsQ.data?.disabled ? (
+        ) : recordsQ.isError ? (
+          <ErrorState title="تعذّر تحميل سجلّ القرارات" onRetry={() => { void recordsQ.refetch(); }} />
+        ) : recordsQ.isPending ? <Unread what="القرارات المُدامة" /> : recordsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>مسار سجلّ القرارات غير متاح في هذه البيئة.</div>
         ) : (recordsQ.data?.decisions ?? []).length === 0 ? (
           <div className="text-[11px]" style={{ color: T.muted }}>لا قرارات مُدامة بعد — تُدام القرارات القابلة للتنفيذ إلزاميّاً.</div>
@@ -79,7 +83,7 @@ export default function DecisionInsightPanel() {
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
         ) : explainQ.isError ? (
           <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>تعذّر الشرح — {explainQ.error?.message}</div>
-        ) : explainQ.data?.disabled ? (
+        ) : explainQ.isPending ? <Unread what="سلسلة الشرح" /> : explainQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>
             الشرح غير متاح — الميزة غير مُفعَّلة (اضبط <span className="font-mono">FEATURE_DECISION_STUDIO</span>) أو القرار غير مُدام.
           </div>
@@ -123,7 +127,9 @@ export default function DecisionInsightPanel() {
         </div>
         {learningQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
-        ) : learningQ.data?.disabled ? (
+        ) : learningQ.isError ? (
+          <ErrorState title="تعذّر تحميل اقتراحات التعلُّم" onRetry={() => { void learningQ.refetch(); }} />
+        ) : learningQ.isPending ? <Unread what="اقتراحات التعلُّم" /> : learningQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>
             ميزة موزِّع القرار غير مُفعَّلة — اضبط <span className="font-mono">SAHOOL_DECISION_DISPATCH</span> لاشتقاق الاقتراحات.
           </div>
@@ -155,7 +161,9 @@ export default function DecisionInsightPanel() {
         </div>
         {impactQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
-        ) : impactQ.data?.disabled ? (
+        ) : impactQ.isError ? (
+          <ErrorState title="تعذّر تحميل الأثر المُحقَّق" onRetry={() => { void impactQ.refetch(); }} />
+        ) : impactQ.isPending ? <Unread what="سجلّات الأثر" /> : impactQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>
             ميزة موزِّع القرار غير مُفعَّلة — اضبط <span className="font-mono">SAHOOL_DECISION_DISPATCH</span> لقياس الأثر.
           </div>
