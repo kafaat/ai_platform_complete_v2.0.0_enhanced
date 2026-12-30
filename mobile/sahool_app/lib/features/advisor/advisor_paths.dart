@@ -19,11 +19,17 @@ abstract final class AdvisorPaths {
   /// مسار نصّيّ فقط: إن لم يُسجَّل بعد يعرض الموجِّه صفحة «غير موجود» صادقة.
   static const scouting = '/scouting';
 
-  static String chatFor(String fieldId, {String? fieldName}) => Uri(
+  static String chatFor(
+    String fieldId, {
+    String? fieldName,
+    String? selectedImageryDate,
+  }) => Uri(
     path: advisor,
     queryParameters: {
       'field_id': fieldId,
       if (fieldName != null) 'field_name': fieldName,
+      if (selectedImageryDate != null)
+        'selected_imagery_date': selectedImageryDate,
     },
   ).toString();
 

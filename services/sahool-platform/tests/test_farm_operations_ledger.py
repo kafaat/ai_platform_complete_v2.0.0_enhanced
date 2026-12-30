@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -180,6 +181,8 @@ def test_ai_feature_row_is_descriptive_not_predictive():
         energy=[EnergyRecord("op1", EnergySource.SOLAR, kwh=12)],
     )
     assert ai_feature_row(small, area_ha=2)["kwh_per_m3"] == 24
+    part = replace(small, pumping_energy_kwh=small.energy_kwh / 2)  # the rest: a machine's
+    assert ai_feature_row(part, area_ha=2)["kwh_per_m3"] == 12
     assert row["provenance"] == {
         "source": "farm_operations_ledger",
         "prediction": False,
@@ -262,6 +265,28 @@ def test_partially_measured_water_sums_only_measured_records_and_declares_the_ga
     assert row["kwh_per_m3"] is None
 
 
+def test_an_irrigation_nobody_wrote_water_for_is_unmeasured():
+    ops = [
+        OperationLedgerRecord(
+            record_id=name,
+            tenant_id="t1",
+            field_id="field1",
+            operation_date=date(2026, 1, 2),
+            operation_type=kind,
+        )
+        for name, kind in (
+            ("op1", OperationType.IRRIGATION),
+            ("op2", OperationType.IRRIGATION),
+            ("op3", OperationType.HARVEST),
+        )
+    ]
+    summary = summarize_operational_records(
+        ops, water=[WaterRecord("op1", "field1", "well1", None, 3, 60, "meter")]
+    )
+    assert (summary.water_records_total, summary.water_records_unmeasured) == (2, 1)
+    assert ai_feature_row(summary, area_ha=2)["water_m3_per_ha"] is None
+
+
 def test_no_water_records_at_all_is_unknown_and_trivially_complete():
     op = OperationLedgerRecord(
         record_id="op1",
@@ -280,8 +305,25 @@ class _Conn:
     def __init__(self):
         self.calls: list[tuple[str, tuple]] = []
 
+    def transaction(self):
+        from contextlib import nullcontext
+
+        return nullcontext()
+
+    async def fetchrow(self, sql):
+        return "none", "11111111-1111-1111-1111-111111111111"
+
     async def execute(self, sql, *args):
-        self.calls.append((sql, args))
+        assert "ROLE" in sql or "set_config" in sql
+
+    async def fetchval(self, sql, tenant, kind, payload):
+        import json
+
+        assert "public.field_record_farm_ledger" in sql
+        record = json.loads(payload)
+        assert record["tenant_id"] == tenant
+        self.calls.append((kind, record))
+        return record["operation_id"]
 
 
 class _Obj:
@@ -335,20 +377,12 @@ async def test_persist_operation_subrecords_writes_each_kind_with_the_operation_
         inputs=[],
     )
     assert counts == {"water": 1, "energy": 1, "equipment": 1, "labor": 2, "inputs": 0}
-    tables = [sql.split("INSERT INTO ")[1].split()[0] for sql, _ in conn.calls]
-    assert tables == [
-        "farm_water_records",
-        "farm_energy_records",
-        "farm_equipment_records",
-        "farm_labor_records",
-        "farm_labor_records",
-    ]
-    for _sql, args in conn.calls:
-        assert args[0] == "11111111-1111-1111-1111-111111111111"
-        assert args[1] == "oplog_abc"
-        assert args[2] == date(2026, 1, 2)
-    # الحجمُ الغائب يُدرَج None لا 0 (U04 يبدأ من الإدخال).
-    assert conn.calls[0][1][9] is None
+    assert [kind for kind, _ in conn.calls] == ["water", "energy", "equipment", "labor", "labor"]
+    for _, record in conn.calls:
+        assert record["tenant_id"] == "11111111-1111-1111-1111-111111111111"
+        assert record["operation_id"] == "oplog_abc"
+        assert record["record_date"] == "2026-01-02"
+    assert conn.calls[0][1]["water_volume_m3"] is None
 
 
 @pytest.mark.asyncio

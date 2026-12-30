@@ -26,6 +26,7 @@ from core.salinity_policy import MAX_AGE_DAYS
 from shared.agronomy.numeric_validation import NumericInputError, finite_number
 from shared.agronomy.sowing_depth import POLICY_VERSION, screen_depth
 from shared.contracts.soil.moisture_policy import DYNAMIC_PROPERTY_TTL_S, FUTURE_SKEW_TOLERANCE_S
+from shared.nursery.lifecycle import MIN_GERMINATION_PCT, MIN_PURITY_PCT, seed_grade_passes
 
 
 # ════════════════════════════════════════════════════════════════
@@ -89,31 +90,40 @@ def evaluate_seed_source(
 ) -> dict:
     """يقيّم جودة مصدر بذار بناءً على الاعتماد والنقاوة والإنبات."""
     flags: list[str] = []
-    ok = True
+    if type(certified) is not bool or any(
+        v is not None and (type(v) not in (int, float) or not 0 <= v <= 100)
+        for v in (purity_pct, germination_pct)
+    ):
+        return {
+            "acceptable": False,
+            "summary_ar": "تحقق من حالة الاعتماد وأدخل النقاوة والإنبات بين صفر ومئة.",
+            "flags_ar": [],
+            "disclaimer_ar": "تقييم إرشادي لا يجيز الشحن.",
+        }
+    ok = certified and seed_grade_passes(purity_pct, germination_pct)
+    if purity_pct is None or germination_pct is None:
+        flags.append("التقييم غير مكتمل. يلزم تسجيل النقاوة والإنبات معاً.")
 
     if not certified:
         flags.append("⚠ البذار غير معتمد — خطر أمراض أو عدم مطابقة الصنف. يُفضّل المعتمد.")
-        ok = False
     else:
         flags.append("✓ بذار معتمد — صفات الصنف مضمونة نسبيّاً.")
 
     if purity_pct is not None:
         if purity_pct >= 98:
             flags.append(f"✓ نقاوة صنفيّة ممتازة ({purity_pct:.0f}%).")
-        elif purity_pct >= 95:
+        elif purity_pct >= MIN_PURITY_PCT:
             flags.append(f"نقاوة مقبولة ({purity_pct:.0f}%) — المعتمد عادةً ≥98%.")
         else:
             flags.append(f"⚠ نقاوة منخفضة ({purity_pct:.0f}%) — قد تختلط أصناف.")
-            ok = False
 
     if germination_pct is not None:
         if germination_pct >= 85:
             flags.append(f"✓ إنبات جيّد ({germination_pct:.0f}%).")
-        elif germination_pct >= 70:
+        elif germination_pct >= MIN_GERMINATION_PCT:
             flags.append(f"إنبات متوسّط ({germination_pct:.0f}%) — زد معدّل البذار للتعويض.")
         else:
             flags.append(f"⚠ إنبات ضعيف ({germination_pct:.0f}%) — كثافة نباتيّة ناقصة محتملة.")
-            ok = False
 
     return {
         "acceptable": ok,
@@ -211,7 +221,12 @@ def germination_rate(sprouted: int, total: int) -> dict:
     اختبار بسيط يجريه المزارع: ضع عدداً معروفاً من البذور في وسط رطب،
     عدّ ما أنبت خلال 5-10 أيام.
     """
-    if total <= 0 or sprouted < 0 or sprouted > total:
+    if (
+        type(total) is not int
+        or type(sprouted) is not int
+        or not 0 <= sprouted <= total
+        or total == 0
+    ):
         return {"supported": False, "message_ar": "أدخل أعداداً صحيحة (المنبت ≤ الإجمالي)."}
     rate = sprouted / total * 100
     if rate >= 85:

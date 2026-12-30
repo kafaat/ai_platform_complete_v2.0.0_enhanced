@@ -18,7 +18,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 
-def _sandbox(tmp_path: Path, monkeypatch):
+def _runtime_sandbox(tmp_path: Path, monkeypatch):
     freeze = json.loads(
         (ROOT / "docs/architecture/s5_exec_01_edge_freeze.json").read_text(encoding="utf-8")
     )
@@ -26,11 +26,18 @@ def _sandbox(tmp_path: Path, monkeypatch):
     (tmp_path / "docs/architecture/s5_exec_01_edge_freeze.json").write_text(
         json.dumps(freeze), encoding="utf-8"
     )
-    for item in freeze["writer_cutover_set_runtime_only"]:
-        for rel in item["writers"]:
-            dst = tmp_path / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    paths = {rel for item in freeze["writer_cutover_set_runtime_only"] for rel in item["writers"]}
+    for rel in paths | {mod.RETIRED_ROUTER}:
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod, "FREEZE", tmp_path / "docs/architecture/s5_exec_01_edge_freeze.json")
+    return freeze
+
+
+def _sandbox(tmp_path: Path, monkeypatch):
+    freeze = _runtime_sandbox(tmp_path, monkeypatch)
     # This sandbox exercises the historical ISSUED U07 patch, not today's live
     # tree. Later independent migrations legitimately change MANIFEST, while the
     # consumed U07 grant must retain its original byte pins. Read those exact
@@ -94,8 +101,6 @@ def _sandbox(tmp_path: Path, monkeypatch):
             return cls(2026, 10, 16)
 
     monkeypatch.setattr(mod.GATE01, "date", IssuedDate)
-    monkeypatch.setattr(mod, "ROOT", tmp_path)
-    monkeypatch.setattr(mod, "FREEZE", tmp_path / "docs/architecture/s5_exec_01_edge_freeze.json")
     monkeypatch.setattr(mod, "GATE01_POLICY", policy_dst)
     monkeypatch.setattr(mod, "GATE01_ADJUDICATIONS", adj_dst)
     return freeze
@@ -123,7 +128,7 @@ def test_current_frozen_writer_set_has_cutover_contracts():
 
 
 def test_new_frozen_writer_without_contract_fails_closed(tmp_path, monkeypatch):
-    freeze = _sandbox(tmp_path, monkeypatch)
+    freeze = _runtime_sandbox(tmp_path, monkeypatch)
     freeze["writer_cutover_set_runtime_only"][0]["writers"].append(
         "services/sahool-platform/api/new_writer.py"
     )
@@ -134,7 +139,7 @@ def test_new_frozen_writer_without_contract_fails_closed(tmp_path, monkeypatch):
 
 
 def test_removing_strict_mode_marker_is_blocked(tmp_path, monkeypatch):
-    _sandbox(tmp_path, monkeypatch)
+    _runtime_sandbox(tmp_path, monkeypatch)
     rel = "services/sahool-platform/api/routers/recommendations.py"
     p = tmp_path / rel
     p.write_text(
@@ -146,10 +151,16 @@ def test_removing_strict_mode_marker_is_blocked(tmp_path, monkeypatch):
     assert any("CUTOVER_MARKER_MISSING recommendation_outcomes" in x for x in mod.findings())
 
 
+def test_retirement_guard_requires_the_router_even_when_the_writer_is_absent(tmp_path, monkeypatch):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    path = tmp_path / mod.RETIRED_ROUTER
+    path.rename(path.with_suffix(".removed"))
+    assert f"MISSING_RETIRED_ROUTER {mod.RETIRED_ROUTER}" in mod.findings()
+
+
 def test_dispatch_writer_must_be_retired_in_strict_mode(tmp_path, monkeypatch):
-    _sandbox(tmp_path, monkeypatch)
-    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
-    p = tmp_path / rel
+    _runtime_sandbox(tmp_path, monkeypatch)
+    p = tmp_path / mod.RETIRED_ROUTER
     p.write_text(
         p.read_text(encoding="utf-8").replace(
             "legacy_dispatch_writer_retired_after_decision_sor_cutover",
@@ -159,6 +170,77 @@ def test_dispatch_writer_must_be_retired_in_strict_mode(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert any("CUTOVER_MARKER_MISSING dispatch_decisions" in x for x in mod.findings())
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "INSERT INTO dispatch_decisions VALUES (1)",
+        'UPDATE public."execution_ledger" SET outcome = 1',
+        "DELETE FROM dispatch_decisions",
+        "TRUNCATE TABLE execution_ledger",
+        "SELECT * FROM dispatch_decisions FOR UPDATE",
+    ],
+)
+def test_dispatch_retirement_survives_an_empty_writer_inventory(tmp_path, monkeypatch, statement):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    assert not any(writer == mod.RETIRED_ROUTER for writer, _ in mod._frozen_pairs())
+    assert mod.findings() == []
+    path = tmp_path / mod.RETIRED_ROUTER
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(f"\nresurrected = {statement!r}\n")
+    assert f"RETIRED_DISPATCH_WRITER {mod.RETIRED_ROUTER}" in mod.findings()
+
+
+def test_dispatch_cannot_resume_consumption_while_keeping_the_refusal_marker(tmp_path, monkeypatch):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    path = tmp_path / mod.RETIRED_ROUTER
+    marker = '    raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})'
+    source = path.read_text(encoding="utf-8")
+    path.write_text(
+        source.replace(marker, '    await bus.publish("queue")\n' + marker), encoding="utf-8"
+    )
+    assert "RETIRED_DISPATCH_COMMAND consume_dispatch_queue" in mod.findings()
+
+
+_CONSUME = '@router.post("/api/v1/decision/dispatch/consume")\n'
+_REFUSAL = '    raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})'
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (_CONSUME, _CONSUME * 2),
+        (_REFUSAL, _REFUSAL.replace("410", "503")),
+        (
+            _REFUSAL,
+            "    # legacy_consumer_retired\n"
+            + _REFUSAL.replace("legacy_consumer_retired", "other"),
+        ),
+        (_REFUSAL, _REFUSAL.replace("HTTPException", "ConsumerRetired")),
+        (_CONSUME, _CONSUME.replace("consume", "drain")),
+        (_REFUSAL, "    if limit:\n        return None\n" + _REFUSAL),
+        (_REFUSAL, _REFUSAL.replace('"}', '", "queued": 1}')),
+    ],
+    ids=[
+        "route bound twice",
+        "another failure",
+        "another code",
+        "another exception",
+        "another path",
+        "an early answer",
+        "more than the code",
+    ],
+)
+def test_a_retired_command_ends_in_its_own_410_and_nothing_else(
+    before, after, tmp_path, monkeypatch
+):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    path = tmp_path / mod.RETIRED_ROUTER
+    source = path.read_text(encoding="utf-8")
+    assert source.count(before) == 1
+    path.write_text(source.replace(before, after), encoding="utf-8")
+    assert mod.findings() == ["RETIRED_DISPATCH_COMMAND consume_dispatch_queue"]
 
 
 # ── التأجيل ببوّابة: مقبولٌ ما دامت تمنع، وينقضي بنفسه لحظةَ توقّفها ──────────────
@@ -390,3 +472,25 @@ def test_u07_scope_requires_the_reviewed_policy_binding(tmp_path, monkeypatch, c
         policy["frozen_paths"].remove("migrations/MANIFEST.txt")
     mod.GATE01_POLICY.write_text(json.dumps(policy), encoding="utf-8")
     assert not mod._gate01_blocks(_DEFERRED_PAIR[0])
+
+
+def test_dispatch_writer_cannot_be_restored_by_regenerating_the_freeze(tmp_path, monkeypatch):
+    freeze = _runtime_sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    rows = freeze["writer_cutover_set_runtime_only"]
+    dispatch = next(row for row in rows if row["table"] == "dispatch_decisions")
+    assert dispatch["writers"] == []
+    dispatch["writers"].append(rel)
+    mod.FREEZE.write_text(json.dumps(freeze), encoding="utf-8")
+    assert f"FROZEN_WRITER_WITHOUT_CUTOVER_CONTRACT dispatch_decisions {rel}" in mod.findings()
+
+
+@pytest.mark.parametrize(
+    "sql", ["UPDATE dispatch_decisions", 'DELETE FROM core."execution_ledger"']
+)
+def test_dispatch_writer_stays_retired_even_with_a_stale_graph(tmp_path, monkeypatch, sql):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    rel = "services/sahool-platform/api/routers/decision_dispatch.py"
+    with (tmp_path / rel).open("a", encoding="utf-8") as file:
+        file.write(f"\nquery = {sql!r}\n")
+    assert f"RETIRED_DISPATCH_WRITER {rel}" in mod.findings()

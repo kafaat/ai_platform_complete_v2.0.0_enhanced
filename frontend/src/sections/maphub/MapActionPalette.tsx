@@ -1,4 +1,4 @@
-import { AlertTriangle, ClipboardList, Crosshair, History, MapPin, PlusCircle } from 'lucide-react';
+import { AlertTriangle, Crosshair, History, MapPin, PlusCircle } from 'lucide-react';
 
 const T = {
   card: 'rgba(15,23,42,0.72)',
@@ -12,10 +12,10 @@ const T = {
 export type MapActionPaletteProps = {
   fieldId: string | null | undefined;
   canMutate: boolean;
+  canCreateField: boolean;
   hasGeometry: boolean;
   hasActiveSeason: boolean;
   hasAlerts: boolean;
-  hasTasks: boolean;
   onPinScouting: () => void;
   onOpenTimeline: () => void;
   onOpenAlerts: () => void;
@@ -30,10 +30,10 @@ export type MapActionPaletteProps = {
 export function MapActionPalette({
   fieldId,
   canMutate,
+  canCreateField,
   hasGeometry,
   hasActiveSeason,
   hasAlerts,
-  hasTasks,
   onPinScouting,
   onOpenTimeline,
   onOpenAlerts,
@@ -88,7 +88,7 @@ export function MapActionPalette({
         <button
           type="button"
           onClick={onAddField}
-          disabled={!canMutate}
+          disabled={!canCreateField}
           className="inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           style={{ background: '#0f172a', color: T.ink, border: `1px solid ${T.line}` }}
         >
@@ -96,7 +96,6 @@ export function MapActionPalette({
         </button>
       </div>
       <div className="mt-2 flex flex-wrap gap-2 text-[11px]" style={{ color: T.muted }}>
-        <span><ClipboardList className="mr-1 inline h-3 w-3" />{hasTasks ? 'مهام مفتوحة متاحة' : 'لا مهام مفتوحة'}</span>
         {!fieldReady && <span style={{ color: T.warn }}>الإجراءات التشغيلية تحتاج field_id + هندسة حقل.</span>}
       </div>
     </section>

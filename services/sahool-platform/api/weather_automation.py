@@ -11,7 +11,7 @@ api/weather_automation.py — أتمتة سحب الطقس (من weather-service
   ✓ يخزّنه في cache بالذاكرة (TTL) — endpoints تقرأ منه بسرعة
   ✓ يعيد استخدام connector openmeteo الموجود (لا تكرار)
   ✓ معزول: فشل إحداثيّة واحدة لا يوقف البقيّة
-  ✗ ليس تخزيناً دائماً (لا DB هنا) — cache بالذاكرة للجلسة
+  ✓ يفوّض الحفظ الدائم إلى أوامر مالك الطقس عند ربط قاعدة البيانات
   ✗ لا يخترع حقولاً — يسحب فقط للإحداثيّات المسجّلة صراحةً
 
 مبدأ الصدق: لو لم تُسجَّل إحداثيّات، المهمّة لا تفعل شيئاً (لا تخمّن مواقع).
@@ -34,14 +34,12 @@ _CELL_LOCATION_BASIS = "rounded_cell_v1"
 # المواقع المتابَعة = صفوف هذا الجدول المُلتزَمة وحدها. لا يُقرأ ``fields`` هنا عمداً: المسبح
 # يتجاوز RLS ونطاقُه محصورٌ بجدولَي الطقس (tests_v9/test_elevated_context_scope.py).
 _TRACKED_LOCATIONS_SQL = "SELECT location_key, lat, lon, field_id FROM weather_automation_locations"
+_REGISTER_CELL_SQL = "SELECT 1 WHERE public.weather_register_cell($1,$2,$3,$4)"
 
 # v309: a registration is unique per (rounded cell, field), so per tenant. The cell alone was the
 # key, and a conflict with another tenant's row told the caller that tenant held the cell (lab
 # receipt 1875-v2). The scheduler still fetches each distinct cell once (``_locations`` is keyed
 # by the cell), and the cache stays keyed by the cell: public weather, not a registration.
-# No conflict target on purpose: the table's one unique key is the arbiter, so this code runs on
-# the schema before v309 (the cell key) and after it, and can be deployed before the migration.
-_LOCATION_CONFLICT_CLAUSE = "ON CONFLICT DO NOTHING"
 
 
 def observed_at_utc(*candidates: object) -> str | None:
@@ -169,7 +167,7 @@ class WeatherAutomation:
 
     @staticmethod
     def _key_str(lat: float, lon: float) -> str:
-        return f"{round(lat, 3)},{round(lon, 3)}"
+        return f"{round(float(lat), 3)},{round(float(lon), 3)}"
 
     async def load_from_db(self) -> int:
         """يحمّل الإحداثيّات المسجّلة + آخر cache من القاعدة عند الإقلاع.
@@ -279,22 +277,23 @@ class WeatherAutomation:
         return row is not None and self._key_str(row["lat"], row["lon"]) == key
 
     async def _persist_cache(self, lat: float, lon: float, payload: dict) -> None:
+        """Publish the rounded public cell, preserving the fetch instant on replay."""
         if self._pool is None:
             return
+        reading = self.get_cached(lat, lon)
+        if not reading or payload is not reading.data:
+            return
+        fetched = datetime.fromtimestamp(reading.fetched_at, UTC)
         try:
-            import json as _json
-
             async with self._pool.acquire() as conn:
                 await conn.execute(
-                    "INSERT INTO weather_automation_cache "
-                    "(location_key, data_json, fetched_at) VALUES ($1,$2,NOW()) "
-                    "ON CONFLICT (location_key) DO UPDATE SET "
-                    "data_json=EXCLUDED.data_json, fetched_at=NOW()",
+                    "SELECT public.weather_publish_cell($1,$2::jsonb,$3)",
                     self._key_str(lat, lon),
-                    _json.dumps(payload),
+                    json.dumps(payload, allow_nan=False),
+                    fetched,
                 )
-        except Exception as e:  # noqa: BLE001
-            logger.warning("فشل حفظ cache الطقس: %s", e)
+        except Exception as exc:  # noqa: BLE001 — isolate the optional cache
+            logger.warning("فشل حفظ بيانات الطقس: %s", type(exc).__name__)
 
     def register_location(self, lat: float, lon: float, field_id: str | None = None) -> None:
         """يسجّل إحداثيّة لسحب طقسها دوريّاً (بالذاكرة فوراً)."""
@@ -304,19 +303,16 @@ class WeatherAutomation:
     async def register_location_persistent(
         self, lat: float, lon: float, field_id: str | None = None
     ) -> None:
-        """يسجّل + يحفظ في القاعدة (لو توفّر pool).
+        """Hydrate a committed registration for a trusted scheduler.
 
-        للمُستدعين الموثوقين بلا سياق مستأجِر فقط (المُجدوِل/البذر): `self._pool` هو
-        مسبحُ المهامّ (BYPASSRLS). مسارُ الطلب يكتب عبر
-        `register_location_on_tenant_connection` — يحرسه
-        `test_routers_do_not_write_through_the_jobs_pool`.
+        The job pool is never a tenant writer. New fields must first call
+        register_on_connection within their own tenant transaction.
         """
         if self._pool is None:
             self.register_location(lat, lon, field_id)
             return
         try:
             async with self._pool.acquire() as conn:
-                await self._insert_location_if_absent(conn, lat, lon, field_id)
                 # The cell is what the scheduler fetches; publish a row the database
                 # actually retained for it, not the caller's arguments.
                 row = await conn.fetchrow(
@@ -356,30 +352,19 @@ class WeatherAutomation:
     async def register_location_on_tenant_connection(
         self, conn, *, lat: float, lon: float, field_id: str | None
     ) -> bool:
-        """إدراجُ الموقع على اتّصالٍ يملكه المُستدعي (سياق المستأجِر، RLS v73).
+        """Register a single field in the tenant transaction via the v343 owner.
 
-        مسارُ الطلب (`POST /automation/weather/register`) يكتب هنا لا عبر
-        `register_location_persistent`: ذاك يكتب على `self._pool` — مسبحُ المهامّ
-        (`sahool_jobs`، BYPASSRLS) — فكان `field_id` غيرُ المُتحقَّق منه يتجاوز سياسة
-        `v73` و`DO UPDATE` يسرق ارتباطَ موقعِ مستأجِرٍ آخر. `DO NOTHING` للعلّة نفسها
-        الموثَّقة في `register_on_connection`. ولا تُمَسّ الذاكرة: يُحدِّثها المُستدعي
-        بعد الالتزام إذا أُضيف صف جديد فقط.
+        SELECT 1 WHERE returns one row only on first registration. A duplicate
+        is read back by the route under its own tenant, never through the job pool.
         """
-        return await self._insert_location_if_absent(conn, lat, lon, field_id)
-
-    async def _insert_location_if_absent(
-        self, conn, lat: float, lon: float, field_id: str | None
-    ) -> bool:
-        """Both callers supply their own connection. A conflict is this field's own row (v309)."""
         status = await conn.execute(
-            "INSERT INTO weather_automation_locations "
-            "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) " + _LOCATION_CONFLICT_CLAUSE,
+            _REGISTER_CELL_SQL,
             self._key_str(lat, lon),
             lat,
             lon,
             field_id,
         )
-        return status == "INSERT 0 1"
+        return status == "SELECT 1"
 
     def unregister_location(self, lat: float, lon: float) -> bool:
         k = self._key(lat, lon)

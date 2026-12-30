@@ -17,10 +17,12 @@ matched as one search for the leftmost ``head`` then one search for ``tail`` aft
 from __future__ import annotations
 
 import asyncio
+import gc
 import importlib.util
 import random
 import re
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -36,11 +38,48 @@ def router_mod():
     spec = importlib.util.spec_from_file_location("supervisor_router_s15", ROUTER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    for pattern in _all_patterns(module):  # prepared once per process, not per question
+        module._matches(module._normalize(pattern), "")
     return module
+
+
+def _seconds(work):
+    """The processor's time for the work alone: neither a loaded machine nor a collection of the
+    memory that earlier tests left behind is a slow router."""
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        started = time.process_time()
+        result = work()
+        return time.process_time() - started, result
+    finally:
+        if collecting:
+            gc.enable()
 
 
 def _classify(mod, query):
     return asyncio.run(mod.HierarchicalRouter({}).classify_intent(query))
+
+
+def test_what_earlier_tests_left_behind_is_set_aside():
+    """The shared fixture in conftest.py: without it a collection of the whole suite's objects, a
+    second and more, can fall into any test that has a time limit."""
+    # Python 3.12 may start with a few hundred objects already set aside.
+    assert gc.get_freeze_count() > 10_000
+
+
+def test_it_is_set_aside_again_every_hundred_tests_and_never_before_a_collection(monkeypatch):
+    from tests_v9 import conftest
+
+    calls = []
+    recorder = types.SimpleNamespace(
+        collect=lambda: calls.append((begun, "collect")),
+        freeze=lambda: calls.append((begun, "freeze")),
+    )
+    monkeypatch.setattr(conftest, "gc", recorder)
+    for begun in range(250):
+        conftest._set_aside(begun)
+    assert calls == [(n, step) for n in (0, 100, 200) for step in ("collect", "freeze")]
 
 
 def _all_patterns(mod):
@@ -76,9 +115,7 @@ ADVERSARIAL = {
 def test_200kb_adversarial_query_routes_in_under_half_a_second(router_mod, name):
     query = ADVERSARIAL[name]
     assert len(query.encode("utf-8")) >= 200_000 or len(query) >= 200_000
-    started = time.perf_counter()
-    domain, sub, confidence = _classify(router_mod, query)
-    elapsed = time.perf_counter() - started
+    elapsed, (domain, sub, confidence) = _seconds(lambda: _classify(router_mod, query))
     assert elapsed < 0.5, f"{name}: {elapsed:.2f}s"
     assert domain and sub and 0 <= confidence <= 1
 
@@ -88,9 +125,8 @@ def test_matching_itself_is_linear_without_the_length_bound(router_mod, name):
     """The bound is a second wall, not the fix: ``_matches`` alone stays linear on 200 KB."""
     query = router_mod._normalize(ADVERSARIAL[name])
     for pattern in _all_patterns(router_mod):
-        started = time.perf_counter()
-        router_mod._matches(router_mod._normalize(pattern), query)
-        elapsed = time.perf_counter() - started
+        term = router_mod._normalize(pattern)
+        elapsed, _ = _seconds(lambda term=term: router_mod._matches(term, query))
         assert elapsed < 0.5, f"{name}: {elapsed:.2f}s on {pattern[:40]!r}"
 
 

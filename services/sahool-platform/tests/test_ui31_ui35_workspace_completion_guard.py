@@ -48,7 +48,9 @@ def test_ui33_no_workspace_route_duplication_in_fields_router():
 
 def test_ui34_completion_contract_exists_on_frontend_and_backend():
     frontend = read("frontend/src/sections/fieldWorkspaceCompletionContract.ts")
-    backend = read("services/sahool-platform/api/field_workspace_completion_contract.py")
+    from api.field_workspace_completion_contract import FIELD_WORKSPACE_COMPLETION_CONTRACT
+
+    backend = str(FIELD_WORKSPACE_COMPLETION_CONTRACT)
     for token in [
         "field_id",
         "season_id",

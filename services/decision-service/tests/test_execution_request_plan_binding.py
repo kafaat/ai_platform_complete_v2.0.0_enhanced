@@ -343,7 +343,14 @@ class _AuthorizeConn:
             "execution_plan_id": "plan_1",
             "decision_id": "dec_1",
             "review_id": "rev_1",
+            "saved_review_id": "rev_1",
+            "review_action": "approve",
             "candidate_lineage_id": "lin_1",
+            "current_lineage": "lin_1",
+            "reviewed_lineage": "lin_1",
+            "plan_version": None,
+            "current_version": None,
+            "reviewed_version": None,
             "plan_state": "planned",
             "planned_end": planned_end,
             "review_state": "approved",
@@ -480,6 +487,195 @@ def test_fresh_request_on_a_live_plan_is_claimed(monkeypatch):
     assert result["dispatch_authorization_id"] == "auth_1"
 
 
+@pytest.mark.parametrize("elapsed", [15, 60, 61])
+def test_the_final_close_read_consumes_the_advice_window(monkeypatch, elapsed):
+    import live_claim
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant
+
+    instant = Clock.fromtimestamp(NOW.timestamp(), UTC)
+    conn = _ClaimConn(requested_at=instant, planned_end=instant + timedelta(hours=1))
+    conn.request.update(
+        tenant_id=TENANT,
+        target_id="valve-7",
+        command_payload={"command": "open_valve", "payload": {"duration_sec": 30}},
+        advice_valid_until=instant + timedelta(seconds=60),
+    )
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+
+    async def close_read(sql, *_args):
+        nonlocal instant
+        assert "SELECT max(r.requested_at)" in sql
+        instant += timedelta(seconds=elapsed)
+        return None
+
+    async def allowed(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(persistence, "datetime", Clock)
+    monkeypatch.setattr(live_claim, "refusal", allowed)
+    conn.fetchval = close_read
+    answer = _claim(monkeypatch, conn)
+    if elapsed < 60:
+        assert answer["plan_window_remaining_s"] == 60 - elapsed
+        assert conn.claimed and conn.updated
+    else:
+        assert answer == {"status": "conflict", "reason": "advice_older_than_farm_limit"}
+        assert not conn.claimed and not conn.updated
+
+
+@pytest.mark.parametrize("command,claimed", [("open", False), ("close", True)])
+def test_production_without_a_claim_address_opens_nothing_and_closes(monkeypatch, command, claimed):
+    monkeypatch.setenv("SAHOOL_ENV", "production")
+    monkeypatch.delenv("DECISION_CLAIM_PLATFORM_URL", raising=False)
+    conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
+    conn.request.update(tenant_id=TENANT, target_id="valve-7", command_payload={"command": command})
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+
+    async def no_later_close(sql, *_args):
+        assert "SELECT max(r.requested_at)" in sql
+
+    conn.fetchval = no_later_close
+    answer = _claim(monkeypatch, conn)
+    assert conn.claimed is claimed
+    if claimed:
+        assert answer["status"] == "ok"
+    else:
+        assert answer == {"status": "conflict", "reason": "claim_authority_unavailable"}
+
+
+def test_an_opening_is_not_claimed_on_advice_no_longer_accepted(monkeypatch):
+    import live_claim
+
+    async def allowed(*_args, **_kwargs):
+        return None
+
+    async def no_later_close(sql, *_args):
+        assert "SELECT max(r.requested_at)" in sql
+
+    refused = {"status": "conflict", "reason": "advice_receipt_expired"}
+    monkeypatch.setattr(live_claim, "refusal", allowed)
+    monkeypatch.setattr(persistence, "_stored_advice_refusal", lambda *_a, **_k: refused)
+    conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
+    conn.request.update(tenant_id=TENANT, target_id="valve-7", command_payload={"command": "open"})
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+    conn.fetchval = no_later_close
+    assert _claim(monkeypatch, conn) == refused
+    assert not conn.claimed and not conn.updated
+
+
+@pytest.mark.parametrize("forged", [None, "proof", "answer", "question", "number", "redirect"])
+def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
+    import httpx
+    import live_claim
+
+    from shared.security import claim_check
+
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 40)
+
+    def platform(request):
+        if forged == "redirect" and request.url.host == "platform.invalid":
+            return httpx.Response(302, headers={"Location": "http://elsewhere.invalid/"})
+        question = request.headers.get("X-Tenant-Assertion", "")
+        if forged == "question":
+            question = "another question"
+        signed = claim_check.proof(question, forged != "answer")
+        # "answer": the platform's own signature of a refusal, replayed as a grant.
+        proof = "proof" if forged == "proof" else signed
+        allowed = 1 if forged == "number" else True
+        return httpx.Response(200, json={"allowed": allowed, "proof": proof})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: client(**kwargs | {"transport": httpx.MockTransport(platform)}),
+    )
+    asked = live_claim._query("http://platform.invalid", TENANT, "f1", {"requested_by": "33"})
+    if forged == "redirect":
+        # The signed question goes to the named address only.
+        with pytest.raises(httpx.HTTPStatusError):
+            asyncio.run(asked)
+    elif forged:
+        with pytest.raises(ValueError, match="invalid claim response"):
+            asyncio.run(asked)
+    else:
+        assert asyncio.run(asked) is True
+
+
+_TASK = {
+    "tenant_id": TENANT,
+    "execution_request_id": "exec_1",
+    "dispatch_authorization_id": "auth_1",
+    "execution_plan_id": "plan_1",
+    "decision_id": "dec_1",
+    "requested_by": "33",
+    "target_type": "task",
+    "target_id": "crew-1",
+}
+
+
+_SOURCE = {"target_id": "crew-1", "season_id": "s1"}
+
+
+class _Actors:
+    async def fetchrow(self, *_args):
+        return {"reviewed_by": "11", "authorized_by": "22"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "value", "refused"),
+    [
+        # Evidence with no named source: nothing to compare the task with.
+        ({}, {"dispatch_evidence": {"weather": 1}}, "task_source_missing"),
+        # A request for another target than the reviewed one, or not a task at all.
+        ({"target_id": "crew-2"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({"target_type": "equipment"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({}, {"task_source": _SOURCE | {"season_id": "s2"}}, "task_source_mismatch"),
+        # A first opening asked for by no person has nobody whose grant could be checked.
+        ({"requested_by": "system-scheduler"}, {}, "claim_authority_denied"),
+    ],
+)
+def test_a_task_is_not_claimed_without_its_own_reviewed_source(
+    monkeypatch, changed, value, refused
+):
+    import live_claim
+
+    asked = []
+
+    async def platform(*args):
+        asked.append(args)
+        return True
+
+    monkeypatch.setattr(live_claim, "_query", platform)
+    monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", "http://platform.invalid")
+    source = {
+        "field_id": "f1",
+        "season_id": "s1",
+        "decision_type": "irrigation",
+        "decision_value": {"dispatch_evidence": {"weather": 1}, **value},
+    }
+
+    def ask(request, said):
+        return asyncio.run(live_claim.refusal(_Actors(), request, said, production=True))
+
+    assert ask(_TASK | changed, source) == refused
+    assert asked == []
+    source["decision_value"]["task_source"] = _SOURCE
+    assert ask(_TASK, source) is None and len(asked) == 1
+
+
+def test_a_short_claim_key_signs_nothing(monkeypatch):
+    from shared.security import claim_check
+
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 31)
+    with pytest.raises(ValueError, match="claim authority key unavailable"):
+        claim_check.proof("question", True)
+
+
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):
     monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "600")
     conn = _ClaimConn(requested_at=NOW - timedelta(minutes=11), planned_end=None)
@@ -520,6 +716,33 @@ def test_request_whose_plan_is_missing_is_not_claimed(monkeypatch):
 def test_unreadable_plan_end_fails_closed():
     assert persistence._plan_expired("not-a-time", NOW) is True
     assert persistence._plan_expired(None, NOW) is False
+
+
+@pytest.mark.parametrize(
+    "end,over",
+    [
+        ("2000-01-01T00:00:00+00:00", True),
+        ("2999-01-01T00:00:00+00:00", False),
+        ("2999-01-01T00:00:00", True),
+        ("next week", True),
+        ("", True),
+        (None, True),
+    ],
+)
+def test_a_dispatch_policy_without_a_readable_end_is_over(end, over):
+    policy = {
+        "policy_version": "p1",
+        "weather_snapshot_id": "w1",
+        "resource_snapshot_id": "r1",
+        "valid_until": end,
+    }
+    assert persistence._dispatch_policy_over({"dispatch_evidence": policy}, NOW) is over
+
+
+def test_only_a_decision_with_a_dispatch_policy_can_outlive_it():
+    assert persistence._dispatch_policy_over({"dispatch_evidence": None}, NOW) is True
+    assert persistence._dispatch_policy_over({"action_type": "irrigation"}, NOW) is False
+    assert persistence._dispatch_policy_over(None, NOW) is False
 
 
 # ── `duration_sec` is canonical on equipment requests (the actuator converts nothing) ──
@@ -817,16 +1040,22 @@ def test_closing_the_valve_of_a_ledger_decision_needs_no_word(monkeypatch):
     [
         (ledger_versions.KEY, "ledger_version"),
         ("advice_field_unchanged", "field_unchanged"),
+        ("advice_valid_until", "advice_valid_until"),
     ],
 )
 def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument):
     """The bearer alone says who calls, not that the platform has just looked."""
+    from urllib.parse import unquote
+
     import main
     from fastapi.testclient import TestClient
 
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
     key, said = "k" * 32, []
+    word, other = "word-1", "word-2"
+    if argument == "advice_valid_until":  # a moment, and one a day later
+        word, other = "2026-12-29T10%3A00%3A00Z", "2026-12-30T10%3A00%3A00Z"
 
     async def create(**kwargs):
         said.append(kwargs)
@@ -835,7 +1064,7 @@ def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument)
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", key)
     monkeypatch.setattr(main, "create_execution_request", create)
     monkeypatch.setattr(main, "sor_enabled", lambda: True)
-    path = f"/v1/dispatch-authorizations/auth_1/execute?{name}=word-1"
+    path = f"/v1/dispatch-authorizations/auth_1/execute?{name}={word}"
     body = {
         "dispatch_authorization_id": "auth_1",
         "execution_plan_id": "plan_1",
@@ -863,14 +1092,72 @@ def test_the_route_takes_no_word_that_is_not_signed(monkeypatch, name, argument)
         )
 
     client = TestClient(main.app)
-    for headers in (sent, signed(path.replace("word-1", "word-2"))):
+    for headers in (sent, signed(path.replace(word, other))):
         refused = client.post(path, json=body, headers=headers)
         assert refused.status_code == 403, refused.text
         assert refused.json()["detail"].endswith("_check_invalid")
     assert said == []
     accepted = client.post(path, json=body, headers=signed(path))
     assert accepted.status_code == 200, accepted.text
-    assert [call[argument] for call in said] == ["word-1"]
+    assert [str(call[argument]) for call in said] == [
+        unquote(word).replace("T", " ").replace("Z", "+00:00")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("said", "status"),
+    [
+        ("2026-12-29T10:00:00+00:00", 200),
+        ("2026-12-29T13:00:00+03:00", 200),
+        ("2026-12-29T10:00:00", 403),  # of which clock?
+        ("tomorrow", 403),
+        ("", 403),
+    ],
+)
+def test_the_farms_end_is_taken_as_a_moment_or_not_at_all(monkeypatch, said, status):
+    """A signed word that is no moment is refused: it is not taken for a farm without a limit."""
+    from urllib.parse import urlencode
+
+    import main
+    from fastapi.testclient import TestClient
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    key, taken = "k" * 32, []
+
+    async def create(**kwargs):
+        taken.append(kwargs["advice_valid_until"])
+        return {"status": "ok"}
+
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", key)
+    monkeypatch.setattr(main, "create_execution_request", create)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    path = f"/v1/dispatch-authorizations/auth_1/execute?{urlencode({'advice_valid_until': said})}"
+    body = {
+        "dispatch_authorization_id": "auth_1",
+        "execution_plan_id": "plan_1",
+        "decision_id": "dec_1",
+        "target_type": "equipment",
+        "target_id": "valve-7",
+        "operation_type": "irrigation",
+        "idempotency_key": "idem-1",
+        "command_payload": {"device_id": "valve-7", "command": "irrigate"},
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "X-Tenant-Id": TENANT,
+        "X-Requested-By": "u1",
+    } | tenant_assertion_headers(
+        key=key,
+        key_id="current",
+        service=ledger_versions.SERVICE,
+        tenant_id=TENANT,
+        method="POST",
+        path=path,
+    )
+    answer = TestClient(main.app).post(path, json=body, headers=headers)
+    assert answer.status_code == status, answer.text
+    assert taken == ([datetime(2026, 12, 29, 10, tzinfo=UTC)] if status == 200 else [])
 
 
 @pytest.mark.parametrize(

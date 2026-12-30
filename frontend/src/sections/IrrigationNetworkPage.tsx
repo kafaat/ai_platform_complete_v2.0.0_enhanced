@@ -80,14 +80,14 @@ export default function IrrigationNetworkPage() {
   const res = storedResult?.key === contextKey ? storedResult.data : null;
   const requestId = useRef(0);
   const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState('');
   const [featureOff, setFeatureOff] = useState(false);
 
   useEffect(() => {
     requestId.current += 1;
     setStoredResult(null);
     setLoading(false);
-    setErr(false); setFeatureOff(false);
+    setErr(''); setFeatureOff(false);
     return () => { requestId.current += 1; };
   }, [contextKey]);
 
@@ -131,7 +131,7 @@ export default function IrrigationNetworkPage() {
   };
 
   const onCheck = () => {
-    setLoading(true); setErr(false); setFeatureOff(false);
+    setLoading(true); setErr(''); setFeatureOff(false);
     const activeRequest = ++requestId.current;
     checkIrrigationNetworkFeasibility(buildPayload())
       .then(r => { if (activeRequest === requestId.current) setStoredResult({ key: contextKey, data: r }); })
@@ -139,8 +139,11 @@ export default function IrrigationNetworkPage() {
         if (activeRequest !== requestId.current) return;
         setStoredResult(null);
         // 404 ⇒ العلم مُطفأ (الميزة غير مُفعَّلة) — رسالة ودودة لا حالة خطأ.
-        if (asApiError(e).response?.status === 404) setFeatureOff(true);
-        else setErr(true);
+        const status = asApiError(e).response?.status;
+        if (status === 404) setFeatureOff(true);
+        else setErr(status === 422
+          ? 'رُفض الفحص: راجع القيم (لا تُقبل قيمة سالبة) ومعرّفات العقد والوصلات'
+          : 'تعذّر فحص جدوى الشبكة');
       })
       .finally(() => { if (activeRequest === requestId.current) setLoading(false); });
   };
@@ -153,6 +156,18 @@ export default function IrrigationNetworkPage() {
     if (st === 'feasible_unverified') return { label: 'مُجدية (غير متحقَّق منها)', cls: 'text-amber-300', bg: '#2a1a00', border: '#f59e0b55' };
     return { label: 'غير مُجدية', cls: 'text-red-300', bg: '#2a0d0d', border: '#ef444455' };
   };
+
+  // Legacy overall_feasible means no proven violation, not complete evidence.
+  const verifiedCount = res?.zones.filter(z => z.status === 'feasible' && z.unchecked.length === 0).length ?? 0;
+  const networkStatus: IrrigationZoneStatus =
+    res && (!res.overall_feasible || res.zones.some(z => z.status === 'infeasible'))
+      ? 'infeasible'
+      : res && res.zone_count > 0 && res.zones.length === res.zone_count && verifiedCount === res.zone_count
+        ? 'feasible'
+        : 'feasible_unverified';
+  const networkView = statusView(networkStatus);
+  const wellLoadIncomplete = (wellId: string): boolean =>
+    res?.zones.some(z => z.path?.[z.path.length - 1] === wellId && z.unchecked.includes('demand')) ?? false;
 
   // المسار يُعرَض من البئر إلى المنطقة: الخادم يردّ [zone,…,well] ⇒ نعكسه للعرض.
   const renderPath = (path: string[] | null): string =>
@@ -207,7 +222,7 @@ export default function IrrigationNetworkPage() {
               {FIELDS_BY_KIND[n.kind].map(fk => (
                 <label key={fk} className="flex flex-col gap-1">
                   <span className="text-xs text-sahool-muted">{CONSTRAINT_LABELS[fk]}</span>
-                  <input type="number" inputMode="decimal" step="any" value={n[fk]}
+                  <input type="number" inputMode="decimal" step="any" min="0" value={n[fk]}
                     onChange={e => setNode(i, fk, e.target.value)}
                     placeholder="اختياريّ"
                     className="px-3 py-2 rounded-lg text-sm" style={inputStyle} />
@@ -275,7 +290,7 @@ export default function IrrigationNetworkPage() {
         </div>
       )}
 
-      {err && <ErrorState title="تعذّر فحص جدوى الشبكة" onRetry={onCheck} />}
+      {err && <ErrorState title={err} onRetry={onCheck} />}
 
       {res && (
         <div className="space-y-4">
@@ -287,18 +302,20 @@ export default function IrrigationNetworkPage() {
 
           {/* Overall feasibility banner */}
           <div className="rounded-xl border p-4 flex items-center gap-3"
-            style={res.overall_feasible
-              ? { background: '#0c2a1a', borderColor: '#10b98155' }
-              : { background: '#2a0d0d', borderColor: '#ef444455' }}>
-            {res.overall_feasible
+            style={{ background: networkView.bg, borderColor: networkView.border }}>
+            {networkStatus === 'feasible'
               ? <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-              : <XCircle className="w-6 h-6 text-red-400 shrink-0" />}
+              : networkStatus === 'infeasible'
+                ? <XCircle className="w-6 h-6 text-red-400 shrink-0" />
+                : <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0" />}
             <div>
-              <div className={`text-base font-bold ${res.overall_feasible ? 'text-emerald-200' : 'text-red-200'}`}>
-                {res.overall_feasible ? 'الشبكة مُجدية للتنفيذ' : 'الشبكة غير مُجدية للتنفيذ'}
+              <div className={`text-base font-bold ${networkView.cls}`}>
+                {networkStatus === 'feasible' ? 'الشبكة مُجدية للتنفيذ'
+                  : networkStatus === 'infeasible' ? 'الشبكة غير مُجدية للتنفيذ'
+                  : 'جدوى الشبكة غير متحقَّق منها'}
               </div>
               <div className="text-[12px] text-slate-300">
-                {res.feasible_count} من {res.zone_count} منطقة مُجدية
+                {verifiedCount} من {res.zone_count} منطقة مُجدية
                 <span className="text-slate-500"> · المعايرة: {res.calibrated}</span>
               </div>
             </div>
@@ -329,7 +346,7 @@ export default function IrrigationNetworkPage() {
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-slate-100">{z.zone_id}</span>
-                        <span className="text-[11px] text-slate-400">الطلب: {z.demand_m3.toFixed(0)} م³</span>
+                        <span className="text-[11px] text-slate-400">الطلب: {z.unchecked.includes('demand') ? 'غير معلوم' : `${z.demand_m3.toFixed(0)} م³`}</span>
                       </div>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sv.cls}`}
                         style={{ border: `1px solid ${sv.border}` }}>
@@ -403,12 +420,14 @@ export default function IrrigationNetworkPage() {
                     <tr key={i} className="text-slate-300"
                       style={{ borderBottom: '1px solid #25303f', background: w.over_capacity ? '#2a0d0d' : undefined }}>
                       <td className="px-3 py-1.5 font-medium text-slate-100">{w.well_id}</td>
-                      <td className="px-3 py-1.5">{w.capacity_m3.toFixed(0)}</td>
-                      <td className={`px-3 py-1.5 font-semibold ${w.over_capacity ? 'text-red-300' : 'text-slate-100'}`}>{w.load_m3.toFixed(0)}</td>
+                      <td className="px-3 py-1.5">{w.capacity_m3 == null ? 'غير معلوم' : w.capacity_m3.toFixed(0)}</td>
+                      <td className={`px-3 py-1.5 font-semibold ${w.over_capacity ? 'text-red-300' : 'text-slate-100'}`}>{w.load_m3.toFixed(0)}{wellLoadIncomplete(w.well_id) ? ' (حد أدنى)' : ''}</td>
                       <td className="px-3 py-1.5 text-xs">
                         {w.over_capacity
                           ? <span className="font-semibold text-red-300">تجاوز السعة</span>
-                          : <span className="text-emerald-300">ضمن السعة</span>}
+                          : w.capacity_m3 == null || wellLoadIncomplete(w.well_id)
+                            ? <span className="text-amber-300">غير مفحوص</span>
+                            : <span className="text-emerald-300">ضمن السعة</span>}
                       </td>
                     </tr>
                   ))}

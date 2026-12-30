@@ -27,6 +27,7 @@ from fastapi import HTTPException
 from api.api_models import OutcomeRecordRequest
 from api.event_bus import EventSource
 from api.farm_scope import on_visible_field
+from shared.owner_calls import owner_db
 
 # عتبة نسبة النجاح التي تحت‌ها تُقترَح مراجعة المعايرة. ⚠ تقديريّة.
 _LOW_SUCCESS_THRESHOLD = 0.6
@@ -412,12 +413,13 @@ _PENDING_SQL = {
     " WHERE NOT (status = ANY($1::text[]))"
     " ORDER BY status = 'blocked', created_at, id LIMIT $2",
 }
-_LOCK_SQL = {
+_SINGLE_SQL = {
     "model_promotion": f"SELECT {_MODEL_COLUMNS} FROM governed_model_promotion_candidates"
-    " WHERE candidate_id = $1 FOR UPDATE",
+    " WHERE candidate_id = $1",
     "irrigation": f"SELECT {_IRRIGATION_COLUMNS} FROM irrigation_learning_proposals"
-    " WHERE proposal_id = $1 FOR UPDATE",
+    " WHERE proposal_id = $1",
 }
+_LOCK_SQL = {kind: sql + " FOR UPDATE" for kind, sql in _SINGLE_SQL.items()}
 _REVIEW_SQL = {
     "model_promotion": "UPDATE governed_model_promotion_candidates"
     " SET status=$2, reviewed_by=$3, reviewed_at=$4 WHERE candidate_id = $1 AND status = $5"
@@ -457,6 +459,37 @@ async def list_pending_learning_proposals(conn, *, kind: str | None, limit: int)
     return items[:limit]
 
 
+async def read_learning_proposal(conn, kind: str, proposal_id: str) -> dict:
+    """Read back a review from its owner, including after a competing terminal decision."""
+    row = await conn.fetchrow(_SINGLE_SQL[kind], proposal_id)
+    if row is None:
+        raise LookupError("LEARNING_PROPOSAL_NOT_FOUND")
+    item = _proposal_item(kind, row)
+    item["review_receipt"] = None
+    if item["status"] in CANDIDATE_REVIEW_TERMINAL:
+        event = await conn.fetchrow(
+            """SELECT event_id::text, payload->>'decision' AS decision, payload->>'reason' AS reason
+               FROM events
+               WHERE tenant_id=current_setting('app.current_tenant')::uuid
+                 AND event_type=$1 AND entity_type='season' AND entity_id::text=$2
+                 AND payload->>'kind'=$3 AND payload->>'proposal_id'=$4
+                 AND payload->>'digest'=$5 AND payload->>'status'=$6
+                 AND payload->>'reviewed_by'=$7 AND actor_id=$7
+                 AND payload->'applied'='false'::jsonb
+               ORDER BY occurred_at DESC, event_id DESC LIMIT 1""",
+            LEARNING_REVIEW_EVENT_TYPE,
+            item["season_id"],
+            kind,
+            proposal_id,
+            item["digest"],
+            item["status"],
+            item["reviewed_by"],
+        )
+        if event and _REVIEW_DECISION_STATUS.get(event["decision"]) == item["status"]:
+            item["review_receipt"] = {**dict(event), "applied": False}
+    return item
+
+
 async def record_learning_proposal_review(
     conn,
     *,
@@ -467,6 +500,8 @@ async def record_learning_proposal_review(
     reviewed_by: str,
     tenant_id: str,
     reviewed_pool_digest: str | None = None,
+    reviewed_proposal_digest: str | None = None,
+    expected_digest: str | None = None,
 ) -> dict:
     """يسجّل قرار المراجِع على مرشَّحٍ واحد داخل معاملة المستأجِر ولا يطبّقه (``applied: False``).
 
@@ -482,12 +517,22 @@ async def record_learning_proposal_review(
     row = await conn.fetchrow(_LOCK_SQL[kind], proposal_id)
     if row is None:
         raise LookupError("LEARNING_PROPOSAL_NOT_FOUND")
+    # Check the value displayed to the reviewer under the same lock as the
+    # transition, including a replay. A pool digest describes different evidence.
+    if (
+        reviewed_proposal_digest is not None
+        and reviewed_proposal_digest != (row["digest"] or "").strip()
+    ):
+        raise ValueError("LEARNING_PROPOSAL_DIGEST_MISMATCH")
+    if expected_digest is not None and expected_digest != (row["digest"] or "").strip():
+        raise ValueError("LEARNING_PROPOSAL_CHANGED_DURING_REVIEW")
     current = row["status"]
     if current in CANDIDATE_REVIEW_TERMINAL:
         if current != target:
             raise ValueError(f"CANDIDATE_ALREADY_REVIEWED:{current}")
         return {
             **_proposal_item(kind, row),
+            "tenant_id": tenant_id,
             "decision": decision,
             "applied": False,
             "idempotent_replay": True,
@@ -550,6 +595,7 @@ async def record_learning_proposal_review(
     )
     return {
         **item,
+        "tenant_id": tenant_id,
         "decision": decision,
         "reason": reason,
         "applied": False,
@@ -1255,7 +1301,7 @@ async def require_outcome_farm(conn, user, field_id, issued_farm=None, *, readin
     from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 
     await require_server_farm_scope(conn, user)
-    field = await conn.fetchrow(
+    field = await owner_db(conn).fetchrow(
         "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
         str(user.tenant_id),
         field_id,

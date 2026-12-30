@@ -36,6 +36,8 @@ spec:
             # الافتراضيّ "0": فحص قراءة فقط (MIGRATIONS_NOT_APPLIED reason=apply_not_permitted).
             - name: SAHOOL_MIGRATE_APPLY
               value: {{ ternary "1" "0" (eq (toString .Values.jobs.migration.apply) "true") | quote }}
+            - name: SAHOOL_REQUIRE_COMPLETE_SCHEMA
+              value: {{ ternary "1" "0" (.Values.jobs.migration.requireComplete | default false) | quote }}
             - name: APP_DB_ROLE
               value: {{ .Values.global.runtimeDatabaseRole | quote }}
             - name: JOBS_DB_ROLE

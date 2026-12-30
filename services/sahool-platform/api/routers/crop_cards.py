@@ -24,6 +24,7 @@ from core.variety_suitability import (
     variety_disease_watch,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 
 from api.api_models import VarietySalinityQuery
 from api.platform_runtime import require_permission
@@ -36,6 +37,17 @@ async def crop_cards_index(
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """فهرس بطاقات المحاصيل المتاحة + أصناف كلّ محصول (معرفة مرجعيّة، لا قاعدة)."""
+    return await run_in_threadpool(_crop_catalog)
+
+
+def _crop_catalog():
+    # Index each variety once per request. Never retain edited cards across requests.
+    varieties = list_variety_cards()
+    by_crop: dict[str, list[str]] = {}
+    for vid in varieties:
+        parent = (load_variety_card(vid) or {}).get("parent_crop_id")
+        if isinstance(parent, str):
+            by_crop.setdefault(parent, []).append(vid)
     crops = []
     for cid in list_crop_cards():
         card = load_crop_card(cid)
@@ -45,12 +57,12 @@ async def crop_cards_index(
                 "name_ar": (card or {}).get("name_ar"),
                 "name_en": (card or {}).get("name_en"),
                 "crop_family": (card or {}).get("crop_family"),
-                "varieties": varieties_of_crop(cid),
+                "varieties": by_crop.get(cid, []),
             }
         )
     return {
         "total_crops": len(crops),
-        "total_varieties": len(list_variety_cards()),
+        "total_varieties": len(varieties),
         "crops": crops,
         "note_ar": "بطاقات محايدة الموقع — فيزياء/فسيولوجيا بمصادر موثّقة، لا معايرة/إنتاج.",
     }
@@ -87,8 +99,7 @@ async def variety_salinity_suitability(
     measurement: VarietySalinityQuery = Query(),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
-    """ملاءمة ملوحة حقل لصنف: عتبة الصنف (عتبة المحصول + معامل تحمّل الصنف) مقابل
-    القياس + خسارة الغلّة المتوقّعة (Maas-Hoffman). 404 إن جُهِل الصنف."""
+    """مقارنة ECe بمنحنى الصنف إن وُجد. يُعرض مرجع المحصول الأمّ منفصلاً."""
     if load_variety_card(variety_id) is None:
         raise HTTPException(status_code=404, detail="بطاقة الصنف غير موجودة")
     return salinity_suitability(variety_id, measurement.ece)

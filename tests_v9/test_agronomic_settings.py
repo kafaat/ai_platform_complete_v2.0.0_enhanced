@@ -23,6 +23,10 @@ pytestmark = pytest.mark.unit
 WHO = "Dr A., soil report 12"
 FARM = "farm-1"
 DIFFERENCE = settings.AGRONOMIC_SETTINGS[settings.SENSOR_DIFFERENCE]
+SWITCH_ERRORS = {
+    settings.ADVICE_CLAIM: "invalid_claim_mode",
+    **{f"links.{name}": "invalid_link" for name in settings.FARM_LINKS},
+}
 
 
 def _refused(scope, key, value):
@@ -49,10 +53,23 @@ def test_every_setting_takes_its_limits_and_nothing_beyond_them(name):
         saved = settings.checked_value(setting, {"value": number, "decided_by": f" {WHO} "})
         assert saved == {"value": number, "decided_by": WHO}
         assert settings.stored_value(setting, FARM, _row(saved)) == saved
+    code = SWITCH_ERRORS.get(name, "setting_out_of_range")
     for number in (setting.minimum - 0.001, setting.maximum + 0.001, -1, 10**400, "5", True, None):
-        assert _wrong(setting, {"value": number, "decided_by": WHO}) == "setting_out_of_range"
+        assert _wrong(setting, {"value": number, "decided_by": WHO}) == code
     for number in (float("nan"), float("inf")):
-        assert _wrong(setting, {"value": number, "decided_by": WHO}) == "setting_out_of_range"
+        assert _wrong(setting, {"value": number, "decided_by": WHO}) == code
+
+
+@pytest.mark.parametrize("name", sorted(SWITCH_ERRORS))
+def test_farm_switches_require_numeric_zero_or_one(name):
+    setting = settings.AGRONOMIC_SETTINGS[name]
+    assert (setting.minimum, setting.maximum) == (0, 1)
+    for invalid in (0.001, 0.5, 0.999, False, True, "0", "1"):
+        value = {"value": invalid, "decided_by": WHO}
+        assert _wrong(setting, value) == SWITCH_ERRORS[name]
+        with pytest.raises(settings.SettingRefused) as caught:
+            settings.stored_value(setting, FARM, _row(value))
+        assert caught.value.code == SWITCH_ERRORS[name]
 
 
 def test_the_owners_maxima_cannot_be_passed():
@@ -226,6 +243,18 @@ def test_a_limit_for_one_kind_says_nothing_about_another():
     assert not _too_old({}, 500, IRRIGATION)
     # Nor when its date is ahead of the clock: there is no limit of the farm to name.
     assert not _too_old({"irrigation": 6}, -1, SOIL)
+
+
+def test_the_end_of_the_age_is_the_moment_after_which_it_is_refused():
+    limits, now = {"irrigation": 6, "soil": 12}, datetime.now(UTC)
+    for hours, operations in ((6, [IRRIGATION]), (12, [SOIL]), (6, [SOIL, IRRIGATION]), (6, None)):
+        for given in (now - timedelta(hours=hours, minutes=1), now - timedelta(hours=hours - 1)):
+            end = advice_farm_age.farm_age_end(limits, operations, given)
+            assert end == given + timedelta(hours=hours)
+            refused = advice_farm_age.farm_age_refusal(limits, operations, given)
+            assert (refused is not None) is (now > end)
+    for unlimited in ({}, {"soil": 12}):
+        assert advice_farm_age.farm_age_end(unlimited, [IRRIGATION], now) is None
 
 
 def test_the_limit_is_said_as_a_person_wrote_it():

@@ -85,6 +85,7 @@ export function useSelectedField(config: UseSelectedFieldOptions = {}) {
     setFieldId,
     clearFieldId: clearSelectedField,
     storedFieldId: selectedFieldId,
+    userChoices,
     selectedFieldName,
     selectionSource,
     selectedAt,

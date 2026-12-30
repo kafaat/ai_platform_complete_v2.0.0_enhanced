@@ -146,39 +146,22 @@ def _handler_call_line(tree: ast.AST) -> int:
     return min(lines)
 
 
-def test_the_route_reads_canonical_after_the_engine_not_before() -> None:
-    """العائقُ (ج): ترتيبُ اللقطة يُقاس بنداء المحرّك نفسِه، لا بنصٍّ يسبقه.
-
-    أوّلُ صياغةٍ أرست المقارنةَ على النصّ الحرفيّ `path="…"` الذي يُبنى به الطلب — وهو
-    مكتوبٌ قبل النداء دائماً، فتقديمُ القراءة إلى ما بين البناء والنداء كان يمرّ أخضر
-    (مراجعة #1020). والمرساةُ الآن نداءُ `handle_recommendation_request` في شجرة النحو.
-
-    **والمسارانِ يُقاسان معاً:** القسمُ يسمّي `/api/v1/recommendations` مدخلاً إنتاجيّاً،
-    و`load_agronomic_context` تقع في نظيره `/for-field`. فيلزم إثباتُ الاثنين: أنّ
-    الأساسيّ ما زال بلا قراءةٍ قانونيّة أصلاً، وأنّ نظيرَه يقرؤها **بعد** المحرّك.
-    """
-    base = _function(ROUTE, "recommendations")
-    assert base is not None
-    base_body = ast.dump(base)
-    assert "load_agronomic_context" not in base_body, (
-        "المدخلُ الأساسيّ `/api/v1/recommendations` صار يقرأ الحالةَ القانونيّة — "
-        "العائقُ (ب) تغيّر على المسار الذي يسمّيه القسم، فحدِّثه قبل البناء عليه"
-    )
-
-    for_field = _function(ROUTE, "recommendations_for_field")
-    assert for_field is not None
-    engine_call = _handler_call_line(for_field)
-    canonical_read = min(
-        node.lineno
-        for node in ast.walk(for_field)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "load_agronomic_context"
-    )
-    assert engine_call < canonical_read, (
-        "صارت قراءةُ السياق القانونيّ تسبق نداءَ المحرّك — العائقُ (ج) زال أو تغيّر، "
-        "فحدِّث قسمَ AI-RUNTIME-WIRING-01 قبل البناء عليه"
-    )
+def test_both_routes_read_scoped_evidence_before_the_engine() -> None:
+    for name in ("recommendations", "recommendations_for_field"):
+        route = _function(ROUTE, name)
+        assert route is not None
+        assert "_issue_recommendation" in ast.dump(route)
+        assert "handle_recommendation_request" not in ast.dump(route)
+    shared = _function(ROUTE, "_issue_recommendation")
+    assert shared is not None
+    calls = {
+        node.func.id: node.lineno
+        for node in ast.walk(shared)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert calls["load_agronomic_context"] < calls["read_evidence"] < _handler_call_line(shared)
+    assert "req.validation" not in ast.unparse(shared)
+    assert "api_req.payload['validation'] = validation" in ast.unparse(shared)
 
 
 #: كلُّ عائقٍ ونصٌّ مميِّزٌ له في القسم. العناوينُ وحدَها لا تكفي: يمكن أن يسقط أيُّ عائقٍ

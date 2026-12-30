@@ -51,7 +51,7 @@ describe('MapHub persisted MPC season composition (MH1–MH6)', () => {
     expect(selection).toContain('||seasonsQ.isPlaceholderData)');
   });
   it('invalidates card state on owner, field or confirmed season change (MH4)', () => {
-    expect(attribute('key')).toBe('JSON.stringify([drawingOwnerScope,selected.id,lifecycleMpcSeasonId,selected.area])');
+    expect(attribute('key')).toBe("JSON.stringify(['pumping-cost',drawingOwnerScope,selected.id,lifecycleMpcSeasonId,selected.area])");
   });
   it('passes the confirmed season and existing owner context to the real card (MH5)', () => {
     expect(attribute('authScope')).toBe('drawingOwnerScope');

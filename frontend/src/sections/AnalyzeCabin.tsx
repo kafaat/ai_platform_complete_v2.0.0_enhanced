@@ -82,12 +82,16 @@ export default function AnalyzeCabin() {
   // لا نخلط المصدرين — نلتزم بسلسلة واحدة صادقة المصدر.
   // القناع المشترك «ok» ⇒ نرسم common_mask_mean (مشهد استبعده القناع لا يُرسَم)؛ وإلّا نرسم mean
   // موسوماً «غير قابل للمقارنة» ولا نعرض اتّجاهاً بجواره.
+  const raster = !rasterTsQ.isError && rasterTsQ.data?.available && Array.isArray(rasterTsQ.data.points)
+    ? rasterTsQ.data : undefined;
+  const vegetation = !vegTsQ.isError && Array.isArray(vegTsQ.data?.timeseries)
+    ? vegTsQ.data.timeseries : undefined;
   const { points, sourceLabel, basis } = useMemo<{
     points: ChartPoint[]; sourceLabel: string | null; basis: SeriesBasis;
   }>(() => {
-    const rPts: MaskedPoint[] = rasterTsQ.data?.available ? (rasterTsQ.data.points ?? []) : [];
+    const rPts: MaskedPoint[] = raster?.points ?? [];
     if (rPts.length > 0) {
-      if (rasterTsQ.data?.common_mask?.status === 'ok') {
+      if (raster?.common_mask?.status === 'ok') {
         const masked = rPts
           .filter((p) => p.datetime && typeof p.common_mask_mean === 'number' && Number.isFinite(p.common_mask_mean))
           .map((p) => ({ date: p.datetime, value: p.common_mask_mean as number }));
@@ -100,22 +104,22 @@ export default function AnalyzeCabin() {
         .map((p) => ({ date: p.datetime, value: p.mean }));
       if (mapped.length > 0) return { points: mapped, sourceLabel: 'متوسّطات COG حقيقيّة', basis: 'scene_mean' };
     }
-    const vPts: VegTimeseriesPoint[] = Array.isArray(vegTsQ.data?.timeseries) ? vegTsQ.data.timeseries : [];
+    const vPts: VegTimeseriesPoint[] = vegetation ?? [];
     const mappedV = vPts
       .filter((p) => p.date && Number.isFinite(p.ndvi))
       .map((p) => ({ date: p.date, value: p.ndvi }));
     if (mappedV.length > 0) return { points: mappedV, sourceLabel: 'سلسلة الغطاء النباتيّ', basis: 'vegetation' };
     return { points: [], sourceLabel: null, basis: null };
-  }, [rasterTsQ.data, vegTsQ.data]);
+  }, [raster, vegetation]);
 
   // اتّجاه السلسلة من raster-service (slope/direction) إن توفّر — لا نحسبه يدويّاً.
   // اتّجاهٌ يُعرَض فقط بجوار سلسلة القناع المشترك؛ «تغطية غير كافية» تُعلَن دون اتّجاه.
   const comparable = basis === 'common_mask';
-  const rasterTrend = rasterTsQ.data?.available ? rasterTsQ.data.trend : undefined;
+  const rasterTrend = raster?.trend;
   const trend = comparable ? rasterTrend : undefined;
   const trendDir = comparable || rasterTrend?.direction === 'insufficient_common_coverage'
     ? rasterTrend?.direction : undefined;
-  const commonMask = rasterTsQ.data?.available ? rasterTsQ.data.common_mask : undefined;
+  const commonMask = raster?.common_mask;
   const coveragePct = typeof commonMask?.common_coverage_ratio === 'number'
     ? Math.round(commonMask.common_coverage_ratio * 100) : null;
 
@@ -124,13 +128,17 @@ export default function AnalyzeCabin() {
   const latestPct = latest && latest.value >= 0 && latest.value <= 1
     ? Math.round(latest.value * 100) : null;
 
-  const tsLoading = rasterTsQ.isLoading || vegTsQ.isLoading;
-  const tsError = rasterTsQ.isError && vegTsQ.isError;
+  // A valid chart can render while the other source is still loading.
+  const tsLoading = !points.length && (rasterTsQ.isLoading || vegTsQ.isLoading);
+  const tsError = !raster && !vegetation;
+  const pointsKnown = !!activeId && !tsLoading && !tsError;
 
   const disease = diseaseQ.data;
-  const seasons = Array.isArray(seasonsQ.data) ? seasonsQ.data : [];
-  // أحدث موسم به نتيجة محاكاة مُخزَّنة (sim_yield) — تقديريّة بنطاق.
-  const simSeason = seasons.find((s) => typeof s.sim_yield_kg_ha === 'number') ?? seasons[0];
+  const seasonsKnown = !!activeId && !seasonsQ.isLoading && !seasonsQ.isError && Array.isArray(seasonsQ.data);
+  const seasons = seasonsKnown ? seasonsQ.data ?? [] : [];
+  // الموسم الجاري وحده: تقدير موسمٍ أقدم لا يُعرض مكان تقديره الغائب.
+  const simSeason = seasons.find((s) => s.status === 'active') ?? seasons[0];
+  const seasonDay = simSeason?.sowing_date ?? simSeason?.season_end;
 
   return (
     <FieldCabin
@@ -138,8 +146,8 @@ export default function AnalyzeCabin() {
       title="تحليل الحقل"
       subtitle="سلسلة المؤشّر الزمنيّة + مخاطر الأمراض + الإنتاج المُقدَّر"
       headerRight={
-        <Pill tone="info" icon={<BarChart3 style={{ width: 12, height: 12 }} />}>
-          {points.length} نقطة
+        <Pill tone={pointsKnown ? 'info' : 'neutral'} icon={<BarChart3 style={{ width: 12, height: 12 }} />}>
+          {pointsKnown ? points.length : '—'} نقطة
         </Pill>
       }
       note={
@@ -258,7 +266,7 @@ export default function AnalyzeCabin() {
               <div data-testid="trend-quality" style={{ color: T.muted, fontSize: 11, marginTop: 6 }}>
                 {coveragePct !== null && (
                   <span>
-                    الاتّجاه على {coveragePct}% من الحقل (بكسلات صالحة في {commonMask?.scenes_used ?? 0} مشهد
+                    الاتّجاه على {coveragePct}% من الحقل (بكسلات صالحة في {commonMask?.scenes_used ?? '—'} مشهد
                     {commonMask?.scenes_excluded ? `، استُبعد ${commonMask.scenes_excluded}` : ''})
                   </span>
                 )}
@@ -325,7 +333,7 @@ export default function AnalyzeCabin() {
         <SectionLabel
           action={
             <span className="inline-flex items-center gap-1" style={{ color: T.muted, fontSize: 11 }}>
-              <Activity style={{ width: 12, height: 12 }} /> {seasons.length} موسم
+              <Activity style={{ width: 12, height: 12 }} /> {seasonsKnown ? seasons.length : '—'} موسم
             </span>
           }
         >
@@ -336,7 +344,7 @@ export default function AnalyzeCabin() {
           <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>اختر حقلاً لعرض مواسمه.</div>
         ) : seasonsQ.isLoading ? (
           <div style={{ color: T.muted, fontSize: 12, padding: '8px 0' }}>جارٍ تحميل المواسم…</div>
-        ) : seasonsQ.isError ? (
+        ) : !seasonsKnown ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>تعذّر تحميل مواسم الحقل.</div>
         ) : !simSeason ? (
           <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>لا مواسم مُسجّلة لهذا الحقل.</div>
@@ -347,6 +355,7 @@ export default function AnalyzeCabin() {
                 <Sprout style={{ width: 16, height: 16, color: T.green }} />
                 <span style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>
                   {Array.isArray(simSeason.crops) && simSeason.crops.length ? simSeason.crops.join('، ') : 'موسم'}
+                  {seasonDay ? ` ${seasonDay.slice(0, 4)}` : ''}
                 </span>
               </span>
               <Badge tone={severityTone(simSeason.status)}>{simSeason.status || '—'}</Badge>
@@ -371,6 +380,7 @@ export default function AnalyzeCabin() {
             {simSeason.sim_ran_at ? (
               <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>
                 تقديرات محاكاة (نطاق وثقة) — شُغِّلت {fmtDateAr(simSeason.sim_ran_at, { day: 'numeric', month: 'short', year: 'numeric' })}.
+                {simSeason.sim_yield_kg_ha == null ? ' تقدير الإنتاج غير متاح لهذا الموسم.' : ''}
               </div>
             ) : (
               <div style={{ fontSize: 10, color: T.faint, marginTop: 8 }}>

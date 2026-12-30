@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import ast
+import gc
 import importlib.util
 import json
 import re
@@ -65,13 +66,14 @@ def test_linear_detection_answers_exactly_as_the_original_patterns(text):
     ids=["digit-space-run", "digit-comma-run", "labels-without-digit"],
 )
 def test_full_context_gate_stays_linear_on_adversarial_text(validation_text):
-    started = time.perf_counter()
+    gc.collect()  # what earlier tests left behind is not the cost of this text
+    started = time.process_time()
     try:
         cs.prepare_critical_speech("x", validation_text=validation_text)
     except cs.CriticalSpeechError:
         pass
     # The quadratic pattern took about 1.4 s here; linear is a few milliseconds.
-    assert time.perf_counter() - started < 0.3
+    assert time.process_time() - started < 0.3
 
 
 def test_a_dose_split_across_chunks_is_still_refused():

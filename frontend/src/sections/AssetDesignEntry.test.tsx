@@ -151,7 +151,7 @@ it('sends once while the answer is awaited, and says that nobody reviews a desig
   let answer: (value: unknown) => void = () => {};
   const post = vi.spyOn(kongApi, 'post').mockImplementation(() => new Promise(resolve => { answer = resolve as typeof answer; }));
   await fill();
-  expect(screen.getByText(/ولا يراجعه أحد/)).toBeInTheDocument();
+  expect(screen.getByText(/يُحفظ التصميم كما تُدخله دون مراجعة/)).toHaveTextContent('حفظه لا يُصدر شهادة تشغيل');
   fireEvent.click(save());
   await waitFor(() => expect(save()).toBeDisabled());
   fireEvent.click(save());

@@ -9,11 +9,13 @@ GET فقط (قراءة بنية ثابتة): يكشف الملفّ العامّ 
 from __future__ import annotations
 
 import json as _json
+from datetime import UTC, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api import farm_scope
 from api.adaptive_calibration import propose_calibration_adjustment
 from api.api_models import (
     AdaptApplyRequest,
@@ -24,13 +26,16 @@ from api.api_models import (
 )
 from api.calibration import all_regions, apply_region_override, get_calibration, normalize_region
 from api.calibration_ingest import (
+    GuardedIrrigationCalibrationRequest,
     IrrigationCalibrationRequest,
     _json_value,
     consume_stress_review,
     evidence_digest,
+    guarded_irrigation_calibration,
     irrigation_calibration_effect,
     irrigation_calibration_scope,
     record_irrigation_calibration,
+    resolve_irrigation_calibration,
     validate_region_calibration,
 )
 from api.calibration_ingest import resolve_stress_review as _resolve_stress_review
@@ -534,6 +539,7 @@ async def set_region_override(
 async def get_resolved_region_calibration(
     region: str,
     user: UserSchema = Depends(get_current_user),
+    raw_field_id: str | None = None,
 ):
     """ملفّ المنطقة بعد دمج تجاوز المستأجِر المُدام (إن وُجد) — معزول بـRLS.
 
@@ -544,10 +550,14 @@ async def get_resolved_region_calibration(
     prof = get_calibration(region)
     try:
         async with tenant_connection(user) as conn:
+            if raw_field_id is not None:
+                return await _raw_state(conn, user, prof.region, raw_field_id)
             row = await conn.fetchrow(
                 "SELECT override_values, source_ar FROM calibration_override WHERE region = $1",
                 prof.region,
             )
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة معايرة المنطقة المُدامة", e) from e
 
@@ -669,20 +679,68 @@ async def get_region_calibration_audit(
     return {"region": prof.region, "audit": items, "count": len(items)}
 
 
+async def _authorize_raw_field(conn, user, field_id):
+    from core.authorization import has_permission
+
+    if not has_permission(user, Permission.CALIBRATION_RUN):
+        raise HTTPException(403, "calibration_permission_required")
+    await farm_scope.require_server_farm_scope(conn, user)
+    field = await conn.fetchrow(
+        "SELECT farm_id::text AS farm_id FROM fields WHERE field_id=$1 AND tenant_id=$2::uuid FOR SHARE",
+        field_id,
+        str(user.tenant_id),
+    )
+    if not field or not farm_scope.allowed_on_stored_farm(
+        user, Permission.CALIBRATION_RUN, field["farm_id"]
+    ):
+        raise HTTPException(404, "field_not_found")
+
+
+async def _raw_context(conn, user, field_id):
+    await _authorize_raw_field(conn, user, field_id)
+    _, _, crop, stage, _ = await _field_season_context(conn, field_id)
+    season = await active_season_row(conn, field_id)
+    scope = await irrigation_calibration_scope(
+        conn, str(user.tenant_id), field_id, season, crop, stage
+    )
+    if not scope:
+        raise HTTPException(409, "irrigation_calibration_scope_unavailable")
+    return scope, season, crop
+
+
+async def _raw_state(conn, user, region, field_id):
+    scope, season, crop = await _raw_context(conn, user, field_id)
+    if scope["region"] != region:
+        raise HTTPException(409, "review_field_region_mismatch")
+    active = await resolve_irrigation_calibration(
+        conn, str(user.tenant_id), scope, now=datetime.now(UTC)
+    )
+    effect = (
+        await irrigation_calibration_effect(conn, field_id, season, crop)
+        if active
+        else {"takes_effect": False, "reason": "inactive"}
+    )
+    return {
+        "scope": scope,
+        "version": (active or {}).get("version"),
+        "raw_fraction": (active or {}).get("raw_fraction"),
+        "valid_until": (active or {}).get("valid_until"),
+        "effect": effect,
+    }
+
+
 @router.post("/api/v1/calibration/fields/{field_id}/irrigation-raw")
 async def change_field_irrigation_calibration(
     field_id: str,
-    req: IrrigationCalibrationRequest,
+    req: IrrigationCalibrationRequest | GuardedIrrigationCalibrationRequest,
     user: UserSchema = Depends(require_permission(Permission.CALIBRATION_RUN)),
 ):
-    """Record the reviewer's activation or revocation for the current growing stage."""
+    """Preview or record the reviewer's activation or revocation for the current growing stage."""
     try:
         async with tenant_connection(user) as conn:
-            _, _, crop, stage, _ = await _field_season_context(conn, field_id)
-            season = await active_season_row(conn, field_id)
-            scope = await irrigation_calibration_scope(
-                conn, str(user.tenant_id), field_id, season, crop, stage
-            )
+            if isinstance(req, GuardedIrrigationCalibrationRequest):
+                return await guarded_irrigation_calibration(conn, user, field_id, req)
+            scope, season, crop = await _raw_context(conn, user, field_id)
             out = await record_irrigation_calibration(
                 conn, str(user.tenant_id), str(user.user_id), scope, req
             )

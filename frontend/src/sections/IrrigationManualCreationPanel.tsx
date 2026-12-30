@@ -6,6 +6,10 @@ import {
   type ApprovedIrrigationReview, type ManualWorkflowCandidate, type ManualIrrigationIntent,
 } from '../services/api/irrigationManualCreation';
 
+import { getAuthScope } from '../lib/authStorage';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
+import { PlanRecord } from '../components/approvals/DecisionPlanHistory';
+
 const buttonClass = 'rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50';
 function errorText(error: unknown): string {
   const value = error as { response?: { data?: { detail?: unknown } }; message?: string };
@@ -19,7 +23,8 @@ function WorkflowCard({ candidate, fieldId, seasonId, onCreated, refresh }: {
   const [localReview, setLocalReview] = useState<ApprovedIrrigationReview | null>(null);
   const [localPlan, setLocalPlan] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
-  const source = manualPlanSource(candidate, fieldId, seasonId);
+  const source = candidate.plan_history && candidate.plan_history.operation_type !== 'manual_irrigation'
+    ? null : manualPlanSource(candidate, fieldId, seasonId);
   const proof = validatedReview(candidate, candidate.review) ? candidate.review : localReview;
   const saved = candidate.execution_plan;
   const savedPlan = proof && saved?.plan_state === 'planned' && saved.decision_id === candidate.decision_id
@@ -41,6 +46,7 @@ function WorkflowCard({ candidate, fieldId, seasonId, onCreated, refresh }: {
   const error = review.error || plan.error || create.error;
   return <article className="space-y-2 rounded-xl border border-slate-700 p-3">
     <p>مرشح الري: {candidate.decision_id}</p>
+    {candidate.plan_history && <PlanRecord candidate={candidate} />}
     {source ? <>
       <p>الصافي: {source.net_depth_mm} مم · الإجمالي: {source.target_depth_mm} مم · الحجم: {source.target_volume_m3} م³</p>
       <p>النظام: {source.system_id} · المساحة: {source.irrigated_area_ha} هكتار · كفاءة التطبيق: {source.application_efficiency}</p>
@@ -62,8 +68,10 @@ function WorkflowCard({ candidate, fieldId, seasonId, onCreated, refresh }: {
 export default function IrrigationManualCreationPanel({ fieldId, seasonId, onCreated }: {
   fieldId: string; seasonId: string; onCreated: () => void;
 }) {
-  const candidates = useQuery({ queryKey: ['manual-candidates', fieldId, seasonId],
-    queryFn: () => loadManualCandidates(fieldId, seasonId), retry: false });
+  const session = useAuthSessionQueryIdentity();
+  const scope = getAuthScope();
+  const candidates = useQuery({ queryKey: ['manual-candidates', session, fieldId, seasonId],
+    queryFn: () => loadManualCandidates(fieldId, seasonId, scope ?? undefined), retry: false, gcTime: 0 });
   const [form, setForm] = useState<Record<string, string>>({});
   const fields = [
     ['system_id', 'معرف نظام الري', 'text'], ['irrigated_area_ha', 'المساحة المروية بالهكتار', 'number'],
@@ -90,7 +98,7 @@ export default function IrrigationManualCreationPanel({ fieldId, seasonId, onCre
     {submit.error && <p role="alert">{errorText(submit.error)}</p>}
     {candidates.isLoading && <p>جارٍ قراءة القرارات…</p>}
     {candidates.isError && <p role="alert">تعذر قراءة حالة القرارات أو لا تتوفر صلاحية المراجعة.</p>}
-    {candidates.data?.map(candidate => <WorkflowCard key={`${candidate.decision_id}:${candidate.decision_value_digest}`} candidate={candidate} fieldId={fieldId} seasonId={seasonId} onCreated={onCreated} refresh={() => { void candidates.refetch(); }} />)}
+    {candidates.data?.map(candidate => <WorkflowCard key={JSON.stringify([session, candidate.decision_id, candidate.decision_value_digest])} candidate={candidate} fieldId={fieldId} seasonId={seasonId} onCreated={onCreated} refresh={() => { void candidates.refetch(); }} />)}
     {candidates.data?.length === 0 && <p>لا توجد توصية ري لهذا الحقل والموسم.</p>}
   </section>;
 }

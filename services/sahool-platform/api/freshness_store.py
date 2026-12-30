@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+from core.field_completeness import _freshness_score
 from core.operational_truth import HISTORY_OWNER as SOURCE
 from core.operational_truth import content_digest
 from fastapi import HTTPException
@@ -20,6 +21,7 @@ from api.onboarding import _require_bootstrap_tenant, rollout
 from api.onboarding import bootstrap_geometry_digest as geometry_hash
 from api.soil_telemetry import pick_latest_soil_moisture
 from shared.field_bootstrap import HANDLER_TIMEOUT_SECONDS
+from shared.historical_weather_contract import HistoricalWeatherIn, HistoricalWeatherPayload
 
 PAGE_SIZE = 100
 #: How long one pass may ask the owner of the weather, over all its ranges. The rest of the step's
@@ -250,9 +252,23 @@ def _grid_provenance(view, point):
     return {key: view.get(key) for key in _GRID_FIELDS}
 
 
+# The owner words these for the whole range. A day that has its readings carries neither: which days
+# are absent is counted again from the archive each time it is read. A sentence the owner words
+# another way is kept, so the reader is warned once too often and never too seldom.
+_RANGE_ONLY = ("days are missing expected fields", "absent from the provider response")
+
+
+def _day_quality(quality, missing_fields, day):
+    """Validated when the owner's only complaint about the range does not concern this day."""
+    if quality == "validated":
+        return True
+    if quality == "degraded" and not missing_fields:
+        return False  # degraded for a reason the owner does not name by field
+    return all(day.get(name) is not None for name in missing_fields)
+
+
 def _day_rows(view, start, end, point, digest, tenant_id, field_id):
-    """Only keep complete measurements. A partial owner series remains provisional."""
-    from api.routers.operational_truth import HistoricalWeatherIn, HistoricalWeatherPayload
+    """Only keep complete measurements, each with the quality of its own day."""
 
     grid = _grid_provenance(view, point)
     coverage = view.get("coverage") or {}
@@ -296,6 +312,13 @@ def _day_rows(view, start, end, point, digest, tenant_id, field_id):
         )
     }
     metadata.update(grid, geometry_digest=digest)
+    missing_fields = view.get("days_missing_fields") or []
+    raw_days = {d["date"]: d for d in view["days"]}
+    whole = [
+        text
+        for text in view.get("limitations") or []
+        if not any(part in str(text) for part in _RANGE_ONLY)
+    ]
     available = datetime.now(UTC)
     rows = []
     seen = set()
@@ -308,6 +331,7 @@ def _day_rows(view, start, end, point, digest, tenant_id, field_id):
         # to a dry day, or admit a malformed observation to the append-only ledger.
         if None in (r.temp_max_c, r.temp_min_c, r.precipitation_mm, r.et0_mm):
             continue
+        sound = _day_quality(quality, missing_fields, raw_days[r.date])
         key = content_digest({"field": field_id, "geometry": digest, "day": r.date})
         item = HistoricalWeatherIn(
             field_id=field_id,
@@ -315,14 +339,17 @@ def _day_rows(view, start, end, point, digest, tenant_id, field_id):
             available_at=available,
             source=SOURCE,
             source_record_id=key,
-            quality="validated" if quality == "validated" else "provisional",
+            quality="validated" if sound else "provisional",
             payload=HistoricalWeatherPayload(
                 tmax_c=r.temp_max_c,
                 tmin_c=r.temp_min_c,
                 precipitation_mm=r.precipitation_mm,
                 et0_mm=r.et0_mm,
                 solar_radiation_mj_m2=r.solar_radiation_mj_m2,
-                provider_metadata=metadata,
+                provider_metadata=dict(
+                    metadata,
+                    **({"quality_status": "validated", "limitations": whole} if sound else {}),
+                ),
             ),
         )
         checksum = content_digest(item.model_dump(mode="json", exclude={"supersedes_record_id"}))
@@ -350,6 +377,10 @@ def _evidence(rows):
     return "weather-history:" + content_digest(
         {day.isoformat(): row["content_hash"] for day, row in rows.items()}
     )
+
+
+# An answer of the weather owner that asks for another try, not for another request.
+_OWNER_WAITS = frozenset({429, 502, 503, 504})
 
 
 async def sync_weather_history(
@@ -381,9 +412,13 @@ async def sync_weather_history(
                 )
             batch = _day_rows(view, left, right, point, geometry_digest, tenant_id, field_id)
         except TimeoutError as exc:
-            # Slow over all its ranges. What came is stored, and the rest is a wait.
-            raise HTTPException(504, "weather_history_pass_timeout") from exc
+            # Slow over all its ranges. What came is stored, and the rest is a wait. An answer that
+            # could not be used is no wait: it is told, whatever came after it.
+            raise refusal or HTTPException(504, "weather_history_pass_timeout") from exc
         except Exception as exc:  # noqa: BLE001 -- raised below, after another range was asked
+            # The client's own limit is the shorter one: its 504 comes before the pass's limit.
+            if refusal is not None and getattr(refusal, "status_code", None) not in _OWNER_WAITS:
+                raise refusal from exc
             # The owner and not the range. One that does not answer is asked no second time either.
             if refusal is not None or getattr(exc, "status_code", None) == 504:
                 raise
@@ -540,7 +575,6 @@ async def archived_history(user, field_id, geometry, days):
 
 async def for_pack(user, field_id, geometry, days):
     from api.field_context import _source_provenance
-    from api.routers.field_ai_context import _freshness_score
 
     pack = await archived_history(user, field_id, geometry, days)
     if pack is None:

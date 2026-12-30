@@ -9,10 +9,15 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from session_tokens import session_tenant_id
+
+identity = import_module("services.sahool-platform.core.identity")
+
 
 router = APIRouter()
 
@@ -25,12 +30,8 @@ async def register(req: main.RegisterRequest, request: Request, response: Respon
     hashed = main.hash_password(req.password, main.BCRYPT_ROUNDS)
     async with main._acquire() as conn:
         try:
-            row = await conn.fetchrow(
-                """
-                INSERT INTO users (email, password_hash, full_name, role)
-                VALUES ($1, $2, $3, 'owner')
-                RETURNING id, email, role, full_name, tenant_id
-            """,
+            row = await identity.register_founder(
+                conn,
                 req.email,
                 hashed,
                 req.full_name,
@@ -85,9 +86,7 @@ async def change_password(
 
     hashed = main.hash_password(req.new_password, main.BCRYPT_ROUNDS)
     async with main._acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2", hashed, user_id
-        )
+        await identity.set_password(conn, hashed, user_id)
     await main.revoke_all_user_sessions(user_id)  # إبطال كلّ الجلسات (يشمل الحاليّة) ⇒ إعادة دخول
     # R-H3: عنوان العميل لا وسمٌ نصّيّ ("authenticated" يُرفَض في inet فيضيع الصفّ كلّه).
     await main.audit_log("change_password", user_id, client_ip(request))

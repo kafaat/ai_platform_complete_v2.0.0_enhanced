@@ -1,5 +1,9 @@
 """Enrollment capabilities use auth's narrow Redis ACL, never a broad MFA grant."""
 
+import asyncio
+import importlib
+import time
+
 import pytest
 
 from tests_v9.test_redis_acl_per_service import (
@@ -53,3 +57,39 @@ def test_live_auth_enrollment_roundtrip_and_cross_namespace_denial(tmp_path):
         with _login(port, name, _password_for(users[name]["password_env"])) as platform:
             with pytest.raises(redis.exceptions.NoPermissionError):
                 platform.get(key)
+
+
+@pytest.mark.integration
+def test_live_auth_may_block_a_token_with_and_without_an_end(tmp_path):
+    """A store in memory took the SET that this user is not granted: the logout then blocked nothing."""
+    pytest.importorskip("redis")
+    from redis import asyncio as aioredis
+
+    from shared.security.token_revocation import JTI_REVOKED_KEY
+    from tests_v9.service_module import load_service_main
+
+    binary = _redis_server_bin()
+    if not binary:
+        if _live_required():
+            pytest.fail("REDIS_ACL_LIVE_REQUIRED=1 requires redis-server")
+        pytest.skip("redis-server unavailable")
+    load_service_main("services/auth", required_attrs=("get_current_user",))
+    revoke = importlib.import_module("session_tokens").revoke_access_jti
+    users = _matrix()["servers"]["sahool-redis-state"]["users"]
+    now = time.time()
+
+    async def block(port):
+        password = _password_for(users["sahool-auth"]["password_env"])
+        async with aioredis.Redis(
+            host="127.0.0.1", port=port, username="sahool-auth", password=password
+        ) as auth:
+            await revoke(auth, "ends", now + 60, now=now)
+            await revoke(auth, "no-end", None, now=now)
+
+    with _running_server(binary, "sahool-redis-state", tmp_path) as (port, admin):
+        asyncio.run(block(port))
+        name = "sahool-platform-denylist"
+        with _login(port, name, _password_for(users[name]["password_env"])) as platform:
+            for jti in ("ends", "no-end"):
+                assert platform.exists(JTI_REVOKED_KEY.format(jti=jti)) == 1
+        assert admin.ttl(JTI_REVOKED_KEY.format(jti="no-end")) > 365 * 86400

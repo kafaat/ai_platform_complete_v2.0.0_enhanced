@@ -13,21 +13,17 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 
-from api.evidence_policy import current_ndvi
-from api.raster_service_client import (
-    get_field_terrain_sync,
-    get_indices_sync,
-    get_provider_status_sync,
-)
-
+from core.field_completeness import current_ndvi
 from core.salinity_policy import (
-    MIN_CONFIDENCE,
     critical_beside,
     ece_label,
     salinity_by_depth,
 )
+from shared.contracts.soil.salinity_evidence import _instant, _is_number, _lab_ec_readings
 
 # عناوين الخدمات الداخليّة (قابلة للضبط من البيئة — افتراضات compose)
 WEATHER_URL = os.getenv("WEATHER_SERVICE_URL", "http://sahool-weather-service:8000")
@@ -92,14 +88,35 @@ def _get_json(
         return None
 
 
-def fetch_provider_status(*, agent_token: str | None = None) -> dict | None:
+# Compatibility for standalone callers. The platform injects clients at composition.
+def get_indices_sync(*args, **kwargs):
+    from api.raster_service_client import get_indices_sync as read
+
+    return read(*args, **kwargs)
+
+
+def get_provider_status_sync(**kwargs):
+    from api.raster_service_client import get_provider_status_sync as read
+
+    return read(**kwargs)
+
+
+def get_field_terrain_sync(*args, **kwargs):
+    from api.raster_service_client import get_field_terrain_sync as read
+
+    return read(*args, **kwargs)
+
+
+def fetch_provider_status(
+    *, agent_token: str | None = None, reader: Callable | None = None
+) -> dict | None:
     """يجلب حالة مزوّدي الصور عبر raster facade — آمن الفشل.
 
     P2.3: لا يفتح هذا المحوّل عنوان raster-service أو توكنه مباشرة.
     raster متعذّر/بلا httpx ⇒ ``None`` (⇒ ``provider_status`` في البطاقة يبقى missing
     بسبب صريح، لا اختلاق). بيانات وصفيّة غير حسّاسة.
     """
-    return get_provider_status_sync(timeout_s=HTTP_TIMEOUT)
+    return (reader or get_provider_status_sync)(timeout_s=HTTP_TIMEOUT)
 
 
 def fetch_soil_baseline(req, *, agent_token: str | None = None) -> dict | None:
@@ -118,14 +135,18 @@ def fetch_soil_baseline(req, *, agent_token: str | None = None) -> dict | None:
     )
 
 
-def fetch_terrain_summary(req, *, tenant_id: str | None = None) -> dict | None:
+def fetch_terrain_summary(
+    req, *, tenant_id: str | None = None, reader: Callable | None = None
+) -> dict | None:
     """يجلب مُلخّص تضاريس الحقل عبر raster facade — آمن الفشل.
 
     النقطة tenant-scoped عبر ``X-Tenant-Id`` (المستأجِر الموثوق من المنصّة، نمط SEC-3)؛
     raster يشتقّ مضلّع الحقل ذاتيّاً ويقصّ داخله. أيّ تعذّر (raster/DEM/هندسة) ⇒ ``None``
     (⇒ قسم ``terrain`` في البطاقة يبقى missing بصدق، لا اختلاق). لا يُمرَّر tenant من الجسم.
     """
-    return get_field_terrain_sync(req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT)
+    return (reader or get_field_terrain_sync)(
+        req.field_id, tenant_id=tenant_id, timeout_s=HTTP_TIMEOUT
+    )
 
 
 def _post_json(
@@ -235,73 +256,6 @@ def _run_coroutine_sync(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
-def _is_ds_per_m(unit) -> bool:
-    return unit is None or str(unit).replace(" ", "").lower() in {"ds/m", "dsm-1", "ds·m-1"}
-
-
-def _lab_ec_readings(layers: list, now: datetime) -> list[dict]:
-    """Every laboratory EC a profile carries, as ``core.salinity_policy`` reads them.
-
-    ``ec`` is ECe; ``ec_1_5``, ``ec_unspecified`` … are of another extract, or of one nobody
-    named, and are not compared with ECe thresholds. A sensor's bulk EC (9 dS/m read as
-    "critical" salinity) or a field meter is not ECe either."""
-    found: list[tuple[str, dict]] = []
-    for layer in layers:
-        props = layer.get("properties") if isinstance(layer, dict) else None
-        for name, ec in props.items() if isinstance(props, dict) else ():
-            if (name != "ec" and not str(name).startswith("ec_")) or not isinstance(ec, dict):
-                continue
-            chosen = ec | {
-                "source_type": ec.get("selected_source"),
-                "accepted": ec.get("verification_required") is False,
-            }
-            others = ec.get("alternatives")
-            # A profile that tells the day and place of each reading tells them of the selected
-            # one too; one composed before that has the selected value alone.
-            told = [
-                x
-                for x in (others if isinstance(others, list) else [])
-                if isinstance(x, dict) and "observed_at" in x
-            ]
-            for x in told or [chosen]:
-                sampled = _instant(x.get("observed_at"))
-                if (
-                    x.get("source_type") != "laboratory"
-                    or not _is_number(x.get("value"), 0, math.inf)
-                    or not _is_ds_per_m(x.get("unit"))
-                    or (sampled is not None and sampled > now)
-                ):
-                    continue
-                accepted = x.get("accepted") is True
-                sure = _is_number(x.get("confidence"), MIN_CONFIDENCE, 1)
-                reading = {
-                    "value": x["value"],
-                    "ece": name == "ec",
-                    # A reading its own laboratory record is unsure of is not used; a critical
-                    # one still asks for a person.
-                    "accepted": accepted and sure,
-                    "doubted": accepted and not sure,
-                    "sampled_on": sampled.date() if sampled else None,
-                    "sampled_at": x.get("observed_at"),
-                    "depth_from_cm": layer.get("depth_from_cm"),
-                    "depth_to_cm": layer.get("depth_to_cm"),
-                    "zone_id": x.get("zone_id"),
-                    "source": "laboratory",
-                    "evidence_ref": x.get("source_id"),
-                }
-                found.append((str(x.get("analysed_at") or ""), reading))
-    # The newest analysis of one sample is its value. One laboratory report may hold several
-    # samples under its one ``source_id``: each depth, place and day is a sample of its own.
-    readings, seen = [], set()
-    for _, reading in sorted(found, key=lambda x: x[0], reverse=True):
-        of = ("evidence_ref", "ece", "accepted", "doubted", "depth_from_cm", "depth_to_cm")
-        sample = (*(reading[k] for k in of), reading["zone_id"], reading["sampled_on"])
-        if reading["evidence_ref"] is None or sample not in seen:
-            seen.add(sample)
-            readings.append(reading)
-    return readings
-
-
 def soil_signal_from_profile(profile) -> dict | None:
     """يستخرج إشارة ملوحة التربة من لقطة soil-service المحكومة (``soil-profile.v1``) — دالّة نقيّة.
 
@@ -350,7 +304,7 @@ def soil_signal_from_profile(profile) -> dict | None:
     }
 
 
-def soil_adapter(req) -> dict | None:
+def soil_adapter(req, *, resolve_canonical_soil_state: Callable | None = None) -> dict | None:
     """يجلب EC من لقطة التربة المحكومة → {ec_dsm, sampled_at, ...}. None عند التعذّر.
 
     يقرأ عبر ``resolve_canonical_soil_state`` (``GET /v1/fields/{id}/soil/profile`` مع
@@ -362,10 +316,11 @@ def soil_adapter(req) -> dict | None:
     if not tenant_id or not field_id:
         return None
     # استيراد كسول: الوحدة تستورد httpx عند التحميل، وطبقة الوحدات الخفيفة بلا httpx.
-    try:
-        from api.canonical_soil_state import resolve_canonical_soil_state
-    except ImportError:
-        return None
+    if resolve_canonical_soil_state is None:
+        try:
+            from api.canonical_soil_state import resolve_canonical_soil_state
+        except ImportError:
+            return None
     profile = _run_coroutine_sync(
         resolve_canonical_soil_state(tenant_id=str(tenant_id), field_id=str(field_id))
     )
@@ -375,16 +330,6 @@ def soil_adapter(req) -> dict | None:
 _INDICES = ("ndvi", "ndre", "ndsi", "ndwi", "bsi", "si", "rvi")
 _RADAR = ("rvi", "sar")  # radar sees through cloud
 _LOWEST = dict.fromkeys(("ndvi", "ndre", "ndsi", "ndwi", "bsi"), -1.0) | {"rvi": 0.0}
-
-
-def _is_number(value: object, low: float, high: float) -> bool:
-    """A finite number within the limits; NaN is within none, nor is one too large to compute with."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return False
-    try:
-        return math.isfinite(value) and low <= value <= high
-    except OverflowError:
-        return False
 
 
 def _own(evidence: object, index: str) -> dict:
@@ -428,15 +373,6 @@ def _index_observation(evidence: dict) -> dict:
     }
 
 
-def _instant(value: object) -> datetime | None:
-    """A day or a timestamp in UTC; one without a zone is raster's own, already in UTC."""
-    try:
-        read = datetime.fromisoformat(value)
-        return read.astimezone(UTC) if read.tzinfo else read.replace(tzinfo=UTC)
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
 def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     """The cloud over the images that are used, and what is known of the cloudiest of them.
 
@@ -463,7 +399,7 @@ def _measured_cloud(evidence: dict, seen: dict) -> tuple | None:
     return max(clouds, key=lambda row: row[0]) if clouds else None
 
 
-def sensing_adapter(req) -> dict | None:
+def sensing_adapter(req, *, reader: Callable | None = None) -> dict | None:
     """يجلب مؤشّرات الاستشعار → {ndvi, ndre, ...}. None عند التعذّر.
 
     W1-01: raster يحلّ طبقات الحقل بـ``X-Tenant-Id``؛ بلا مستأجِر ⇒ ``None`` بلا نداء.
@@ -471,7 +407,7 @@ def sensing_adapter(req) -> dict | None:
     tenant_id = getattr(req, "tenant_id", None)
     if req.lat is None or req.lon is None or not tenant_id:
         return None
-    data = get_indices_sync(
+    data = (reader or get_indices_sync)(
         req.field_id, tenant_id=str(tenant_id), lat=req.lat, lon=req.lon, timeout_s=HTTP_TIMEOUT
     )
     if not data:
@@ -831,7 +767,12 @@ def guardrails_adapter(decision: dict, state, *, authorization: str | None = Non
         return {"status": "error", "note": f"تعذّر التحقّق من الحَوكمة: {e}"}
 
 
-def build_live_adapters(authorization: str | None = None) -> dict:
+def build_live_adapters(
+    authorization: str | None = None,
+    *,
+    soil_reader: Callable | None = None,
+    indices_reader: Callable | None = None,
+) -> dict:
     """يُرجِع قاموس المحوّلات الحيّة لتمريرها لـrun_field_intelligence.
 
     authorization: رأس التفويض القادم من الطلب. يُمرَّر للمحوّلات المحميّة بـJWT
@@ -860,8 +801,8 @@ def build_live_adapters(authorization: str | None = None) -> dict:
 
     adapters: dict = {
         "weather_fn": weather_adapter,
-        "soil_fn": soil_adapter,
-        "sensing_fn": sensing_adapter,
+        "soil_fn": partial(soil_adapter, resolve_canonical_soil_state=soil_reader),
+        "sensing_fn": partial(sensing_adapter, reader=indices_reader),
         "memory_fn": memory_fn,
         "simulate_fn": simulate_fn,
         "forecast_fn": forecast_fn,

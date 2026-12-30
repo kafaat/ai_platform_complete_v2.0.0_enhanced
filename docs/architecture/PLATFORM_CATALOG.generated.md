@@ -3,13 +3,13 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `ff7e95571f15c93ab6bd7d61c40e9cbac6ea288c1c58419278b16224653c66d1`
+- fingerprint: `444b7721be8b213ba4bbad7aa8865884ceb1e932b93470ffdd0ccaa318687513`
 - components: **37** (backend: 33)
-- route rows: **1213** → unique method/path: **1089**
-- capabilities (derived, uncurated): **860**
+- route rows: **1214** → unique method/path: **1090**
+- capabilities (derived, uncurated): **861**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
-- UI waivers pending U4 classification: **55**
+- UI waivers pending U4 classification: **37**
 
 ## Components
 
@@ -22,7 +22,7 @@
 | decision-service | service | decision-governance | sahool-decision-service | 45 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 48 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 49 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -39,9 +39,9 @@
 | raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 16 | True |
 | raster-tiler-service | service | remote-sensing-truth | — | 0 | True |
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
-| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |
+| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session, sahool-xiaozhi | 0 | True |
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
-| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 202 | True |
+| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 203 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
 | scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 24 | True |
 | soil-service | service | soil | sahool-soil-service | 34 | True |
@@ -50,14 +50,14 @@
 | tts-service | service | media | sahool-tts-service | 0 | True |
 | vegetation-analysis-service | service | vegetation-interpretation | sahool-vegetation-analysis | 1 | True |
 | video-processor | service | media | sahool-video-processor | 0 | True |
-| weather-service | service | weather-truth | sahool-weather-service | 8 | True |
+| weather-service | service | weather-truth | sahool-weather-grid-import, sahool-weather-overlay-worker, sahool-weather-service | 8 | True |
 | weather-signal-engine | worker | weather-truth | sahool-weather-signal-engine | 0 | True |
 
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1618**
-- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=951, ROUTES_TO=86, WRITES=506
+- ARCH-S2 dependency truth: `PASS` — edges **1698**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=1036, ROUTES_TO=88, WRITES=499
 
 ## Governance gates (U3/U4)
 

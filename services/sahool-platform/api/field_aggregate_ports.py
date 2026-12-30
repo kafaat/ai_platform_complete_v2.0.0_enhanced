@@ -22,16 +22,14 @@
 RLS مُطبَّق عبر الاتّصال المُمرَّر (لا فلترة tenant_id صريحة هنا — العقد نفسه الذي
 تعتمده الـendpoints؛ صفّ خارج المستأجِر لا يُرى أصلاً).
 
-ملاحظة `lifecycle_state` (صدق): **لا يُقرأ هنا**. جدول `field_lifecycle` مفتاحه
-`field_id` من نوع **UUID** (v10)، بينما `fields.field_id` نصّ (`fld_…`، VARCHAR) —
-فاستعلامه بمعرّف نصّيّ يرفع خطأ صبّ UUID **يُفسِد المعاملة المشتركة** في مسار التوجيه
-(الذرّيّة مع متجر الأوامر). والأهمّ: النواة `FieldAggregate` **لا تستعمل**
-`lifecycle_state` في أيّ invariant (تعتمد `exists` + `has_active_season` فقط) — فقراءته
-خطرٌ بلا فائدة. يبقى الحقل في `FieldState` (اختياريّ، None) لمصدر لاحق إن لزم.
+تقرأ النواة وجود الحقل والموسم النشط فقط. معرّف الحقل نصّيّ منذ v18
+ومعرّف الموسم نصّيّ منذ v347. يبقى `lifecycle_state` اختياريًا إلى أن تحتاجه
+إحدى قواعد النواة.
 """
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Any
 
 from api.field_aggregate import FieldState
@@ -54,11 +52,25 @@ async def load_state(conn: Any, field_id: str) -> FieldState:
         "SELECT season_id FROM seasons WHERE field_id = $1 AND status = 'active' LIMIT 1",
         field_id,
     )
-    # lifecycle_state لا يُقرأ عمداً (field_lifecycle.field_id من نوع UUID ≠ field_id
-    # النصّيّ؛ والنواة لا تستعمله) — انظر docstring الوحدة. يبقى None.
     return FieldState(
         field_id=field_id,
         exists=True,
         has_active_season=active is not None,
         active_season_id=(active["season_id"] if active is not None else None),
     )
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# In-process commands shipped from field-management-service.
+#
+# Use the caller's transaction and RLS role throughout. Splitting field mutation,
+# revision, event and idempotency receipt across network calls would lose atomicity.
+# ────────────────────────────────────────────────────────────────────────────
+
+_owner = import_module("services.field-management-service.field_commands")
+fields = _owner.fields
+boundaries = _owner.boundaries
+editing = _owner.editing
+lifecycle = _owner.lifecycle
+measurements = _owner.measurements
+projection = _owner.projection

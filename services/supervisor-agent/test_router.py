@@ -51,6 +51,53 @@ def test_insect_on_wheat_routes_to_pest_identification():
         assert (d, s) == ("advisory", "pest_id"), f"{query!r} routed to {(d, s)}"
 
 
+def test_asking_after_the_field_never_hides_another_question():
+    """«كيف حال … حقل» once sent greetings and irrigation or pest questions to the NDVI report."""
+    for query in (
+        "كيف حال حقلي",
+        "كيف حال الحقل اليوم؟",
+        "مرحبا، كيف هو حال حقلنا",
+        "كيف حال حقل القمح؟",
+        "كيف هو حال حقل الذُّرة اليوم",
+        "كيف حال حقل طماطم",
+        "كيف حال حقل الحلبه",
+        "كيف حال حقل البازلاء",
+        "كيف حال حقل الشعير",
+        "كيف حال حقل الذرة الرفيعة",
+        *(
+            f"كيف حال حقل ال{crop}؟"
+            for crop in "بن قات عنب كوسة بطاطا دخن سمسم قطن بصل ثوم فول عدس فلفل خيار بطيخ".split()
+        ),
+    ):
+        d, s, _ = _classify(query)
+        assert (d, s) == ("remote_sensing", "full_analysis"), f"{query!r} routed to {(d, s)}"
+    for query, expected in (
+        ("كيف حالك؟ متى أسقي حقلي؟", ("crop_model", "irrigation_advice")),
+        ("كيف حال الري في حقلي؟", ("crop_model", "irrigation_advice")),
+        ("كيف حال حقلي من ناحية الري؟", ("crop_model", "irrigation_advice")),
+        ("كيف حال التسميد في حقلي", ("crop_model", "fertilizer_advice")),
+        ("كيف حال محصول القمح في حقلي", ("crop_model", "simulate_current")),
+        ("كيف حالكم، في حشرات في حقلي ماذا أفعل", ("advisory", "pest_id")),
+        ("كيف حال حقلي؟ فيه حشرات", ("advisory", "pest_id")),
+        ("كيف حال حقلي؟ فيه مرض", ("advisory", "disease_id")),
+        ("كيف حالك؟ أريد نصيحة لحقلي", ("advisory", "general_advice")),
+        ("كيف حالك وحال حقلك", ("advisory", "general_advice")),
+        # A second question in words the router doesn't know is never answered by the report.
+        ("كيف حال حقلي والري", ("advisory", "general_advice")),
+        ("كيف حال حقلي؟ متى أسمد", ("advisory", "general_advice")),
+        ("كيف حال حقلي؟ هل يحتاج ماء", ("advisory", "general_advice")),
+        ("كيف حال حقلي؟ الأوراق صفراء", ("advisory", "general_advice")),
+        ("كيف حال الجيران في حقلي", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح والشعير", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح؟ متى أسمده", ("advisory", "general_advice")),
+        ("كيف حال حقل الجيران", ("advisory", "general_advice")),
+        ("كيف حال القمح", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح؟ فيه مرض", ("advisory", "disease_id")),
+    ):
+        d, s, _ = _classify(query)
+        assert (d, s) == expected, f"{query!r} routed to {(d, s)}"
+
+
 def test_arabic_irrigation_routes_crop_model():
     """صيغة الفعل 'أسقي' تُوجَّه للري (إصلاح نمط)."""
     d, s, c = _classify("متى أسقي المحصول؟")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import secrets
 import sys
 from copy import deepcopy
@@ -504,3 +505,30 @@ def test_sensor_ec_never_reaches_the_ece_slot_of_the_profile(soil, monkeypatch):
     assert properties["bulk_ec"]["value"] == 9.0
     again = ingest(soil, monkeypatch, pool, reading)
     assert again["canonical_observation_ids"] == first["canonical_observation_ids"]
+
+
+@pytest.mark.parametrize(("depth", "marked"), [({}, True), ({"depth_cm": 30}, False)])
+def test_a_wide_reading_without_a_depth_says_so_and_an_older_copy_is_still_its_retry(
+    soil, monkeypatch, depth, marked
+):
+    """SOIL-OBSERVATION-POSTED-WITHOUT-DEPTH-UNMARKED-01."""
+    main, _store = soil
+    reading = main.SoilReading(
+        field_id="atomic-field",
+        sensor_id="sensor-1",
+        moisture_pct=30,
+        observed_at=datetime(2026, 10, 2, tzinfo=UTC),
+        idempotency_key="atomic-depth",
+        **depth,
+    )
+    pool = Pool()
+    first = ingest(soil, monkeypatch, pool, reading)
+    ((key, row),) = pool.state["observations"].items()
+    claims = json.loads(row[20])
+    assert claims.pop("depth_declared", None) is (False if marked else None)
+    assert claims == {"legacy_contract": "SoilReading.v9.1"}
+    # The same reading as it was stored before the mark existed.
+    pool.state["observations"][key] = (*row[:20], json.dumps(claims))
+    again = ingest(soil, monkeypatch, pool, reading)
+    assert again["canonical_observation_ids"] == first["canonical_observation_ids"]
+    assert len(pool.state["legacy"]) == 1

@@ -83,14 +83,16 @@ def test_dispatch_requests_carry_the_method_to_the_guardrail(monkeypatch, action
         "soil_ec_method": "soil_water_1_5",
     }
     user = SimpleNamespace(user_id="u")
-    with pytest.raises(RuntimeError, match="far enough"):
-        if action == "evaluate":
+    if action == "evaluate":
+        with pytest.raises(RuntimeError, match="far enough"):
             route.evaluate_dispatch_endpoint(route.DispatchEvaluateRequest(**body), user=user)
-        else:
+        assert seen["soil_ec_method"] == "soil_water_1_5"
+    else:
+        with pytest.raises(route.HTTPException) as retired:
             asyncio.run(
                 route.execute_dispatch_endpoint(route.DispatchExecuteRequest(**body), user=user)
             )
-    assert seen["soil_ec_method"] == "soil_water_1_5"
+        assert retired.value.status_code == 410 and not seen
     with pytest.raises(ValidationError):
         route.DispatchExecuteRequest(**{**body, "soil_ec_ds_m": "nan"})
 

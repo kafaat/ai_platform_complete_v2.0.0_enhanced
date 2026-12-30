@@ -918,7 +918,7 @@ async def soil_analyte_candidates(
     """
     return await conn.fetch(
         """SELECT sampled_on, sampled_on_source, result, evidence_ref, method_code,
-                  legacy_status, depth_from_cm, depth_to_cm, zone_id, sample_id,
+                  legacy_status, depth_from_cm, depth_to_cm, zone_id, sample_id, unit, reviewed,
                   EXTRACT(EPOCH FROM (now() - sampled_on)) / 86400.0 AS age_days
            FROM (
              SELECT COALESCE(s.sampled_on, s.created_at::date) AS sampled_on,
@@ -929,7 +929,8 @@ async def soil_analyte_candidates(
                     r.method_code, 1 AS source_priority, r.observed_at AS observed_at,
                     NULL::text AS legacy_status, s.depth_cm_from AS depth_from_cm,
                     s.depth_cm_to AS depth_to_cm,
-                    btrim(s.sampling_origin->>'zone_id') AS zone_id, s.sample_id
+                    btrim(s.sampling_origin->>'zone_id') AS zone_id, s.sample_id, r.unit,
+                    r.approved_at <= now() AND NULLIF(btrim(r.approved_by),'') IS NOT NULL AS reviewed
              FROM lab_samples s JOIN soil_lab_results r
                ON s.tenant_id=r.tenant_id AND s.sample_id=r.sample_id
              WHERE s.field_id=$1 AND s.kind='soil' AND s.status NOT IN ('rejected','cancelled')
@@ -939,7 +940,7 @@ async def soil_analyte_candidates(
              SELECT COALESCE(sampled_on, created_at::date),
                     CASE WHEN sampled_on IS NULL THEN 'legacy_created_at' ELSE 'sampled_on' END,
                     result, 'soil_lab_tests:' || test_id, NULL, 0, updated_at, status,
-                    NULL, NULL, NULL, test_id
+                    NULL, NULL, NULL, test_id, NULL, FALSE
              FROM soil_lab_tests WHERE field_id=$1 AND status IN ('approved','published')
                AND result ?| $3::text[] AND ($4::uuid IS NULL OR tenant_id=$4::uuid)
            ) AS evidence
@@ -967,6 +968,8 @@ def _analyte_reading(row, analyte: str, value) -> dict[str, Any]:
         "sampled_on": row["sampled_on"],
         "sampled_on_source": row["sampled_on_source"],
         "age_days": float(age) if age is not None else None,
+        "unit": _row_get(row, "unit"),
+        "whole_field_review": _row_get(row, "reviewed") is True and not _row_get(row, "zone_id"),
         "result_id": row_id if source == SOIL_LAB_CANONICAL_SOURCE else None,
         "test_id": row_id if source == SOIL_LAB_LEGACY_SOURCE else None,
         "evidence_ref": ref,
@@ -1303,7 +1306,8 @@ async def _advisor_soil_rows(
                   s.sample_id, s.sampled_on, btrim(s.sampling_origin->>'zone_id') AS zone_id,
                   s.depth_cm_from, s.depth_cm_to,
                   r.analyte, r.result_id, r.unit, r.value_json, r.method_code,
-                  r.quality_status, r.approved_at
+                  r.quality_status, r.approved_at,
+                  NULLIF(btrim(r.approved_by),'') IS NOT NULL AS has_reviewer
            FROM lab_samples s
            JOIN fields f ON f.field_id=s.field_id AND f.tenant_id=s.tenant_id
            JOIN soil_lab_results r ON r.tenant_id=s.tenant_id AND r.sample_id=s.sample_id
@@ -1324,6 +1328,56 @@ async def _advisor_soil_rows(
         limit,
         sorted(OLSEN_P_METHOD_CODES),
     )
+
+
+async def approved_soil_percentages(conn, *, tenant_id: str, field_id: str, now: datetime) -> dict:
+    """Reuse the advisor's bounded owner read. Never combine zones or samples.
+
+    A tie across methods or depths on the latest day cannot identify one analysis.
+    Keep the other analytes independent even when that happens.
+    """
+    rows = await _advisor_soil_rows(conn, tenant_id=tenant_id, field_id=field_id)
+    if len(rows) > _ADVISOR_SOIL_ROWS_MAX:
+        return {}
+    by_analyte = {}
+    for row in rows:
+        name = row["analyte"]
+        if (
+            name not in {"organic_matter_pct", "sand_pct", "silt_pct", "clay_pct"}
+            or row["zone_id"]
+            or not row["sampled_on"]
+            or not row["has_reviewer"]
+            or not row["approved_at"]
+            or row["approved_at"] > now
+        ):
+            continue
+        by_analyte.setdefault(name, []).append(row)
+    selected = {}
+    for name, candidates in by_analyte.items():
+        latest = max(r["sampled_on"] for r in candidates)
+        newest = [r for r in candidates if r["sampled_on"] == latest]
+        if len(newest) == 1:
+            row = newest[0]
+            selected[name] = {
+                "available": True,
+                "whole_field_review": True,
+                "sampled_on_source": "sampled_on",
+                "tenant_id": tenant_id,
+                "field_id": field_id,
+                "value": _analyte_value(row["value_json"]),
+                **{
+                    key: row[key]
+                    for key in (
+                        "sample_id",
+                        "sampled_on",
+                        "analyte",
+                        "unit",
+                        "method_code",
+                        "result_id",
+                    )
+                },
+            }
+    return selected
 
 
 async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> dict:
@@ -1351,3 +1405,29 @@ async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> d
     if failed:
         block["reason"] = "approved_soil_lab_read_failed"
     return block
+
+
+async def advice_field_dependencies(conn, tenant_id: str, field_id: str) -> str:
+    """Bind the owner event to field, active season and approved soil evidence."""
+    from api.lab_store import latest_approved_soil_analysis
+    from shared.ai.advice_audit_receipt import UNVERIFIED, AdviceReceiptRefused
+    from shared.ai.structured_advisory import digest
+
+    states = await conn.fetch(
+        """SELECT f.row_version AS field_version, f.geometry_version, f.crop, f.soil_type,
+                  f.area_ha, f.water_source, s.season_id, s.row_version AS season_version,
+                  s.crops, s.sowing_date, s.season_end, s.irrigation_type
+             FROM fields f LEFT JOIN seasons s
+               ON s.tenant_id=f.tenant_id AND s.field_id=f.field_id AND s.status='active'
+              AND s.sowing_date <= CURRENT_DATE
+              AND (s.season_end IS NULL OR s.season_end >= CURRENT_DATE)
+            WHERE f.tenant_id=$1::uuid AND f.field_id=$2 LIMIT 2""",
+        tenant_id,
+        field_id,
+    )
+    if not states:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_field_missing")
+    if len(states) != 1:
+        raise AdviceReceiptRefused(UNVERIFIED, "receipt_season_ambiguous")
+    soil = await latest_approved_soil_analysis(conn, field_id=field_id, tenant_id=tenant_id)
+    return digest({"state": dict(states[0]), "approved_soil": soil})

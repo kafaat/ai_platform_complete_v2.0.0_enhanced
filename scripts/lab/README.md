@@ -122,26 +122,29 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 57. Canonical observations store (W1-11, v286, restricted role)
 58. Install pinned nats-server for the W3-01 outbox proof
 59. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-60. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
-61. Work order creates its field task and records the close outcome (G3, real-PG)
-62. Field task on an API-created field (G3, real-PG)
-63. Field task owner authority and outbox (DATA-01, restricted role)
-64. Governed learning proposals are reviewed under RLS (G14, real-PG)
-65. Weather save refuses a point outside the field (G1, real-PG)
-66. Farm ledger deducts a named inventory batch once (G6, real-PG)
-67. Activity lifecycle on its own row (v319, restricted role)
-68. Equipment maintenance schedule (real-PG, restricted role)
-69. Feasibility from a stored hourly schedule (real-PG, restricted role)
-70. Owner-bound irrigation graph publication (real-PG, restricted role)
-71. Aquifer budget allocation (restricted role)
-72. Stored hourly schedule readers (real-PG, restricted role)
-73. Farm180 wheat scope, telemetry and root storage (restricted role)
+60. Projection from a signed sample over a private JetStream (F01, real-PG)
+61. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+62. Work order creates its field task and records the close outcome (G3, real-PG)
+63. Field task on an API-created field (G3, real-PG)
+64. Field task owner authority and outbox (DATA-01, restricted role)
+65. Governed learning proposals are reviewed under RLS (G14, real-PG)
+66. Weather save refuses a point outside the field (G1, real-PG)
+67. Farm ledger deducts a named inventory batch once (G6, real-PG)
+68. Activity lifecycle on its own row (v319, restricted role)
+69. Equipment maintenance schedule (real-PG, restricted role)
+70. Feasibility from a stored hourly schedule (real-PG, restricted role)
+71. Owner-bound irrigation graph publication (real-PG, restricted role)
+72. Aquifer budget allocation (restricted role)
+73. Stored hourly schedule readers (real-PG, restricted role)
+74. Farm180 wheat scope, telemetry and root storage (restricted role)
     - Requires TEST_DATABASE_URL and at least 18 passes across the three wheat test files.
-74. Farm irrigation journey, end to end (restricted role)
-75. Recommendation policy read rolls back to a savepoint (restricted role)
-76. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-77. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
-78. Live proofs that no other step runs (restricted role, on copies of the database)
+75. Farm irrigation journey, end to end (restricted role)
+76. Recommendation policy read rolls back to a savepoint (restricted role)
+77. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+78. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+79. Live proofs that no other step runs (restricted role, on copies of the database)
+80. Field ownership and cross-role proofs on the migrated database copy
+    - Creates a separate copy named `sahool_field_proofs` and requires 157 passing cases across ten files using separate application and test administrator roles.
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires every case
 it names without skips, failures or duplicates. These include NDVI ownership and date-window
@@ -168,7 +171,7 @@ Step 58 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and steps 59 and 60 fail rather than skips).
+digest, otherwise the step fails (and steps 59, 60 and 61 fail rather than skip).
 
 ## What it does not cover
 

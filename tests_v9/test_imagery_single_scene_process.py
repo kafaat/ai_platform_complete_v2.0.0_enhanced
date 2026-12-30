@@ -23,6 +23,7 @@ MIGRATION = ROOT / "migrations" / "v213_backfill_runs_single_scene.sql"
 MANIFEST = ROOT / "migrations" / "MANIFEST.txt"
 RUNNER = ROOT / "scripts_v9" / "run_migrations.sql"
 DB_PERSIST = ROOT / "services" / "raster-service" / "db_persist.py"
+OWNER = ROOT / "services" / "sahool-platform" / "api" / "raster_service_client.py"
 WORKER = ROOT / "services" / "raster-service" / "backfill_scan_worker.py"
 ROUTE = ROOT / "services" / "raster-service" / "routers" / "fields.py"
 MODELS = ROOT / "services" / "raster-service" / "raster_api_models.py"
@@ -45,7 +46,13 @@ def test_db_persist_has_single_scene_orchestrator() -> None:
     # insert_backfill_run threads run_kind (so backfill path and single_scene share one writer).
     assert 'run_kind: str = "backfill"' in src, "insert_backfill_run must accept run_kind"
     # Honest reuse contract keys.
-    for token in ('"already_ready"', '"reused_existing_job"', "run_kind, status"):
+    owner = (
+        OWNER.read_text(encoding="utf-8")
+        .split("async def plan_single_scene(", 1)[1]
+        .split("\nasync def ", 1)[0]
+    )
+    assert "run_kind, status" in owner and "'single_scene', 'planned'" in owner
+    for token in ('"already_ready"', '"reused_existing_job"', "await imagery.plan_single_scene("):
         assert token in src, f"orchestrator must express {token}"
     # Idempotency preflight against a ready asset (no duplicate processing).
     assert "asset_status='ready'" in src, "orchestrator must preflight ready assets"
@@ -130,6 +137,16 @@ def test_p1_race_deletes_orphan_single_scene_run() -> None:
     counters and a run the worker could claim with nothing to do.
     """
     src = DB_PERSIST.read_text(encoding="utf-8")
+    race = src.split("item_id = await imagery.enqueue_scene(", 1)[1].split(
+        "race = await conn.fetchrow(", 1
+    )[0]
+    assert "if item_id is None:" in race and "await imagery.drop_empty_plan(" in race
+    owner = (
+        OWNER.read_text(encoding="utf-8")
+        .split("async def drop_empty_plan(", 1)[1]
+        .split("\nasync def ", 1)[0]
+    )
+    src = " ".join(owner.split())
     assert "DELETE FROM backfill_runs WHERE id=$1 AND run_kind='single_scene'" in src, (
         "the race branch must delete the orphaned run before returning the winner's item"
     )

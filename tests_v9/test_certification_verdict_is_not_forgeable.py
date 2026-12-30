@@ -82,7 +82,8 @@ _VALID_WAIVER = {
     "reason": "Redis is not used for correctness or state in the target deployment",
     "owner": "platform",
     "scope": "P-CERT-3",
-    "expiry": "2027-01-01",
+    # A fixed day turned every build red once it had passed.
+    "expiry": (datetime.now(UTC) + timedelta(days=30)).date().isoformat(),
     "approver": "security",
 }
 

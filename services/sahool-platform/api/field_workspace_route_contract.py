@@ -8,7 +8,11 @@ FastAPI or connecting to external services.
 
 from __future__ import annotations
 
+# A section of the existing overview is a query selection on the composite
+# route. Specialized façades below must still be absent from routers.fields.
+FIELD_WORKSPACE_OVERVIEW = "GET /api/v1/fields/{field_id}/workspace"
 FIELD_WORKSPACE_ROUTE_OWNERSHIP: dict[str, str] = {
+    f"{FIELD_WORKSPACE_OVERVIEW}?section=measurements": "api.routers.fields",
     "GET /api/v1/fields/{field_id}/readiness": "api.routers.field_readiness",
     "GET /api/v1/fields/{field_id}/data-completeness": "api.routers.field_completeness",
     "GET /api/v1/fields/{field_id}/priority-queue": "api.routers.field_priority_queue",
@@ -19,12 +23,10 @@ FIELD_WORKSPACE_ROUTE_OWNERSHIP: dict[str, str] = {
     "GET /api/v1/fields/{field_id}/weather/irrigation-advice": "api.routers.field_workspace_weather",
     "GET /api/v1/fields/{field_id}/weather/disease-risk": "api.routers.field_workspace_weather",
     "GET /api/v1/irrigation/schedules?field_id={field_id}": "api.routers.irrigation",
-    # Still legacy-owned for now; UI-31+ can extract this once the event/timeline
-    # assembler is split out of routers/fields.py safely.
     "GET /api/v1/fields/{field_id}/unified-timeline": "api.routers.field_workspace_timeline",
 }
 
 FIELD_WORKSPACE_FIELDS_ROUTER_BUDGET = {
     "allowed_workspace_routes": [],
-    "reason": "Only unified timeline remains in routers/fields.py until timeline assembler extraction.",
+    "reason": "The dedicated workspace routers own all specialized field reads, including the timeline.",
 }

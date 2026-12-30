@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,10 @@ async def database_ready(dsn: str, *, table: str, columns: str, owner_lookup: bo
     plans a zero-row read under a read-only transaction. It does not certify all
     migrations, policies, or write permissions; acceptance still tests those.
     """
+    if table not in {"fields", "field_task_event_outbox", "raster_assets"} or not all(
+        re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", column.strip()) for column in columns.split(",")
+    ):
+        return False
     if not dsn:
         return False
     connection = None

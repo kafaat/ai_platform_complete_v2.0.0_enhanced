@@ -46,6 +46,16 @@ async def _consult_killswitch(
         )
 
 
+#: What the person can do about a refusal, where that is not plain from its name.
+_WHAT_TO_DO = {
+    "earlier_close_unconfirmed": {
+        "message_ar": "لم يؤكّد الجهاز إغلاق الفتح السابق، فقد يكون الصمّام مفتوحاً. أرسِل إغلاقاً "
+        "وانتظر تأكيد الجهاز، أو افحص الصمّام بنفسك بعد انتهاء مدّته ثمّ أرسِل إغلاقاً يحمل "
+        f"{main._SEEN_CLOSED_FIELD}=true.",
+    }
+}
+
+
 @router.post("/v1/command")
 async def send_command(req: main.CommandRequest, claims: dict = Depends(main._verify_token)):
     # الأمان: tenant_id يُشتقّ من التوكن المُتحقَّق، لا من جسم الطلب (منع انتحال).
@@ -73,6 +83,12 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
             status_code=422,
             detail={"error": "unsupported_actuator_command", "reason": wire_reason},
         )
+    if wire_cmd == "CLOSE":
+        # Who saw the valve closed is the verified caller, never the request's own word for it.
+        note = {k: v for k, v in req.payload.items() if k != main._SEEN_CLOSED_BY_FIELD}
+        if note.get(main._SEEN_CLOSED_FIELD) is True:
+            note[main._SEEN_CLOSED_BY_FIELD] = user_id
+        req = req.model_copy(update={"payload": note})
     # حارس السلامة الفيزيائيّة + العزل: فحص الدور + ملكيّة الجهاز للمستأجِر (fail-closed).
     # F2: a CLOSE to a device this tenant owned at the last registry read is authorized from that
     # read when the registry is down; the role, token and tenant checks still apply.
@@ -106,7 +122,12 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
     if not queue.may_publish:
         raise HTTPException(
             503 if queue.reason == "command_queue_unavailable" else 409,
-            detail={"error": queue.reason, "sent": False, "command_id": command_id},
+            detail={
+                "error": queue.reason,
+                "sent": False,
+                "command_id": command_id,
+                **_WHAT_TO_DO.get(queue.reason, {}),
+            },
         )
     success = await main.send_mqtt_command(
         req.device_id,
@@ -175,7 +196,7 @@ async def list_commands(
     # الأمان: tenant_id من التوكن المُتحقَّق لا من المعامل (منع قراءة سجلّ مستأجر آخر)
     tenant_id = str(claims["tenant_id"])
     if not main._pool:
-        return {"commands": []}
+        raise HTTPException(503, "سجلّ الأوامر غير متاح")
     # v238: الجدول FORCE RLS — بلا سياق مستأجر لا صفوف (fail-closed)، فيُضبط داخل معاملة،
     # وتُطبَّق انتهاءات المهلة قبل القراءة كي لا يُعرَض أمرٌ منتهٍ كأنّه ما زال published.
     async with main._db() as conn:

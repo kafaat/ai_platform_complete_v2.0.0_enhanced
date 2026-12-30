@@ -18,6 +18,15 @@ import uuid
 from datetime import UTC as _UTC
 from datetime import date as _date
 from datetime import datetime as _datetime
+from importlib import import_module
+
+from shared.owner_calls import owner_db
+
+imagery = import_module("services.sahool-platform.api.raster_service_client")
+geometry_versions = import_module(
+    "services.field-management-service.owner_commands.geometry_versions"
+)
+
 
 logger = logging.getLogger("raster-service.db")
 
@@ -292,6 +301,7 @@ async def insert_raster_asset(
         WHERE product_identity_key IS NOT NULL
         DO UPDATE SET
             cog_uri = EXCLUDED.cog_uri,
+            acquisition_date = COALESCE(EXCLUDED.acquisition_date, raster_assets.acquisition_date),
             satellite = EXCLUDED.satellite,
             cloud_pct = EXCLUDED.cloud_pct,
             bands = EXCLUDED.bands,
@@ -541,6 +551,10 @@ def _jsonish_text(value: object) -> object:
     return value
 
 
+class RasterRegistrationConflict(Exception):
+    """The same registry key already has different evidence."""
+
+
 async def upsert_raster_registry_entry(
     *,
     tenant_id: str | None,
@@ -555,6 +569,7 @@ async def upsert_raster_registry_entry(
     bbox: list | dict | None = None,
     bands: dict | list | None = None,
     metadata: dict | None = None,
+    registration_only: bool = False,
 ) -> dict | None:
     """يُدرج/يحدّث صفّاً في ``raster_registry`` ويُعيده — الكتابةُ الوحيدة للكتالوج (D1).
 
@@ -563,7 +578,8 @@ async def upsert_raster_registry_entry(
     ``POST /v1/registry/cogs`` وهذه الدالّةُ تنفّذه. idempotent على مفتاح v114 الفريد
     ``(tenant_id, field_id, product_date, index_type, cog_url)``. RLS: ``app.current_tenant``
     يُضبط قبل الكتابة (FORCE + WITH CHECK) **و**``tenant_id`` يُمرَّر صراحةً في القيم.
-    يُعيد ``None`` عند مُدخَلٍ غير صالح أو قاعدةٍ متعذّرة — لا يرمي."""
+    يُعيد ``None`` عند مُدخَل غير صالح أو قاعدة متعذرة. إذا تغيّرت بيانات أصل مسجل
+    يرفض طلب التسجيل اليدوي باستثناء ``RasterRegistrationConflict``."""
     if not _valid_field_id_text(field_id) or not (tenant_id and _valid_uuid_text(tenant_id)):
         return None
     if not product_date or not cog_url:
@@ -596,6 +612,17 @@ async def upsert_raster_registry_entry(
             bbox = EXCLUDED.bbox,
             bands = EXCLUDED.bands,
             metadata = raster_registry.metadata || EXCLUDED.metadata
+        -- Manual registration may only replay an identical row. The producer
+        -- retains its ability to update the catalogue after reprocessing.
+        WHERE NOT $13::boolean OR (
+            raster_registry.scene_id IS NOT DISTINCT FROM EXCLUDED.scene_id
+            AND raster_registry.cloud_pct IS NOT DISTINCT FROM EXCLUDED.cloud_pct
+            AND raster_registry.quality_score IS NOT DISTINCT FROM EXCLUDED.quality_score
+            AND raster_registry.resolution_m IS NOT DISTINCT FROM EXCLUDED.resolution_m
+            AND raster_registry.bbox IS NOT DISTINCT FROM EXCLUDED.bbox
+            AND raster_registry.bands = EXCLUDED.bands
+            AND raster_registry.metadata = EXCLUDED.metadata
+        )
         RETURNING id::text AS id, tenant_id::text AS tenant_id, field_id, scene_id,
                   product_date::text AS product_date, index_type, cog_url,
                   cloud_pct::float8 AS cloud_pct, quality_score,
@@ -619,13 +646,18 @@ async def upsert_raster_registry_entry(
             bbox_json,
             bands_json,
             meta_json,
+            registration_only,
         )
         if row is None:
+            if registration_only:
+                raise RasterRegistrationConflict
             return None
         out = dict(row)
         for key in ("bbox", "bands", "metadata"):
             out[key] = _jsonish_text(out.get(key))
         return out
+    except RasterRegistrationConflict:
+        raise
     except Exception as e:  # noqa: BLE001 — الكتالوج best-effort لا يُفشل المعالجة
         logger.warning("raster_registry bridge skipped: %s", e)
         return None
@@ -754,28 +786,11 @@ async def insert_stac_item(
     bbox_json = json.dumps(bbox) if bbox is not None else None
     assets_json = json.dumps(assets or {})
     raw_json = json.dumps(raw_item or {})
-    sql = """
-        INSERT INTO stac_item_registry (
-            tenant_id, scene_id, collection, captured_at, bbox,
-            cloud_pct, quality_score, assets, raw_item
-        ) VALUES (
-            $1::uuid, $2, $3, $4::text::timestamptz, $5::jsonb,
-            $6, $7, COALESCE($8::jsonb, '{}'::jsonb), COALESCE($9::jsonb, '{}'::jsonb)
-        )
-        ON CONFLICT (tenant_id, scene_id)
-        DO UPDATE SET
-            collection = EXCLUDED.collection,
-            captured_at = EXCLUDED.captured_at,
-            bbox = EXCLUDED.bbox,
-            cloud_pct = EXCLUDED.cloud_pct,
-            quality_score = EXCLUDED.quality_score,
-            assets = EXCLUDED.assets,
-            raw_item = EXCLUDED.raw_item
-    """
+
     try:
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
-        await conn.execute(
-            sql,
+        await imagery.record_scene(
+            conn,
             str(tenant_id),
             scene_id,
             collection,
@@ -824,24 +839,13 @@ async def insert_backfill_run(
     conn = await _connect()
     if conn is None:
         return None
-    sql = """
-        INSERT INTO backfill_runs (
-            tenant_id, field_id, preset, from_date, to_date, months, indices,
-            max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,
-            limit_per_month, source, run_kind, status, cdse_scene_plan
-        ) VALUES (
-            $1::uuid, $2, $3, $4::text::date, $5::text::date, $6, COALESCE($7::jsonb, '[]'::jsonb),
-            $8, $9, $10::jsonb, $11, $12, $13, $14, 'planned', $15::jsonb
-        )
-        RETURNING id
-    """
+
     from bootstrap_admission import BootstrapRefusal
 
     try:
         await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant_id))
         run_id = await _submit_backfill_run(
             conn,
-            sql,
             str(tenant_id),
             field_id,
             preset,
@@ -1020,11 +1024,8 @@ async def enqueue_single_scene_process(
             # PR1-b dual-read: رحّل عنصراً قديماً مطابقاً (بلا processing_version) إلى المفتاح v2
             # مرّةً واحدةً عند إمكان إثبات التطابق دون غموض (single-write، لا إعادة كتابة جماعيّة).
             if identity.legacy_matches_baseline():
-                await conn.execute(
-                    "UPDATE backfill_run_items SET idempotency_key=$3 "
-                    "WHERE tenant_id=$1::uuid AND idempotency_key=$2 "
-                    "AND NOT EXISTS (SELECT 1 FROM backfill_run_items b2 "
-                    "WHERE b2.tenant_id=$1::uuid AND b2.idempotency_key=$3)",
+                await imagery.migrate_item_key(
+                    conn,
                     str(tenant_id),
                     identity.legacy_backfill_key(),
                     key,
@@ -1067,7 +1068,7 @@ async def enqueue_single_scene_process(
                     "reused_existing_job": True,
                 }
             # ٢. عنصر قائم بنفس المفتاح؟ إعادة استعمال حيّ (queued/processing) أو جاهز (persisted).
-            existing = await conn.fetchrow(
+            existing = await owner_db(conn).fetchrow(
                 "SELECT id, run_id, status, error FROM backfill_run_items "
                 "WHERE tenant_id=$1::uuid AND idempotency_key=$2 FOR UPDATE",
                 str(tenant_id),
@@ -1113,19 +1114,8 @@ async def enqueue_single_scene_process(
                     "reused_existing_job": True,
                 }
             # ٣. أنشئ تشغيلة single_scene (نافذة يوم واحد؛ العامل يحلّ المشهد المعروف بلا اكتشاف).
-            run_id = await conn.fetchval(
-                """
-                INSERT INTO backfill_runs (
-                    tenant_id, field_id, preset, from_date, to_date, months, indices,
-                    max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,
-                    limit_per_month, source, run_kind, status, cdse_scene_plan
-                ) VALUES (
-                    $1::uuid, $2, 'single_scene', $3::text::date, $3::text::date, 1,
-                    COALESCE($4::jsonb, '[]'::jsonb), $5, $6, $7::jsonb, $8, 1, 'sentinel-2',
-                    'single_scene', 'planned', $9::jsonb
-                )
-                RETURNING id
-                """,
+            run_id = await imagery.plan_single_scene(
+                conn,
                 str(tenant_id),
                 field_id,
                 acq,
@@ -1142,11 +1132,8 @@ async def enqueue_single_scene_process(
                 return None
             # ٤. أعِد ربط عنصر فاشل/متخطّى سابقاً بالتشغيلة الجديدة، أو أنشئ عنصراً جديداً.
             if existing is not None:  # status ∈ (skipped, failed) — إعادة محاولة صادقة
-                item_id = await conn.fetchval(
-                    "UPDATE backfill_run_items SET run_id=$1, status='queued', job_id=NULL, "
-                    "error=NULL, processed_at=NULL WHERE tenant_id=$2::uuid AND idempotency_key=$3 "
-                    "AND (error IS NULL OR NOT starts_with(error, $4)) "
-                    "RETURNING id",
+                item_id = await imagery.reclaim_scene(
+                    conn,
                     int(run_id),
                     str(tenant_id),
                     key,
@@ -1155,9 +1142,8 @@ async def enqueue_single_scene_process(
                 if item_id is None:
                     # لم يُعَد الصفّ: العنصر صار فشلاً دائماً بين القراءة والتحديث. تشغيلتنا يتيمة
                     # (P1-2) فتُحذف، والنتيجة غيرُ قابلة لإعادة المحاولة — لا «planned» بلا عنصر.
-                    await conn.execute(
-                        "DELETE FROM backfill_runs WHERE id=$1 AND run_kind='single_scene' "
-                        "AND NOT EXISTS (SELECT 1 FROM backfill_run_items WHERE run_id=$1)",
+                    await imagery.drop_empty_plan(
+                        conn,
                         int(run_id),
                     )
                     return {
@@ -1169,15 +1155,8 @@ async def enqueue_single_scene_process(
                         "error": radiometry_containment.ITEM_ERROR,
                     }
             else:
-                item_id = await conn.fetchval(
-                    """
-                    INSERT INTO backfill_run_items (
-                        run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,
-                        provider, idempotency_key, status
-                    ) VALUES ($1, $2::uuid, $3, $4, $5, $6::text::date, $7, $8, 'queued')
-                    ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-                    RETURNING id
-                    """,
+                item_id = await imagery.enqueue_scene(
+                    conn,
                     int(run_id),
                     str(tenant_id),
                     field_id,
@@ -1192,9 +1171,8 @@ async def enqueue_single_scene_process(
                     # مراجعة P1-2: التشغيلة التي أنشأناها للتوّ صارت **يتيمة** (بلا عناصر) لأنّ عنصر
                     # الفائز مرتبط بتشغيلته. احذف تشغيلتنا اليتيمة قبل إعادة عنصر الفائز — لا صفوف
                     # planned بلا عناصر، لا إحصاءات مُضلِّلة، لا التقاط العامل لتشغيلة فارغة.
-                    await conn.execute(
-                        "DELETE FROM backfill_runs WHERE id=$1 AND run_kind='single_scene' "
-                        "AND NOT EXISTS (SELECT 1 FROM backfill_run_items WHERE run_id=$1)",
+                    await imagery.drop_empty_plan(
+                        conn,
                         int(run_id),
                     )
                     race = await conn.fetchrow(
@@ -1758,23 +1736,14 @@ async def insert_field_geometry_version(
     if conn is None:
         return None
     geom_json = json.dumps(geometry)
-    sql = """
-        INSERT INTO field_geometry_versions (field_id, tenant_id, geometry, valid_from, reason)
-        VALUES (
-          $1, $2::uuid,
-          ST_SetSRID(ST_GeomFromGeoJSON($3), 4326),
-          COALESCE($4::timestamptz, now()),
-          $5
-        )
-        RETURNING id::text
-    """
+
     try:
         await conn.execute(
             "SELECT set_config('app.current_tenant', $1, false)",
             str(tenant_id) if tenant_id else "",
         )
-        return await conn.fetchval(
-            sql, field_id, str(tenant_id) if tenant_id else None, geom_json, valid_from, reason
+        return await geometry_versions.append_version(
+            conn, field_id, str(tenant_id) if tenant_id else None, geom_json, valid_from, reason
         )
     except Exception as e:  # noqa: BLE001
         logger.warning("field_geometry_versions insert skipped: %s", e)
@@ -1954,12 +1923,12 @@ async def fetch_field_geometry_with_revision(
         await conn.close()
 
 
-async def _submit_backfill_run(conn, sql, *args):
+async def _submit_backfill_run(conn, *args):
     from bootstrap_admission import BootstrapRefusal, recent_quota_refusal
 
     tenant, field, preset, start, end = args[:5]
     if not preset or not preset.startswith("bootstrap:"):
-        return await conn.fetchval(sql, *args)
+        return await imagery.plan_backfill(conn, *args)
     async with conn.transaction():
         await conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"{tenant}/{field}/{preset}"
@@ -1984,4 +1953,4 @@ async def _submit_backfill_run(conn, sql, *args):
         # is NOT evidence that the account has a particular remaining balance.
         if await recent_quota_refusal(conn, tenant):
             raise BootstrapRefusal(429, "cdse_quota_exhausted", headers={"Retry-After": "3600"})
-        return await conn.fetchval(sql, *args)
+        return await imagery.plan_backfill(conn, *args)

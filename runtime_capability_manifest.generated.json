@@ -337,7 +337,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 6,
+      "capability_count": 7,
       "component_id": "realtime-session",
       "domain": "realtime-control-plane-experimental",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "ff7e95571f15c93ab6bd7d61c40e9cbac6ea288c1c58419278b16224653c66d1",
+  "fingerprint": "444b7721be8b213ba4bbad7aa8865884ceb1e932b93470ffdd0ccaa318687513",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

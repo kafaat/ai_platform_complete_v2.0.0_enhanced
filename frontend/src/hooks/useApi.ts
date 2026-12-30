@@ -1,4 +1,6 @@
 // SAHOOL v9.0 — src/hooks/useApi.ts — React Query hooks شاملة
+import { fetchServiceHealth, type ServiceHealth } from '../services/api/serviceHealth';
+export type { ServiceHealth } from '../services/api/serviceHealth';
 import { withoutRefusedZones } from '../lib/imageApproval';
 import {
   useQuery, useMutation, useQueryClient,
@@ -7,8 +9,8 @@ import {
 } from '@tanstack/react-query';
 import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
-  accessDenied, kongApi, indicatorsApi, vegetationApi,
-  weatherApi, soilApi, authApi, rasterApi,
+  accessDenied, kongApi, vegetationApi,
+  soilApi, rasterApi,
   fetchSoilProfileSnapshot, fetchSoilClosedLoop, fetchSoilProfileHistory,
   fetchMpcCapabilities, type MpcCapabilities,
   analyzeWaterSample, runPestEscalation, getFieldRecommendation,
@@ -109,6 +111,7 @@ import {
 } from '../services/api';
 import { useAuthQueryIdentity, useAuthSessionQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
+import { can, canAccess } from '../lib/permissions';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
@@ -174,12 +177,6 @@ export const QK = {
 } as const;
 
 // ── Types ──────────────────────────────────────────────────────
-export interface ServiceHealth {
-  name:    string;
-  status:  'ok' | 'error' | 'unknown';
-  latency: number;
-}
-
 export interface TimeseriesPoint {
   date: string; ndvi: number; evi?: number;
   savi?: number; ndwi?: number; lai?: number; cwsi?: number;
@@ -240,45 +237,12 @@ export interface IndicatorGridResponse {
 }
 
 // ── Service Health ─────────────────────────────────────────────
-const SERVICES = [
-  { name:'auth-service',       api: authApi,        path:'/readyz'       },
-  { name:'indicators-service', api: indicatorsApi,  path:'/readyz'       },
-  { name:'vegetation-service', api: vegetationApi,  path:'/readyz'       },
-  { name:'weather-service',    api: weatherApi,     path:'/readyz'       },
-  { name:'soil-service',       api: soilApi,        path:'/readyz'       },
-  { name:'supervisor-agent',   api: kongApi,        path:'/api/agent/health'      },
-  { name:'notification-agent', api: kongApi,        path:'/health'       },
-];
-
-// FE-02 (تدقيق تتبّع المسارات 2026-12-05): على بوّابة الواجهة (frontend/nginx.conf) يُجاب
-// `= /readyz` محلّيّاً بـ{"component":"frontend-gateway"} — جاهزيّةُ البوّابة نفسها لا الخدمة
-// المسمّاة (بطاقة auth-service كانت تخضرّ بلا أن تُسأل خدمة auth). ردٌّ ينسب نفسه إلى البوّابة
-// لا يُعَدّ إثباتاً لجاهزيّة خدمةٍ أخرى ⇒ 'unknown' لا 'ok'. التوجيه الصحيح لجاهزيّة auth
-// والإشعارات قرارُ بوّابة منفصل (يمسّ nginx) — لا يُحسَم هنا.
-export function probeVerdict(body: unknown): ServiceHealth['status'] {
-  const component = body && typeof body === 'object' ? (body as { component?: unknown }).component : undefined;
-  return component === 'frontend-gateway' ? 'unknown' : 'ok';
-}
-
-async function checkAll(): Promise<ServiceHealth[]> {
-  return Promise.all(
-    SERVICES.map(async s => {
-      const t0 = Date.now();
-      try {
-        const res = await s.api.get(s.path, { timeout: 4000 });
-        return { name: s.name, status: probeVerdict(res?.data), latency: Date.now() - t0 };
-      } catch {
-        return { name: s.name, status: 'error' as const, latency: Date.now() - t0 };
-      }
-    })
-  );
-}
-
-// ── Health ─────────────────────────────────────────────────────
 export function useAllServicesHealth(): UseQueryResult<ServiceHealth[]> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery({
-    queryKey:        QK.health,
-    queryFn:         checkAll,
+    queryKey:        [...QK.health, identity],
+    queryFn:         () => fetchServiceHealth(),
+    enabled:         Boolean(identity),
     staleTime:       30_000,
     refetchInterval: 60_000,
     retry:           false,
@@ -434,6 +398,7 @@ export interface ChangeDetectionResponse {
   direction?: 'higher_is_worse' | 'lower_is_worse' | 'context_dependent';
   verdict_withheld?: boolean;
   changed_pct?: number | null;
+  thresholds?: { slight?: number; severe?: number; slight_from?: string };
   coverage_pct?: number;
   valid_pixels?: number;
   total_pixels?: number;
@@ -1335,57 +1300,69 @@ import type {
 
 /** طابور أوامر المُشغِّل المنتظِرة (queued، الأقدم أوّلاً). 404 ⇒ الميزة مُطفأة. */
 export function useDispatchQueue(enabled = true): UseQueryResult<DispatchQueueResponse> {
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DispatchQueueResponse>({
-    queryKey: ['dispatch-queue'],
-    queryFn:  () => kongApi.get('/api/v1/decision/dispatch/queue').then(r => r.data as DispatchQueueResponse)
-      .catch((e) => { if (isDisabled404(e)) return { queued: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['dispatch-queue', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/queue', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchQueueResponse)
+      .catch((e) => { if (isDisabled404(e)) return { queued: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** آخر قرارات التوزيع بحالاتها المحروسة (blocked/pending_approval/ready). */
 export function useDispatchDecisions(enabled = true): UseQueryResult<DispatchDecisionsResponse> {
-  const identity = useAuthSessionQueryIdentity();
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DispatchDecisionsResponse>({
-    queryKey: ['dispatch-decisions', identity],
-    queryFn:  ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal }).then(r => r.data as DispatchDecisionsResponse)
-      .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['dispatch-decisions', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchDecisionsResponse)
+      .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled: enabled && identity !== null,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** سجلّ تنفيذ القرارات (نتائج مُسجَّلة). */
 export function useDecisionLedger(enabled = true): UseQueryResult<DecisionLedgerResponse> {
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DecisionLedgerResponse>({
-    queryKey: ['decision-ledger'],
-    queryFn:  () => kongApi.get('/api/v1/decision/ledger').then(r => r.data as DecisionLedgerResponse)
-      .catch((e) => { if (isDisabled404(e)) return { ledger: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['decision-ledger', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/ledger', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionLedgerResponse)
+      .catch((e) => { if (isDisabled404(e)) return { ledger: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** سياسات القرار (الأعلى أولويّة أوّلاً). */
 export function useDecisionPolicies(enabled = true): UseQueryResult<DecisionPoliciesResponse> {
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DecisionPoliciesResponse>({
-    queryKey: ['decision-policies'],
-    queryFn:  () => kongApi.get('/api/v1/decision/policies').then(r => r.data as DecisionPoliciesResponse)
-      .catch((e) => { if (isDisabled404(e)) return { policies: [], count: 0, disabled: true }; throw e; }),
+    queryKey: ['decision-policies', scope?.identity],
+    queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/policies', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionPoliciesResponse)
+      .catch((e) => { if (isDisabled404(e)) return { policies: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:5 * 60_000,
-    enabled,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** معاينة dry-run لقرار توزيع — لا تنفيذ (dry_run=true من الخادم). */
 export function useEvaluateDispatch(): ReturnType<typeof useMutation<DispatchAudit, Error, DispatchEvaluateInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<DispatchAudit, Error, DispatchEvaluateInput>({
-    mutationFn: (input) => kongApi.post('/api/v1/decision/dispatch/evaluate', input).then(r => r.data),
+    mutationFn: (input) => runScopedSessionMutation(scope, token, options =>
+      kongApi.post('/api/v1/decision/dispatch/evaluate', input, options).then(r => r.data), 'Dispatch preview'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -1393,8 +1370,13 @@ import type { OutcomeMeasureInput, OutcomeMeasureResponse } from '../lib/decisio
 
 /** قياس نتيجة قرار (مُخطَّط مقابل مرصود) — الخادم يقيّم المتوفّر طرفاه فقط (needs_data للناقص). */
 export function useMeasureOutcome(): ReturnType<typeof useMutation<OutcomeMeasureResponse, Error, OutcomeMeasureInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<OutcomeMeasureResponse, Error, OutcomeMeasureInput>({
-    mutationFn: (input) => kongApi.post('/api/v1/outcome/measure', input).then(r => r.data),
+    mutationFn: (input) => runScopedSessionMutation(scope, token, options =>
+      kongApi.post('/api/v1/outcome/measure', input, options).then(r => r.data), 'Outcome measurement'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -1699,9 +1681,10 @@ export function useGisStacLanding(enabled = true): UseQueryResult<StacLandingPag
 
 /** مجموعات STAC من سجلّ الرستر (DB-backed — 503 صادقة عند غياب القاعدة). */
 export function useGisStacCollections(enabled = true): UseQueryResult<StacCollectionsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacCollectionsResponse>({
-    queryKey: ['gis-stac-collections'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/collections').then(r => r.data),
+    queryKey: ['gis-stac-collections', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/collections', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1710,9 +1693,10 @@ export function useGisStacCollections(enabled = true): UseQueryResult<StacCollec
 
 /** بحث عناصر STAC (أحدث المشاهد أوّلاً بترتيب الخادم). */
 export function useGisStacItems(enabled = true, limit = 50): UseQueryResult<StacSearchResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacSearchResponse>({
-    queryKey: ['gis-stac-items', limit],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/search', { params: { limit } }).then(r => r.data),
+    queryKey: ['gis-stac-items', limit, identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/search', { signal, params: { limit } }).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1743,9 +1727,10 @@ export function useGisOgcCollections(enabled = true): UseQueryResult<OgcCollecti
 
 /** خطّة كاش البلاطات (DB-backed من سجلّ الرستر). */
 export function useGisTileCachePlan(enabled = true): UseQueryResult<TileCachePlan> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<TileCachePlan>({
-    queryKey: ['gis-tile-cache-plan'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan').then(r => r.data),
+    queryKey: ['gis-tile-cache-plan', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -2446,14 +2431,16 @@ export function useDiseaseRisk(fieldId?: string): UseQueryResult<DiseaseRisk, Er
 // الاستعلام لتعرض الواجهة حالة صادقة. مُفعَّل فقط مع fieldId.
 export function useFieldRecommendations(
   fieldId?: string,
+  seasonId?: string,
 ): UseQueryResult<FieldRecommendationsResult, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
   return useQuery<FieldRecommendationsResult, Error>({
-    queryKey: QK.fieldRecs(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchFieldRecommendations(fieldId as string),
-    staleTime:10 * 60_000,
-    retry:    false,
-    enabled:  !!fieldId,
+    queryKey: [...QK.fieldRecs(scope?.identity[0] ?? 'default', fieldId ?? 'none'), scope?.identity, seasonId],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchFieldRecommendations(fieldId, { signal, expectedAuthScope: scope.authScope, seasonId })
+      : skipToken,
+    staleTime: 10 * 60_000,
+    retry: false,
   });
 }
 
@@ -2856,9 +2843,15 @@ export function usePestEscalation() {
 }
 
 // توصية لحقل — المحرّك الحقيقيّ (validation يُبنى خادميّاً). لا سيناريو مفبرَك.
-export function useFieldRecommendation() {
-  return useMutation<RecommendationResult, Error, FieldRecommendationInput>({
-    mutationFn: (payload) => getFieldRecommendation(payload),
+export function useFieldRecommendation(seasonId?: string) {
+  const scope = usePrecisionScope();
+  return useMutation<RecommendationResult, Error, { payload: FieldRecommendationInput; idempotencyKey: string }>({
+    retry: false,
+    networkMode: 'always', // never queue an offline POST to replay after the user changes field
+    mutationFn: ({ payload, idempotencyKey }) => {
+      if (!scope || scope.authScope !== getAuthScope()) throw new Error('session changed');
+      return getFieldRecommendation(payload, { expectedAuthScope: scope.authScope, seasonId, idempotencyKey });
+    },
   });
 }
 
@@ -3188,16 +3181,27 @@ export function useDeleteSchedule(): UseMutationResult<void, Error, string> {
 // ── Master Data: كتالوج البيانات المرجعيّة (tenant-scoped + RBAC master_data) ──
 // لا fallback وهميّ: عند الخطأ (503 DB مُعطَّلة / 403 RBAC / انقطاع) يُرفض الاستعلام
 // لتعرض الواجهة حالة خطأ صادقة بدل بيانات مرجعيّة مُلفَّقة تُبنى عليها قرارات.
+// Documents are restricted by field grants even within a single tenant.
+// Never reuse a previous account's rows, including during a role change.
+function useRecordScope(resource: 'master-data' | 'documents', write = false) {
+  const scope = usePrecisionScope();
+  const role = scope?.identity[2] ?? undefined;
+  if (!scope || !canAccess(role, resource) || (write && !can(role, 'manage', resource))) return null;
+  return scope;
+}
+
 export function useMasterData(
   category: MasterDataCategory,
 ): UseQueryResult<MasterDataEntry[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('master-data');
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<MasterDataEntry[]>({
-    queryKey: QK.masterData(tid, category),
-    queryFn:  () => fetchMasterData(category),
+    queryKey: [...QK.masterData(tid, category), scope?.identity],
+    queryFn: scope && category ? ({ signal }) =>
+      fetchMasterData(category, { signal, expectedAuthScope: scope.authScope }) : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!category,
+    enabled:  !!scope && !!category,
   });
 }
 
@@ -3207,9 +3211,13 @@ export function useCreateMasterData(): UseMutationResult<
   MasterDataEntry, Error, MasterDataCreateInput
 > {
   const qc = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('master-data', true);
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<MasterDataEntry, Error, MasterDataCreateInput>({
-    mutationFn: (payload) => createMasterDataEntry(payload),
+    mutationFn: (payload) => runScopedSessionMutation(
+      scope, token, options => createMasterDataEntry(payload, options), 'Master data',
+    ),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: QK.masterData(tid, vars.category) });
     },
@@ -3223,11 +3231,14 @@ export function useDocuments(
   category?: DocumentCategory,
   fieldId?: string,
 ): UseQueryResult<DocumentRecord[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('documents');
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<DocumentRecord[]>({
-    queryKey: QK.documents(tid, category, fieldId),
-    queryFn:  () => listDocuments({ category, field_id: fieldId }),
-    staleTime:5 * 60_000,
+    queryKey: [...QK.documents(tid, category, fieldId), scope?.identity],
+    queryFn: scope ? ({ signal }) =>
+      listDocuments({ category, field_id: fieldId }, { signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
     retry:    false,
   });
 }
@@ -3236,9 +3247,13 @@ export function useDocuments(
 // بعد النجاح نُبطِل كاش الوثائق للمستأجِر الحاليّ ليُعاد الجلب.
 export function useCreateDocument(): UseMutationResult<DocumentRecord, Error, DocumentCreateInput> {
   const qc = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('documents', true);
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<DocumentRecord, Error, DocumentCreateInput>({
-    mutationFn: (payload) => createDocument(payload),
+    mutationFn: (payload) => runScopedSessionMutation(
+      scope, token, options => createDocument(payload, options), 'Document',
+    ),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: ['documents', tid] }); },
   });
 }

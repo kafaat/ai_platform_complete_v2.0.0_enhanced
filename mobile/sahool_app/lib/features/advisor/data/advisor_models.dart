@@ -17,6 +17,8 @@
 //   routers/recommendations.py (get_recommendation).
 // - تصعيد الآفة: routers/pest_escalation.py + core/workflow_engine.py (workflow_trace).
 
+import 'package:sahool_app/features/advisor/data/advisor_field_scope.dart';
+
 /// يحوّل قيمة JSON إلى `Map<String, dynamic>` أو null (لا يرمي).
 Map<String, dynamic>? _map(Object? v) =>
     v is Map ? v.map((k, val) => MapEntry(k.toString(), val)) : null;
@@ -231,6 +233,27 @@ const Map<String, String> kLimitationLabels = {
 
 /// الأدلّة الناقصة كما يرمّزها المظروف (advisory_contract.evidence_missing).
 const Map<String, String> kEvidenceMissingLabels = {
+  'gap:equipment_execution_unverified': 'لم يتأكد تنفيذ أمر الجهاز',
+  'gap:medical_help_required': 'تحتاج الحالة إلى مساعدة طبية عاجلة',
+  'gap:measurement_scope_unverified': 'القياس المتاح لا يخصّ الموضوع المطلوب',
+  'gap:application_requires_specialist': 'يلزم تقييم مختص قبل التطبيق',
+  'gap:reference_verification_required': 'يلزم توثيق المرجع',
+  'gap:causality_unverified': 'العلاقة السببية غير مثبتة',
+  'gap:livestock_health_unverified': 'تحتاج الماشية إلى فحص بيطري',
+  'gap:diagnosis_unverified': 'التشخيص غير مؤكد',
+  'gap:surface_sample_verification_required': 'يلزم التحقق من عينة السطح',
+  'gap:irrigation_assessment_required': 'تحتاج حالة الري إلى تقييم',
+  'gap:soil_moisture_verification_required': 'يلزم توثيق رطوبة التربة',
+  'gap:soil_temperature_verification_required': 'يلزم توثيق حرارة التربة',
+  'gap:precipitation_amount_unverified': 'كمية المطر غير مؤكدة',
+  'gap:field_required': 'يلزم تحديد الحقل',
+  'gap:measurement_missing': 'لم يتوفر قياس موثّق',
+  'gap:measurement_value_unverified': 'قيمة القياس غير مؤكدة',
+  'gap:references_unavailable': 'تعذّر الوصول إلى المراجع',
+  'gap:reference_held': 'المرجع قيد المراجعة',
+  'gap:reference_missing': 'لا يوجد مرجع مطابق',
+  'gap:reference_unverified': 'المرجع غير موثّق',
+  'gap:question_needs_context': 'يلزم تحديد المطلوب والفترة',
   'imagery_date_unverified': 'لم يتأكد وجود مشهد في التاريخ المختار',
   'imagery_date_measurements_unavailable':
       'لا تتوفر قياسات موثّقة للتاريخ المختار',
@@ -344,6 +367,44 @@ class WithheldApprovals {
   };
 }
 
+// Live, owner-supplied context only. Do not copy private digests, paths,
+// operations or field-view IDs into citations, prompts or local history.
+const _productNames = {
+  'weather': 'الطقس',
+  'water': 'المياه',
+  'soil': 'التربة',
+  'spectral': 'القياسات الطيفية',
+};
+final _hash = RegExp(r'^[a-f0-9]{64}$');
+final _viewId = RegExp(r'^field-view:[a-f0-9]{64}$');
+
+List<String> _fieldEvidenceLabels(Object? raw) {
+  final view = _map(raw);
+  if (view == null ||
+      view['schema'] != 'sahool.field_evidence.v1' ||
+      view['scope'] != 'field' ||
+      view['causal_claim_permitted'] != false ||
+      !_viewId.hasMatch(_str(view['evidence_id']) ?? '') ||
+      !_hash.hasMatch(_str(view['state_digest']) ?? '') ||
+      !_hash.hasMatch(_str(view['evidence_fingerprint']) ?? '')) {
+    return const [];
+  }
+  final labels = <String>{};
+  for (final edge in _list(view['edges']).whereType<Map>()) {
+    final product = edge['product'];
+    final name = _productNames[product];
+    final paths = _list(edge['paths']);
+    if (name != null &&
+        edge['relation'] == 'has_observation' &&
+        _hash.hasMatch(_str(edge['source']) ?? '') &&
+        paths.isNotEmpty &&
+        paths.every((p) => p is String && p.startsWith('/$product/'))) {
+      labels.add(name);
+    }
+  }
+  return List.unmodifiable(labels);
+}
+
 /// ردّ المستشار كما أرسله الخادم.
 class AdvisorReply {
   const AdvisorReply({
@@ -370,6 +431,10 @@ class AdvisorReply {
     this.generationProvider,
     this.generationModel,
     this.fieldId,
+    this.selectedImageryDate,
+    this.sceneVerified,
+    this.measurementsAvailable,
+    this.fieldEvidenceLabels = const [],
   });
 
   final String answerAr;
@@ -411,6 +476,10 @@ class AdvisorReply {
   final String? generationProvider;
   final String? generationModel;
   final String? fieldId;
+  final String? selectedImageryDate;
+  final bool? sceneVerified;
+  final bool? measurementsAvailable;
+  final List<String> fieldEvidenceLabels;
 
   bool get blockedByPolicy =>
       generationStatus == GenerationStatus.blockedByPolicy;
@@ -451,7 +520,11 @@ class AdvisorReply {
 
   /// يقرأ استجابة /v1/chat. يرمي [FormatException] إن غاب نصّ الإجابة: الشكل
   /// الخاطئ خطأ، لا إجابة فارغة.
-  factory AdvisorReply.fromJson(Map<String, dynamic> json) {
+  factory AdvisorReply.fromJson(
+    Map<String, dynamic> json, {
+    String? currentFieldId,
+    String? currentTenantId,
+  }) {
     final answer = _str(json['answer_ar']) ?? _str(json['message']);
     if (answer == null) {
       throw const FormatException('لم يُرجع المستشار نصّ إجابة (answer_ar).');
@@ -471,9 +544,18 @@ class AdvisorReply {
             (rawStatus != null && rawStatus is! String) ||
             (rawPersisted != null && rawPersisted is! bool) ||
             (rawStatus == null && rawPersisted == null));
+    final scope = AdvisorFieldScope(
+      tenantId: currentTenantId,
+      fieldId: currentFieldId,
+    );
+    final currentFieldView =
+        scope.chatAudit(json, acceptLegacyAudit: true) != null;
     final seenChunks = <String>{};
     return AdvisorReply(
       answerAr: answer,
+      fieldEvidenceLabels: currentFieldView
+          ? _fieldEvidenceLabels(annotations?['field_evidence'])
+          : const [],
       generationStatus: _str(json['generation_status']),
       mode: _str(json['mode']),
       evidenceSources: _list(json['evidence_sources'])
@@ -522,6 +604,14 @@ class AdvisorReply {
       generationProvider: _str(json['generation_provider']),
       generationModel: _str(json['generation_model']),
       fieldId: _str(json['field_id']),
+      selectedImageryDate: _str(json['selected_imagery_date']),
+      sceneVerified: json['selected_imagery_scene_verified'] is bool
+          ? json['selected_imagery_scene_verified'] as bool
+          : null,
+      measurementsAvailable:
+          json['selected_imagery_measurements_available'] is bool
+          ? json['selected_imagery_measurements_available'] as bool
+          : null,
     );
   }
 
@@ -573,6 +663,11 @@ class AdvisorReply {
     if (generationProvider != null) 'generation_provider': generationProvider,
     if (generationModel != null) 'generation_model': generationModel,
     if (fieldId != null) 'field_id': fieldId,
+    if (selectedImageryDate != null)
+      'selected_imagery_date': selectedImageryDate,
+    if (sceneVerified != null) 'selected_imagery_scene_verified': sceneVerified,
+    if (measurementsAvailable != null)
+      'selected_imagery_measurements_available': measurementsAvailable,
   };
 }
 
@@ -665,10 +760,46 @@ class FieldRecommendationItem {
   }
 }
 
+/// Read the owner's assessment verbatim. Never infer that an engine ran
+/// from the presence or absence of a recommendation in its category.
+class FieldEngineResult {
+  const FieldEngineResult({
+    required this.id,
+    required this.status,
+    this.missing = const [],
+    this.reasonCode,
+    this.nextStepAr,
+  });
+
+  final String id;
+  final String status;
+  final List<String> missing;
+  final String? reasonCode;
+  final String? nextStepAr;
+
+  static FieldEngineResult? fromJson(Object? raw) {
+    final m = _map(raw);
+    final id = _str(m?['id']);
+    final status = _str(m?['status']);
+    if (m == null || id == null || status == null) return null;
+    return FieldEngineResult(
+      id: id,
+      status: status,
+      missing: _strList(m['missing']),
+      reasonCode: _str(m['reason_code']),
+      nextStepAr: _str(m['next_step_ar']),
+    );
+  }
+}
+
 class FieldRecommendationSet {
   const FieldRecommendationSet({
     required this.fieldId,
     required this.items,
+    this.seasonId,
+    this.snapshotId,
+    this.completeness,
+    this.engineResults = const [],
     this.crop,
     this.stage,
     this.weatherAvailable,
@@ -681,6 +812,10 @@ class FieldRecommendationSet {
 
   final String fieldId;
   final List<FieldRecommendationItem> items;
+  final String? seasonId;
+  final String? snapshotId;
+  final String? completeness;
+  final List<FieldEngineResult> engineResults;
   final String? crop;
   final String? stage;
   final bool? weatherAvailable;
@@ -694,6 +829,9 @@ class FieldRecommendationSet {
     Map<String, dynamic> json,
     String fieldId,
   ) {
+    if (json['field_id'] != null && json['field_id'] != fieldId) {
+      throw const FormatException('لا تخصّ القائمة الحقل المختار.');
+    }
     final recs = json['recommendations'];
     if (recs is! List) {
       throw const FormatException(
@@ -702,7 +840,14 @@ class FieldRecommendationSet {
     }
     final fs = _map(json['field_state']);
     return FieldRecommendationSet(
-      fieldId: _str(json['field_id']) ?? fieldId,
+      fieldId: fieldId,
+      seasonId: _str(json['season_id']),
+      snapshotId: _str(json['snapshot_id']),
+      completeness: _str(json['completeness']),
+      engineResults: _list(json['engine_results'])
+          .map(FieldEngineResult.fromJson)
+          .whereType<FieldEngineResult>()
+          .toList(growable: false),
       items: recs
           .map(FieldRecommendationItem.fromJson)
           .whereType<FieldRecommendationItem>()
@@ -743,6 +888,8 @@ const Map<String, String> kPriorityAr = {
 class EngineRecommendation {
   const EngineRecommendation({
     required this.delivered,
+    this.persisted,
+    this.requiresReview = false,
     this.recId,
     this.seasonId,
     this.reasonAr,
@@ -760,6 +907,9 @@ class EngineRecommendation {
   });
 
   final bool delivered;
+  final bool? persisted;
+  final bool requiresReview;
+  bool get canFollowUp => delivered && persisted == true && recId != null;
   final String? recId;
   final String? seasonId;
 
@@ -782,16 +932,36 @@ class EngineRecommendation {
   final DateTime? issuedAt;
 
   /// التوصية المحجوبة تُعرض وتُرفض، ولا تُقبل للتنفيذ (الخادم يرفض قبولها أيضًا).
-  bool get canAccept => delivered && status != 'blocked';
+  bool get canAccept => canFollowUp && !requiresReview && status != 'blocked';
 
-  factory EngineRecommendation.fromJson(Map<String, dynamic> json) {
+  factory EngineRecommendation.fromJson(
+    Map<String, dynamic> json, {
+    String? storedId,
+  }) {
+    // Only a successful read of this exact stored record can stand in for
+    // a legacy GET endpoint that does not return a persistence flag.
+    final id = _str(json['rec_id']);
+    if (storedId != null && storedId != id) {
+      throw const FormatException('معرّف سجل التوصية غير مطابق.');
+    }
     if (json['delivered'] is! bool) {
       throw const FormatException('استجابة التوصية بلا حقل delivered.');
     }
     final rec = _map(json['recommendation']) ?? const <String, dynamic>{};
     return EngineRecommendation(
       delivered: json['delivered'] as bool,
-      recId: _str(json['rec_id']),
+      recId: id,
+      // A review flag survives the transition from POST to a stored detail.
+      // A malformed flag does not grant permission to accept the result.
+      requiresReview: [json, rec].any(
+        (m) =>
+            m.containsKey('requires_review') && m['requires_review'] != false,
+      ),
+      persisted: json['persisted'] is bool
+          ? json['persisted'] as bool
+          : storedId != null && !json.containsKey('persisted')
+          ? true
+          : null,
       seasonId: _str(json['season_id']),
       reasonAr: _str(json['reason_ar']),
       headline: _str(rec['headline']),

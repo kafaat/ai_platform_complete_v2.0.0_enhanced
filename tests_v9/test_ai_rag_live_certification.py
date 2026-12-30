@@ -63,7 +63,7 @@ def _ok_advisor():
     return {
         "service": "ai-agronomist",
         "status": "ready",
-        "dependencies": {"rag": True, "knowledge_graph": True, "guardrails": True},
+        "dependencies": {"rag": True, "knowledge_graph": True, "platform": True},
         "details": {
             "rag": {
                 "status": "ready",
@@ -421,6 +421,7 @@ def published_facts(monkeypatch):
         return {
             "persisted": True,
             "status": "recorded",
+            "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
             "advisory_validation": {
                 "status": "verified",
                 "model_output_digest": digest(kwargs["model_output"]),

@@ -40,6 +40,7 @@ from dataclasses import asdict, dataclass, field
 
 from core.canonical_schemas import UserSchema
 from core.internal_orchestrator import orchestrate_recommendation
+from core.irrigation_water_analysis import WaterAssessment
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class ApiRequest:
     path: str = "/"
     method: str = "POST"
     headers: dict = field(default_factory=dict)
+    canonical_field_state: WaterAssessment | None = None
 
 
 @dataclass
@@ -154,6 +156,12 @@ def handle_recommendation_request(
             },
         )
 
+    if not isinstance(req.payload["validation"], dict):
+        return ApiResponse(
+            status_code=422,
+            body={"error": "invalid_validation", "delivered": False},
+        )
+
     # 2. rate limit (قبل أيّ حساب)
     allowed, remaining = _rate_limiter.check_and_record(req.user.user_id)
     if not allowed:
@@ -192,6 +200,7 @@ def handle_recommendation_request(
             field_id=req.payload["field_id"],
             crop=req.payload["crop"],
             validation=req.payload["validation"],
+            canonical_field_state=req.canonical_field_state,
             irrigation=req.payload.get("irrigation"),
             suitability=req.payload.get("suitability"),
             zone_factor=req.payload.get("zone_factor"),

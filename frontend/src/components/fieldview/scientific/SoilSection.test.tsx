@@ -273,6 +273,17 @@ describe('رطوبة طبقات لقطة التربة', () => {
     expect(screen.queryByText(/للمراجعة فقط/)).toBeNull();
   });
 
+  it('says that the farm setting is why two sensors of one depth are not in dispute', async () => {
+    const apart = {property:'soil_moisture',depth_from_cm:0,depth_to_cm:10,simultaneous:false};
+    const {unmount} = mount({...snapshot,conflicts:[{...apart,accepted_difference:3}]});
+    expect(await screen.findByText(/قراءة أخرى لهذا العمق .*إعداد المزرعة وقت اللقطة \(3 نقطة مئوية\)/)).toBeTruthy();
+    expect(screen.queryAllByText(/إعداد المزرعة/)).toHaveLength(1);
+    unmount();
+    mount({...snapshot,conflicts:[apart]});
+    await screen.findByText(/رطوبة الطبقات · قراءات اللقطة/);
+    expect(screen.queryByText(/إعداد المزرعة/)).toBeNull();
+  });
+
   it('tells a refused reading from a missing one, and says when the device named no depth', async () => {
     mount({...snapshot,layers:[
       {...top,properties:{soil_moisture:{...measured,uncertainty:{depth_declared:false}}}},
@@ -280,7 +291,7 @@ describe('رطوبة طبقات لقطة التربة', () => {
       {depth_from_cm:30,depth_to_cm:60,properties:{soil_moisture:{...measured,unit:'%'}}}]});
     const table = await screen.findByRole('table',{name:/رطوبة الطبقات/});
     const rows = [...table.querySelectorAll('tbody tr')].map(r=>r.textContent);
-    expect(rows[0]).toMatch(/قراءة أرشيفية.*sensor-A.*لم يصرّح الجهاز بعمقه/);
+    expect(rows[0]).toMatch(/قراءة أرشيفية.*sensor-A.*لم يصرّح الجهاز بعمقه كاملًا \(المخزَّن 0–10 سم\)/);
     expect(rows[1]).toMatch(/بلا قراءة$/);
     expect(rows[2]).toMatch(/غير مؤهلة/);
   });
@@ -353,6 +364,13 @@ describe('سجل الأعماق', () => {
     expect(screen.getAllByText(/لم يصرّح الجهاز بعمقه.*جهاز dev/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^15–25 سم · /).length).toBeGreaterThan(0);
     expect(screen.queryByText(/سم .*لم يصرّح/)).toBeNull();
+  });
+  it.each([
+    [0, 30, /لم يصرّح الجهاز بعمقه، والنطاق افتراضي/],
+    [0, 60, /لم يصرّح الجهاز بعمقه كاملًا \(المخزَّن 0–60 سم\)/],
+  ])('calls only the default band a default (%s-%s)', async (depth_from_cm, depth_to_cm, told) => {
+    show({...day,samples:[{...point,depth_from_cm,depth_to_cm,depth_declared:false}]});
+    expect((await screen.findAllByText(told)).length).toBeGreaterThan(0);
   });
   it.each([null, undefined])('does not call a depth measured when the record does not say who named it (%s)', async depth_declared => {
     getDay.mockResolvedValueOnce({data:{...day,samples:[{...point,depth_declared}]}});

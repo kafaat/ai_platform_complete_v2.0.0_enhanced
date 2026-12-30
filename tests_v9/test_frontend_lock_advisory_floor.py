@@ -154,3 +154,45 @@ def test_frontend_images_install_with_the_strict_peer_policy():
         assert runs, f"{site}: no npm install step found"
         flagged = [line for line in runs if "--legacy-peer-deps" in line]
         assert not flagged, f"{site} overrides .npmrc: {flagged}"
+
+
+# GHSA-rfgr-cjwv-66j6 affects three maintained semver lines independently.
+# The parser floor also covers nested copies resolved by jsdom (GHSA-wp8c-jm64-5g84).
+def _outdated_tooling(packages: dict) -> list[str]:
+    semver_fixes = {5: (5, 7, 3), 6: (6, 3, 2), 7: (7, 8, 6)}
+    outdated = []
+    for path, meta in packages.items():
+        name = path.rsplit("node_modules/", 1)[-1]
+        if name not in {"semver", "parse5"}:
+            continue
+        version = _version(meta["version"])
+        floor = semver_fixes.get(version[0]) if name == "semver" else (8, 1, 1)
+        if floor and (
+            version < floor or (version == floor and "-" in meta["version"].split("+")[0])
+        ):
+            outdated.append(path)
+    return outdated
+
+
+def test_frontend_tooling_resolves_patched_parser_and_semver_copies():
+    packages = json.loads(LOCK.read_text(encoding="utf-8"))["packages"]
+    assert _resolve(packages, "node_modules/jsdom", "parse5")
+    assert not _outdated_tooling(packages)
+
+
+@pytest.mark.parametrize(
+    "name,old,safe",
+    [
+        ("semver", "5.7.2", "5.7.3"),
+        ("semver", "6.3.1", "6.3.2"),
+        ("semver", "7.8.5", "7.8.6"),
+        ("parse5", "7.3.0", "8.1.1"),
+        ("parse5", "8.1.1-rc.1", "8.1.1"),
+    ],
+)
+def test_nested_tooling_cannot_hide_behind_a_fixed_top_level(name, old, safe):
+    nested = f"node_modules/tool/node_modules/{name}"
+    packages = {f"node_modules/{name}": {"version": safe}, nested: {"version": old}}
+    assert _outdated_tooling(packages) == [nested]
+    packages[nested]["version"] = safe
+    assert not _outdated_tooling(packages)

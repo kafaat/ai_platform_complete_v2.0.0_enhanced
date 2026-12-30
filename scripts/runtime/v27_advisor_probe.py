@@ -12,6 +12,7 @@ import inspect
 import json
 import re
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def _observe():
         and observed["reason"] is None
         and observed.get("embedding_space_identity") == identity
         and isinstance(deps, dict)
-        and {"rag", "knowledge_graph", "guardrails"} <= deps.keys()
+        and {"rag", "knowledge_graph", "platform"} <= deps.keys()
         and all(v is True for v in deps.values())
     )
     parity = r.get("embedding_contract_parity")
@@ -211,6 +212,7 @@ def main(argv=None):
                     raise Blocked("transport_not_proven")
         if target(host) != cid:
             raise Blocked("runtime_changed")
+        output["observed_at_unix"] = int(time.time())
         output["status"] = "PASS_TRANSPORT" if args.verify else "READINESS_ONLY"
     except Blocked as exc:
         output["reason"] = str(exc)

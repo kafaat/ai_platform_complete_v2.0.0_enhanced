@@ -22,6 +22,7 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -45,11 +46,14 @@ from session_tokens import (
 )
 
 from shared.pool_shutdown import close_client_bounded, close_pools_bounded
-from shared.runtime_identity import load_build_identity
+from shared.runtime_identity import http_build_identity as load_build_identity
 from shared.security.access_tokens import decode_access_token
 from shared.security.cors_policy import parse_cors_origins
 from shared.security.jwt_key_validation import validate_rsa_key_pair
 from shared.startup_retry import retry_startup_connect
+
+identity = import_module("services.sahool-platform.core.identity")
+
 
 # تسجيل JSON يهرّب الاقتباسات والعربية، مع fallback عند غياب الحزمة المشتركة.
 try:
@@ -640,7 +644,7 @@ async def create_refresh_token(
     return token if stored else None
 
 
-async def revoke_jti(jti: str, exp: int | float | str) -> None:
+async def revoke_jti(jti: str, exp: int | float | str | None) -> None:
     """Add JTI to blacklist in Redis until it expires."""
     await revoke_access_jti(_redis, jti, exp, now=datetime.now(UTC).timestamp())
 
@@ -986,18 +990,14 @@ async def _ensure_admin_user():
         logger.warning("ADMIN_PASSWORD not set — admin login disabled")
         return
     hashed = hash_password(admin_pass, BCRYPT_ROUNDS)
-    async with _acquire() as conn:
+    async with _acquire() as conn, conn.transaction():
         # سياق admin مضبوط على مستوى المسبح (init) ⇒ WITH CHECK لسياسة user_self يمرّ.
         # حزام أمان: نُعيد ضبطه محليّاً للمعاملة أيضاً تحسّباً لأيّ RESET ALL على
         # تحرير الاتّصال يمحو GUC الجلسة — الإقحام التأسيسيّ للمدير يبقى متيناً.
         await conn.execute("SELECT set_config('app.current_role', 'admin', true)")
         # C-01: admin = مالك مستأجِر ⇒ المدير التأسيسيّ مالكُ مستأجِرٍ جديد فارغ (صريحاً).
-        await conn.execute(
-            """
-            INSERT INTO users (email, password_hash, full_name, role, tenant_id)
-            VALUES ('admin@sahool.ye', $1, 'مدير النظام', 'admin', gen_random_uuid())
-            ON CONFLICT (email) DO NOTHING
-        """,
+        await identity.ensure_admin(
+            conn,
             hashed,
         )
     logger.info("✅ Admin user ensured")

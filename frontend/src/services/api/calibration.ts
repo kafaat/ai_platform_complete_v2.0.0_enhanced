@@ -135,8 +135,7 @@ export const deleteRegionOverride = (
 
 // مراجعة دليل الإجهاد (review_region_stress_evidence) — يرسل المراجِع دفعةً صريحة من نتائج
 // إجهادٍ مخزّنة (outcome_id → مرجع الملاحظة المستقلّة) ويستلم review_id أحاديّ الاستعمال
-// يُمرَّر لاحقاً إلى applyAdaptFromEvidence. لا شاشة تنشئها بعد (فجوة
-// CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01)؛ هذه طبقة العميل وحدها.
+// تمرّره المنضدة إلى المعاينة ثم إلى applyAdaptFromEvidence.
 export interface StressEvidenceReviewInput {
   observation_refs:                    Record<string, string>; // outcome_id → مرجع الملاحظة
   independent_observations_confirmed:  boolean;               // يرفض الخادم false
@@ -339,6 +338,13 @@ export const fetchPersistedEvidence = (region: string): Promise<PersistedEvidenc
 
 // رموز رفض المعايرة (calibration_ingest/calibration.py) ⇒ رسالة عربيّة وخطوة تالية.
 const CALIBRATION_ERRORS_AR: Record<string, string> = {
+  calibration_scope_changed: 'تغيّر الموسم أو المحصول أو المرحلة. أعد تحميل حالة الحقل.',
+  calibration_activation_changed: 'تغيّر سجل التفعيل. أعد قراءة حالة الحقل قبل التأكيد.',
+  calibration_review_draft_mismatch: 'لا تطابق المراجعة التطبيق المحفوظ في هذه المنطقة.',
+  calibration_activation_exceeds_review_validity: 'اختر نهاية لا تتجاوز صلاحية المراجعة.',
+  irrigation_calibration_scope_unavailable: 'تعذّر إثبات الموسم والمحصول والمرحلة الحالية.',
+  review_field_region_mismatch: 'الحقل خارج منطقة المراجعة المختارة.',
+  review_requires_independent_references_and_expiry: 'أدخل مراجع مستقلة وموعد انتهاء مستقبلياً.',
   stress_cohort_review_not_found: 'المراجعة غير موجودة — أنشئ مراجعة دليل جديدة.',
   stress_cohort_review_expired: 'انتهت صلاحيّة المراجعة — أنشئ مراجعة جديدة.',
   stress_cohort_baseline_changed: 'تغيّرت القيم المعتمدة منذ المراجعة — أعد المراجعة على القيم الحاليّة.',
@@ -355,4 +361,58 @@ const CALIBRATION_ERRORS_AR: Record<string, string> = {
 export function calibrationErrorAr(err: unknown): string | null {
   const detail = (err as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail;
   return typeof detail === 'string' && detail in CALIBRATION_ERRORS_AR ? CALIBRATION_ERRORS_AR[detail] : null;
+}
+
+export interface ReviewedProposal extends AdaptApplyResult {
+  review_gate: { reviewed: boolean; review_id: string; valid_until: string; cohort_digest: string };
+}
+
+export async function previewStressReview(region: string, reviewId: string) {
+  const { data } = await kongApi.post<ReviewedProposal>(
+    `/api/v1/calibration/${encodeURIComponent(region)}/adapt-from-evidence`,
+    { review_id: reviewId },
+  );
+  if (!data.review_gate?.reviewed || data.review_gate.review_id !== reviewId ||
+      !data.review_gate.cohort_digest || !data.decision_id || !Array.isArray(data.proposals) ||
+      !(Date.parse(data.review_gate.valid_until) > Date.now())) throw new Error('review unavailable');
+  return data;
+}
+
+interface RawEffect { takes_effect: boolean | null; reason: string | null }
+export interface RawState {
+  scope: { region: string; field_id: string; season_id: string; crop: string; stage: string; cultivar: string | null };
+  version: string | null;
+  raw_fraction: number | null;
+  valid_until: string | null;
+  effect: RawEffect;
+}
+export async function loadFieldRaw(region: string, field: string) {
+  const { data } = await kongApi.get<RawState>(
+    `/api/v1/calibration/${encodeURIComponent(region)}/resolved`,
+    { params: { raw_field_id: field } },
+  );
+  if (data.scope?.field_id !== field || data.scope.region !== region || !data.scope.season_id ||
+      !data.scope.stage || !data.scope.crop || !data.effect ||
+      !(data.version === null || (typeof data.version === 'string' && data.version))) {
+    throw new Error('RAW state not verified');
+  }
+  return data;
+}
+
+export type RawAction =
+  | { action: 'activate'; valid_until: string; review_id: string }
+  | { action: 'revoke'; evidence_ref: string; evidence_sha256: string };
+export async function changeFieldRaw(state: RawState, action: RawAction) {
+  const { data } = await kongApi.post<RawState['scope'] & {
+    action: RawAction['action']; version: string; effect: RawEffect;
+  }>(
+    `/api/v1/calibration/fields/${encodeURIComponent(state.scope.field_id)}/irrigation-raw`,
+    { ...action, expected_scope: state.scope, expected_version: state.version },
+  );
+  if (data.action !== action.action || !data.version || !data.effect ||
+      data.field_id !== state.scope.field_id || data.season_id !== state.scope.season_id ||
+      data.stage !== state.scope.stage || data.region !== state.scope.region) {
+    throw new Error('RAW acknowledgement not verified');
+  }
+  return data;
 }

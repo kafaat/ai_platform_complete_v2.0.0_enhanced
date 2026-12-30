@@ -9,6 +9,7 @@ Live recommendation outcomes and model governance have separate owners.
 from __future__ import annotations
 
 import csv
+import math
 import os
 import statistics
 from contextlib import ExitStack, suppress
@@ -69,9 +70,21 @@ def calibrate_zone_factor(
     Returns None if inputs invalid (no fabrication)."""
     if not actual_yields or len(actual_yields) != len(model_predicted):
         return None
-    ratios = [a / p for a, p in zip(actual_yields, model_predicted, strict=True) if p and p > 0]
-    if not ratios:
-        return None
+    # An invalid forecast must not silently drop an independent farm while
+    # leaving the district sample count unchanged. Zero harvests are real.
+    ratios = []
+    for actual, predicted in zip(actual_yields, model_predicted, strict=True):
+        if (
+            type(actual) not in (float, int)
+            or type(predicted) not in (float, int)
+            or actual < 0
+            or predicted <= 0
+            or not math.isfinite(actual)
+            or not math.isfinite(predicted)
+            or not math.isfinite(actual / predicted)
+        ):
+            return None
+        ratios.append(actual / predicted)
 
     trend = _detect_trend(ratios)
     if trend in ("rising", "falling"):
@@ -80,7 +93,7 @@ def calibrate_zone_factor(
         zf = sum(r * w for r, w in zip(ratios, weights, strict=True)) / sum(weights)
     else:
         zf = statistics.mean(ratios)  # stable or insufficient -> simple mean
-    return round(zf, 3)
+    return round(zf, 3) if math.isfinite(zf) else None
 
 
 def calibration_method_used(actual_yields: list[float], model_predicted: list[float]) -> str:
@@ -108,7 +121,7 @@ def run_calibration(
     tenant_dirs: list[Path],
     model_predict_fn,
 ) -> CalibrationResult:
-    """Evaluate CSV yields using the predictor supplied by the offline caller."""
+    """Evaluate a predictor on planting-time metadata, never the harvest label."""
     climate = yaml.safe_load((district_dir / "climate.yaml").read_text(encoding="utf-8"))
     district_id = climate["district_id"]
     farms_required = climate["calibration"].get("farms_required", 5)
@@ -136,7 +149,8 @@ def run_calibration(
                 if len(year) == 4 and year.isascii() and year.isdigit():
                     season_years.add(int(year))
                 all_actual.append(float(r["yield_t_ha"]))
-                all_pred.append(model_predict_fn(r))
+                known = ("season_year", "zone_id", "crop", "variety", "area_ha", "planting_date")
+                all_pred.append(model_predict_fn({k: r[k] for k in known if k in r}))
 
     seasons = len(season_years)
 

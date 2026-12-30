@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import math
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
 from cache import get as cache_get
+from cache import probe as cache_probe
 from cache import set as cache_set
 from cache import stats as cache_stats
 from canonical_daily_weather_series import build_canonical_daily_series, gdd_view
@@ -18,7 +22,7 @@ from canonical_weather_state import (
     vpd_view,
     weather_state_report,
 )
-from chill_accumulation import compute_chill_accumulation
+from chill_accumulation import chill_window, compute_chill_accumulation
 from et0 import et0_series_product
 from fastapi import Body, HTTPException, Query
 from hourly_etc import build_hourly_etc_product
@@ -36,8 +40,8 @@ from open_meteo import (
     readiness_probe,  # noqa: F401 — إعادة تصدير للواجهة/الحُرّاس (نمط main.X)
 )
 from operations import SUPPORTED_OPERATIONS, advice_ar, best_operation_frame, operation_suitability
-from pollination_risk import compute_pollination_risk
-from pydantic import BaseModel, ConfigDict, Field
+from pollination_risk import FLOWERING_STAGES, compute_pollination_risk, resolve_thresholds
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from raw_weather_processing import RawWeatherProcessRequest, build_raw_weather_response
 from thermal_stress import compute_compound_thermal_stress
 from tiles import (
@@ -50,6 +54,7 @@ from tiles import (
     unit_for_layer,
     validate_time_model,
 )
+from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
 from shared.weather_input_contract import Et0Number, Et0WeatherInput
 
@@ -140,18 +145,31 @@ async def _upstream_readiness() -> dict:
 
 
 async def readyz():
+    from shared.runtime_identity import optional_build_identity
+
     upstream = await _upstream_readiness()
-    cache = cache_stats()
-    status = "ready" if upstream.get("ok") else "degraded"
-    return {
+    required = os.getenv("WEATHER_REDIS_REQUIRED", "").lower() in {"1", "true", "yes"}
+    cache = await asyncio.to_thread(cache_probe if required else cache_stats)
+    available = cache["backend"] == "redis" and not cache.get("redis_error")
+    status = "ready" if upstream.get("ok") and (not required or available) else "degraded"
+    body = {
         "status": status,
         "service": "weather-service",
         "mode": "runtime",
         "implemented_runtime": True,
+        "runtime_identity": optional_build_identity("weather-service"),
         "upstream_open_meteo": upstream,
         "cache": cache,
         "circuit_breaker": circuit_breaker_state(),
     }
+    # A Kubernetes httpGet probe checks the HTTP status, not the JSON body.
+    # An upstream outage is shared by all replicas. Keep serving cached
+    # responses unless this replica has lost its required Redis backend.
+    if required and not available and os.getenv("WEATHER_READYZ_STRICT_HTTP") == "1":
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(content=body, status_code=503)
+    return body
 
 
 def root():
@@ -192,7 +210,7 @@ class HourlyEtcRequest(BaseModel):
     horizon_hours: int = 48
     daily_kc_by_date: dict[str, float]
     daily_runoff_mm_by_date: dict[str, float] = Field(default_factory=dict)
-    model: str = "best_match"
+    model: WritableText = "best_match"
 
 
 async def agro_hourly_etc(request: HourlyEtcRequest = Body(...)):
@@ -209,7 +227,6 @@ async def agro_hourly_etc(request: HourlyEtcRequest = Body(...)):
         "model": request.model,
     }
     import hashlib
-    import json
 
     cache_key = (
         "hourly-etc:"
@@ -762,6 +779,9 @@ async def pollination_risk(
     model: str = "best_match",
 ):
     """خطر الطقس على التلقيح أثناء الإزهار (fail-closed خارج مرحلة الإزهار)."""
+    if (stage or "").strip().lower() not in FLOWERING_STAGES or resolve_thresholds(crop) is None:
+        context = compute_pollination_risk(crop=crop, stage=stage, day_max_c=None, night_min_c=None)
+        return {"location": {"lat": lat, "lon": lon}, "model": model, **context}
     key = f"pwr:{lat:.4f}:{lon:.4f}:{days}:{model}"
     series, state, _age = cache_get(key)
     if series is None or state != "fresh":
@@ -789,7 +809,11 @@ async def chill_accumulation(
     end_date: str = Query(..., min_length=10, max_length=10),
 ):
     """تراكم البرودة الموسميّ (Chilling Hours + Utah) للأشجار المتساقطة من سلسلة تاريخيّة."""
-    key = f"chill:{lat:.4f}:{lon:.4f}:{start_date}:{end_date}"
+    if chill_window(start_date, end_date) is None:
+        raise HTTPException(
+            status_code=422, detail="حدّد فترة صحيحة من يوم إلى 366 يوماً بصيغة YYYY-MM-DD."
+        )
+    key = f"chill:utc:{lat:.4f}:{lon:.4f}:{start_date}:{end_date}"
     series, state, _age = cache_get(key)
     if series is None or state != "fresh":
         try:
@@ -801,7 +825,13 @@ async def chill_accumulation(
                 status_code=503, detail=f"تعذّر جلب السلسلة التاريخيّة الساعيّة: {exc}"
             ) from exc
         cache_set(key, series)
-    result = compute_chill_accumulation(crop=crop, hourly_temp_c=series.get("hourly_temp_c"))
+    result = compute_chill_accumulation(
+        crop=crop,
+        hourly_temp_c=series.get("hourly_temp_c"),
+        hourly_time=series.get("hourly_time"),
+        start_date=start_date,
+        end_date=end_date,
+    )
     return {
         "location": {"lat": lat, "lon": lon},
         "window": {"start_date": start_date, "end_date": end_date},
@@ -825,8 +855,8 @@ class Et0ProductRequest(Et0WeatherInput):
     lat_deg: Et0Number | None = None
     elevation_m: Et0Number | None = None
     day_of_year: Annotated[int, Field(strict=True)] | None = None
-    valid_time: str | None = None  # وقت صلاحيّة اللقطة (ISO) كما يُصرّح به المُستهلِك
-    weather_snapshot_id: str | None = None  # هويّة اللقطة إن كانت للمُستهلِك مسبقاً
+    valid_time: WritableText | None = None  # وقت صلاحيّة اللقطة (ISO) كما يُصرّح به المُستهلِك
+    weather_snapshot_id: WritableText | None = None  # هويّة اللقطة إن كانت للمُستهلِك مسبقاً
 
 
 async def agro_et0(req: Et0ProductRequest = Body(...)):
@@ -865,8 +895,8 @@ class VpdProductRequest(BaseModel):
     t_min_c: float | None = None
     rh_mean_pct: float | None = None
     dew_point_c: float | None = None
-    valid_time: str | None = None
-    weather_snapshot_id: str | None = None
+    valid_time: WritableText | None = None
+    weather_snapshot_id: WritableText | None = None
 
 
 async def agro_vpd(req: VpdProductRequest = Body(...)):
@@ -903,8 +933,54 @@ class Et0SeriesRequest(Et0WeatherInput):
     day_of_year_start: Annotated[int, Field(strict=True)] | None = None
     # تواريخ ISO لكلّ يوم (اختياريّ، بالأولويّة على day_of_year_start) — يمنع الانجراف
     # الفلكيّ في السجلّات المتفرّقة/متعدّدة السنوات (المحرّك يملك date→DOY).
-    daily_dates: list[str | None] | None = None
-    valid_period: dict | None = None
+    daily_dates: list[WritableText | None] | None = None
+    valid_period: WritableMetadata | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def serializable_series_metadata(cls, data):
+        """Reject unsafe date inputs and metadata before they can be echoed.
+
+        ISO interpretation stays in et0_series_product. Ordinary string/type
+        validation stays with Pydantic, outside the numeric observation limit.
+        """
+        if not isinstance(data, dict):
+            return data
+        dates = data.get("daily_dates")
+        series = isinstance(dates, list)
+        for index, date in enumerate(dates if series else [dates]):
+            if isinstance(date, (dict, list)) or (
+                isinstance(date, float) and not math.isfinite(date)
+            ):
+                where = ("daily_dates", index) if series else ("daily_dates",)
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [
+                        {
+                            "type": "string_type" if series else "list_type",
+                            "loc": where,
+                            "input": type(date).__name__,
+                        }
+                    ],
+                )
+        # This dict is part of the successful response too. A request-error
+        # handler cannot catch failures while serializing a successful product.
+        if data.get("valid_period") is not None:
+            try:
+                json.dumps(data["valid_period"], allow_nan=False, ensure_ascii=False).encode()
+            except (ValueError, TypeError, RecursionError):
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("valid_period",),
+                            "input": "metadata",
+                            "ctx": {"error": ValueError("valid_period must be JSON serializable")},
+                        }
+                    ],
+                ) from None
+        return data
 
 
 async def agro_et0_series(req: Et0SeriesRequest = Body(...)):
@@ -942,14 +1018,37 @@ class GddProductRequest(BaseModel):
     daily_t_min: list[float | None] = []
     daily_t_max: list[float | None] = []
     base_c: float | None = None
-    upper_cutoff_c: float | None = None
-    method: str = "modified"  # modified | simple
-    start_date: str | None = None
-    end_date: str | None = None
-    daily_dates: list[str | None] | None = None
-    daily_snapshot_ids: list[str | None] | None = None
-    timezone: str | None = None
-    reset_policy: str | None = None
+    upper_cutoff_c: FiniteNumber | None = None
+    method: WritableText = "modified"  # modified | simple
+    start_date: WritableText | None = None
+    end_date: WritableText | None = None
+    daily_dates: list[WritableText | None] | None = None
+    daily_snapshot_ids: list[WritableText | None] | None = None
+    timezone: WritableText | None = None
+    reset_policy: WritableText | None = None
+
+
+def _require_finite_weather_product(product: dict) -> dict:
+    """Refuse a computed non-finite result; never send it as a valid weather product."""
+    pending = [product]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, float) and not math.isfinite(value):
+            raise HTTPException(
+                status_code=422,
+                detail=[
+                    {
+                        "loc": ["body"],
+                        "type": "value_error",
+                        "msg": "weather calculation exceeded finite numeric range",
+                    }
+                ],
+            )
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            pending.extend(value)
+    return product
 
 
 def _gdd_daily_records(req: GddProductRequest) -> tuple[list[dict], dict]:
@@ -972,6 +1071,18 @@ def _gdd_daily_records(req: GddProductRequest) -> tuple[list[dict], dict]:
             base_dt = None
     if not req.daily_dates and base_dt is None:
         base_dt = _d(1970, 1, 1)  # ترتيب فقط؛ valid_period يبقى من start/end الأصليّين
+
+    if base_dt is not None and n and n - 1 > (_d.max - base_dt).days:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", "start_date"],
+                    "type": "value_error",
+                    "msg": "daily temperature series extends beyond the maximum calendar date",
+                }
+            ],
+        )
 
     records: list[dict] = []
     for i in range(n):
@@ -1024,7 +1135,7 @@ async def agro_gdd(req: GddProductRequest = Body(...)):
             "kernel_daily_t_min": req.daily_t_min,
             "kernel_daily_t_max": req.daily_t_max,
         }
-    return gdd_view(
+    product = gdd_view(
         series,
         base_c=req.base_c,
         upper_cutoff_c=req.upper_cutoff_c,
@@ -1035,6 +1146,7 @@ async def agro_gdd(req: GddProductRequest = Body(...)):
         diagnostics=diagnostics,
         **kernel_kwargs,
     )
+    return _require_finite_weather_product(product)
 
 
 class CanonicalWeatherStateRequest(BaseModel):
@@ -1045,28 +1157,28 @@ class CanonicalWeatherStateRequest(BaseModel):
     يصرّح به المُستهلِك (نَسَب، لا ساعة مُختلقة).
     """
 
-    t_max_c: float | None = None
-    t_min_c: float | None = None
-    t_mean_c: float | None = None
-    rh_mean_pct: float | None = None
-    dew_point_c: float | None = None
-    wind_2m_ms: float | None = None
-    solar_rad_mj_m2: float | None = None
-    lat_deg: float | None = None
-    elevation_m: float | None = None
+    t_max_c: FiniteNumber | None = None
+    t_min_c: FiniteNumber | None = None
+    t_mean_c: FiniteNumber | None = None
+    rh_mean_pct: FiniteNumber | None = None
+    dew_point_c: FiniteNumber | None = None
+    wind_2m_ms: FiniteNumber | None = None
+    solar_rad_mj_m2: FiniteNumber | None = None
+    lat_deg: FiniteNumber | None = None
+    elevation_m: FiniteNumber | None = None
     day_of_year: int | None = None
     gdd_daily_t_min: list[float | None] = []
     gdd_daily_t_max: list[float | None] = []
-    gdd_base_c: float | None = None
-    gdd_upper_cutoff_c: float | None = None
-    gdd_method: str = "modified"
-    gdd_start_date: str | None = None
-    gdd_end_date: str | None = None
-    valid_time: str | None = None
+    gdd_base_c: FiniteNumber | None = None
+    gdd_upper_cutoff_c: FiniteNumber | None = None
+    gdd_method: WritableText = "modified"
+    gdd_start_date: WritableText | None = None
+    gdd_end_date: WritableText | None = None
+    valid_time: WritableText | None = None
 
 
 def _build_state(req: CanonicalWeatherStateRequest) -> dict:
-    return build_canonical_weather_state(
+    state = build_canonical_weather_state(
         t_max_c=req.t_max_c,
         t_min_c=req.t_min_c,
         t_mean_c=req.t_mean_c,
@@ -1086,6 +1198,7 @@ def _build_state(req: CanonicalWeatherStateRequest) -> dict:
         gdd_end_date=req.gdd_end_date,
         valid_time=req.valid_time,
     )
+    return _require_finite_weather_product(state)
 
 
 async def agro_canonical_state(req: CanonicalWeatherStateRequest = Body(...)):

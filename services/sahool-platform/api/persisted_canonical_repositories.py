@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -18,6 +19,7 @@ from uuid import UUID
 from core.season_phenology import resolve_crop_id
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from api.canonical_energy_microgrid_capability import energy_matches_loads
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_nutrient_ledger import (
     CanonicalNutrientLedger,
@@ -37,10 +39,15 @@ from api.canonical_phenology_state import (
     build_canonical_phenology_state,
     require_evidence_scope,
 )
-from api.canonical_salinity_state import CanonicalSalinityState
+from api.canonical_salinity_state import (
+    CanonicalSalinityState,
+    WaterQualityEvidence,
+    build_canonical_salinity_state,
+)
 from api.field_season_projection import first_season_crop
 from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.owner_calls import owner_db
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +73,7 @@ _json = decode_jsonb
 async def load_active_season_id(conn: Any, *, field_id: str) -> str | None:
     row = await conn.fetchrow(
         "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
-        "ORDER BY sowing_date DESC NULLS LAST LIMIT 1",
+        "ORDER BY created_at DESC, season_id LIMIT 1",
         field_id,
     )
     return str(row["season_id"]) if row else None
@@ -162,6 +169,16 @@ async def load_phenology_state(
     conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
 ) -> CanonicalPhenologyState | None:
     """Return current owner-bound context, with no fallback to older stored projections."""
+    qualified = await _phenology_with_evidence(
+        conn, field_id=field_id, season_id=season_id, as_of=as_of
+    )
+    return qualified[0] if qualified else None
+
+
+async def _phenology_with_evidence(
+    conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
+) -> tuple[CanonicalPhenologyState, str | None] | None:
+    """Read one immutable projection and its matching, current agronomist witness."""
     cutoff = as_of if as_of is not None else datetime.now(UTC)
     if cutoff.tzinfo is None or cutoff.utcoffset() is None:
         raise ValueError("phenology read cutoff must be timezone-aware")
@@ -172,6 +189,7 @@ async def load_phenology_state(
                s.sowing_date AS owner_sowing_date, s.season_end AS owner_season_end,
                s.status AS owner_status,
                observations.has_current_observation, observations.has_omitted_observation,
+               observations.agronomist_ref,
                EXISTS (
                    SELECT 1 FROM events e
                    WHERE e.tenant_id=p.tenant_id AND e.entity_type='field'
@@ -184,14 +202,19 @@ async def load_phenology_state(
         JOIN seasons s USING (tenant_id, field_id, season_id)
         JOIN fields f USING (tenant_id, field_id)
         CROSS JOIN LATERAL (
-            SELECT bool_or(p.observation_ids ? o.observation_id
-                           AND p.evidence_digests ? o.evidence_digest
-                           AND o.stage=p.observed_stage AND o.confidence >= $5
-                           AND o.observed_at >= $4
-                           AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date
-                   ) AS has_current_observation,
+            SELECT bool_or(proof.matches) AS has_current_observation,
+                   min(o.observation_id) FILTER (
+                       WHERE proof.matches AND o.source='agronomist'
+                   ) AS agronomist_ref,
                    bool_or(NOT (p.observation_ids ? o.observation_id)) AS has_omitted_observation
             FROM phenology_observations o
+            CROSS JOIN LATERAL (
+                SELECT p.observation_ids ? o.observation_id
+                       AND p.evidence_digests ? o.evidence_digest
+                       AND o.stage=p.observed_stage AND o.confidence >= $5
+                       AND o.observed_at >= $4
+                       AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date AS matches
+            ) proof
             WHERE o.tenant_id=p.tenant_id AND o.field_id=p.field_id
               AND o.season_id=p.season_id AND o.crop_id=p.crop_id
               AND o.cultivar_id IS NOT DISTINCT FROM p.cultivar_id
@@ -226,7 +249,7 @@ async def load_phenology_state(
         return None
     if row["status"] == "observed" and not row["has_current_observation"]:
         return None
-    return CanonicalPhenologyState(
+    state = CanonicalPhenologyState(
         tenant_id=str(row["tenant_id"]),
         field_id=row["field_id"],
         season_id=row["season_id"],
@@ -248,6 +271,9 @@ async def load_phenology_state(
         limitations=tuple(_json(row["limitations"], [])),
         state_digest=row["state_digest"],
     )
+
+    ref = row.get("agronomist_ref") if state.status == "observed" else None
+    return state, ref
 
 
 async def load_salinity_state(
@@ -330,15 +356,29 @@ async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
     season_id = await load_active_season_id(conn, field_id=field_id)
     if not season_id:
         return {"season_id": None, "phenology": None, "salinity": None, "nutrients": None}
-    phenology = await load_phenology_state(conn, field_id=field_id, season_id=season_id)
-    salinity = await load_salinity_state(conn, field_id=field_id, season_id=season_id)
-    nutrients = await load_nutrient_ledger(conn, field_id=field_id, season_id=season_id)
-    return {
-        "season_id": season_id,
-        "phenology": phenology,
-        "salinity": salinity,
-        "nutrients": nutrients,
-    }
+    from api.idempotency import read_optional
+
+    limitations = []
+    context = {"season_id": season_id, "limitations": limitations}
+    phenology = await read_optional(
+        conn,
+        "phenology",
+        limitations,
+        _phenology_with_evidence,
+        field_id=field_id,
+        season_id=season_id,
+    )
+    context["phenology"] = phenology[0] if phenology else None
+    if phenology and phenology[1]:
+        context["agronomist_stage_ref"] = phenology[1]
+    for name, reader in (
+        ("salinity", load_salinity_state),
+        ("nutrients", load_nutrient_ledger),
+    ):
+        context[name] = await read_optional(
+            conn, name, limitations, reader, field_id=field_id, season_id=season_id
+        )
+    return context
 
 
 def _inserted(status: str) -> bool:
@@ -706,6 +746,160 @@ async def _persist_phenology_observation(
             raise ValueError("phenology observation ID has different immutable contents")
 
 
+_WATER_QUALITY_PRODUCER = "water_quality_sample.record.v1"
+
+
+def _water_quality_claim(source):
+    from api.idempotency import evidence_request_id, request_digest
+
+    scope = {key: source[key] for key in ("tenant_id", "field_id", "season_id")}
+    water = source["water_quality"]
+    digest = request_digest(source)
+    state = build_canonical_salinity_state(
+        **scope,
+        as_of=datetime.fromisoformat(source["recorded_at"]),
+        crop_id=source["crop_id"],
+        cultivar_id=source["cultivar_id"],
+        phenology_stage="unknown",
+        soil=None,
+        drainage=None,
+        tolerance=None,
+        water=WaterQualityEvidence(
+            ecw_dsm=float(water["ec_ds_m"]),
+            sampled_at=datetime.fromisoformat(water["sampled_at"]),
+            evidence_digest=digest,
+            sar=water.get("sar"),
+            chloride_mg_l=water.get("chloride_mg_l"),
+            boron_mg_l=water.get("boron_mg_l"),
+            rsc_meq_l=water.get("rsc_meq_l"),
+        ),
+    )
+    evidence = dict(
+        **scope,
+        evidence_id=f"water-quality:{source['sample_id']}:{scope['field_id']}",
+        evidence_type="water_quality",
+        observed_at=water["sampled_at"],
+        evidence_digest=digest,
+        payload=source,
+    )
+    return (
+        evidence_request_id(_WATER_QUALITY_PRODUCER, digest),
+        asdict(state),
+        [evidence],
+    )
+
+
+def validate_water_claim(request_id, claim, evidence):
+    """Recompute the producer's immutable snapshot, even if a later sample has arrived."""
+    if any(e.get("payload", {}).get("producer") == _WATER_QUALITY_PRODUCER for e in evidence):
+        expected, state, rows = _water_quality_claim(evidence[0]["payload"])
+        if (
+            str(request_id) != expected
+            or rows != evidence
+            or json.loads(json.dumps(state)) != claim
+        ):
+            raise ValueError("WATER_CLAIM_MISMATCH")
+
+
+async def enqueue_water_projection(conn, tenant_id, field_id, sample):
+    """Called inside the original farm-scoped command and its idempotency boundary."""
+    if (
+        os.getenv("SAHOOL_WATER_QUALITY_PROJECTIONS") != "1"
+        or not field_id
+        or sample.get("already_approved")
+        or not sample["decision_grade"]
+        or sample["pending_second_approval"]
+    ):
+        return sample
+
+    def skip(reason):
+        return {**sample, "projection": {"status": "not_applicable", "reason": reason}}
+
+    from api.irrigation_source_binding import resolve_active_bindings
+    from shared.agronomy.agronomic_settings import enabled_links
+
+    if not (await enabled_links(conn, tenant_id, field_id, ["salinity"]))["salinity"]:
+        return skip("farm_link_disabled")
+    at = datetime.fromisoformat(sample["created_at"]).astimezone(UTC)
+    seasons = await conn.fetch(
+        "SELECT season_id,crops,cultivar,sowing_date,season_end FROM seasons "
+        "WHERE tenant_id=$1::uuid AND field_id=$2 AND status='active' LIMIT 2 FOR SHARE",
+        tenant_id,
+        field_id,
+    )
+    if len(seasons) != 1:
+        return skip("single_active_season_required")
+    season = seasons[0]
+    crops = decode_jsonb(season["crops"], [])
+    if (
+        not isinstance(crops, list)
+        or len(crops) != 1
+        or not isinstance(crops[0], str)
+        or not crops[0].strip()
+    ):
+        return skip("single_crop_required")
+    sampled = datetime.fromisoformat(sample["sampled_at"]).astimezone(UTC)
+    if (
+        not season["sowing_date"]
+        or sampled.date() < season["sowing_date"]
+        or sampled > at
+        or (season["season_end"] and at.date() > season["season_end"])
+    ):
+        return skip("sample_outside_season")
+    bindings = await resolve_active_bindings(conn, field_id, now=at)
+    if len(bindings) != 1:
+        return skip("single_source_required")
+    binding = bindings[0]
+    water = binding["water_quality"]
+    if (
+        binding["water_quality_sample_id"] != sample["sample_id"]
+        or binding["water_source_id"] != sample["water_source_id"]
+        or not water
+        or water.get("ec_ds_m") is None
+        or any(binding.get(k + "_hazard_present") for k in ("late", "unvalidated", "pending"))
+    ):
+        return skip("current_approved_conductivity_required")
+
+    season_id = season["season_id"]
+    request_id, state, evidence = _water_quality_claim(
+        dict(
+            producer=_WATER_QUALITY_PRODUCER,
+            tenant_id=tenant_id,
+            field_id=field_id,
+            season_id=season_id,
+            crop_id=crops[0].strip(),
+            cultivar_id=season["cultivar"],
+            recorded_at=at.isoformat(),
+            water_source_id=sample["water_source_id"],
+            sample_id=sample["sample_id"],
+            water_quality=water,
+        )
+    )
+    await conn.execute(
+        "INSERT INTO canonical_projection_requests "
+        "(request_id, tenant_id, projection_type, field_id, season_id, canonical_payload, evidence_payload) "
+        "VALUES ($1::uuid,$2::uuid,'salinity',$3,$4,$5::jsonb,$6::jsonb)",
+        request_id,
+        tenant_id,
+        field_id,
+        season_id,
+        json.dumps(state),
+        json.dumps(evidence),
+    )
+    event_id = await conn.fetchval(
+        _EMIT_PROJECTION_SQL,
+        "agronomy.projection.requested",
+        field_id,
+        UUID(tenant_id),
+        json.dumps({"request_id": request_id}),
+        None,
+        at,
+    )
+    if not event_id:
+        raise RuntimeError("projection request has no outbox event")
+    return {**sample, "projection": {"request_id": request_id, "event_id": str(event_id)}}
+
+
 async def persist_salinity_projection(
     conn: Any,
     state: CanonicalSalinityState,
@@ -878,6 +1072,35 @@ class CapabilityInputsUnavailable(ValueError):
     """The requested chain or its canonical inputs cannot be verified."""
 
 
+async def load_certified_energy_loads(
+    conn, *, tenant_id: UUID, project_id: UUID, energy_system_id: UUID
+) -> list[dict[str, Any]]:
+    """One owner-scoped input shape for energy production and graph revalidation."""
+    rows = await conn.fetch(
+        """
+        SELECT l.id::text AS load_id, l.asset_id::text AS asset_id, l.load_type,
+               l.rated_kw::double precision AS rated_kw,
+               l.measured_kw::double precision AS measured_kw,
+               l.starting_kva::double precision AS starting_kva,
+               l.power_factor::double precision AS power_factor, l.start_method,
+               l.starting_multiplier::double precision AS starting_multiplier,
+               l.priority, l.interruptible, l.minimum_runtime_minutes, l.minimum_off_minutes,
+               l.certification_status, l.evidence_digest
+          FROM irrigation_energy_loads l
+          JOIN irrigation_energy_systems e ON e.tenant_id=l.tenant_id AND e.id=l.energy_system_id
+         WHERE l.tenant_id=$1 AND e.project_id=$2 AND l.energy_system_id=$3
+           AND l.certification_status='certified'
+         ORDER BY l.id FOR SHARE OF l, e
+        """,
+        tenant_id,
+        project_id,
+        energy_system_id,
+    )
+    if not rows or any(not row["evidence_digest"] for row in rows):
+        raise CapabilityInputsUnavailable
+    return [dict(row) for row in rows]
+
+
 async def _resolve_irrigation_capability_graph(
     conn,
     *,
@@ -891,7 +1114,7 @@ async def _resolve_irrigation_capability_graph(
 ):
     """Resolve the current owner-bound graph without publishing or writing it."""
     now = datetime.now(UTC)
-    owner = await conn.fetchrow(
+    owner = await owner_db(conn).fetchrow(
         """
         SELECT p.field_id, p.season_id, w.id AS well_id, ws.id AS water_source_id
         FROM irrigation_projects p
@@ -941,21 +1164,12 @@ async def _resolve_irrigation_capability_graph(
         "package_id": package_id,
         "energy_system_id": energy_system_id,
     }
-    loads = await conn.fetch(
-        """
-        SELECT id, asset_id FROM irrigation_energy_loads
-         WHERE tenant_id = $1 AND energy_system_id = $2
-           AND certification_status = 'certified'
-           AND ((asset_id = $3 AND load_type = 'main_pump')
-             OR (asset_id = $4 AND load_type = 'pivot_drive'))
-         FOR SHARE
-        """,
-        UUID(tenant_id),
-        energy_system_id,
-        pump_id,
-        machine_id,
+    loads = await load_certified_energy_loads(
+        conn, tenant_id=UUID(tenant_id), project_id=project_id, energy_system_id=energy_system_id
     )
-    if {row["asset_id"] for row in loads} != {pump_id, machine_id}:
+    required = {(str(pump_id), "main_pump"), (str(machine_id), "pivot_drive")}
+    by_asset = {(load["asset_id"], load["load_type"]) for load in loads}
+    if not required.issubset(by_asset):
         raise CapabilityInputsUnavailable
     products = {}
     owner_keys = {"tenant_id": UUID(tenant_id), "project_id": project_id, **asset_ids}
@@ -978,6 +1192,8 @@ async def _resolve_irrigation_capability_graph(
             or payload.get("status") != row["status"]
             or payload.get("operational_eligible") is not row["operational_eligible"]
         ):
+            raise CapabilityInputsUnavailable
+        if name == "energy" and not energy_matches_loads(payload, loads):
             raise CapabilityInputsUnavailable
         products[name] = payload
 
@@ -1014,7 +1230,9 @@ async def _resolve_irrigation_capability_graph(
         sprinkler_capability=products["sprinkler"],
         energy_capability=products["energy"],
         controller=controller,
-        required_energy_load_ids=[str(row["id"]) for row in loads],
+        required_energy_load_ids=[
+            load["load_id"] for load in loads if (load["asset_id"], load["load_type"]) in required
+        ],
         now=now,
     )
     return graph, owner["well_id"]

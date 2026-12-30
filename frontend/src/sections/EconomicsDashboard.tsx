@@ -34,8 +34,8 @@ const SOURCE_LABELS: Record<string, string> = {
 const sourceAr = (s: string) => SOURCE_LABELS[s] ?? s;
 
 // تنسيق مبلغ بالدولار (أرقام لاتينيّة موحّدة للماليّات).
-const usd = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n ?? 0);
+const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+const usd = (n: number | null) => n != null && Number.isFinite(n) ? currency.format(n) : '—';
 
 // عدد صحيح مُنسَّق أو «—» إن غاب (لا تلفيق صفر).
 const fmtCount = (n?: number | null) =>
@@ -53,10 +53,15 @@ export default function EconomicsDashboard() {
   const costQ = useCostAnalytics();
   const farmQ = useFarmSummary();
 
-  const cost = costQ.data;
-  const bySource = useMemo(() => (Array.isArray(cost?.by_source) ? cost!.by_source : []), [cost]);
-  const totalUsd = typeof cost?.total_usd === 'number' && Number.isFinite(cost.total_usd) ? cost.total_usd : 0;
-  const taskCount = typeof cost?.task_count === 'number' && Number.isFinite(cost.task_count) ? cost.task_count : 0;
+  // لا نحسب النسب أو تكلفة الهكتار من إجماليّ مفقود أو من طلب فشل تحديثه.
+  const cost = costQ.isLoading || costQ.isError ? undefined : costQ.data;
+  const bySource = useMemo(() => Array.isArray(cost?.by_source)
+    ? cost.by_source.filter(s => typeof s?.source === 'string' && Number.isFinite(s.total_usd))
+    : [], [cost]);
+  const totalUsd = cost && Number.isFinite(cost.total_usd) ? cost.total_usd : null;
+  const taskCount = cost && Number.isFinite(cost.task_count) ? cost.task_count : null;
+  const sourcesComplete = Array.isArray(cost?.by_source) && bySource.length === cost.by_source.length;
+  const partial = totalUsd == null || taskCount == null || !sourcesComplete;
 
   // بيانات الرسم البيانيّ — تسمية عربيّة + قيمة المصدر.
   const chartData = useMemo(
@@ -81,7 +86,7 @@ export default function EconomicsDashboard() {
   };
 
   const isEmpty =
-    !costQ.isLoading && !costQ.isError &&
+    sourcesComplete &&
     bySource.length === 0 && totalUsd === 0 && taskCount === 0;
 
   return (
@@ -92,7 +97,7 @@ export default function EconomicsDashboard() {
       subtitle="تكلفة المهام (USD) + توزيعها حسب المصدر + سياق المزرعة"
       headerRight={
         <Pill tone="info" icon={<Wallet style={{ width: 12, height: 12 }} />}>
-          {costQ.isLoading ? 'تحميل…' : usd(totalUsd)}
+          {costQ.isLoading ? 'تحميل…' : totalUsd == null ? 'غير متاح' : usd(totalUsd)}
         </Pill>
       }
       note={
@@ -107,8 +112,8 @@ export default function EconomicsDashboard() {
       <Card pad={14} style={{ marginBottom: 10 }}>
         <SectionLabel
           action={
-            <Badge tone={costQ.isLoading ? 'neutral' : costQ.isError ? 'danger' : 'ok'}>
-              {costQ.isLoading ? 'تحميل…' : costQ.isError ? 'خطأ' : isEmpty ? 'لا بيانات' : 'حيّ'}
+            <Badge tone={costQ.isLoading ? 'neutral' : costQ.isError ? 'danger' : partial ? 'warn' : 'ok'}>
+              {costQ.isLoading ? 'تحميل…' : costQ.isError ? 'خطأ' : partial ? 'بيانات ناقصة' : isEmpty ? 'لا بيانات' : 'حيّ'}
             </Badge>
           }
         >
@@ -139,7 +144,7 @@ export default function EconomicsDashboard() {
               },
               {
                 label: 'مصادر التكلفة',
-                value: fmtCount(bySource.length),
+                value: sourcesComplete ? fmtCount(bySource.length) : '—',
                 color: T.green,
                 icon: <Layers style={{ width: 16, height: 16, color: T.green }} />,
               },
@@ -165,11 +170,13 @@ export default function EconomicsDashboard() {
         ) : costQ.isError ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>{errDetail(costQ.error)}</div>
         ) : bySource.length === 0 ? (
-          <div style={{ color: t.muted, fontSize: 13, padding: '8px 0' }}>لا بيانات تكلفة</div>
+          <div style={{ color: t.muted, fontSize: 13, padding: '8px 0' }}>
+            {sourcesComplete ? 'لا بيانات تكلفة' : 'توزيع التكلفة غير متاح.'}
+          </div>
         ) : (
           <div>
             {bySource.map((s, i) => {
-              const share = totalUsd > 0 ? s.total_usd / totalUsd : 0;
+              const share = totalUsd != null && totalUsd > 0 ? s.total_usd / totalUsd : null;
               const c = colorFor(i);
               return (
                 <div key={s.source ?? i} style={{ marginBottom: 10 }}>
@@ -181,16 +188,20 @@ export default function EconomicsDashboard() {
                     label={sourceAr(s.source)}
                     value={
                       <span className="inline-flex items-center gap-2">
-                        <span style={{ color: t.muted, fontSize: 11, fontWeight: 600 }}>
-                          {Math.round(share * 100)}%
-                        </span>
+                        {share != null && (
+                          <span style={{ color: t.muted, fontSize: 11, fontWeight: 600 }}>
+                            {Math.round(share * 100)}%
+                          </span>
+                        )}
                         <span style={{ color: t.ink, fontWeight: 700 }}>{usd(s.total_usd)}</span>
                       </span>
                     }
                   />
-                  <div style={{ marginTop: 6 }}>
-                    <ProgressBar value={share} color={c} />
-                  </div>
+                  {share != null && (
+                    <div style={{ marginTop: 6 }}>
+                      <ProgressBar value={share} color={c} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -258,8 +269,8 @@ export default function EconomicsDashboard() {
               ]}
             />
             {/* تكلفة لكلّ هكتار (مشتقّة) — مؤشّر عائد بسيط حين تتوفّر المساحة. */}
-            {!costQ.isError && !isEmpty &&
-              typeof farm?.total_area_ha === 'number' && farm.total_area_ha > 0 && (
+            {totalUsd != null && !isEmpty &&
+              typeof farm?.total_area_ha === 'number' && Number.isFinite(farm.total_area_ha) && farm.total_area_ha > 0 && (
                 <div style={{ marginTop: 10 }}>
                   <Row
                     icon={<DollarSign style={{ width: 14, height: 14, color: T.gold }} />}

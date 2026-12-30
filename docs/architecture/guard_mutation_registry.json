@@ -2,6 +2,17 @@
   "$comment": "سجلّ طفرات الحرّاس — لكلّ حارس عطلٌ يُزرَع في مصدره واختبارٌ يجب أن يحمرّ عندها. الحارس الأخضر يقول شيئاً واحداً بيقين: لم يُطلِق؛ و«لم يجد عطلاً» و«لا يرى العطل أصلاً» لا يفرّق بينهما شيء آخر. يفرضه scripts/ci/guard_mutation_guard.py.",
   "adjudicated_on": "2026-08-02",
   "behavioural": {
+    "scripts/ci/embedded_writer_sources.py": {
+      "test": "tests_v9/test_embedded_writer_sources.py",
+      "mutations": [
+        {
+          "expect": "test_package_helpers_change_only_the_consumer_digest",
+          "find": "                    named = set(path.parent.rglob(\"*.py\"))",
+          "replace": "                    named = set()  # mutated: ignore package siblings copied into the image",
+          "why": "A helper inside the copied owner package can change the deployed command without changing its entry point. The dependent runtime then misses a rebuild."
+        }
+      ]
+    },
     "scripts/ci/capability_traceability_report.py": {
       "$why_ar": "c3343288773429dc74c7a4c154fecf2b11151f10 added a blocking check for all three authoritative traceability reports; register its existing corrupt/missing and regenerate-then-check witness without broadening the guard inventory or debt ceiling.",
       "mutations": [
@@ -155,8 +166,8 @@
       "mutations": [
         {
           "expect": "test_live_waiver_configs_carry_no_invisible_deadline",
-          "find": "      \"expiry\": \"2027-03-30\",\n",
-          "replace": "      \"expires\": \"2027-03-30\",\n",
+          "find": "      \"tracking\": \"DEV-AUTH-SIGNUP-DECISION\",\n      \"expiry\": \"2027-03-31\"\n",
+          "replace": "      \"tracking\": \"DEV-AUTH-SIGNUP-DECISION\",\n      \"expires\": \"2027-03-31\"\n",
           "test": "tests_v9/test_waiver_expiry_guard.py",
           "why": "الملفُّ الحيُّ راتشِت: عودةُ تهجٍّ واحدٍ إلى البيانات تُخفي موعداً عن الحارس ولو بقي منطقُه سليماً. ومنطقٌ صحيحٌ فوق بياناتٍ لا يبلغها لا يحرس شيئاً."
         }
@@ -1669,7 +1680,7 @@
         }
       ]
     },
-    "scripts/soil/reconcile_historical.py": {
+    "services/soil-service/historical_reconciliation.py": {
       "$why_ar": "RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01: كان الاستئنافُ علامةَ ماءٍ عليا واحدة فوق تيّارٍ **مُرشَّح**، فكلُّ صفٍّ يُتخطَّى لسببٍ قابلٍ للزوال (جهازٌ بلا حقل · جهازٌ غيرُ مسجَّل · نوعٌ بلا محوّل) يعبره صفٌّ لاحقٌ مؤهّل ولا تعود إليه جولةٌ أبداً — فقدٌ صامت: لا خطأ ولا طابورٌ متضخّم، والجولةُ التالية تُرجِع صفراً وتبدو سليمة. والعلاجُ ليس مؤشّراً يتوقّف (ذاك تقدّمٌ مستحيل، صنفُ #1026)، بل سجلُّ تأجيلٍ دائم (v231) يُقرأ قبل كلّ مسح. الطفرتان تنزعان طرفَي السجلّ: الكتابةَ والقراءة.",
       "mutations": [
         {
@@ -2572,15 +2583,15 @@
         },
         {
           "expect": "test_registry_tile_route_authorizes_before_contacting_backend",
-          "find": "    y: int,\n    rescale: str | None = None,\n    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),",
-          "replace": "    y: int,\n    rescale: str | None = None,\n    user: UserSchema = UserSchema(tenant_id=\"anonymous\"),  # mutated: بلا مصادقة",
+          "find": "    y: int,\n    rescale: str | None = None,\n    workspace_field: str | None = Depends(_catalog),\n    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),",
+          "replace": "    y: int,\n    rescale: str | None = None,\n    workspace_field: str | None = Depends(_catalog),\n    user: UserSchema = UserSchema(tenant_id=\"anonymous\"),  # mutated: بلا مصادقة",
           "test": "tests_v9/test_connectivity_tile_transport.py",
           "why": "البلاطاتُ تُحمَّل كـ`<img>` بلا ترويسة Authorization، فالإغراءُ قائمٌ لإعفاء هذه النقطة من البوّابة. الشاهدُ يشترط 401 على نداءٍ بلا هُويّة."
         },
         {
           "expect": "test_registry_tile_route_authorizes_before_contacting_backend",
-          "find": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(user) as conn:\n            row = await conn.fetchrow(f\"{_RASTERS} AND id::text = $1\", raster_id)",
-          "replace": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(None) as conn:  # mutated: اتّصالٌ غيرُ مُنسَب\n            row = await conn.fetchrow(f\"{_RASTERS} AND id::text = $1\", raster_id)",
+          "find": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(user) as conn:\n            row = await conn.fetchrow(f\"{gis.visible_rasters_sql()} AND id::text = $1\", raster_id)",
+          "replace": "    \"\"\"Resolve the COG under tenant RLS before contacting the internal tile service.\"\"\"\n    try:\n        async with tenant_connection(None) as conn:  # mutated: اتّصالٌ غيرُ مُنسَب\n            row = await conn.fetchrow(f\"{gis.visible_rasters_sql()} AND id::text = $1\", raster_id)",
           "test": "tests_v9/test_connectivity_tile_transport.py",
           "why": "العزلُ هنا ليس في جملة SQL — لا `tenant_id` فيها — بل في **نَسَب الاتّصال** إلى المستخدم المُصادَق؛ فنزعُ الهُويّة من `tenant_connection` ينزع RLS كلَّه. الشاهدُ يشترط 404 لمستأجِرٍ آخر و`transport == []`، أي أنّ بلاطةً لا تُطلَب لسجلٍّ لا يُقرأ."
         }
@@ -3522,6 +3533,32 @@
         }
       ],
       "test": "tests/architecture/test_path3_evidence_bundle.py"
+    },
+    "scripts/ci/collect_runtime_evidence.py": {
+      "$why_ar": "يجب أن يدل اعتماد الإصدار على قياس حيّ يطابق النماذج المعتمدة واتصال Redis المشفّر.",
+      "mutations": [
+        {
+          "expect": "test_model_evidence_requires_all_approved_weights",
+          "find": "    if pins != observed or not all(",
+          "replace": "    if not all(",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A model with the right digest format but outside the approved set must fail certification."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_incomplete_roundtrip",
+          "find": "        if len(cases) != 1 or any(c.tag in {\"skipped\", \"failure\", \"error\"} for c in cases[0]):",
+          "replace": "        if len(cases) != 1 or any(c.tag in {\"failure\", \"error\"} for c in cases[0]):",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "A skipped Redis round trip can exit with status zero without observing the cache."
+        },
+        {
+          "expect": "test_redis_evidence_rejects_plaintext",
+          "find": "    if urlsplit(dsn).scheme != \"rediss\":",
+          "replace": "    if not dsn:",
+          "test": "tests_v9/test_production_release_inputs.py",
+          "why": "The release workflow must refuse an unencrypted Redis test endpoint."
+        }
+      ]
     }
   },
   "gap": "GUARDS-WITHOUT-A-PLANTED-DEFECT-01",

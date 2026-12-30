@@ -37,13 +37,16 @@ import satellite_cdse_activation_gate
 from agronomic_context.contracts import ContextComposeIn  # noqa: E402
 from cutover import readiness_from_env, sor_capability_signal
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from outcome_reconcile import reconcile_outcomes
 from persistence import (
     SELF_APPROVAL_REASON_PREFIX,
     LearningUpdateConflict,
+    LearningUpdateIncomplete,
     LearningUpdateReviewInvalid,
     LearningUpdateReviewUnavailable,
+    LearningUpdateSourceTypeInvalid,
     SnapshotIdConflict,
     acquire_connection,
     authorize_dispatch,
@@ -123,9 +126,11 @@ from shared.ai.advice_audit_receipt import (
     check_decision_receipt,
     refuse_unbound_advice,
 )
+from shared.ai.advice_farm_age import VALID_UNTIL_KEY
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
-from shared.runtime_identity import load_build_identity
+from shared.refused_request import refused_request
+from shared.runtime_identity import http_build_identity as load_build_identity
 from shared.security.gateway_deps import (
     APPROVER_TOKEN_HEADER,
     signed_identity,
@@ -169,6 +174,7 @@ app = FastAPI(
     redoc_url=None if _is_production() else "/redoc",
     openapi_url=None if _is_production() else "/openapi.json",
 )
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # Critical: do not trust identity headers (X-Tenant-Id / X-*-By) on the raw internal port.
 # When DECISION_SERVICE_AUTH_TOKEN is configured, every non-probe request must present the shared
@@ -371,16 +377,17 @@ DECISION_PROVENANCE_KEY = "decision_provenance"
 
 
 class DecisionRecordIn(KeepsUndeclaredKeys):
-    decision_id: str | None = None
-    field_id: str | None = None
-    decision_type: str = "recommendation"
-    region: str | None = None
+    # The lengths are those of the platform's ``decision_record``, which this service shares.
+    decision_id: str | None = Field(default=None, max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    decision_type: str = Field(default="recommendation", max_length=60)
+    region: str | None = Field(default=None, max_length=40)
     # Only "candidate" is reviewable; anything else that is not a plain decision (e.g. the
     # former "pending_approval" stage) could be stored but never reviewed — refused at the edge.
     stage: Literal["decision", "candidate"] = "decision"
     decision_value: dict[str, Any] = Field(default_factory=dict)
     confidence: float | None = None
-    created_by: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
     provenance: DecisionProvenanceIn | None = None
     # AC-1 context lineage: optional until enforcement is enabled, always validated when present.
     agronomic_context_snapshot_id: str | None = None
@@ -423,16 +430,17 @@ class DispatchDecisionIn(KeepsUndeclaredKeys):
 
 
 class OutcomeRecordIn(KeepsUndeclaredKeys, FiniteNumericInput):
-    outcome_id: str | None = None
-    decision_id: str
-    field_id: str | None = None
-    region: str | None = None
+    # The lengths are those of the platform's ``outcome_record``, which this service shares.
+    outcome_id: str | None = Field(default=None, max_length=40)
+    decision_id: str = Field(max_length=40)
+    field_id: str | None = Field(default=None, max_length=50)
+    region: str | None = Field(default=None, max_length=40)
     planned: dict[str, Any] = Field(default_factory=dict)
     actual: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)
     success: bool | None = None
-    created_by: str | None = None
-    idempotency_key: str | None = None
+    created_by: str | None = Field(default=None, max_length=80)
+    idempotency_key: str | None = Field(default=None, max_length=80)
 
 
 class RecommendationOutcomeIn(KeepsUndeclaredKeys):
@@ -488,7 +496,7 @@ class LearningUpdateIn(BaseModel):
     action: str | None = None
     source_type: str | None = None
     source_id: str | None = None
-    field_id: str | None = None
+    field_id: str | None = Field(default=None, max_length=50)
     season_id: str | None = None
     recommendation_id: str | None = None
     decision_id: str | None = None
@@ -916,6 +924,8 @@ async def review_queue(
     limit: int = Query(default=100, ge=1, le=200),
     field_id: str | None = None,
     season_id: str | None = None,
+    workflow: Literal["authorization", "execution", "activation", "model_release"] | None = None,
+    x_evaluated_by: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """WX-10.8 — authoritative queue of pending decision candidates.
 
@@ -932,7 +942,25 @@ async def review_queue(
         value is not None and not value.strip() for value in (field_id, season_id)
     ):
         raise HTTPException(status_code=422, detail="field_id and season_id are required together")
-    if field_id is None:
+    if workflow in ("activation", "model_release"):
+        from activation_queue import list_activation_queue, list_model_releases
+
+        if field_id is not None or season_id is not None:
+            raise HTTPException(422, "activation review has no field filter")
+        if workflow == "model_release":
+            actor = (x_evaluated_by or "").strip()
+            if not actor:
+                raise HTTPException(400, "X-Evaluated-By is required")
+            items = await list_model_releases(tenant_id=tenant, actor=actor, limit=limit)
+        else:
+            items = await list_activation_queue(tenant_id=tenant, limit=limit)
+    elif workflow:
+        from execution_review_queue import list_execution_reviews
+
+        items = await list_execution_reviews(
+            tenant_id=tenant, limit=limit, workflow=workflow, field_id=field_id, season_id=season_id
+        )
+    elif field_id is None:
         items = await list_review_queue(tenant_id=tenant, limit=limit)
     else:
         items = await list_review_queue(
@@ -942,6 +970,7 @@ async def review_queue(
         "authoritative": True,
         "persisted": True,
         "tenant_id": tenant,
+        **({"workflow": workflow} if workflow else {}),
         "items": items,
         "count": len(items),
     }
@@ -1425,6 +1454,14 @@ async def record_learning_update(
             raise HTTPException(
                 status_code=422, detail=f"agronomic_review_invalid: {exc}"
             ) from None
+        except LearningUpdateIncomplete as exc:
+            raise HTTPException(
+                status_code=422, detail=f"learning_update_field_required: {exc}"
+            ) from None
+        except LearningUpdateSourceTypeInvalid:
+            raise HTTPException(
+                status_code=422, detail="learning_update_source_type_invalid"
+            ) from None
         except LearningUpdateReviewUnavailable:
             raise HTTPException(
                 status_code=503, detail="agronomic review storage waits for migration 039"
@@ -1707,12 +1744,13 @@ def _refuse_malformed_snapshot_ids(**ids: Any) -> None:
             )
 
 
-class DispatchAuthorizationIn(BaseModel):
+class DispatchAuthorizationIn(KeepsUndeclaredKeys):
     """WX-10.10 non-executing authorization for one planned execution plan."""
 
     decision_id: str
     review_id: str
     candidate_lineage_id: str
+    expected_plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_plan_state: str = "planned"
     policy_version: str
     weather_snapshot_id: str
@@ -1737,6 +1775,7 @@ async def authorize_execution_plan_dispatch(
     authorized_by = (x_authorized_by or "").strip()
     if not authorized_by:
         raise HTTPException(status_code=400, detail="X-Authorized-By is required")
+    await refuse_unbound_advice(payload, producer=authorized_by)
     required = {
         "decision_id": payload.decision_id,
         "review_id": payload.review_id,
@@ -1824,6 +1863,20 @@ def _vouched(request: Request, tenant_id: str, name: str, check: str) -> str | N
     return version
 
 
+def _advice_valid_until(request: Request, tenant_id: str) -> datetime | None:
+    """The end the platform signed of the time the farm lets its advice be acted on."""
+    said = _vouched(request, tenant_id, VALID_UNTIL_KEY, "advice_field_check")
+    if said is None:
+        return None
+    try:
+        until = datetime.fromisoformat(said)
+    except ValueError:
+        until = None
+    if until is None or until.tzinfo is None:  # signed, and no moment: not taken for "no limit"
+        raise HTTPException(status_code=403, detail="advice_field_check_invalid")
+    return until
+
+
 @app.post("/v1/dispatch-authorizations/{dispatch_authorization_id}/execute")
 async def execute_authorized_dispatch(
     request: Request,
@@ -1861,13 +1914,23 @@ async def execute_authorized_dispatch(
             status_code=503,
             detail="decision-service is not the system-of-record — execution unavailable",
         )
+    from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, request_binding
+
+    deadline = _vouched(request, tenant, FARM_DEADLINE_KEY, "advice_field_check")
+    if deadline is not None and (
+        request.query_params.get("advice_request_binding") != request_binding(payload.model_dump())
+    ):
+        raise HTTPException(status_code=409, detail="advice_request_mismatch")
     result = await create_execution_request(
         tenant_id=tenant,
+        farm_deadline=deadline,
+        farm_mode=request.query_params.get("advice_claim_mode") if deadline is not None else None,
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,
         ledger_version=_vouched(request, tenant, ledger_versions.KEY, "water_ledger_check"),
         field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
+        advice_valid_until=_advice_valid_until(request, tenant),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}
@@ -2611,7 +2674,7 @@ async def verify_terminal_execution_outcome(
     )
 
 
-class LearningAttributionIn(BaseModel):
+class LearningAttributionIn(KeepsUndeclaredKeys):
     model_id: str
     feature_set_id: str | None = None
     attribution_method: str = "verified_outcome"
@@ -2634,6 +2697,7 @@ async def attribute_verified_outcome_to_learning(
     attributed_by = (x_attributed_by or "").strip()
     if not attributed_by:
         raise HTTPException(status_code=400, detail="X-Attributed-By is required")
+    await refuse_unbound_advice(payload, producer=attributed_by)
     for name in ("model_id", "label", "evidence_snapshot_id", "idempotency_key"):
         if not str(getattr(payload, name, "") or "").strip():
             raise HTTPException(status_code=422, detail=f"{name} is required")
@@ -2675,6 +2739,7 @@ async def get_calibration_dataset(
         )
     result = await build_calibration_dataset(
         tenant_id=tenant,
+        include_workflow=True,
         model_id=model_id.strip(),
         feature_set_id=feature_set_id,
         field_id=field_id,

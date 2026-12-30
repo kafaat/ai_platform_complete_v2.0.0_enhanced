@@ -487,6 +487,200 @@ async def test_a_long_list_of_refused_values_gets_a_short_answer(bff_app, hop, i
     assert [error["loc"][2] for error in errors] == list(range(50))
 
 
+@pytest.mark.parametrize("item", [[], float("nan")])
+def test_the_weather_contract_itself_names_fifty_values_at_most(weather_app, item):
+    """Its readers are not all routes with a limit of their own."""
+    import weather_runtime
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as refused:
+        weather_runtime.Et0SeriesRequest(daily_t_min=[item] * 2000)
+    assert refused.value.error_count() == 50
+
+
+def test_the_weather_contract_judges_only_fields_the_model_has(weather_app):
+    import weather_runtime
+
+    # A daily list is no field of the one-day request, which ignores what it does not know.
+    asked = weather_runtime.Et0ProductRequest(t_min_c=1, t_max_c=2, daily_t_min=[[], float("nan")])
+    assert (asked.t_min_c, asked.t_max_c) == (1, 2)
+
+
+_DEEP_OBJECT = '{"a":' * 1500 + "1" + "}" * 1500
+
+
+@pytest.mark.parametrize(
+    "path,body",
+    [
+        ("/v1/weather/agro/et0", f'{{"t_min_c": {_DEEP_OBJECT}}}'),
+        ("/v1/weather/agro/et0", '{"t_min_c": {"a": NaN}}'),
+        ("/v1/weather/agro/et0/series", f'{{"daily_t_min": [{_DEEP_OBJECT}]}}'),
+        ("/v1/weather/agro/et0/series", f'{{"daily_dates": [{"[" * 1500}{"]" * 1500}]}}'),
+        ("/v1/weather/agro/et0/series", f'{{"daily_dates": [{",".join(["NaN"] * 3000)}]}}'),
+        ("/v1/weather/agro/et0/series", f'{{"daily_t_min": [{",".join(["true"] * 3000)}]}}'),
+        ("/v1/weather/agro/canonical-state", '{"valid_time": NaN}'),
+    ],
+    ids=["deep", "NaN inside", "deep daily", "deep dates", "NaN dates", "many", "NaN time"],
+)
+async def test_the_weather_owner_refuses_what_it_cannot_repeat(weather_app, path, body):
+    # Each ended in a 500, or in one line for each of thousands of values (lab receipt 2233-v1).
+    response = await _raw_post(weather_app, path, body)
+    assert response.status_code == 422, response.text[:200]
+    assert 1 <= len(response.json()["detail"]) <= 50 and len(response.content) < 20_000
+
+
+_HALF_A_PAIR = '"\\ud800"'
+
+
+def _levels(count):
+    return '{"a":' * count + "1" + "}" * count
+
+
+_KEPT = {"t_min_c": 10, "t_max_c": 20}
+_DAYS = {"daily_t_min": [10], "daily_t_max": [20], "base_c": 8}
+
+
+@pytest.mark.parametrize(
+    "route,kept,field,value",
+    [
+        ("et0", _KEPT, "valid_time", _HALF_A_PAIR),
+        ("et0", _KEPT, "weather_snapshot_id", _HALF_A_PAIR),
+        ("et0/series", {}, "daily_dates", f"[{_HALF_A_PAIR}]"),
+        ("et0/series", {}, "valid_period", '{"a": [{"b": NaN}]}'),
+        ("et0/series", {}, "valid_period", '{"a": -Infinity}'),
+        ("et0/series", {}, "valid_period", f'{{"a": {_HALF_A_PAIR}}}'),
+        ("et0/series", {}, "valid_period", f"{{{_HALF_A_PAIR}: 1}}"),
+        ("et0/series", {}, "valid_period", _levels(65)),
+        ("et0/series", {}, "valid_period", _levels(900)),
+        ("et0/series", {}, "valid_period", f'{{"a": {"[" * 64}1{"]" * 64}}}'),
+        ("vpd", _KEPT, "valid_time", _HALF_A_PAIR),
+        ("vpd", _KEPT, "weather_snapshot_id", _HALF_A_PAIR),
+        ("gdd", _DAYS, "upper_cutoff_c", "NaN"),
+        ("gdd", _DAYS, "method", _HALF_A_PAIR),
+        ("gdd", _DAYS, "start_date", _HALF_A_PAIR),
+        ("gdd", _DAYS, "end_date", _HALF_A_PAIR),
+        ("gdd", _DAYS, "daily_dates", f"[{_HALF_A_PAIR}]"),
+        ("gdd", _DAYS, "daily_snapshot_ids", f"[{_HALF_A_PAIR}]"),
+        ("gdd", _DAYS, "timezone", _HALF_A_PAIR),
+        ("gdd", _DAYS, "reset_policy", _HALF_A_PAIR),
+        *(
+            ("canonical-state", _KEPT, field, "NaN")
+            for field in (
+                "t_max_c",
+                "t_min_c",
+                "t_mean_c",
+                "rh_mean_pct",
+                "dew_point_c",
+                "wind_2m_ms",
+                "solar_rad_mj_m2",
+                "lat_deg",
+                "elevation_m",
+                "gdd_base_c",
+                "gdd_upper_cutoff_c",
+            )
+        ),
+        *(
+            ("canonical-state", _KEPT, field, _HALF_A_PAIR)
+            for field in ("gdd_method", "gdd_start_date", "gdd_end_date", "valid_time")
+        ),
+        ("state-report", _KEPT, "valid_time", _HALF_A_PAIR),
+        (
+            "etc/hourly",
+            {"lat": 15, "lon": 44, "daily_kc_by_date": {"2026-04-10": 1}},
+            "model",
+            _HALF_A_PAIR,
+        ),
+    ],
+)
+async def test_a_product_refuses_what_it_could_not_write_back(
+    weather_app, route, kept, field, value
+):
+    # Most were taken as sound, and then their own answer could not be written: a 500.
+    raw = json.dumps({**kept, field: "?"}).replace('"?"', value)
+    response = await _raw_post(weather_app, f"/v1/weather/agro/{route}", raw)
+    assert response.status_code == 422, response.text[:200]
+    assert {tuple(fault["loc"][:2]) for fault in response.json()["detail"]} == {("body", field)}
+
+
+async def test_a_period_that_can_be_written_comes_back_as_sent(weather_app):
+    period = {"وصف": "موسم القمح 🌾", "days": [{"start": "2026-04-10", "zero": 0}, None, 1.5]}
+    for sent in (period, json.loads(_levels(64)), {}):
+        raw = json.dumps({"valid_period": sent})
+        response = await _raw_post(weather_app, "/v1/weather/agro/et0/series", raw)
+        assert response.status_code == 200, response.text[:200]
+        assert response.json()["valid_period"] == sent
+
+
+async def test_text_and_numbers_are_read_as_before(weather_app):
+    asked = {"t_max_c": "30", "t_min_c": True, "valid_time": " 2026-04-10 "}
+    response = await _raw_post(weather_app, "/v1/weather/agro/canonical-state", json.dumps(asked))
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["generated_at"] == " 2026-04-10 "
+
+
+async def test_a_day_without_a_number_is_still_a_missing_day(weather_app):
+    # These two products say so themselves, so their numbers are not refused at the door.
+    raw = '{"daily_t_min": [10, NaN], "daily_t_max": [20, 20], "base_c": 8}'
+    response = await _raw_post(weather_app, "/v1/weather/agro/gdd", raw)
+    assert response.status_code == 200, response.text[:200]
+    raw = '{"t_max_c": NaN, "rh_mean_pct": 50}'
+    response = await _raw_post(weather_app, "/v1/weather/agro/vpd", raw)
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["quality_status"] == "invalid"
+
+
+@pytest.mark.parametrize(
+    "route,payload",
+    [
+        ("gdd", {"daily_t_min": [1e308], "daily_t_max": [1e308], "base_c": 8}),
+        ("gdd", {"daily_t_min": [8e307] * 3, "daily_t_max": [8e307] * 3, "base_c": 8}),
+        ("canonical-state", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        ("state-report", {"t_min_c": -1e308, "t_max_c": 1e308}),
+        (
+            "canonical-state",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
+        ),
+        (
+            "state-report",
+            {"gdd_daily_t_min": [1e308], "gdd_daily_t_max": [1e308], "gdd_base_c": 8},
+        ),
+    ],
+)
+async def test_weather_rejects_nonfinite_computed_products(weather_app, route, payload):
+    response = await _raw_post(weather_app, f"/v1/weather/agro/{route}", json.dumps(payload))
+    assert response.status_code == 422, response.text[:200]
+    assert (
+        response.json()["detail"][0]["msg"] == "weather calculation exceeded finite numeric range"
+    )
+
+
+async def test_gdd_implicit_dates_cannot_overflow_calendar(weather_app):
+    payload = {"daily_t_min": [10, 10], "daily_t_max": [20, 20], "base_c": 8}
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**payload, "start_date": "9999-12-31"}),
+    )
+    assert response.status_code == 422, response.text[:200]
+    assert response.json()["detail"][0]["loc"] == ["body", "start_date"]
+    # The last representable date itself remains valid; only expansion past it is refused.
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**_DAYS, "start_date": "9999-12-31"}),
+    )
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["daily_gdd"] == [7.0]
+    # Explicit dates do not use the legacy implicit date expansion.
+    response = await _raw_post(
+        weather_app,
+        "/v1/weather/agro/gdd",
+        json.dumps({**payload, "daily_dates": ["9999-12-30", "9999-12-31"]}),
+    )
+    assert response.status_code == 200, response.text[:200]
+    assert response.json()["daily_gdd"] == [7.0, 7.0]
+
+
 @pytest.mark.parametrize(
     "model_name",
     ["WaterBalanceRequest", "IrrigationRecommendationRequest", "FieldIrrigationRequest"],
@@ -562,3 +756,53 @@ async def test_weather_series_nonfinite_http_is_json_safe_with_sample_location(
     assert any(item["loc"] == expected and item["type"] == "finite_number" for item in errors)
     assert all(isinstance(item["input"], str) for item in errors)
     json.dumps(response.json(), allow_nan=False)
+
+
+async def _raw_post(app, path, raw):
+    async with _HTTPX_CLIENT(
+        transport=httpx.ASGITransport(app=app), base_url="http://platform-bff.test"
+    ) as session:
+        return await session.post(path, content=raw, headers={"Content-Type": "application/json"})
+
+
+@pytest.mark.parametrize("value", ["NaN", "1e309", '"nan"', "true"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "rain_mm",
+        "forecast_rain_mm",
+        "forecast_confidence",
+        "forecast_infiltration",
+        "soil_ece",
+        "water_ecw",
+        "analysis_confidence",
+        "irrigation_efficiency",
+        "analysis_age_days",
+        "forecast_window_days",
+    ],
+)
+async def test_a_number_that_is_none_is_refused_in_every_field_of_the_balance(
+    bff_app, hop, field, value
+):
+    # The weather contract looks at the weather fields alone: these went into the balance.
+    raw = json.dumps({**_bff_body(), field: "?"}).replace('"?"', value)
+    response = await _raw_post(bff_app, "/api/v1/water-balance", raw)
+    assert response.status_code == 422, response.text[:200]
+    assert hop == []
+    assert [item["loc"][:2] for item in response.json()["detail"]] == [["body", field]]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/water-balance", "/api/v1/irrigation-recommendation"])
+async def test_the_answer_does_not_repeat_a_long_name_or_a_deep_path(bff_app, hop, path):
+    # The place of each refused number is the sender's own text: 50 of them under one long name.
+    many = ",".join(["NaN"] * 60)
+    for named, start in (
+        (f'{{"{"k" * 60_000}": [{many}]}}', ["body", "t_min_c", "k" * 100]),
+        ('{"k":' * 400 + f"[{many}]" + "}" * 400, ["body", "t_min_c", "k"]),
+    ):
+        response = await _raw_post(bff_app, path, f'{{"crop": "wheat", "t_min_c": {named}}}')
+        assert response.status_code == 422
+        assert hop == []
+        errors = response.json()["detail"]
+        assert len(errors) == 50 and errors[0]["loc"][:3] == start
+        assert len(response.content) < 20_000

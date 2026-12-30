@@ -22,7 +22,9 @@ role (``TEST_DATABASE_URL``):
   as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes. A
   work order that asks for no task keeps its own rule, and so does the change of a task;
 * a request for a task waits a short time only for an equal one, or for an open edit of its field:
-  then 503 and nothing written, and unrelated requests still get a connection.
+  then 503 and nothing written, and unrelated requests still get a connection;
+* the recommendation path has its migrated policy coverage and one pooled connection changes
+  scope across both a rejected write and a revoked farm grant.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -216,6 +218,135 @@ def _run(monkeypatch, flag: str | None, case):
             await case(main, live)
 
     asyncio.run(body())
+
+
+def test_recommendation_tables_are_governed_in_the_migrated_catalog():
+    """Check the effective catalog, including policies installed by migration loops."""
+
+    async def check():
+        required = {
+            "farms",
+            "fields",
+            "seasons",
+            "farm_access_grants",
+            "field_state",
+            "field_evidence_snapshots",
+            "recommendations",
+            "recommendation_outcomes",
+            "recommendation_reviews",
+            "review_decisions",
+            "decision_record",
+            "events",
+            "event_outbox",
+        }
+        conn = await asyncpg.connect(DSN)
+        try:
+            rows = await conn.fetch(
+                """
+                SELECT c.relname
+                FROM pg_class c
+                WHERE c.relnamespace = 'public'::regnamespace
+                  AND c.relkind IN ('r', 'p')
+                  AND c.relname = ANY($1::text[])
+                  AND c.relrowsecurity AND c.relforcerowsecurity
+                  AND row_security_active(c.oid)
+                  AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid)
+                """,
+                list(required),
+            )
+            assert {row["relname"] for row in rows} == required
+            assert not await conn.fetchval(
+                "SELECT has_table_privilege('public.farm_access_grants',"
+                " 'INSERT, UPDATE, DELETE, TRUNCATE')"
+            )
+        finally:
+            await conn.close()
+
+    asyncio.run(check())
+
+
+def test_recommendation_context_is_rebound_on_a_reused_connection(monkeypatch):
+    """A granted field, a second tenant and a revoked grant on the same DB backend.
+
+    Use the application's transaction boundary, including the error path. Write
+    probes run inside savepoints so the test leaves no immutable advice behind.
+    """
+
+    async def case(main, live):
+        from api.field_context import _field_season_context
+
+        sub = f"reader-{live.tag}"
+        a, b = (f"n06-{key}-0-{live.tag}" for key in ("a", "b"))
+        await live.grant(sub, live.farm_a)
+        actor = _user(live.tenant, "manager", sub)
+        async with main.tenant_connection(actor) as conn:
+            pid = conn.get_server_pid()
+            assert await conn.fetchval(
+                "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname = current_user"
+            )
+            assert await conn.fetchval("SELECT current_setting('app.enforce_farm_scope')") == "on"
+            assert await conn.fetchval("SELECT field_id FROM fields WHERE field_id=$1", a) == a
+            assert await conn.fetchval("SELECT field_id FROM fields WHERE field_id=$1", b) is None
+            season_id = f"scope-{live.tag}"
+            insert_season = (
+                "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date)"
+                " VALUES ($1, $2::uuid, $3, '[\"wheat\"]', CURRENT_DATE)"
+            )
+            insert_rec = (
+                "INSERT INTO recommendations (rec_id, tenant_id, farm_id, field_id, delivered)"
+                " VALUES ($1, $2::uuid, $3, $4, false) RETURNING content_digest"
+            )
+            probe = conn.transaction()
+            await probe.start()
+            try:
+                await conn.execute(insert_season, season_id, live.tenant, a)
+                assert (await _field_season_context(conn, a))[2] == "wheat"
+                assert await conn.fetchval(insert_rec, live.tag, live.tenant, live.farm_a, a)
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with conn.transaction():
+                        await conn.execute(insert_season, f"{season_id}-b", live.tenant, b)
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with conn.transaction():
+                        await conn.execute(
+                            "UPDATE seasons SET field_id=$1 WHERE season_id=$2", b, season_id
+                        )
+                assert (
+                    await conn.fetchval(
+                        "SELECT field_id FROM seasons WHERE season_id=$1", season_id
+                    )
+                    == a
+                )
+            finally:
+                await probe.rollback()
+
+        # A rejected transaction must not leave the previous tenant or grant in the pool.
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with main.tenant_connection(actor) as conn:
+                assert conn.get_server_pid() == pid
+                await conn.fetchval(insert_rec, live.tag, live.other, live.farm_other, a)
+        async with main.tenant_connection(_user(live.other, "owner", sub)) as conn:
+            assert conn.get_server_pid() == pid
+            assert await conn.fetchval("SELECT farm_id FROM farms") == live.farm_other
+            assert await conn.fetchval("SELECT field_id FROM fields WHERE field_id=$1", a) is None
+        await live.admin.execute(
+            "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid AND user_id=$2",
+            live.tenant,
+            sub,
+        )
+        async with main.tenant_connection(_user(live.tenant, "manager", sub)) as conn:
+            assert conn.get_server_pid() == pid
+            assert await conn.fetchval("SELECT field_id FROM fields WHERE field_id=$1", a) is None
+        async with live.pool.acquire() as conn:
+            assert conn.get_server_pid() == pid
+            for setting in (
+                "current_tenant",
+                "current_user_id",
+                "current_role",
+                "enforce_farm_scope",
+            ):
+                assert not await conn.fetchval("SELECT current_setting($1, true)", f"app.{setting}")
+
+    _run(monkeypatch, "on", case)
 
 
 @pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
@@ -821,3 +952,58 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
             await check(agronomist, "a", live.farm_a, 404)
 
     _run(monkeypatch, flag, case)
+
+
+def test_grant_revoked_during_weather_is_rechecked_even_without_the_rls_switch(monkeypatch):
+    async def case(_main, live):
+        from api import recommendations_hub as loader
+        from api.routers import fields
+        from fastapi import HTTPException
+
+        field = f"n06-a-0-{live.tag}"
+        actor = _user(live.tenant, "manager", f"reader-{live.tag}")
+        await live.grant(actor.user_id, live.farm_a)
+
+        async def revoke(*args):
+            assert actor.farm_scope_loaded and live.farm_a in actor.farm_ids_access
+            await live.admin.execute(
+                "UPDATE farm_access_grants SET is_active=false WHERE tenant_id=$1::uuid AND user_id=$2",
+                live.tenant,
+                actor.user_id,
+            )
+            return False, frozenset()
+
+        monkeypatch.setattr(loader, "load_weather", revoke)
+        with pytest.raises(HTTPException) as denied:
+            await fields.field_recommendations(field, user=actor)
+        assert denied.value.status_code == 403 and live.farm_a not in actor.farm_ids_access
+
+    _run(monkeypatch, None, case)
+
+
+def test_weather_mirror_sees_only_committed_tasks_and_cannot_undo_them(monkeypatch):
+    """A separate connection must see both writes before best-effort HTTP starts."""
+
+    async def create(_nth):
+        return None
+
+    _slow_owner(monkeypatch, create)
+    from api import decision_service_client
+
+    async def case(main, live):
+        async def check(send, _client, field):
+            seen = []
+
+            async def unavailable(payload, tenant_id):
+                seen.append((tenant_id, payload["field_id"], (await _written(live, field))[:2]))
+                raise RuntimeError("mirror unavailable")
+
+            monkeypatch.setattr(decision_service_client, "record_decision", unavailable)
+            first, replay = await send(), await send()
+            assert first.status_code == replay.status_code == 200
+            assert _one_task([first, replay])
+            assert seen == [(str(live.tenant), field, (1, 1))]
+
+        await _with_equal_requests(monkeypatch, main, live, 3, check)
+
+    _run(monkeypatch, "1", case)

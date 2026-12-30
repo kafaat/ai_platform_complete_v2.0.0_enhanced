@@ -11,6 +11,7 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -52,7 +53,7 @@ from . import (
     tool_governance,
     tool_loop,
 )
-from .approval_receipts import HeldApprovals
+from .approval_receipts import HeldApprovals, _receipt_refusal
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -60,6 +61,8 @@ from .decision_contracts import (
     compose_confidence,
 )
 from .field_boundary_ai import propose_boundaries
+from .field_measurements import acquisition_day as _acquisition_day
+from .field_measurements import index_day
 from .productivity_zones import propose_productivity_zones, with_proposed_outlines
 from .soil_sampling_planner import plan_copies_for_platform, plan_soil_sampling
 from .tenant_policies import build_store_from_env, normalize_policy
@@ -312,6 +315,7 @@ async def _fetch_canonical_field_state(
             not isinstance(canonical, dict)
             or canonical.get("schema_version") != "canonical_field_state.v1"
             or canonical.get("field_id") != field_id
+            or canonical.get("tenant_id", tenant_id) != tenant_id
             or not isinstance(pack, dict)
             or pack.get("field_id") != field_id
             or str(pack.get("tenant_id")) != tenant_id
@@ -965,12 +969,354 @@ def _harvest_measure(pack):
     return day, measure, digest[:16]
 
 
-def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
+# This is a display allowlist for field_facts.v1, independent of the model's claim
+# catalogue. The owner has already checked currency, units and review. Remote indices
+# only come through canonical spectral provenance. No prices, farmer coordinates,
+# cultivar strings, chemical intervals or raw source notes enter this channel.
+_FACT_METRICS = {
+    # Priority order also bounds the number of lines sent to a model.
+    # (Arabic label, exact wire unit, minimum, maximum)
+    "S1": ("رطوبة التربة الحجمية", "%VWC", 0, 100),
+    "C1": ("حرارة الهواء الصغرى والعظمى", "°C", -20, 60),
+    "C5": ("الأمطار اليومية", "mm", 0, 500),
+    "I1": ("حجم مياه الري", "m3", 0, None),
+    "S3": ("ملوحة التربة", "dS/m", 0, None),
+    "S4": ("حموضة التربة pH", "-", 0, 14),
+    "I3": ("ملوحة مصادر المياه", "dS/m", 0, None),
+    "I4": ("حموضة مصادر المياه pH", "-", 0, 14),
+    "P1": ("مرحلة النمو", "stage", None, None),
+    "C7": ("التباين الحراري اليومي", "°C", 0, 80),
+    "G1": ("غلة الموسم الحالي", "t/ha", 0, None),
+    "C2": ("الرطوبة النسبية", "%", 0, 100),
+    "C3": ("سرعة الرياح", "m/s", 0, 60),
+    "C4": ("الإشعاع الشمسي اليومي", "MJ/m2", 0, 120.96),
+    "C6": ("غطاء السحب", "%", 0, 100),
+    "C8": ("رطوبة الأوراق", "%", 0, 100),
+    "S2": ("حرارة التربة", "°C", -10, 70),
+    "S5": ("نسبة امتزاز الصوديوم", "-", 0, None),
+    "S6": ("النيتروجين والفوسفور والبوتاسيوم", "kg/ha", 0, None),
+    "S7": ("المادة العضوية", "%", 0, 100),
+    "S8": ("الرمل والغرين والطين", "%", 0, 100),
+    "S9": ("العمق الفعّال للتربة", "cm", 0, None),
+    "S10": ("نسبة الكربون إلى النيتروجين", "ratio", 0, None),
+    "P2": ("نسبة الإصابة المرصودة", "%", 0, 100),
+    "P3": ("الكلوروفيل", "SPAD", 0, None),
+    "P4": ("مؤشر مساحة الأوراق", "m2/m2", 0, None),
+    "P5": ("ارتفاع النبات وكثافته", "cm,n/m2", 0, None),
+    "I2": ("ضغط شبكة الري", "bar", 0, None),
+    "I5": ("عمق البئر", "m", 0, None),
+    "I7": ("عمق المياه الجوفية", "m", 0, None),
+    "I8": ("حرارة مياه الري", "°C", -10, 100),
+    "O2": ("تاريخ الزراعة", "date", None, None),
+    "O5": ("مساحة الحقل", "ha", 0, None),
+    "G2": ("الوزن الرطب والجاف", "kg", 0, None),
+    "G3": ("مساحة العيّنة", "m2", 0, None),
+    "E1": ("إنتاج الألواح اليومي", "kWh", 0, None),
+    "E2": ("القدرة المثبّتة", "kW", 0, None),
+    "E3": ("فاقد الغبار", "%", 0, 100),
+    "E4": ("كفاءة المضخة", "%", 0, 100),
+    "E5": ("ساعات التشغيل", "h/day", 0, 24),
+    "I6": ("مصدر الطاقة", "category", None, None),
+    "O4": ("تاريخ التربة", "category", None, None),
+    "L1": ("الوصول للحقل", "category", None, None),
+    "L2": ("عدد العمّال والآلات", "count", 0, None),
+}
+_FACT_CHOICES = {
+    "I6": {"solar": "شمسي", "grid": "الشبكة", "diesel": "ديزل", "hybrid": "هجين"},
+    "L1": {"open": "متاح", "restricted": "مقيّد", "blocked": "متعذّر"},
+    "O4": {
+        "fallow_3yr": "بور لثلاث سنوات",
+        "rotation": "دورة زراعية",
+        "monoculture": "زراعة أحادية متكررة",
+        "new": "استصلاح جديد",
+    },
+}
+_FACT_KEYS = {
+    "C1": ("min", "max"),
+    "S3": ("ec_dsm",),
+    "S4": ("ph",),
+    "S6": ("n", "p", "k"),
+    "S7": ("organic_matter_pct",),
+    "S8": ("sand_pct", "silt_pct", "clay_pct"),
+    "P1": ("stage",),
+    "P5": ("height_cm", "density_m2"),
+    "I3": ("sources",),
+    "I4": ("sources",),
+    "G2": ("wet_kg", "dry_kg", "moisture_pct"),
+    "L2": ("workers", "machines"),
+}
+_FACT_OWNER = {"O2", "O5", "P1", "S3", "S4", "S7", "S8", "I3", "I4"}
+_FACT_AUTO = {"C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2"}
+_FACT_SOURCES = {"owner": "سجل المنصة", "manual": "يدوي مراجع", "derived": "محسوب", "auto": "آلي"}
+_FACT_HOLDS = {
+    "O1": "الصنف",
+    "O2": "تاريخ الزراعة",
+    "S3": "ملوحة التربة",
+    "S4": "حموضة التربة",
+    "I3": "ملوحة مياه الري",
+    "L3": "فترة أمان المبيد",
+}
+
+
+def _fact_date(value, now, *, day_only=False):
+    if not isinstance(value, str) or len(value) > 40:
+        return False
+    try:
+        if day_only:
+            return (
+                len(value) == 10
+                and _acquisition_day(value) is not None
+                and value <= now.date().isoformat()
+            )
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+Z-]+", value):
+            return False
+        at = datetime.fromisoformat(value)
+        return at.utcoffset() is not None and at.astimezone(UTC) <= now
+    except (ValueError, OverflowError):
+        return False
+
+
+def _usable_fact(code, row, now, accepted):
+    """Reject a malformed measurement individually. Never quote raw provider labels."""
+    if not isinstance(row, dict) or row.keys() != {"source", "observed_at", "unit", "values"}:
+        return False
+    _, unit, low, high = _FACT_METRICS[code]
+    source, at, values = row["source"], row["observed_at"], row["values"]
+    if (
+        row["unit"] != unit
+        or not isinstance(values, dict)
+        or values.keys() != set(_FACT_KEYS.get(code, ("value",)))
+    ):
+        return False
+    if code in _FACT_OWNER:
+        if source != "owner":
+            return False
+    elif code == "C7":
+        if source != "derived":
+            return False
+    elif source != "manual" and not (source == "auto" and code in _FACT_AUTO):
+        return False
+    if code in ("I3", "I4", "O2", "O5"):
+        if at is not None:
+            return False
+    elif not _fact_date(at, now, day_only=code in ("S3", "S4", "S7", "S8")):
+        return False
+    if code in _FACT_CHOICES:
+        return isinstance(values["value"], str) and values["value"] in _FACT_CHOICES[code]
+    if code == "O2":
+        return _fact_date(values["value"], now, day_only=True)
+    if code == "P1":
+        stage = values["stage"]
+        return (
+            isinstance(stage, str)
+            and re.fullmatch(
+                r"(?:bbch:[0-9]{1,2}|initial|development|mid|late|flowering|maturity)", stage
+            )
+            is not None
+        )
+
+    def number(v):
+        return type(v) in (int, float) and low <= v < 2**53 and (high is None or v <= high)
+
+    if code in ("I3", "I4"):
+        samples = values["sources"]
+        return (
+            isinstance(samples, list)
+            and 0 < len(samples) <= 16
+            and all(
+                isinstance(s, dict)
+                and s.keys() == {"value", "sampled_at"}
+                and number(s["value"])
+                and _fact_date(s["sampled_at"], now)
+                for s in samples
+            )
+        )
+    if not all(number(v) for v in values.values()):
+        return False
+    if code == "C1":
+        return values["min"] <= values["max"]
+    if code == "C7":
+        pair = accepted.get("C1")
+        return bool(
+            pair
+            and pair["observed_at"] == at
+            and math.isclose(
+                values["value"], pair["values"]["max"] - pair["values"]["min"], abs_tol=1e-9
+            )
+        )
+    if code == "S8":
+        return abs(sum(values.values()) - 100) <= 1
+    if code == "G2":
+        wet, dry = values["wet_kg"], values["dry_kg"]
+        return (
+            wet > 0
+            and wet >= dry
+            and math.isclose(values["moisture_pct"], 100 * (1 - dry / wet), abs_tol=1e-9)
+        )
+    if code == "L2":
+        return all(type(v) is int for v in values.values())
+    return code not in ("S9", "S10", "I5", "O5", "G3", "E2") or values["value"] > 0
+
+
+def _fact_snapshot(pack):
+    """Only the projection bound to this field's active season can supply memory."""
+    if not isinstance(pack, dict) or not isinstance(block := pack.get("field_facts"), dict):
+        return None
+    season = pack.get("active_season")
+    field, tenant = pack.get("field_id"), pack.get("tenant_id")
+    if not is_canonical_field_id(field) or not isinstance(tenant, str) or not tenant.strip():
+        return None
+    if season is not None and (
+        not isinstance(season, dict)
+        or not isinstance(season.get("season_id"), str)
+        or not season["season_id"].strip()
+        or season.get("tenant_id", tenant) != tenant
+        or season.get("field_id", field) != field
+        or season.get("status", "active") not in ("active", "current", "in_progress")
+    ):
+        return None
+    sid = (season or {}).get("season_id")
+    observed = block.get("observed")
+    digest = block.get("facts_id")
+    if (
+        block.get("schema") != "field_facts.v1"
+        or block.get("field_id") != field
+        or block.get("tenant_id", tenant) != tenant
+        or "season_id" not in block
+        or block["season_id"] != sid
+        or not isinstance(digest, str)
+        or not re.fullmatch("[0-9a-f]{64}", digest)
+        or not isinstance(observed, dict)
+        or len(observed) > 62
+        or not isinstance(block.get("withheld", {}), dict)
+        or len(block.get("withheld", {})) > 62
+        or any(
+            not isinstance(block.get(k, []), list) or len(block[k]) > 62
+            for k in ("missing", "blocking")
+            if k in block
+        )
+    ):
+        return None
+    missing = [k for k in _FACT_METRICS if k in block.get("missing", [])]
+    blocking = [k for k in _FACT_HOLDS if k in block.get("blocking", [])]
+    withheld = {
+        k: v
+        for k, v in block.get("withheld", {}).items()
+        if k in _FACT_METRICS and v in ("unavailable", "stale", "invalid", "disabled")
+    }
+    accepted = {}
+    now = datetime.now(UTC)
+    for code in _FACT_METRICS:
+        if (
+            code not in observed
+            or code in missing
+            or code in blocking
+            or code in block.get("withheld", {})
+        ):
+            continue
+        if not _usable_fact(code, observed[code], now, accepted):
+            continue
+        if not sid and (observed[code]["source"] == "manual" or code in ("O2", "P1")):
+            continue
+        if (
+            code == "G1"
+            and _harvest_measure(pack)
+            and pack["last_verified_harvest"].get("season_id") in (None, sid)
+        ):
+            continue
+        accepted[code] = observed[code]
+    if not accepted:
+        return None
+    return {
+        "schema": "field_facts.v1",
+        "field_id": field,
+        "season_id": sid,
+        "facts_id": digest,
+        "observed": accepted,
+        "missing": missing,
+        "blocking": blocking,
+        "withheld": withheld,
+    }
+
+
+def _fact_evidence_id(snapshot):
+    return f"field-memory:{snapshot['field_id']}:facts:{snapshot['facts_id']}"
+
+
+def _fact_memory_lines(snapshot, question=""):
+    # Select by code, scientific name or common terms. Never interpolate the
+    # question into a trusted measurement line. Explicit questions come before
+    # the prompt and public-answer limits, including a withheld measurement.
+    text = re.sub(r"[ـً-ٰٟ]", "", question.casefold())
+    words = set(re.findall(r"\w+", text))
+    aliases = {
+        "C1": ("حرارة الهواء", "air temperature"),
+        "C2": ("الرطوبة النسبية", "رطوبة الجو", "رطوبة الهواء", "humidity"),
+        "C3": ("رياح", "wind speed"),
+        "C5": ("مطر", "أمطار", "rainfall"),
+        "S1": ("رطوبة التربة", "soil moisture", "vwc"),
+        "S3": ("ملوحة التربة", "soil salinity"),
+        "S4": ("حموضة التربة", "soil ph"),
+        "I3": ("ملوحة المياه", "ملوحة مياه", "water salinity"),
+        "G1": ("الغلة", "غلة الموسم", "yield"),
+    }
+    requested = [
+        k
+        for k, (label, *_) in _FACT_METRICS.items()
+        if k.lower() in words
+        or label.casefold() in text
+        or any(term in text for term in aliases.get(k, ()))
+    ]
+    if not requested and "رطوبة" in text:
+        requested = ["C2", "S1"]
+
+    lines = ["  - قياسات الحقل للاستئناس فقط. تتطلب القرارات التنفيذية تقييماً مستقلاً."]
+    if snapshot["blocking"]:
+        lines.append(
+            "  - ينقص التحقق من " + "، ".join(_FACT_HOLDS[k] for k in snapshot["blocking"]) + "."
+        )
+    ordered = dict.fromkeys([*requested, *snapshot["observed"]])
+    for code in list(ordered)[:12]:
+        name, unit, *_ = _FACT_METRICS[code]
+        if code not in snapshot["observed"]:
+            lines.append(f"  - لا تتوفر قراءة مؤهلة لمؤشر {name} ({code}).")
+            continue
+        row = snapshot["observed"][code]
+        data = row["values"]
+        stamp = row["observed_at"]
+        if code in ("I3", "I4"):
+            samples = data["sources"]
+            numbers = [s["value"] for s in samples]
+            reading = f"{min(numbers):g}–{max(numbers):g}"
+            stamp = min(s["sampled_at"][:10] for s in samples)
+            name += " (النطاق وأقدم عيّنة)"
+        elif code in _FACT_CHOICES:
+            reading = _FACT_CHOICES[code][data["value"]]
+        elif code in ("O2", "P1"):
+            reading = next(iter(data.values()))
+        else:
+            keys = _FACT_KEYS.get(code, ("value",))
+            if code == "G2":
+                keys = keys[:2]
+            reading = "، ".join(f"{data[k]:g}" for k in keys)
+        suffix = "" if unit in ("-", "stage", "date", "count", "category") else f" {unit}"
+        if code == "G2":
+            suffix += f"، الرطوبة {data['moisture_pct']:g}%"
+        if stamp and len(stamp) > 10:
+            stamp = datetime.fromisoformat(stamp).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        at = f" في {stamp}" if stamp else ""
+        lines.append(f"  - {code} {name} {reading}{suffix} ({_FACT_SOURCES[row['source']]}{at}).")
+    return lines
+
+
+def _ai_context_memory_lines(pack: dict[str, Any] | None, *, question: str = "") -> list[str]:
     """Compact, evidence-only summary of the 2-year field memory for prompt grounding."""
     if not pack:
         return ["• ذاكرة الحقل لسنتين: غير مرفقة في الطلب الحالي."]
 
     lines = ["• ذاكرة الحقل لسنتين (Field AI Context Pack):"]
+    if snapshot := _fact_snapshot(pack):
+        lines.extend(_fact_memory_lines(snapshot, question))
     crop_ref = pack.get("crop_knowledge") or {}
     if isinstance(crop_ref, dict) and crop_ref.get("status") == "reference_only":
         crop_label = str(crop_ref.get("crop_id"))[:80]
@@ -1184,6 +1530,8 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
         return []
     field_id = str(pack.get("field_id") or "field")
     ids: list[str] = []
+    if snapshot := _fact_snapshot(pack):
+        ids.append(_fact_evidence_id(snapshot))
     if harvest := _harvest_measure(pack):
         ids.append(f"field-memory:{field_id}:harvest:{harvest[2]}")
     imagery = pack.get("imagery_timeline") or {}
@@ -1209,22 +1557,6 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
                 ref += f":{fingerprint[:16]}"  # CL-04: which outcome set, not only how many
             ids.append(ref)
     return ids[:20]
-
-
-def _acquisition_day(value: Any) -> str | None:
-    """Use the calendar day recorded by the owner; reject malformed timestamps."""
-    if isinstance(value, dict):
-        for key in ("date", "acquisition_date", "acquisition_datetime"):
-            if day := _acquisition_day(value.get(key)):
-                return day
-        return None
-    if not isinstance(value, str) or value[10:11] not in {"", "T", " "}:
-        return None
-    try:
-        day = datetime.fromisoformat(value).date().isoformat()
-    except ValueError:
-        return None
-    return day if day == value[:10] else None
 
 
 def _scene_indices_on_date(
@@ -1259,16 +1591,7 @@ def _dated_spectral_paths(state: dict[str, Any], day: str, indices: set[str]) ->
     spectral = state.get("spectral")
     if not isinstance(spectral, dict):
         return set()
-    provenance = spectral.get("index_provenance") or {}
-    paths = set()
-    for index in indices:
-        record = provenance.get(index) if isinstance(provenance, dict) else None
-        if not isinstance(record, dict):
-            # The legacy top-level acquisition date belongs to NDVI alone.
-            record = spectral if index == "ndvi" else {}
-        if _acquisition_day(record.get("acquisition_date")) == day:
-            paths.add(f"/spectral/indices/{index}")
-    return paths
+    return {f"/spectral/indices/{index}" for index in indices if index_day(spectral, index) == day}
 
 
 def _evidence_sources(
@@ -1278,6 +1601,7 @@ def _evidence_sources(
     *,
     rag_retrieval: dict[str, Any] | None = None,
     held_reference_count: int = 0,
+    references_withheld: bool = False,
     knowledge_graph_available: bool | None = None,
     knowledge_graph_queried: bool | None = None,
 ) -> list[dict[str, Any]]:
@@ -1291,7 +1615,10 @@ def _evidence_sources(
     rag_count = len(rag_payload.get("annotations", []) or [])
     kg_count = len(kg_payload.get("edges", []) or [])
     rag_result_status = "has_results" if rag_count > 0 else "unknown"
-    if not rag_count and held_reference_count:
+    if not rag_count and references_withheld:
+        # Something was found and is not shown: «no results» would be untrue.
+        rag_result_status = "unknown"
+    elif not rag_count and held_reference_count:
         rag_result_status = "held_for_review"
     elif not rag_count and isinstance(rag_retrieval, dict):
         if (
@@ -1331,6 +1658,16 @@ def _evidence_sources(
     if isinstance(field_state, dict):
         sources.append(
             {"key": "field_state", "label_ar": "حالة الحقل", "available": True, "count": 1}
+        )
+    if snapshot := _fact_snapshot(pack):
+        sources.append(
+            {
+                "key": "field_facts",
+                "label_ar": "قياسات الحقل",
+                "available": True,
+                "count": len(snapshot["observed"]),
+                "evidence_id": _fact_evidence_id(snapshot),
+            }
         )
     if pack:
         imagery = pack.get("imagery_timeline")
@@ -1479,7 +1816,7 @@ def _redacted_spectral_date(value: object) -> str:
 
 
 def _grounding_context_text(
-    annotations: dict[str, Any], *, for_external_redaction: bool = False
+    annotations: dict[str, Any], *, for_external_redaction: bool = False, question: str = ""
 ) -> str:
     """يحوّل أدلّة RAG+KG+حالة الحقل+ذاكرة سنتين إلى نصّ سياق مقتضب للتأريض.
 
@@ -1541,7 +1878,25 @@ def _grounding_context_text(
             bits.append(str(fs.get("farm_summary"))[:300])
         if bits:
             lines.append("• حالة الحقل/المزرعة: " + "، ".join(bits))
-        lines.extend(_ai_context_memory_lines(_extract_ai_context_pack(fs)))
+        context_pack = _extract_ai_context_pack(fs)
+        if (
+            context_pack
+            and "field_facts" in context_pack
+            and (
+                for_external_redaction
+                or any(
+                    fs.get(k, context_pack.get(k)) != context_pack.get(k)
+                    for k in ("tenant_id", "field_id")
+                )
+                or not isinstance(context_pack["field_facts"], dict)
+                or (
+                    "season_id" in fs
+                    and fs["season_id"] != context_pack["field_facts"].get("season_id")
+                )
+            )
+        ):
+            context_pack = {k: v for k, v in context_pack.items() if k != "field_facts"}
+        lines.extend(_ai_context_memory_lines(context_pack, question=question))
     return "\n".join(lines) if lines else "لا تتوفّر أدلّة كافية من RAG/KG/حالة الحقل."
 
 
@@ -1570,6 +1925,15 @@ def validate_advisor_request_scope(
     service_token = os.getenv("SAHOOL_AGENT_TOKEN", "")
     if req.current_field_state is not None and not service_token_ok(x_agent_token, service_token):
         raise HTTPException(403, "current_field_state_requires_service_token")
+    if req.current_field_state is not None:
+        # After authenticating the service, check the supplied field and
+        # tenant in both parts of its context before either retrieval hop.
+        for source in (req.current_field_state, _extract_ai_context_pack(req.current_field_state)):
+            if isinstance(source, dict) and (
+                source.get("tenant_id", tenant_id) != tenant_id
+                or source.get("field_id", req.field_id) != req.field_id
+            ):
+                raise HTTPException(403, "current_field_state_scope_mismatch")
     return tenant_id
 
 
@@ -1724,6 +2088,23 @@ async def build_evidence_response(
                 },
             )
 
+        if req.field_id and req.current_field_state is None and isinstance(field_state, dict):
+            from .field_answer import product_scope_matches, scoped_tree
+
+            # Outcome history has its own optional-block redaction contract. Apply it
+            # before checking the rest of the snapshot, including nested identities.
+            pack = _extract_ai_context_pack(field_state)
+            if pack and not scoped_tree(pack.get("outcomes_context"), req.field_id, tenant_id):
+                redacted = {"available": False, "unavailable_reason": "outcome_unverified"}
+                clean = {**pack, "outcomes_context": redacted}
+                field_state = (
+                    clean if pack is field_state else {**field_state, "ai_context_pack": clean}
+                )
+
+            if not product_scope_matches(field_state, req.field_id, tenant_id):
+                # Discard the whole snapshot before annotations, prompts and tools.
+                field_state = {"field_id": req.field_id, "status": "scope_conflict"}
+
         # What the platform read the field as, for the receipt of this advice: from its own answer
         # only, and no evidence, so no tool, prompt or annotation gets it.
         field_digest = None
@@ -1731,6 +2112,28 @@ async def build_evidence_response(
             field_state = dict(field_state)
             read = field_state.pop(FIELD_DIGEST_KEY)
             field_digest = read if req.current_field_state is None else None
+
+        # A service-supplied context, historical scene or voice session cannot assert
+        # current measurements. Rebuild this block before any tool, raw annotation or prompt.
+        if isinstance(field_state, dict) and "field_facts" in field_state:
+            field_state = {k: v for k, v in field_state.items() if k != "field_facts"}
+        pack = _extract_ai_context_pack(field_state)
+        if pack and "field_facts" in pack:
+            clean = {k: v for k, v in pack.items() if k != "field_facts"}
+            if (
+                req.current_field_state is None
+                and not voice_read_only
+                and not req.selected_imagery_date
+                and field_state.get("schema_version") == "canonical_field_state.v1"
+                and field_state.get("field_id") == req.field_id
+                and field_state.get("tenant_id", tenant_id) == tenant_id
+                and pack.get("tenant_id") == tenant_id
+                and pack.get("field_id") == req.field_id
+                and (snapshot := _fact_snapshot(pack))
+                and snapshot["season_id"] == field_state.get("season_id")
+            ):
+                clean["field_facts"] = snapshot
+            field_state = {**field_state, "ai_context_pack": clean}
 
         # Only the owner's live response may supply P3 planning facts. Remove the
         # whole block before tool use, retrieval, generation and raw annotations.
@@ -1757,6 +2160,18 @@ async def build_evidence_response(
         if voice_read_only:
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
+        # Keep possible human incidents out of agronomic search and model prompts.
+        from .evidence_answer import (
+            EXPOSURE,
+            may_tell_of_an_injury,
+            safe_end,
+            safety_response,
+        )
+
+        safety = safety_response(req.question)
+        emergency = safety is not None and safety[1] == EXPOSURE
+        if safety:
+            reclamation = None
         # The tenant's active season, not the request body, selects the crop.
         retrieval_crop = _trusted_crop_for_retrieval(req.crop, field_state, req.field_id)
         # The same owner read gives a field question its region (never the client's).
@@ -1764,7 +2179,7 @@ async def build_evidence_response(
         kg_available = False
         kg_payload = {"edges": []}
         kg_failure = {}
-        if retrieval_crop:
+        if retrieval_crop and not emergency:
             kg_timeout = _remaining_seconds(work_deadline, 5.0)
             try:
                 async with _dependency_boundary("knowledge-graph", kg_timeout):
@@ -1808,82 +2223,110 @@ async def build_evidence_response(
 
         rag_resp: httpx.Response | None = None
         rag_retrieval: dict[str, Any] = {"available": True}
-        rag_timeout = _remaining_seconds(work_deadline, 10.0)
-        try:
-            async with _dependency_boundary("rag-retrieval", rag_timeout):
-                rag_resp = await client.post(
-                    f"{RAG_BASE_URL.rstrip('/')}/v1/search",
-                    json={
-                        "tenant_id": tenant_id,
-                        "query": retrieval_query,
-                        "crop": retrieval_crop,
-                        "field_id": req.field_id,
-                        # A field question sends no region filter: retrieval matches region
-                        # exactly and drops tenant chunks without region metadata, so the
-                        # owner region is applied only by the reference-approval gate. The
-                        # client's region never narrows a field question.
-                        "region": None if req.field_id else req.region,
-                        "source_type": None,
-                        "final_k": req.final_k,
-                    },
-                    # SEC-3: sign the trusted tenant so rag-retrieval enforces the same
-                    # source-of-truth guard on this internal service-to-service call.
-                    headers={
-                        "X-Agent-Token": AGENT_TOKEN,
-                        **_hop_tenant_headers(
-                            "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
-                            "rag-retrieval",
-                            tenant_id,
-                            "POST",
-                            "/v1/search",
-                        ),
-                    },
-                    timeout=rag_timeout,
+        if emergency:
+            rag_retrieval = {"available": False, "reason_code": "human_exposure_not_searched"}
+        else:
+            rag_timeout = _remaining_seconds(work_deadline, 10.0)
+            try:
+                async with _dependency_boundary("rag-retrieval", rag_timeout):
+                    rag_resp = await client.post(
+                        f"{RAG_BASE_URL.rstrip('/')}/v1/search",
+                        json={
+                            "tenant_id": tenant_id,
+                            "query": retrieval_query,
+                            "crop": retrieval_crop,
+                            "field_id": req.field_id,
+                            # A field question sends no region filter: retrieval matches region
+                            # exactly and drops tenant chunks without region metadata, so the
+                            # owner region is applied only by the reference-approval gate. The
+                            # client's region never narrows a field question.
+                            "region": None if req.field_id else req.region,
+                            "source_type": None,
+                            "final_k": req.final_k,
+                        },
+                        # SEC-3: sign the trusted tenant so rag-retrieval enforces the same
+                        # source-of-truth guard on this internal service-to-service call.
+                        headers={
+                            "X-Agent-Token": AGENT_TOKEN,
+                            **_hop_tenant_headers(
+                                "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
+                                "rag-retrieval",
+                                tenant_id,
+                                "POST",
+                                "/v1/search",
+                            ),
+                        },
+                        timeout=rag_timeout,
+                    )
+            except HTTPException as exc:
+                detail = exc.detail
+                if (
+                    not isinstance(exc.__cause__, (TimeoutError, httpx.TransportError))
+                    or exc.status_code not in (502, 504)
+                    or not isinstance(detail, dict)
+                    or detail.get("dependency") != "rag-retrieval"
+                    or detail.get("reason_code")
+                    not in ("advisory_dependency_unavailable", "advisory_dependency_timeout")
+                ):
+                    raise
+                # Transport errors have no HTTP response. An absent optional RAG host must
+                # not prevent field-state advice. Never degrade an upstream HTTP 401/403:
+                # those are processed below and remain fail-closed.
+                correlation_id = uuid.uuid4().hex
+                transport_reason = detail["reason_code"]
+                logger.warning(
+                    "advisory rag-retrieval degraded transport_reason=%s correlation_id=%s",
+                    transport_reason,
+                    correlation_id,
                 )
-        except HTTPException as exc:
-            detail = exc.detail
-            if (
-                exc.status_code not in (502, 504)
-                or not isinstance(detail, dict)
-                or detail.get("dependency") != "rag-retrieval"
-                or detail.get("reason_code")
-                not in ("advisory_dependency_unavailable", "advisory_dependency_timeout")
-            ):
-                raise
-            # Transport errors have no HTTP response. An absent optional RAG host must
-            # not prevent field-state advice. Never degrade an upstream HTTP 401/403:
-            # those are processed below and remain fail-closed.
-            correlation_id = uuid.uuid4().hex
-            transport_reason = detail["reason_code"]
-            logger.warning(
-                "advisory rag-retrieval degraded transport_reason=%s correlation_id=%s",
-                transport_reason,
-                correlation_id,
-            )
-            rag_retrieval = {
-                "available": False,
-                "reason_code": "rag_transport_unavailable",
-                "upstream_status": None,
-                "transport_reason": transport_reason,
-                "correlation_id": correlation_id,
-            }
-        if rag_resp is not None:
-            if rag_resp.status_code in _RAG_DEGRADABLE_STATUSES:
-                rag_retrieval = _rag_unavailable(rag_resp)
-            elif rag_resp.status_code >= 400:
-                raise _dependency_http_failure("rag-retrieval", rag_resp.status_code)
+                rag_retrieval = {
+                    "available": False,
+                    "reason_code": "rag_transport_unavailable",
+                    "upstream_status": None,
+                    "transport_reason": transport_reason,
+                    "correlation_id": correlation_id,
+                }
+            if rag_resp is not None:
+                if rag_resp.status_code in _RAG_DEGRADABLE_STATUSES:
+                    rag_retrieval = _rag_unavailable(rag_resp)
+                elif rag_resp.status_code >= 400:
+                    raise _dependency_http_failure("rag-retrieval", rag_resp.status_code)
 
     from shared.ai.seed_claims import partition_generation_references
 
     rag_available = rag_retrieval["available"] is True
     rag_payload = rag_resp.json() if rag_available else {"annotations": []}
-    # Keep unreviewed seed pointers auditable while excluding their claim text from generation.
-    usable, unreviewed = partition_generation_references(
-        rag_payload.get("annotations") or [],
-        jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
+    # Never send reference text outside the approved scope or an active operator pilot.
+    from shared.ai.rag_rollout import restrict
+
+    applicability = {
+        "jurisdiction": _owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
+    }
+    usable, unreviewed = partition_generation_references(
+        rag_payload.get("annotations") or [], **applicability
     )
-    rag_payload = {**rag_payload, "annotations": usable}
+    usable, unreviewed = restrict(
+        usable,
+        unreviewed,
+        {"tenant_id": tenant_id, "field_id": req.field_id, **applicability},
+        rag_payload.get("profile_sha256"),
+        receipt=rag_retrieval,
+    )
+    # Do not publish even an approved application excerpt beside a refusal, nor beside a question
+    # that may tell of somebody hurt.
+    withheld = safety or (endpoint_mode == "chat" and may_tell_of_an_injury(req.question))
+    rag_payload = {**rag_payload, "annotations": [] if withheld else usable}
+    if safety:
+        # Keep trace identifiers, not instructions or product names from graph metadata.
+        kg_payload = {
+            "edges": [
+                {"subject_id": retrieval_crop, "edge_id": edge["edge_id"]}
+                for edge in kg_payload.get("edges", [])
+                if isinstance(edge, dict) and edge.get("edge_id")
+            ]
+        }
+        graph_terms = []
     annotations = {
         "rag": rag_payload.get("annotations", []),
         "unverified_seed_references": unreviewed,
@@ -1977,6 +2420,7 @@ async def build_evidence_response(
         field_state,
         rag_retrieval=rag_retrieval,
         held_reference_count=len(unreviewed),
+        references_withheld=bool(withheld and usable),
         knowledge_graph_available=kg_available,
         knowledge_graph_queried=bool(retrieval_crop),
     )
@@ -1997,15 +2441,109 @@ async def build_evidence_response(
         if available_sources
         else "لم تتوفر أدلة كافية للإجابة عن السؤال."
     )
+    answer_gap = None
+    focused = None
+    eligible_indices = scene_indices
+    review_only = False
+    planting = False
     if day:
         answer_ar = (
             f"تتضمن تواريخ الالتقاط المحمّلة مشهداً بتاريخ {day}."
             if scene_indices
             else f"تعذّر إثبات وجود مشهد بتاريخ {day} من تواريخ الالتقاط المحمّلة."
         )
-    if endpoint_mode != "chat" or day or voice_read_only:
+    if not safety and endpoint_mode == "chat" and not voice_read_only:
+        from .evidence_answer import (
+            _PERSON_END,
+            ASK_WHAT,
+            REVIEW_ONLY,
+            evidence_lead,
+            permits_measurement_selection,
+        )
+
+        lead, answer_gap = evidence_lead(
+            req.question,
+            owner_state=field_state if req.current_field_state is None else None,
+            field_id=req.field_id,
+            tenant_id=tenant_id,
+            dated=bool(day),
+            gypsum_available=bool(
+                reclamation
+                and reclamation["gypsum"]
+                and reclamation["gypsum"]["gypsum_t_per_ha"] is not None
+            ),
+            reference_status=next(
+                (s.get("result_status") for s in evidence_sources if s.get("key") == "rag"), None
+            ),
+        )
+        from .field_answer import dated_indices, field_answer, planting_answer, planting_question
+
+        if day and scene_indices:
+            eligible_indices = dated_indices(
+                req.question, field_state, scene_indices, req.field_id, tenant_id
+            )
+        planting = (
+            not day
+            and not reclamation
+            and answer_gap in {"question_needs_context", "surface_sample_verification_required"}
+            and planting_question(req.question)
+        )
+        if req.current_field_state is None:
+            focused = field_answer(
+                req.question,
+                answer_gap,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=day,
+                scene_indices=eligible_indices,
+                evidence_ids=evidence_ids,
+                harvest=_harvest_measure(ai_pack) if ai_pack else None,
+            )
+        if planting:
+            planned = planting_answer(
+                req.question,
+                owner=req.current_field_state is None,
+                ordinary=focused,
+                lead="" if lead.startswith(ASK_WHAT) else lead,
+                state=field_state,
+                field_id=req.field_id,
+                tenant_id=tenant_id,
+                day=None,
+                scene_indices=(),
+                evidence_ids=evidence_ids,
+                harvest=None,
+            )
+            if _PERSON_END in lead and _PERSON_END not in planned.text:
+                planned = replace(planned, text=planned.text + _PERSON_END)
+            focused = planned
+        review_only = (
+            answer_gap in REVIEW_ONLY
+            or answer_gap == "question_needs_context"
+            or (not day and focused is not None)
+            or not permits_measurement_selection(req.question, dated=bool(day))
+        )
+        if focused:
+            lead, answer_gap = focused.text, focused.gap
+            if focused.sources:
+                # The answer digest also binds the rendered facts, including their times.
+                # No volatile read-time or product hash in the idempotency key.
+                if len(evidence_ids) + len(focused.sources) > MAX_ADVICE_EVIDENCE_IDS:
+                    lead = "تعذّر إرفاق كل مصادر القياسات بالإيصال. ما القياس الأهم لك؟"
+                    answer_gap = "measurement_missing"
+                    focused = None
+                    review_only = True
+                else:
+                    evidence_ids.extend(f"field-reading:{source}" for source in focused.sources)
+        if lead:
+            answer_ar = f"{lead} {answer_ar}"
+    if safety or endpoint_mode != "chat" or day or voice_read_only:
         history = None
     else:
+        if snapshot := _fact_snapshot(ai_pack):
+            answer_ar += " " + " ".join(
+                line.removeprefix("  - ") for line in _fact_memory_lines(snapshot, req.question)[:4]
+            )
         if history:
             decided = (
                 f"عدد النتائج المحسومة {history['evaluated']}. نجحت {history['success']} وفشلت {history['failure']}."
@@ -2018,11 +2556,22 @@ async def build_evidence_response(
             )
         elif none_recorded:
             answer_ar += " لا توجد نتائج مسجّلة لتوصيات سابقة لهذا الحقل."
+        elif isinstance(field_state, dict) and field_state.get("status") == "scope_conflict":
+            answer_ar += " تعذّر التحقّق من تطابق سجل الحقل مع نطاق الطلب."
         elif ai_pack and "outcomes_context" in ai_pack:
             answer_ar += " تعذّر التحقّق من نتائج التوصيات السابقة لهذا الحقل."
     if reclamation and endpoint_mode == "chat":
         answer_ar += _reclamation_line(reclamation)
     answer_ar += " أي توصية تنفيذية تحتاج تقييماً من منسّق ذكاء الحقل والحواجز."
+
+    if safety:
+        answer_ar, answer_gap = safety
+        annotations.pop("canonical_field_state", None)
+        review_only = True
+
+    if endpoint_mode == "chat" and not safety and not voice_read_only:
+        # Bind the boundary to the answer sent for audit, including dated and focused answers.
+        answer_ar += safe_end(req.question)
 
     # توليد اختياريّ مؤرَّض فوق الأدلّة (مسار OpenRouter/سحابيّ) — خلف راية عامّة +
     # سياسة المستأجِر، بمفتاح من البيئة، مع سقوط آمن إلى جواب الأدلّة أعلاه عند أيّ
@@ -2046,26 +2595,38 @@ async def build_evidence_response(
     # (its candidate list stays empty), never approved, executed or written.
     from .engine_proposal_client import fetch_engine_proposals
 
-    engine_proposals = await fetch_engine_proposals(
-        tenant_id=tenant_id,
-        field_id=req.field_id,
-        endpoint_mode=endpoint_mode,
-        platform_url=PLATFORM_URL,
-        agent_token=AGENT_TOKEN,
-        sign=_platform_tenant_headers,
-        actor_headers=actor_headers,
-        voice_read_only=voice_read_only,
-        deadline=work_deadline,
-    )
-    generate_chat = endpoint_mode == "chat" and _generation_allowed(tenant_id)
+    if safety:
+        from shared.ai.engine_proposal_review import review_envelope
+
+        engine_proposals = review_envelope(
+            tenant_id=tenant_id, field_id=req.field_id, enabled=False, reason_codes=[answer_gap]
+        )
+    else:
+        engine_proposals = await fetch_engine_proposals(
+            tenant_id=tenant_id,
+            field_id=req.field_id,
+            endpoint_mode=endpoint_mode,
+            platform_url=PLATFORM_URL,
+            agent_token=AGENT_TOKEN,
+            sign=_platform_tenant_headers,
+            actor_headers=actor_headers,
+            voice_read_only=voice_read_only,
+            deadline=work_deadline,
+        )
+    generate_chat = endpoint_mode == "chat" and not planting and _generation_allowed(tenant_id)
     selection = None
-    if req.field_id and isinstance(field_state, dict) and (generate_chat or scene_indices):
+    if (
+        not safety
+        and req.field_id
+        and isinstance(field_state, dict)
+        and (generate_chat or scene_indices)
+    ):
         try:
             selection = model_selection_context(
                 tenant_id=tenant_id, field_id=req.field_id, state=field_state, candidates=[]
             )
             if day:
-                dated_paths = _dated_spectral_paths(field_state, day, scene_indices)
+                dated_paths = _dated_spectral_paths(field_state, day, eligible_indices)
                 selection["available_claims"] = [
                     claim for claim in selection["available_claims"] if claim["path"] in dated_paths
                 ]
@@ -2089,7 +2650,9 @@ async def build_evidence_response(
         policy_envelope_decision = _gen_gate
         if voice_read_only and _external:
             raise HTTPException(403, "voice_external_generation_forbidden")
-        if _gen_gate["decision"] == policy_envelope.DECISION_BLOCKED:
+        if safety:
+            gen = None
+        elif _gen_gate["decision"] == policy_envelope.DECISION_BLOCKED:
             # Fail-closed: do not call a generation provider; stay on the evidence-only answer.
             gen = None
             generation_status = "blocked_by_policy"
@@ -2111,7 +2674,9 @@ async def build_evidence_response(
                 f"تاريخ التقاط المشهد المطلوب: {day}."
                 if day
                 else _grounding_context_text(
-                    annotations, for_external_redaction=_gen_gate.get("requires_redaction") is True
+                    annotations,
+                    for_external_redaction=_gen_gate.get("requires_redaction") is True,
+                    question=req.question,
                 )
             )
             if selection is not None:
@@ -2151,7 +2716,7 @@ async def build_evidence_response(
                     else "suppressed_ungrounded"
                 )
             generation_attempted_model = gen.model
-            if selection is not None and gen.text:
+            if selection is not None and gen.text and not review_only:
                 try:
                     parsed = parse_model_output(gen.text)
                     if (
@@ -2178,20 +2743,22 @@ async def build_evidence_response(
     # in a worker thread and never blocks the event loop serving other requests.
     _policy_raw = TENANT_POLICY.get_policy(tenant_id)
     _policy = normalize_policy(_policy_raw if isinstance(_policy_raw, dict) else {})
-    tool_result = await tool_loop.run_tool_calls_in_thread(
-        req.tool_calls,
-        deadline=work_deadline,
-        allowed_capabilities=_policy.get("allowed_capabilities"),
-        fetcher=_build_agent_tool_fetcher(
-            field_state=field_state, ai_pack=ai_pack, annotations=annotations
-        ),
-        tenant_id=tenant_id,
-        actor="ai_agronomist",
-        timestamp=_utc_timestamp(),
-        audit_saver=held_approvals.audit,
-        approval_saver=held_approvals.approval,
-        allowed_tools=_envelope_tool_gate,
-    )
+    tool_result = {}
+    if not safety:
+        tool_result = await tool_loop.run_tool_calls_in_thread(
+            req.tool_calls,
+            deadline=work_deadline,
+            allowed_capabilities=_policy.get("allowed_capabilities"),
+            fetcher=_build_agent_tool_fetcher(
+                field_state=field_state, ai_pack=ai_pack, annotations=annotations
+            ),
+            tenant_id=tenant_id,
+            actor="ai_agronomist",
+            timestamp=_utc_timestamp(),
+            audit_saver=held_approvals.audit,
+            approval_saver=held_approvals.approval,
+            allowed_tools=_envelope_tool_gate,
+        )
     # The planner's plans travel with the advice event; the platform hands them to soil-service,
     # which stores the copy before the client can name one of their points on a lab sample.
     sampling_plans = plan_copies_for_platform(
@@ -2202,7 +2769,8 @@ async def build_evidence_response(
     # fingerprint: the same question would then write a second receipt (ADR-0055).
     field_view = None
     if (
-        os.getenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "false").strip().lower() == "true"
+        not safety
+        and os.getenv("ADVISOR_FIELD_EVIDENCE_ENABLED", "false").strip().lower() == "true"
         and endpoint_mode == "chat"
         and req.field_id
         and req.current_field_state is None
@@ -2235,12 +2803,68 @@ async def build_evidence_response(
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
         **({"field_digest": field_digest} if field_digest else {}),
     )
+    if (
+        audit_event.get("entity_id", req.field_id or tenant_id) != (req.field_id or tenant_id)
+        or audit_event.get("tenant_id", tenant_id) != tenant_id
+    ):
+        audit_event = {
+            "status": "unconfirmed",
+            "persisted": False,
+            "reason": "owner_receipt_scope_mismatch",
+            "advisory_validation": {"status": "blocked"},
+        }
+    reading_receipt = audit_event.get("persisted") is True and not _receipt_refusal(
+        audit_event, req.field_id
+    )
+    if focused and focused.sources:
+        if reading_receipt:
+            annotations["reading_sources"] = [
+                {
+                    "source": key,
+                    "product_digest": field_state["evidence_digests"].get(key)
+                    or advisory_digest(ai_pack[key]),
+                }
+                for key in focused.sources
+            ]
+        else:
+            annotations.pop("canonical_field_state", None)
+            answer_ar = (
+                "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
+            )
+            answer_gap = "measurement_value_unverified"
+        if not reading_receipt and endpoint_mode == "chat":
+            answer_ar += safe_end(req.question)
+    # Withhold schedules until the owner confirms the scoped receipt.
+    if engine_proposals.get("proposals"):
+        from uuid import UUID
+
+        from shared.ai.engine_proposal_review import review_envelope
+
+        try:
+            receipt_id = UUID(str(audit_event.get("receipt_id")))
+        except ValueError:
+            receipt_id = None
+        if not (
+            receipt_id
+            and receipt_id.int != 0
+            and audit_event.get("persisted") is True
+            and audit_event.get("status") == "recorded"
+            and audit_event.get("entity_id") == req.field_id
+            and audit_event.get("event_type") == "ai.suggestion.generated"
+        ):
+            engine_proposals = review_envelope(
+                tenant_id=tenant_id,
+                field_id=req.field_id,
+                enabled=True,
+                reason_codes=["advice_receipt_unconfirmed"],
+            )
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
     validation = audit_event.get("advisory_validation")
     if model_output is not None and isinstance(validation, dict):
         if (
             audit_event.get("persisted") is True
+            and reading_receipt
             and validation.get("status") == "verified"
             and validation.get("schema_version") == ADVISORY_SCHEMA
             and validation.get("model_output_digest") == advisory_digest(model_output)
@@ -2363,6 +2987,22 @@ async def build_evidence_response(
         "decision_authority": "field_intelligence_coordinator",
         "engine_proposals": engine_proposals,
     }
+    # A context receipt must never turn an ungrounded answer into an
+    # authorization. Preserve owner holds and the independent decision review.
+    if snapshot := _fact_snapshot(ai_pack):
+        gaps = [f"missing_measurement_{code}" for code in snapshot["blocking"]]
+        if not _generation_is_grounded(annotations):
+            gaps.append("field_measurements_without_reference")
+        if any(row["source"] == "manual" for row in snapshot["observed"].values()):
+            gaps.append("manual_measurements_require_decision_review")
+        if gaps:
+            response["knowledge_gaps"] = gaps
     # M2 — مظروف استشاريّ مُهيكَل مُتحقَّق (مُشتقّ؛ القرار advisory_only — لا يخترعه النموذج).
+    # A validated answer supersedes the fallback and its question-specific limitation.
+    if answer_gap and not generation_surfaced:
+        response["knowledge_gaps"] = list(
+            dict.fromkeys([*response.get("knowledge_gaps", []), answer_gap])
+        )
     response["advisory"] = advisory_contract.build_advisory_envelope(response)
+    response.pop("knowledge_gaps", None)
     return response

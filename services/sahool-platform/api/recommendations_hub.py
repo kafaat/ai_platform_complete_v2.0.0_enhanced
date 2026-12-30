@@ -24,17 +24,26 @@ api/recommendations_hub.py — مُجمِّع التوصيات الموحَّد 
 
 from __future__ import annotations
 
-import json
+import asyncio
 import logging
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from core.authorization import Permission
+from core.canonical_field_state import DecisionScope, _digest
+from core.data_quality import measurement
 from core.salinity_policy import critical_ece_ar
 from core.season_phenology import resolve_crop_id, stage_kc
+from fastapi import HTTPException
 
+from api import weather_service_client as weather
 from api.crop_cycle import cycle_days_to_maturity, is_perennial_crop
-from api.weather_advice import disease_risk, irrigation_advice
+from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
+from api.field_context import _historical_rain_3d_mm, _load_recommendation_policy, _season_stage
+from api.persisted_canonical_repositories import decode_jsonb
+from api.weather_advice import disease_risk, irrigation_advice, irrigation_rain_window
 from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 # ─── نموذج التوصية الموحَّد ────────────────────────────────────────
@@ -108,6 +117,7 @@ class RecommendationContext:
     # ECe حرجةٌ لا يُظهرها صنفُ السطح: من عمقٍ آخر أو تجاوزت عمرها (soil_lab.critical_ece).
     critical_ece: dict | None = None
     crop_vigor: float | None = None  # 0..1 (مرجعيّة فقط)
+    rain_from_forecast: bool = False
 
     def apply_operational_truths(self, field_state: dict) -> None:
         """Stage F: يملأ الحقول أعلاه من الحالة القانونيّة؛ الغياب ⇒ None."""
@@ -278,7 +288,12 @@ def _disease_rec(ctx: RecommendationContext) -> Recommendation | None:
         category="disease",
         priority=priority,
         title_ar=title,
-        detail_ar=risk["advice_ar"],
+        detail_ar=(
+            "تقدير مبني على المطر المتوقع لغياب سجل الأيام الثلاثة الماضية. "
+            if ctx.rain_from_forecast
+            else ""
+        )
+        + risk["advice_ar"],
         source="api.weather_advice.disease_risk (agro-met، نقيّ ومُختبَر)",
     )
 
@@ -394,9 +409,8 @@ def _salinity_caution_rec(ctx: RecommendationContext) -> Recommendation | None:
 class RecommendationEngine:
     """وصف محرّك توصية واحد ضمن السجلّ (metadata قابلة للاستبطان).
 
-    required_inputs: أسماء حقول RecommendationContext التي يحتاجها المحرّك فعليّاً
-    (مُشتَقّة بصدق من بوّابة كلّ بنّاء). metadata فقط — لا تُستخدَم للبوّابة كي يبقى
-    السلوك مطابقاً؛ البنّاء يبوّب ذاتيّاً. عند عدم اليقين استخدِم () فيعمل دائماً.
+    required_inputs are conjunctive. any_input describes alternative evidence.
+    Builders retain the domain-specific tests (e.g. applicable crop and stage).
     """
 
     id: str
@@ -405,6 +419,7 @@ class RecommendationEngine:
     builder: Callable[[RecommendationContext], Recommendation | None]
     required_inputs: tuple[str, ...] = ()
     default_enabled: bool = True
+    any_input: tuple[str, ...] = ()
 
 
 # السجلّ — يحفظ نفس ترتيب تشغيل البنّائين السابق (قبل الفرز) كي لا يتغيّر الإخراج.
@@ -419,15 +434,14 @@ _REGISTRY: list[RecommendationEngine] = [
         # الشريحة — قاعدةٌ حقيقيّةٌ تحت وصفٍ يُطمئن. وكان الوصفُ «بقيّة المدخلات لها
         # قيم افتراضيّة» صادقاً حين كانت `rain_recent_mm: float = 0.0`، وذلك
         # الافتراضُ نفسُه هو الكذبة: «لا بيانات مطر» تُقرأ «لا مطر».
-        required_inputs=("et0_mm", "rain_recent_mm", "forecast_rain_mm"),
+        required_inputs=("stage", "et0_mm", "rain_recent_mm", "forecast_rain_mm"),
     ),
     RecommendationEngine(
         id="fertilizer",
         name_ar="التسميد",
         category="fertilizer",
         builder=_fertilizer_rec,
-        # لا بوّابة — يعمل دائماً (المرحلة افتراضيّاً mid). لذا () بصدق.
-        required_inputs=(),
+        required_inputs=("stage",),
     ),
     RecommendationEngine(
         id="disease",
@@ -452,7 +466,7 @@ _REGISTRY: list[RecommendationEngine] = [
         category="irrigation",
         builder=_salinity_caution_rec,
         # يبوّب على صنف الملوحة (critical) من الحالة الموحّدة.
-        required_inputs=("salinity_class", "critical_ece"),
+        any_input=("salinity_class", "critical_ece"),
     ),
 ]
 
@@ -472,38 +486,96 @@ def list_engines() -> list[dict]:
             "name_ar": e.name_ar,
             "category": e.category,
             "required_inputs": list(e.required_inputs),
+            "any_input": list(e.any_input),
             "default_enabled": e.default_enabled,
         }
         for e in _REGISTRY
     ]
 
 
-def build_recommendations(
-    ctx: RecommendationContext, *, enabled_ids: set[str] | None = None
-) -> list[Recommendation]:
-    """يبني قائمة التوصيات الموحَّدة من السياق، مفروزة بالأولويّة (الأعلى أولاً).
+@dataclass(frozen=True)
+class EngineResult:
+    id: str
+    status: str
+    missing: tuple[str, ...] = ()
+    reason_code: str | None = None
 
-    دالّة نقيّة (لا شبكة، لا قاعدة) — تُختبَر offline. تمرّ على السجلّ بنفس ترتيب
-    البنّائين السابق، وتشغّل كلّ محرّك مُفعَّل فيُرجع توصيته أو None إن غاب مصدرها
-    (تدهور رشيق بلا تلفيق). الفرز ثابت: الأولويّة ثمّ السلامة ثمّ ترتيب الفئة.
+    def to_dict(self) -> dict:
+        row = {"id": self.id, "status": self.status, "missing": list(self.missing)}
+        if self.reason_code:
+            row["reason_code"] = self.reason_code
+        return row
 
-    enabled_ids: سياسة التفعيل لكلّ مُعرّف.
-      • None  ⇒ تُفعَّل المحرّكات بحسب default_enabled (السلوك الافتراضيّ الأصليّ).
-      • set() ⇒ لا محرّك يعمل (قائمة فارغة).
-      • مجموعة مُعرّفات ⇒ تعمل المحرّكات الموجودة فيها فقط.
-    لا نبوّب على required_inputs (metadata فقط) كي يبقى السلوك مطابقاً تماماً حين
-    enabled_ids=None — البنّاء يبوّب ذاتيّاً.
-    """
+
+@dataclass
+class Evaluation:
+    recommendations: list[Recommendation]
+    engines: list[EngineResult]
+
+    @property
+    def partial(self) -> bool:
+        return any(
+            e.status in {"missing_data", "failed", "unavailable", "blocked"}
+            or e.reason_code == "forecast_rain_fallback"
+            for e in self.engines
+        )
+
+
+def evaluate_recommendations(
+    ctx: RecommendationContext,
+    *,
+    enabled_ids: set[str] | None = None,
+    unavailable: frozenset[str] = frozenset(),
+) -> Evaluation:
+    """Isolate pure builders only. Database, authorization and scope errors belong upstream."""
     recs: list[Recommendation] = []
+    results: list[EngineResult] = []
     for engine in _REGISTRY:
-        if enabled_ids is not None:
-            if engine.id not in enabled_ids:
-                continue
-        elif not engine.default_enabled:
+        enabled = engine.default_enabled if enabled_ids is None else engine.id in enabled_ids
+        if not enabled:
+            results.append(EngineResult(engine.id, "disabled"))
             continue
-        rec = engine.builder(ctx)
-        if rec is not None:
-            recs.append(rec)
+        missing = tuple(k for k in engine.required_inputs if getattr(ctx, k) is None)
+        if engine.any_input and not any(getattr(ctx, k) for k in engine.any_input):
+            missing += engine.any_input
+        if missing:
+            if unavailable.intersection(missing):
+                results.append(
+                    EngineResult(engine.id, "unavailable", missing, "source_unavailable")
+                )
+            else:
+                results.append(EngineResult(engine.id, "missing_data", missing))
+            continue
+        try:
+            rec = engine.builder(deepcopy(ctx))
+            if rec is None:
+                status = "not_applicable" if engine.id in {"yield", "fertilizer"} else "no_action"
+            else:
+                if not isinstance(rec, Recommendation) or rec.category != engine.category:
+                    raise ValueError("invalid_engine_result")
+                recs.append(rec)
+                status = "ready"
+            fallback = engine.id == "disease" and ctx.rain_from_forecast and status == "ready"
+            results.append(
+                EngineResult(
+                    engine.id, status, reason_code="forecast_rain_fallback" if fallback else None
+                )
+            )
+        except (PermissionError, MemoryError, RecursionError):
+            raise
+        except Exception as error:
+            # No remote calls or permissions inside a builder. Do not return exception text.
+            logging.error("recommendation engine %s failed (%s)", engine.id, type(error).__name__)
+            results.append(EngineResult(engine.id, "failed", reason_code="engine_failed"))
+
+    if any(e.id == "salinity_caution" and e.status == "failed" for e in results):
+        recs = [r for r in recs if r.category != "irrigation" or r.safety]
+        results = [
+            EngineResult(e.id, "blocked", reason_code="salinity_check_failed")
+            if e.id == "irrigation" and e.status == "ready"
+            else e
+            for e in results
+        ]
     cat_order = {c: i for i, c in enumerate(CATEGORIES)}
     # الفرز: الأولويّة، ثمّ تنبيهات السلامة (من الحالة الموحّدة) أوّلاً عند التعادل،
     # ثمّ ترتيب الفئة — كي لا يُدفَن تنبيه السلامة تحت توصية ريّ بنفس الأولويّة.
@@ -514,7 +586,14 @@ def build_recommendations(
             cat_order.get(r.category, 99),
         )
     )
-    return recs
+    return Evaluation(recs, results)
+
+
+def build_recommendations(
+    ctx: RecommendationContext, *, enabled_ids: set[str] | None = None
+) -> list[Recommendation]:
+    """Compatibility view for consumers that only render cards."""
+    return evaluate_recommendations(ctx, enabled_ids=enabled_ids).recommendations
 
 
 # ─── persistence helpers for the recommendations router (S-H2; router size ceiling) ───
@@ -550,11 +629,6 @@ def with_persisted_flag(body, persisted: bool):
 # ─── Pure helpers of the recommendations router (moved here to keep it under 800 lines) ───
 
 
-def jsonb_text(value) -> str:
-    """تسلسل آمن لحقل JSONB (يقبل None ⇒ {})."""
-    return json.dumps(value or {}, ensure_ascii=False, default=str)
-
-
 def record_canonical_context(enriched: dict, canonical_context: dict) -> None:
     """File the canonical context as decision EVIDENCE, never as a feature.
 
@@ -570,3 +644,157 @@ def record_canonical_context(enriched: dict, canonical_context: dict) -> None:
     input_snapshot = provenance.setdefault("input_snapshot", {})
     if isinstance(input_snapshot, dict):
         input_snapshot["canonical_agronomic_context"] = canonical_context
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Read the field's decision inputs under RLS. No database lease during weather calls.
+# ────────────────────────────────────────────────────────────────────────────
+
+# Keep season selection deterministic and consistent with field_material_digest.
+# Do not put raw boundaries or coordinates in the client-facing snapshot.
+_INPUTS = """
+SELECT f.field_id, f.farm_id, f.lat, f.lon, f.crop, f.area_ha, f.irrigation_type,
+       COALESCE(ST_AsEWKB(f.geom)::text, f.geometry::text) AS boundary,
+       s.season_id, s.crops, s.cultivar, s.sowing_date, s.irrigation_type AS season_irrigation_type
+  FROM fields f
+  LEFT JOIN LATERAL (
+      SELECT season_id, crops, cultivar, sowing_date, irrigation_type FROM seasons
+      WHERE field_id=f.field_id AND tenant_id=f.tenant_id AND status='active'
+      ORDER BY created_at DESC, season_id LIMIT 1
+  ) s ON true
+ WHERE f.tenant_id=$1::uuid AND f.field_id=$2
+"""
+
+
+@dataclass(frozen=True)
+class FieldInputs:
+    scope: DecisionScope
+    lat: float | None
+    lon: float | None
+    crop: str | None
+    cultivar: str | None
+    sowing_date: date | None
+    area_ha: float | None
+    enabled_ids: frozenset[str] | None
+
+    def context(self, today: date) -> RecommendationContext:
+        sown = self.sowing_date if self.sowing_date and self.sowing_date <= today else None
+        stage = _season_stage(self.crop, (today - sown).days) if sown else None
+        return RecommendationContext(
+            field_id=self.scope.field_id,
+            crop=self.crop,
+            today=today,
+            stage=stage,
+            sowing_date=sown,
+        )
+
+
+async def read_field_inputs(
+    conn, user, field_id: str, *, permission=Permission.FIELD_VIEW
+) -> FieldInputs:
+    row = await conn.fetchrow(_INPUTS, str(user.tenant_id), field_id)
+    if row is None:
+        raise HTTPException(404, "field_not_found")
+    await require_server_farm_scope(conn, user, refresh=True)
+    if not allowed_on_stored_farm(user, permission, row["farm_id"]):
+        raise HTTPException(403, "farm_access_denied")
+    enabled = await _load_recommendation_policy(conn)
+    scope = DecisionScope(
+        tenant_id=str(user.tenant_id),
+        farm_id=row["farm_id"],
+        field_id=field_id,
+        season_id=str(row["season_id"]) if row["season_id"] is not None else None,
+        material_digest=_digest(dict(row)),
+        policy_digest=_digest(None if enabled is None else sorted(enabled)),
+    )
+    crops = decode_jsonb(row["crops"], [])
+    crop = crops[0] if isinstance(crops, list) and crops else row["crop"]
+    return FieldInputs(
+        scope,
+        float(row["lat"]) if row["lat"] is not None else None,
+        float(row["lon"]) if row["lon"] is not None else None,
+        crop if isinstance(crop, str) else None,
+        row["cultivar"],
+        row["sowing_date"],
+        float(row["area_ha"]) if row["area_ha"] is not None else None,
+        frozenset(enabled) if enabled is not None else None,
+    )
+
+
+async def _optional(name, fetch, deadline):
+    try:
+        async with asyncio.timeout_at(deadline):
+            return await fetch()
+    except (PermissionError, MemoryError):
+        raise
+    except Exception as exc:
+        if getattr(exc, "status_code", None) in (401, 403) or getattr(
+            getattr(exc, "response", None), "status_code", None
+        ) in (401, 403):
+            raise HTTPException(503, "weather_authorization_failed") from exc
+        logging.warning("recommendation weather %s unavailable (%s)", name, type(exc).__name__)
+        return None
+
+
+async def load_weather(
+    ctx: RecommendationContext, lat: float | None, lon: float | None, *, timeout: float = 8.0
+) -> tuple[bool, frozenset[str]]:
+    """Read each independent source once. A failed current reading cannot erase ET0."""
+    lat = measurement(lat, minimum=-90, maximum=90)
+    lon = measurement(lon, minimum=-180, maximum=180)
+    if lat is None or lon is None:
+        return False, frozenset()
+
+    async def forecast():
+        days = await weather.forecast_readings(lat, lon, days=3)
+        if not days:
+            return None
+        recent, expected, _ = irrigation_rain_window(
+            [getattr(d, "precipitation_mm", None) for d in days[:3]]
+        )
+        return measurement(getattr(days[0], "et0_mm", None), minimum=0), recent, expected
+
+    async def current():
+        reading = await weather.current_reading(lat, lon)
+        return (
+            measurement(getattr(reading, "temperature_c", None)),
+            measurement(getattr(reading, "humidity_pct", None), minimum=0, maximum=100),
+        )
+
+    deadline = asyncio.get_running_loop().time() + timeout
+    tasks = [
+        asyncio.create_task(_optional(name, fetch, deadline))
+        for name, fetch in (
+            ("forecast", forecast),
+            ("current", current),
+            ("history", lambda: _historical_rain_3d_mm(lat, lon, None)),
+        )
+    ]
+    try:
+        daily, now, rain = await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    unavailable = set()
+    if daily is not None:
+        ctx.et0_mm, ctx.rain_recent_mm, ctx.forecast_rain_mm = daily
+    else:
+        unavailable.update(("et0_mm", "rain_recent_mm", "forecast_rain_mm"))
+    if now is not None:
+        ctx.temp_c, ctx.humidity_pct = now
+    else:
+        unavailable.update(("temp_c", "humidity_pct"))
+    # Preserve the established forecast fallback for an incomplete archive.
+    rain = measurement(rain, minimum=0)
+    ctx.rain_from_forecast = rain is None and ctx.forecast_rain_mm is not None
+    ctx.rain_mm_3d = rain if rain is not None else ctx.forecast_rain_mm
+    if ctx.rain_mm_3d is None and daily is None:
+        unavailable.add("rain_mm_3d")
+    complete = all(
+        value is not None
+        for value in (ctx.et0_mm, ctx.forecast_rain_mm, ctx.temp_c, ctx.humidity_pct, rain)
+    )
+    return complete, frozenset(unavailable)

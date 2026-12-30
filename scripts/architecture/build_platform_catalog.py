@@ -227,7 +227,8 @@ def build_dependency_truth(
         for group in row.get("evidence") or []:
             if group.get("kind") != "ui":
                 continue
-            for match in group.get("matches") or []:
+            # "matches" is a bounded preview and may consist entirely of tests.
+            for match in group.get("ui_routes", group.get("matches")) or []:
                 src = _component_from_path(
                     str(match.get("path") or ""), canonical, component_ids, source_prefixes
                 )

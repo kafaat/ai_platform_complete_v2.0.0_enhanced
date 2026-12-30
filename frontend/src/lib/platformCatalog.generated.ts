@@ -14,24 +14,24 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = 'ff7e95571f15c93ab6bd7d61c40e9cbac6ea288c1c58419278b16224653c66d1';
+export const PLATFORM_CATALOG_FINGERPRINT = '444b7721be8b213ba4bbad7aa8865884ceb1e932b93470ffdd0ccaa318687513';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 860,
+  "capabilities": 861,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 102,
-  "capabilities_idempotent": 84,
+  "capabilities_idempotent": 85,
   "capabilities_season_scoped": 10,
-  "capabilities_tenant_scoped": 482,
+  "capabilities_tenant_scoped": 483,
   "components": 37,
   "cross_service_duplicate_method_paths": 12,
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1213,
-  "ui_waivers": 55,
-  "unique_method_path": 1089
+  "route_rows": 1214,
+  "ui_waivers": 37,
+  "unique_method_path": 1090
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
@@ -252,7 +252,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 6,
+    "capabilityCount": 7,
     "domain": "realtime-control-plane-experimental",
     "id": "realtime-session",
     "tested": true,

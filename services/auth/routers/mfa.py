@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+
 import main
 import mfa_crypto
 import mfa_enrollment
@@ -16,6 +18,9 @@ import pyotp
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
+
+identity = import_module("services.sahool-platform.core.identity")
+
 
 router = APIRouter()
 
@@ -95,13 +100,8 @@ async def mfa_setup(request: Request, user: dict = Depends(_setup_user)):
     async with main._acquire() as conn:
         # نخزّن السرّ مشفّراً ونمسح أيّ نصّ قديم؛ mfa_enabled يبقى FALSE حتى التأكيد.
         # $3=FALSE لجلسة وصول عاديّة؛ TRUE لإثبات تسجيل ⇒ الكتابة مربوطة بلقطة الإثبات.
-        enrolled = await conn.fetchrow(
-            "UPDATE users SET encrypted_mfa_secret=$1, mfa_secret=NULL, mfa_enabled=FALSE, "
-            "updated_at=NOW() WHERE id=$2 AND active=TRUE AND mfa_enabled=FALSE "
-            "AND (NOT $3::boolean OR (password_hash IS NOT DISTINCT FROM $4 "
-            "AND role IS NOT DISTINCT FROM $5 AND tenant_id IS NOT DISTINCT FROM $6)) "
-            "RETURNING id, password_hash, role, tenant_id, active, mfa_enabled, "
-            "encrypted_mfa_secret",
+        enrolled = await identity.begin_enrollment(
+            conn,
             encrypted,
             user_id,
             *mfa_enrollment.guard_values(user),
@@ -181,35 +181,32 @@ async def mfa_activate(
         else None
     )
     guard = mfa_enrollment.guard_values(user)
-    async with main._acquire() as conn:
+    # No enabled account without its complete recovery generation.
+    async with main._acquire() as conn, conn.transaction():
         if migrate_enc:
-            tag = await conn.execute(
-                "UPDATE users SET mfa_enabled=TRUE, mfa_enabled_at=NOW(), mfa_failed_attempts=0, "
-                "mfa_locked_until=NULL, encrypted_mfa_secret=$1, mfa_secret=NULL, updated_at=NOW() "
-                "WHERE id=$2 AND active=TRUE AND mfa_enabled=FALSE "
-                "AND mfa_secret IS NOT DISTINCT FROM $3 "
-                "AND (NOT $4::boolean OR (password_hash IS NOT DISTINCT FROM $5 "
-                "AND role IS NOT DISTINCT FROM $6 AND tenant_id IS NOT DISTINCT FROM $7))",
+            tag = await identity.activate_legacy(
+                conn,
                 migrate_enc,
                 user_id,
                 row["mfa_secret"],
                 *guard,
             )
         else:
-            tag = await conn.execute(
-                "UPDATE users SET mfa_enabled=TRUE, mfa_enabled_at=NOW(), mfa_failed_attempts=0, "
-                "mfa_locked_until=NULL, updated_at=NOW() WHERE id=$1 "
-                "AND active=TRUE AND mfa_enabled=FALSE AND encrypted_mfa_secret IS NOT DISTINCT FROM $2 "
-                "AND (NOT $3::boolean OR (password_hash IS NOT DISTINCT FROM $4 "
-                "AND role IS NOT DISTINCT FROM $5 AND tenant_id IS NOT DISTINCT FROM $6))",
+            tag = await identity.activate(
+                conn,
                 user_id,
                 row["encrypted_mfa_secret"],
                 *guard,
             )
-    if tag != "UPDATE 1":
-        raise HTTPException(409, "MFA enrollment state changed; sign in again")
-    recovery_codes = mfa_crypto.generate_recovery_codes()
-    await main._store_recovery_codes(user_id, row["tenant_id"], recovery_codes)
+        if tag != "UPDATE 1":
+            raise HTTPException(409, "MFA enrollment state changed; sign in again")
+        recovery_codes = mfa_crypto.generate_recovery_codes()
+        await identity.rotate_codes(
+            conn,
+            user_id,
+            row["tenant_id"],
+            [mfa_crypto.hash_recovery_code(code) for code in recovery_codes],
+        )
     await main.audit_log("mfa_activated", user_id, client_ip(request), tenant_id=row["tenant_id"])
     await main._emit_mfa_audit(
         user_id=user_id, event="mfa_enabled", outcome="success", tenant_id=row["tenant_id"]
@@ -257,13 +254,13 @@ async def mfa_disable(
             tenant_id=row["tenant_id"],
         )
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "رمز غير صحيح")
-    async with main._acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET mfa_enabled=FALSE, mfa_secret=NULL, encrypted_mfa_secret=NULL, "
-            "mfa_failed_attempts=0, mfa_locked_until=NULL, updated_at=NOW() WHERE id=$1",
-            user_id,
+    async with main._acquire() as conn, conn.transaction():
+        tag = await identity.disable_mfa(
+            conn, user_id, row["encrypted_mfa_secret"], row["mfa_secret"]
         )
-        await conn.execute("DELETE FROM mfa_recovery_codes WHERE user_id=$1", user_id)
+        if tag != "UPDATE 1":
+            raise HTTPException(409, "MFA enrollment state changed; sign in again")
+        await identity.remove_recovery_codes(conn, user_id)
     await main.revoke_all_user_sessions(user_id)
     await main.audit_log("mfa_disabled", user_id, client_ip(request), tenant_id=row["tenant_id"])
     await main._emit_mfa_audit(

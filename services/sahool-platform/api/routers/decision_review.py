@@ -1,23 +1,34 @@
-"""api/routers/decision_review.py — WX-10.7 reviewer/policy action on a decision candidate.
+"""WX-10.7 authenticated decision review, dispatch authorization and outcome verification.
 
-# DECISION-PATH: reviewer/policy transition of a pending_approval candidate to a terminal
-# approved|rejected Decision Record. The AUTHORITATIVE state machine, append-only audit, and
-# transaction are OWNED BY decision-service — this route is a thin, authenticated BFF proxy: it
-# enforces *who* may review, forwards, and fails closed unless the service proves the transition.
-# It never mutates the decision itself, and never dispatches / creates tasks / executes equipment.
-
-Ownership split (WX-10.6): Crop Intelligence interprets; decision-service owns the decision, its
-approval and the review audit. Reopen/correction is a future increment with its own contract.
+# DECISION-PATH: decision-service owns the state machine, audit and transactions.
+The platform enforces access and requires authoritative proof of each transition.
 """
 
 from __future__ import annotations
 
+from typing import Literal
+
 from core.authorization import Permission
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from api import farm_scope
-from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
+from api.api_models import (
+    DispatchAuthorizationRequest,
+    ExecutionOutcomeVerificationRequest,
+    ExecutionPlanRequest,
+    KeepsUndeclaredKeys,
+    LearningAttributionRequest,
+    ModelActivationRequest,
+    ModelActivationReview,
+    ModelEvaluationRunRequest,
+    ModelPromotionDecisionRequest,
+    RegistryActivationClaim,
+    RegistryActivationReceipt,
+    RegistryRollbackCommand,
+    project_execution_reviews,
+    refuse_unbound_advice,
+)
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
@@ -66,22 +77,30 @@ async def get_decision_review_queue(
     field_id: str | None = None,
     season_id: str | None = None,
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
+    workflow: Literal["authorization", "execution", "activation", "model_release"] | None = None,
 ):
     """WX-10.8 — authenticated BFF pass-through for the authoritative review queue."""
     if bool(field_id) != bool(season_id):
         raise HTTPException(status_code=422, detail="field_id and season_id required together")
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    if workflow in ("activation", "model_release"):
+        from api.decision_lineage import read_activation_queue
+
+        if field_id is not None or season_id is not None:
+            raise HTTPException(422, "activation review has no field filter")
+        return await read_activation_queue(user, limit, workflow)
     try:
         result = await farm_scope.visible_queue(user, ds_list_review_queue)(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             limit=limit,
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
+            **({"workflow": workflow} if workflow else {}),
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service unavailable — review queue not read")
     validate_review_queue(result, str(user.tenant_id), field_id, season_id)
-    return result
+    return project_execution_reviews(result, workflow, user)
 
 
 @router.get("/api/v1/decisions/{decision_id}/agronomic-evidence")
@@ -160,9 +179,7 @@ async def review_decision_candidate(
         and result.get("decision_value_digest") == req.decision_value_digest
     )
     if not proven:
-        raise HTTPException(
-            503, "decision-service did not confirm an authoritative review — fail-closed"
-        )
+        raise HTTPException(503, "decision-service did not confirm an authoritative review")
     return {
         "authoritative": True,
         "persisted": True,
@@ -178,20 +195,6 @@ async def review_decision_candidate(
         "decision_value_digest": result["decision_value_digest"],
         "replay": bool(result.get("replay", False)),
     }
-
-
-class ExecutionPlanRequest(KeepsUndeclaredKeys):
-    review_id: str
-    candidate_lineage_id: str
-    operation_type: str
-    planned_start: str | None = None
-    planned_end: str | None = None
-    target_zone_ids: list[str] = Field(default_factory=list)
-    required_resources: list[dict] = Field(default_factory=list)
-    constraints: dict = Field(default_factory=dict)
-    safety_conditions: dict = Field(default_factory=dict)
-    weather_window_reference: dict | None = None
-    idempotency_key: str
 
 
 @router.post("/api/v1/decisions/{decision_id}/execution-plan")
@@ -225,14 +228,10 @@ async def create_decision_execution_plan(
         and bool(result.get("created_at"))
     )
     if not proven:
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative execution plan"
-        )
+        raise HTTPException(503, "decision-service did not confirm an authoritative plan")
     plan_digest = str(result.get("plan_digest") or "")
     if len(plan_digest) != 64:
-        raise HTTPException(
-            status_code=503, detail="decision-service omitted authoritative plan digest"
-        )
+        raise HTTPException(503, "decision-service omitted authoritative plan digest")
 
     # IRR-X1.5: only an authoritative approved irrigation execution plan may become
     # a manual execution source. The free-form browser payload never becomes execution truth.
@@ -274,18 +273,6 @@ async def create_decision_execution_plan(
     }
 
 
-class DispatchAuthorizationRequest(BaseModel):
-    decision_id: str
-    review_id: str
-    candidate_lineage_id: str
-    expected_plan_state: str = "planned"
-    policy_version: str
-    weather_snapshot_id: str
-    resource_snapshot_id: str
-    authorization_reason: str | None = None
-    idempotency_key: str
-
-
 @router.post("/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch")
 async def authorize_execution_plan_dispatch(
     execution_plan_id: str,
@@ -295,6 +282,7 @@ async def authorize_execution_plan_dispatch(
     """WX-10.10 thin BFF. Persists authorization only; never dispatches or creates tasks."""
     from api.decision_service_client import authorize_dispatch as ds_authorize_dispatch
 
+    await refuse_unbound_advice(req)
     try:
         result = await farm_scope.granted(user, ds_authorize_dispatch, decision_id=req.decision_id)(
             execution_plan_id,
@@ -314,6 +302,7 @@ async def authorize_execution_plan_dispatch(
         review_id=req.review_id,
         candidate_lineage_id=req.candidate_lineage_id,
         authorization_state="authorized",
+        authorized_by=user.user_id,
         policy_version=req.policy_version,
         weather_snapshot_id=req.weather_snapshot_id,
         resource_snapshot_id=req.resource_snapshot_id,
@@ -383,18 +372,6 @@ async def create_authorized_execution_request(
     }
 
 
-class ExecutionOutcomeVerificationRequest(KeepsUndeclaredKeys):
-    execution_plan_id: str
-    dispatch_authorization_id: str
-    decision_id: str
-    receipt_id: str
-    verification_state: str
-    evidence_snapshot_id: str
-    actual: dict = {}
-    metrics: dict = {}
-    idempotency_key: str
-
-
 @router.post("/api/v1/execution-requests/{execution_request_id}/verify-outcome")
 async def verify_execution_outcome_boundary(
     execution_request_id: str,
@@ -427,9 +404,12 @@ async def verify_execution_outcome_boundary(
         receipt_id=req.receipt_id,
         verification_state=req.verification_state,
         evidence_snapshot_id=req.evidence_snapshot_id,
+        verified_by=user.user_id,
         required=("outcome_id", "verified_by", "verified_at"),
         proof_name="outcome",
     )
+    if result.get("success") is not (req.verification_state == "verified_success"):
+        raise HTTPException(503, "decision-service returned an inconsistent outcome")
     return {
         "outcome_id": result["outcome_id"],
         "execution_request_id": execution_request_id,
@@ -442,17 +422,6 @@ async def verify_execution_outcome_boundary(
     }
 
 
-class LearningAttributionRequest(BaseModel):
-    model_id: str
-    feature_set_id: str | None = None
-    attribution_method: str = "verified_outcome"
-    label: str
-    weight: float = 1.0
-    evidence_snapshot_id: str
-    idempotency_key: str
-    metadata: dict = {}
-
-
 @router.post("/api/v1/outcomes/{outcome_id}/learning-attribution")
 async def create_learning_attribution_boundary(
     outcome_id: str,
@@ -462,6 +431,7 @@ async def create_learning_attribution_boundary(
     """WX-10.13 thin BFF; attribution only, never a model mutation."""
     from api.decision_service_client import create_learning_attribution as ds_create_attribution
 
+    await refuse_unbound_advice(req)
     try:
         result = await farm_scope.granted(user, ds_create_attribution, outcome_id=outcome_id)(
             outcome_id,
@@ -479,9 +449,17 @@ async def create_learning_attribution_boundary(
         feature_set_id=req.feature_set_id,
         attribution_method=req.attribution_method,
         label=req.label,
+        weight=req.weight,
         evidence_snapshot_id=req.evidence_snapshot_id,
         learning_state="attributed",
-        required=("learning_attribution_id", "attributed_by", "attributed_at"),
+        attributed_by=user.user_id,
+        required=(
+            "learning_attribution_id",
+            "attributed_by",
+            "attributed_at",
+            "decision_id",
+            "execution_request_id",
+        ),
         proof_name="learning attribution",
     )
     return {
@@ -505,8 +483,8 @@ async def read_calibration_dataset_boundary(
     feature_set_id: str | None = None,
     limit: int = 500,
     user: UserSchema = Depends(require_permission(Permission.DECISION_LEARNING_ATTRIBUTE)),
+    summary_only: bool = False,
 ):
-    """WX-11.1 thin BFF; returns immutable calibration evidence only."""
     from api.decision_service_client import get_calibration_dataset
 
     try:
@@ -518,35 +496,19 @@ async def read_calibration_dataset_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service calibration dataset unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("read_only") is True
-        and result.get("model_id") == model_id
-        and result.get("feature_set_id") == feature_set_id
-        and isinstance(result.get("items"), list)
+    from api.decision_lineage import calibration_response
+
+    if ("model_history" in result or "owner_release" in result) and (
+        not user.tenant_id or result.get("tenant_id") != str(user.tenant_id)
+    ):
+        raise HTTPException(503, detail="model_history_tenant_mismatch")
+    # Tenant-wide releases must not leak through a farm-scoped dataset.
+    if farm_scope._limited(user) or not result.get("dataset_fingerprint"):
+        result = {k: v for k, v in result.items() if k not in {"model_history", "owner_release"}}
+
+    return await calibration_response(
+        user, result, model_id=model_id, feature_set_id=feature_set_id, summary_only=summary_only
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative calibration dataset",
-        )
-    return result
-
-
-class ModelEvaluationRunRequest(BaseModel):
-    model_id: str
-    feature_set_id: str | None = None
-    dataset_fingerprint: str
-    dataset_count: int = Field(gt=0)
-    evaluator_version: str
-    baseline_metrics: dict
-    candidate_metrics: dict
-    candidate_artifact_uri: str
-    candidate_artifact_digest: str
-    artifact_format: str
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
 
 
 @router.post("/api/v1/learning/evaluation-runs")
@@ -557,6 +519,8 @@ async def register_model_evaluation_boundary(
     """WX-11.2 BFF: register evaluated candidate metadata; no training or promotion."""
     from api.decision_service_client import create_model_evaluation_run
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_evaluation_run(
             req.model_dump(),
@@ -565,35 +529,31 @@ async def register_model_evaluation_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service evaluation registry unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("model_id") == req.model_id
-        and result.get("feature_set_id") == req.feature_set_id
-        and result.get("dataset_fingerprint") == req.dataset_fingerprint
-        and result.get("dataset_count") == req.dataset_count
-        and result.get("candidate_artifact_digest") == req.candidate_artifact_digest.lower()
-        and result.get("evaluation_state") == "evaluated"
-        and bool(result.get("evaluation_run_id"))
-        and bool(result.get("evaluated_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        evaluated_by=user.user_id,
+        model_id=req.model_id,
+        feature_set_id=req.feature_set_id,
+        dataset_fingerprint=req.dataset_fingerprint,
+        dataset_count=req.dataset_count,
+        evaluator_version=req.evaluator_version,
+        candidate_artifact_digest=req.candidate_artifact_digest.lower(),
+        candidate_artifact_uri=req.candidate_artifact_uri,
+        evaluation_state="evaluated",
+        required=("evaluation_run_id", "evaluated_by"),
+        proof_name="evaluation run",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative evaluation run"
-        )
     return result
 
 
-class ModelPromotionDecisionRequest(BaseModel):
-    evaluation_run_id: str
-    policy_version: str
-    primary_metric: str
-    min_improvement: float = 0.0
-    lower_is_better: bool = False
-    max_regression: float = Field(default=0.0, ge=0.0)
-    guardrail_metrics: list[str] = Field(default_factory=list)
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
+def _check_release_target(metadata: dict, proof: dict) -> None:
+    for expected, key in (
+        ("expected_candidate_digest", "candidate_artifact_digest"),
+        ("expected_target_environment", "target_environment"),
+    ):
+        if expected in metadata and proof.get(key) != metadata[expected]:
+            raise HTTPException(503, "model release target mismatch")
 
 
 @router.post("/api/v1/learning/promotion-decisions")
@@ -604,6 +564,8 @@ async def register_model_promotion_decision_boundary(
     """WX-11.3 BFF: record policy eligibility/rejection; never activate a model."""
     from api.decision_service_client import create_model_promotion_decision
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_promotion_decision(
             req.model_dump(),
@@ -612,29 +574,19 @@ async def register_model_promotion_decision_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service promotion decision unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("evaluation_run_id") == req.evaluation_run_id
-        and result.get("policy_version") == req.policy_version
-        and result.get("decision_state") in {"promotion_eligible", "promotion_rejected"}
-        and bool(result.get("promotion_decision_id"))
-        and bool(result.get("candidate_artifact_digest"))
-        and bool(result.get("decided_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        decided_by=user.user_id,
+        evaluation_run_id=req.evaluation_run_id,
+        policy_version=req.policy_version,
+        required=("promotion_decision_id", "candidate_artifact_digest", "decided_by"),
+        proof_name="promotion decision",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative promotion decision",
-        )
+    if result.get("decision_state") not in ("promotion_eligible", "promotion_rejected"):
+        raise HTTPException(503, "unverified promotion decision")
+    _check_release_target(req.metadata, result)
     return result
-
-
-class ModelActivationRequest(BaseModel):
-    promotion_decision_id: str
-    target_environment: str
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
 
 
 @router.post("/api/v1/learning/activation-requests")
@@ -645,6 +597,8 @@ async def register_model_activation_request_boundary(
     """WX-11.4 BFF: create a pending activation request; never mutate registry state."""
     from api.decision_service_client import create_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await create_model_activation_request(
             req.model_dump(),
@@ -653,32 +607,18 @@ async def register_model_activation_request_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service activation request unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("promotion_decision_id") == req.promotion_decision_id
-        and result.get("target_environment") == req.target_environment
-        and result.get("requested_state") == "pending_activation_approval"
-        and bool(result.get("activation_request_id"))
-        and bool(result.get("candidate_artifact_digest"))
-        and bool(result.get("requested_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        requested_by=user.user_id,
+        promotion_decision_id=req.promotion_decision_id,
+        target_environment=req.target_environment,
+        requested_state="pending_activation_approval",
+        required=("activation_request_id", "candidate_artifact_digest", "requested_by"),
+        proof_name="activation request",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative activation request",
-        )
+    _check_release_target(req.metadata, result)
     return result
-
-
-class ModelActivationReview(BaseModel):
-    review_decision: str
-    review_reason: str | None = None
-    registry_alias: str | None = None
-    previous_artifact_uri: str | None = None
-    previous_artifact_digest: str | None = None
-    idempotency_key: str
-    metadata: dict = Field(default_factory=dict)
 
 
 @router.post("/api/v1/learning/activation-requests/{activation_request_id}/review")
@@ -690,6 +630,8 @@ async def review_model_activation_request_boundary(
     """WX-11.5 BFF: governed review and queued registry command; never mutates an alias directly."""
     from api.decision_service_client import review_model_activation_request
 
+    if farm_scope._limited(user):
+        raise HTTPException(403, detail="tenant_wide_model_authority_required")
     try:
         result = await review_model_activation_request(
             activation_request_id,
@@ -699,36 +641,31 @@ async def review_model_activation_request_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service activation review unavailable")
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("activation_request_id") == activation_request_id
-        and result.get("review_decision") == req.review_decision
-        and bool(result.get("activation_review_id"))
-        and bool(result.get("reviewed_by"))
+    require_authoritative_response(
+        result,
+        tenant_id=str(user.tenant_id),
+        reviewed_by=user.user_id,
+        activation_request_id=activation_request_id,
+        review_decision=req.review_decision,
+        review_reason=req.review_reason,
+        required=("activation_review_id", "reviewed_by"),
+        proof_name="activation review",
     )
+    command = result.get("activation_command")
     if req.review_decision == "approved":
-        command = result.get("activation_command") or {}
-        proven = (
-            proven
+        if not (
+            isinstance(command, dict)
             and command.get("command_state") == "queued"
             and command.get("registry_alias") == req.registry_alias
+            and command.get("previous_artifact_uri") == req.previous_artifact_uri
             and command.get("previous_artifact_digest") == str(req.previous_artifact_digest).lower()
-            and bool(command.get("activation_command_id"))
-        )
-    else:
-        proven = proven and result.get("activation_command") is None
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative activation review",
-        )
+            and command.get("activation_command_id")
+        ):
+            raise HTTPException(503, "unverified activation command")
+        _check_release_target(req.metadata, command)
+    elif req.review_decision != "rejected" or command is not None:
+        raise HTTPException(503, "unexpected activation command")
     return result
-
-
-class RegistryActivationClaim(BaseModel):
-    adapter_id: str
-    delivery_token: str
 
 
 @router.post("/api/v1/learning/activation-commands/{activation_command_id}/claim")
@@ -754,18 +691,6 @@ async def claim_registry_activation_command_bff(
         proof_name="registry claim",
     )
     return result
-
-
-class RegistryActivationReceipt(BaseModel):
-    adapter_id: str
-    delivery_token: str
-    receipt_state: str
-    active_artifact_uri: str | None = None
-    active_artifact_digest: str | None = None
-    registry_version: str | None = None
-    failure_reason: str | None = None
-    receipt_payload: dict = Field(default_factory=dict)
-    idempotency_key: str
 
 
 @router.post("/api/v1/learning/activation-commands/{activation_command_id}/receipt")
@@ -796,11 +721,6 @@ async def record_registry_activation_receipt_bff(
         proof_name="registry receipt",
     )
     return result
-
-
-class RegistryRollbackCommand(BaseModel):
-    reason: str
-    idempotency_key: str
 
 
 @router.post("/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command")

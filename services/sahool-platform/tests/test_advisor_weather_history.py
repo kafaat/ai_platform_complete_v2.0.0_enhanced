@@ -103,8 +103,41 @@ def test_missing_days_and_readings_are_never_persisted_as_dry(canonical_owner):
     args = start, end, POINT, DIGEST, str(uuid4()), "f"
     assert archive._day_rows(delayed, *args) == []
     rows = archive._day_rows(partial, *args)
-    assert len(rows) == 1 and rows[0][3] == end and rows[0][7] == "provisional"
+    assert len(rows) == 1 and rows[0][3] == end
     assert json.loads(rows[0][8])["precipitation_mm"] == 0
+
+
+def test_one_late_day_does_not_mark_the_days_that_arrived(canonical_owner):
+    start, late, end = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
+    args = start, end, POINT, DIGEST, str(uuid4()), "f"
+    whole = archive._day_rows(canonical_owner(start, end), *args)
+    kept = json.loads(whole[0][8])["provider_metadata"]["limitations"]
+    assert kept, "the owner's remark on its optional fields belongs to every day"
+    for view in (
+        canonical_owner(start, end, omitted=(late,)),
+        canonical_owner(start, end, incomplete=(late,)),
+        canonical_owner(start, date(2026, 1, 3), omitted=(start,), incomplete=(late,)),
+    ):
+        rows = archive._day_rows(view, *args)
+        assert rows and late not in {row[3] for row in rows}
+        for row in rows:
+            meta = json.loads(row[8])["provider_metadata"]
+            assert row[7] == "validated" and meta["quality_status"] == "validated"
+            assert meta["limitations"] == kept
+
+
+def test_a_day_is_provisional_when_the_owner_faults_it_or_gives_no_reason(canonical_owner):
+    start, end = date(2026, 1, 1), date(2026, 1, 2)
+    args = start, end, POINT, DIGEST, str(uuid4()), "f"
+    no_wind = canonical_owner(start, end)
+    no_wind["days"][0]["wind_max_ms"] = None
+    no_wind.update(quality_status="degraded", days_missing_fields=["wind_max_ms"])
+    assert [row[7] for row in archive._day_rows(no_wind, *args)] == ["provisional", "validated"]
+    unexplained = canonical_owner(start, end)
+    unexplained.update(quality_status="degraded", limitations=["owner: sensor under review"])
+    rows = archive._day_rows(unexplained, *args)
+    assert {row[7] for row in rows} == {"provisional"}
+    assert "sensor under review" in rows[0][8]
 
 
 @pytest.mark.asyncio
@@ -318,7 +351,22 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
         # ends before the step's, and what was answered is kept.
         assert archive._ASK_SECONDS <= HANDLER_TIMEOUT_SECONDS - 5
         monkeypatch.setattr(archive, "_ASK_SECONDS", 1.0)
-        for first in ("refuses", "answers"):
+
+        async def bad_then_busy(lat, lon, *, tenant_id, start_date, end_date):
+            calls.append(end_date)
+            if len(calls) == bad:
+                return {"days": "none"}
+            raise HTTPException(busy, "the owner or its client's own limit")
+
+        # The bad answer is told, whether it came first or after a wait. 504 first ends the pass.
+        for bad, busy in ((1, 429), (1, 502), (1, 503), (1, 504), (2, 429), (2, 502), (2, 503)):
+            calls.clear()
+            monkeypatch.setattr(archive.weather, "get_weather_historical", bad_then_busy)
+            with pytest.raises(ValueError):
+                await one_pass()
+            assert len(calls) == 2, (bad, busy)
+
+        for first in ("refuses", "answers", "answers badly"):
 
             async def then_silent(lat, lon, *, tenant_id, start_date, end_date, first=first):
                 calls.append(end_date)
@@ -327,16 +375,19 @@ async def test_gaps_that_never_fill_do_not_stop_the_recent_days_live_pg(
                 await asyncio.sleep(0.8)
                 if first == "refuses":
                     raise HTTPException(502, "bad gateway")
+                if first == "answers badly":
+                    return {"days": "none"}
                 return canonical_owner(date.fromisoformat(start_date), date.fromisoformat(end_date))
 
             before = await stored()
             monkeypatch.setattr(archive.weather, "get_weather_historical", then_silent)
             began = asyncio.get_running_loop().time()
-            with pytest.raises(HTTPException) as late:
+            with pytest.raises((HTTPException, ValueError)) as late:
                 await one_pass()
             # One limit for both: a limit for each range would take 1.8 s.
             assert asyncio.get_running_loop().time() - began < 1.6, first
-            assert late.value.status_code == 504 and len(calls) == 2, first
+            status = {"refuses": 502, "answers": 504}.get(first)
+            assert getattr(late.value, "status_code", None) == status and len(calls) == 2, first
             assert await stored() == before + (first == "answers")
 
 
@@ -474,7 +525,7 @@ async def test_archive_roundtrip_and_retry_live_pg(monkeypatch, canonical_owner)
         assert pack["coverage"]["evidence_id"] == receipt["evidence_id"]
         assert pack["summary"]["total_et0_mm"] == 13.5
         assert pack["summary"]["total_precipitation_mm"] == 0
-        assert pack["quality_status"] == "provisional" and warn
+        assert pack["quality_status"] == "validated" and warn is None
         assert weather_history({"weather_history": pack}, "f", 3)["available"]
         assert not weather_history({"weather_history": pack}, "f", 2)["available"]
         assert len(calls) == 2, "reads and retries must not refetch persisted days"

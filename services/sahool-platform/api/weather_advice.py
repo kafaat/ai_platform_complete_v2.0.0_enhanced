@@ -20,6 +20,7 @@ import json
 from uuid import NAMESPACE_URL, uuid5
 
 from core.crop_cards.loader import crop_diseases
+from core.data_quality import measurement
 
 # H5 — تصحيح ملوحة محافظ: نُعيد استخدام رياضيّات Maas-Hoffman من نواة FAO-56
 # (مصدر واحد للحقيقة) وعتبة الملوحة المتوسّطة الموحّدة من core.thresholds.
@@ -103,14 +104,15 @@ def complete_rain_total(
     missing: list[int] = []
     values: list[float] = []
     for index in range(expected_count):
-        value = readings[index] if index < len(readings) else None
+        value = measurement(readings[index], minimum=0) if index < len(readings) else None
         if value is None:
             missing.append(index)
         else:
             values.append(value)
     if missing:
         return None, missing
-    return sum(values), []
+    total = measurement(sum(values), minimum=0)
+    return (total, []) if total is not None else (None, list(range(expected_count)))
 
 
 def precipitation_incomplete_detail(*, context: str, missing_intervals: list[int]) -> dict:

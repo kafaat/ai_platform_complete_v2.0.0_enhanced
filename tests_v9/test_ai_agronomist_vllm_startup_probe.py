@@ -250,7 +250,7 @@ def test_generation_disabled_does_not_probe_vllm(monkeypatch) -> None:
 def test_the_real_lifespan_and_readyz_report_the_named_reason_without_503(monkeypatch) -> None:
     """الشاهدُ الطرفيّ: ``lifespan`` تُشغّل الفحصَ الحقيقيّ و``/readyz`` تكشف إيصالَه.
 
-    الاعتماديّاتُ الصلبة (RAG/KG/guardrails) جاهزة، وvLLM غيرُ قابلٍ للحلّ. المتوقَّع:
+    الاعتماديّاتُ الصلبة (RAG/KG/platform) جاهزة، وvLLM غيرُ قابلٍ للحلّ. المتوقَّع:
     ``ready`` (التوليد اختياريّ بعقد) **و** ``generation_startup.reason == vllm_unreachable``.
     """
     pytest.importorskip("fastapi")

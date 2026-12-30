@@ -5,6 +5,8 @@
 الموافقة تُخلّص)، مع أثر dry_run/evaluated_by. لا تنفيذ، لا قاعدة.
 """
 
+import json
+
 import api.main  # noqa: F401 — تهيئة api.main كاملةً قبل استيراد الموجِّه (تفادي دورة استيراد)
 import pytest
 from api.routers.decision_dispatch import (
@@ -393,3 +395,291 @@ async def test_ready_refusal_previews_the_bound_command_or_names_its_error(monke
     assert bad.value.status_code == 409
     assert bad.value.detail["command_error"] == "command_field_id_mismatch"
     assert "command_preview" not in bad.value.detail
+
+
+@pytest.mark.parametrize("mode", ["platform_sor", "shadow"])
+async def test_retired_handlers_keep_valid_legacy_requests_read_only(monkeypatch, mode):
+    from api.routers import decision_dispatch as route
+
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", mode)
+
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+    # Positive control: historical reads need the real pool; retired paths must refuse first.
+    with pytest.raises(HTTPException) as offline:
+        await route.list_dispatch_queue(limit=1, user=_USER)
+    assert offline.value.status_code == 503
+    cases = [
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}, "legacy_consumer_retired"),
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+            "legacy_dispatch_retired",
+        ),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+            "legacy_ledger_retired",
+        ),
+    ]
+    for handler, kwargs, code in cases:
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+        assert refusal.value.detail == {"code": code}
+
+
+@pytest.mark.parametrize(
+    "extra,expected",
+    [
+        ({"pesticide_phi_satisfied": False, "action_type": "spray"}, "blocked"),
+        ({"risk_level": "HIGH"}, "pending_approval"),
+        ({"risk_level": "LOW"}, "ready"),
+        ({"field_id": "private-field 12", "action_type": "private-action"}, "ready"),
+    ],
+)
+async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra, expected):
+    import json
+    from types import SimpleNamespace
+
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog, denial_row
+
+    queued = []
+    audit = TenantAuditLog(store=SimpleNamespace(enqueue=queued.append))
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
+    body = {
+        "recommendation_id": "private-recommendation",
+        "action_type": "irrigation",
+        "risk_level": "LOW",
+        "field_id": "field-7",
+        "device_id": "private-device",
+        "command": "open_valve",
+        "params": {"token": "private-token"},
+        **extra,
+    }
+    req = route.DispatchExecuteRequest(**body)
+    with pytest.raises(HTTPException) as exc:
+        await route.execute_dispatch_endpoint(req, user=_USER)
+    assert exc.value.status_code == 409
+    assert audit.recent(tenant_id="other") == []
+    (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert record["user_id"] == str(_USER.user_id)
+    assert record["action"] == "execute"
+    assert record["detail"]["preview_state"] == expected
+    assert record["detail"]["status_code"] == 409 and record["detail"]["executed"] is False
+    assert len(record["detail"]["recommendation_digest"]) == 64
+    assert record["detail"]["reason_code"] == exc.value.detail["code"]
+    assert record["detail"]["blocked_by"] == (["pesticide_phi"] if expected == "blocked" else [])
+    readable = "field_id" not in extra
+    assert record["detail"]["requested_field_id"] == ("field-7" if readable else "unreadable")
+    assert record["detail"]["operation"] == (body["action_type"] if readable else "unlisted")
+    (pending,) = queued
+    tenant, args = denial_row(pending)
+    assert tenant == str(_USER.tenant_id) and args[0] == "denial:retired_dispatch"
+    assert json.loads(args[2]) == record
+    assert "private-" not in args[2] and "open_valve" not in args[2]
+
+
+async def test_each_retired_path_leaves_a_record_of_its_refusal(monkeypatch):
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+    for handler, kwargs in (
+        (
+            route.execute_dispatch_endpoint,
+            {"req": route.DispatchExecuteRequest(**_req().model_dump())},
+        ),
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1, "field_id": "field-8"}),
+        (
+            route.record_execution_outcome,
+            {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
+        ),
+    ):
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        assert refusal.value.status_code == 410
+    kept = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert sorted(r["action"] for r in kept) == ["consume", "execute", "ledger"]
+    assert all(r["detail"]["status_code"] == 410 for r in kept)
+    assert {r["action"]: r["detail"]["reason_code"] for r in kept} == {
+        "execute": "legacy_dispatch_retired",
+        "consume": "legacy_consumer_retired",
+        "ledger": "legacy_ledger_retired",
+    }
+    consumed = next(r for r in kept if r["action"] == "consume")
+    assert consumed["detail"]["requested_field_id"] == "field-8"
+
+
+async def test_a_refusal_while_the_feature_is_off_names_its_field_and_reason(monkeypatch):
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
+    req = route.DispatchExecuteRequest(**{**_req().model_dump(), "field_id": "field-9"})
+    with pytest.raises(HTTPException) as refusal:
+        await route.execute_dispatch_endpoint(req, _USER)
+    assert refusal.value.status_code == 404
+    (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert record["detail"]["reason_code"] == "dispatch_disabled"
+    assert record["detail"]["requested_field_id"] == "field-9"
+    assert record["detail"]["operation"] == req.action_type
+
+
+def _denials(monkeypatch, *, on=True):
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    if on:
+        monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
+        monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
+    else:
+        monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
+
+    async def refused(handler, **kwargs):
+        with pytest.raises(HTTPException) as refusal:
+            await handler(user=_USER, **kwargs)
+        (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
+        assert record["detail"]["status_code"] == refusal.value.status_code
+        return refusal.value, record["detail"]
+
+    return route, refused
+
+
+async def test_the_operation_is_kept_under_whichever_word_names_it(monkeypatch):
+    from core.dispatch_notification import OPERATION_OF
+
+    for word, operation in {
+        "irrigate": "irrigation",
+        "irrigation": "irrigation",
+        "urgent_spray": "spray",
+        "fertilization": "fertilize",
+        "reduce_water": "reduce_water",
+        "harvest": "harvest",
+        "spraying": "spray",
+        "pesticide": "spray",
+        "irrigation_advice": "irrigation",
+        "soil_remediation": "soil_remediation",
+        "open the north valve": "unlisted",
+    }.items():
+        route, refused = _denials(monkeypatch)
+        req = route.DispatchExecuteRequest(**{**_req().model_dump(), "action_type": word})
+        _, detail = await refused(route.execute_dispatch_endpoint, req=req)
+        assert detail["operation"] == operation
+    # The words the plan itself uses are on the list.
+    from core.agronomic_decision import DomainSignal, Urgency, reconcile_decision
+
+    wet = DomainSignal(domain="irrigation", action="irrigate", urgency=Urgency.HIGH)
+    planned = reconcile_decision("field-7", [wet]).action_plan
+    assert [OPERATION_OF[step.action] for step in planned] == ["irrigation"]
+
+
+@pytest.mark.parametrize(
+    "named,kept",
+    [
+        ("fld_0a1b2c3d4e5f", True),
+        ("0b6f6f0e-7f3c-4a52-9d6e-0d8a3c1b2f44", True),
+        ("aljawf_z1", True),
+        ("field-7", True),
+        ("sk_live_" + "51H8xQ2eZv", False),
+        ("a" * 40, False),
+        ("0551234567", False),
+        ("password-2024", False),
+        ("ahmed_1985", False),
+        ("pump_12", False),
+        ("field-482913", False),
+        ("fld_0a1b2c", False),
+        ("open_valve:dev-3", False),
+        ("Ahmed.Saleh", False),
+        ("fld_0a1b2c3d4e5f\n", False),
+        ("\ud800", False),
+        ("x" * 51, False),
+    ],
+)
+async def test_only_the_shape_of_a_field_number_is_kept_as_written(monkeypatch, named, kept):
+    route, refused = _denials(monkeypatch)
+    _, detail = await refused(route.consume_dispatch_queue, limit=1, field_id=named)
+    assert detail["requested_field_id"] == (named if kept else "unreadable")
+    # Nothing derived from the text either.
+    assert set(detail) == {"status_code", "reason_code", "executed", "requested_field_id"}
+    assert kept or named not in json.dumps(detail, ensure_ascii=False)
+
+
+async def test_the_reason_kept_is_the_code_of_the_refusal_and_no_text(monkeypatch):
+    from types import SimpleNamespace
+
+    def ledger(route, **fields):
+        body = {"decision_id": "disp_1", "outcome": "executed", **fields}
+        return {"req": route.LedgerRecordRequest(**body)}
+
+    route, refused = _denials(monkeypatch, on=False)
+    _, detail = await refused(route.consume_dispatch_queue, limit=1, field_id="field-3")
+    assert (detail["reason_code"], detail["requested_field_id"]) == ("dispatch_disabled", "field-3")
+    route, refused = _denials(monkeypatch, on=False)
+    _, detail = await refused(route.record_execution_outcome, **ledger(route))
+    assert detail["reason_code"] == "dispatch_disabled"
+
+    route, refused = _denials(monkeypatch)
+    _, detail = await refused(
+        route.record_execution_outcome, **ledger(route, outcome="private outcome text")
+    )
+    assert detail == {"status_code": 400, "reason_code": "outcome_unknown", "executed": False}
+
+    for said, code in (
+        ({"code": "ADVICE_AUDIT_RECEIPT_UNVERIFIED", "why": "private"}, None),
+        ("private text", "advice_refused"),
+    ):
+        route, refused = _denials(monkeypatch)
+
+        async def unbound(_req, said=said):
+            raise HTTPException(status_code=422, detail=said)
+
+        monkeypatch.setattr(route, "refuse_unbound_advice", unbound)
+        _, detail = await refused(route.record_execution_outcome, **ledger(route))
+        assert detail["reason_code"] == (code or said["code"])
+        assert "private" not in json.dumps(detail)
+
+    route, refused = _denials(monkeypatch)
+    strict = SimpleNamespace(strict_decision_service_required=True)
+    monkeypatch.setattr(route, "get_platform_decision_sor_mode", lambda: strict)
+    req = route.DispatchExecuteRequest(**{**_req().model_dump(), "field_id": "field-4"})
+    answer, detail = await refused(route.execute_dispatch_endpoint, req=req)
+    assert answer.status_code == 409 and detail["reason_code"] == answer.detail["code"]
+    assert detail["requested_field_id"] == "field-4" and detail["operation"] == req.action_type
+
+
+async def test_a_detail_that_cannot_be_made_leaves_the_refusal_and_its_reason(monkeypatch):
+    def broken(_req):
+        raise RuntimeError("private text")
+
+    route, refused = _denials(monkeypatch)
+    monkeypatch.setattr(route, "_preview_decision", broken)
+    req = route.DispatchExecuteRequest(**_req().model_dump())
+    answer, detail = await refused(route.execute_dispatch_endpoint, req=req)
+    assert detail["status_code"] == answer.status_code and detail["reason_code"]
+    assert "private" not in json.dumps(detail)
+
+
+async def test_retirement_survives_an_audit_outage(monkeypatch):
+    from api.routers import decision_dispatch as route
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("audit unavailable")
+
+    monkeypatch.setattr(route.AUDIT, "record", unavailable)
+    monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "true")
+    req = route.DispatchExecuteRequest(**_req().model_dump())
+    with pytest.raises(HTTPException) as exc:
+        await route.execute_dispatch_endpoint(req, _USER)
+    assert exc.value.status_code == 410
+    assert exc.value.detail == {"code": "legacy_dispatch_retired"}

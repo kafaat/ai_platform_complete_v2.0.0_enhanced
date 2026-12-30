@@ -20,6 +20,7 @@ ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}
 RUN pip install --no-cache-dir --timeout 300 --retries 10 --require-hashes -r /tmp/requirements.lock \
     && pip check
+COPY services/sahool-platform/core/identity.py /app/services/sahool-platform/core/identity.py
 COPY shared/ /app/shared/
 COPY services/auth/main.py /app/main.py
 # تفكيك المسارات (#557): main.py يستورد `from router_registry import register_routers`

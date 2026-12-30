@@ -7,12 +7,13 @@ import {
 import {
   buildCandidateBodies, buildOutcomeInput, dash, emptyCandidateDraft, emptyOutcomeDraft,
   engineCategoryColor, engineCategoryLabel, engineStatusColor, engineStatusLabel,
-  FARMER_GOALS, isEngineEffective, levelLabel, LEVELS, scoreLabel, suitedColor, suitedLabel,
+  FARMER_GOALS, isEngineEffective, levelLabel, LEVELS, scoreLabel, suitedLabel,
   validateCandidateDrafts, validateOutcomeDraft,
   type CandidateDraft,
 } from '../../lib/recommendationsLifecycle';
 import { typedNumber } from '../../lib/typedNumber';
 import { T } from '../ds';
+import Unread from './Unread';
 
 // أنماط مدخلات موحّدة — نفس لغة DecisionInsightPanel (حدود شعريّة + سطح داكن).
 const inputStyle = { border: `1px solid ${T.line}`, background: 'rgba(2,6,23,.5)', color: T.ink } as const;
@@ -105,14 +106,14 @@ export default function RecommendationsLifecyclePanel() {
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <Cpu className="w-4 h-4 text-emerald-300" aria-hidden="true" /> محرّكات التوصيات
           <span className="text-[11px] font-normal" style={{ color: T.faint }}>
-            · فعّال {enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.data?.engines?.length ?? '—'}
+            · فعّال {enginesQ.isError ? '—' : enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.isError ? '—' : enginesQ.data?.engines?.length ?? '—'}
           </span>
         </div>
         {enginesQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
         ) : enginesQ.isError ? (
           <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>تعذّرت القراءة — {mutationErrorText(enginesQ.error)}</div>
-        ) : enginesQ.data?.disabled ? (
+        ) : enginesQ.isPending ? <Unread what="محرّكات التوصيات" /> : enginesQ.data?.disabled ? (
           <DisabledNote what="كتالوج المحرّكات" />
         ) : (enginesQ.data?.engines ?? []).length === 0 ? (
           <div className="text-[11px]" style={{ color: T.muted }}>لا محرّكات في السجلّ.</div>
@@ -130,6 +131,9 @@ export default function RecommendationsLifecyclePanel() {
                     {engineCategoryLabel(e.category)}
                   </span>
                   <span className="font-mono" style={{ color: T.faint }}>{e.id}</span>
+                  {!!e.any_input?.length && (
+                    <span style={{ color: T.faint }}>أحد المدخلات المطلوبة · {e.any_input.join(' أو ')}</span>
+                  )}
                   {e.required_inputs.length > 0 && (
                     <span style={{ color: T.faint }}>مدخلات: {e.required_inputs.join('، ')}</span>
                   )}
@@ -154,7 +158,7 @@ export default function RecommendationsLifecyclePanel() {
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
         ) : profilesQ.isError ? (
           <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>تعذّرت القراءة — {mutationErrorText(profilesQ.error)}</div>
-        ) : profilesQ.data?.disabled ? (
+        ) : profilesQ.isPending ? <Unread what="طبقات القدرة" /> : profilesQ.data?.disabled ? (
           <DisabledNote what="مرجع طبقات القدرة" />
         ) : (
           <div className="flex flex-col gap-1.5 text-[11px]" style={{ color: T.muted }}>
@@ -178,11 +182,11 @@ export default function RecommendationsLifecyclePanel() {
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <Sprout className="w-4 h-4 text-emerald-300" aria-hidden="true" /> بدائل زراعيّة حسب هدفك
           <span className="text-[11px] font-normal px-1.5 rounded-sm" style={{ border: `1px solid ${T.line}`, color: T.faint }}>
-            اقتراح لا فرض — الترتيب توجيه والقرار للمزارع
+            مقارنة افتراضيّة حسب إدخالك فقط. الملاءمة غير متحقّق منها.
           </span>
         </div>
 
-        {/* محرّر الخيارات — صفاته الموثّقة هي مدخلات الخادم (لا اختراع قيَم) */}
+        {/* محرّر الخيارات — كل الصفات من إدخال المستخدم */}
         <div className="flex flex-col gap-1.5 mb-2">
           {drafts.map((d, i) => (
             <div key={i} className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: T.muted }}>
@@ -191,19 +195,25 @@ export default function RecommendationsLifecyclePanel() {
               <input value={d.name_ar} onChange={(e) => setDraft(i, { name_ar: e.target.value })}
                 placeholder="الاسم العربيّ" className={`w-28 ${inputCls}`} style={inputStyle} />
               <label className="inline-flex items-center gap-1">
-                <input type="checkbox" checked={d.is_suited} onChange={(e) => setDraft(i, { is_suited: e.target.checked })} />
                 مناسب إقليميّاً
+                <select value={String(d.is_suited ?? '')}
+                  onChange={(e) => setDraft(i, { is_suited: e.target.value === '' ? null : e.target.value === 'true' })}
+                  className={inputCls} style={inputStyle}>
+                  <option value="">مجهول</option>
+                  <option value="true">نعم</option>
+                  <option value="false">لا</option>
+                </select>
               </label>
               <label className="inline-flex items-center gap-1">
                 حاجة الماء
                 <select value={d.water_need_level} onChange={(e) => setDraft(i, { water_need_level: e.target.value })} className={inputCls} style={inputStyle}>
-                  {LEVELS.map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}
+                  {['unknown', ...LEVELS].map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}
                 </select>
               </label>
               <label className="inline-flex items-center gap-1">
                 التكلفة المسبقة
                 <select value={d.upfront_cost_level} onChange={(e) => setDraft(i, { upfront_cost_level: e.target.value })} className={inputCls} style={inputStyle}>
-                  {LEVELS.map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}
+                  {['unknown', ...LEVELS].map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}
                 </select>
               </label>
               <label className="inline-flex items-center gap-1">
@@ -214,8 +224,14 @@ export default function RecommendationsLifecyclePanel() {
                 </select>
               </label>
               <label className="inline-flex items-center gap-1">
-                <input type="checkbox" checked={d.is_staple} onChange={(e) => setDraft(i, { is_staple: e.target.checked })} />
                 محصول أساسي
+                <select value={String(d.is_staple ?? '')}
+                  onChange={(e) => setDraft(i, { is_staple: e.target.value === '' ? null : e.target.value === 'true' })}
+                  className={inputCls} style={inputStyle}>
+                  <option value="">مجهول</option>
+                  <option value="true">نعم</option>
+                  <option value="false">لا</option>
+                </select>
               </label>
               <input value={d.drought_score} onChange={(e) => setDraft(i, { drought_score: e.target.value })}
                 placeholder="تحمّل الجفاف [0–1]" className={`w-28 ${inputCls}`} style={inputStyle} />
@@ -263,10 +279,9 @@ export default function RecommendationsLifecyclePanel() {
                 <span className="font-semibold" style={{ color: T.ink }}>#{c.rank} {c.name_ar}</span>
                 {/* الدرجة كما أرسلها الخادم — لا إعادة تقريب تُغيّر القيمة */}
                 <span style={{ color: T.faint }}>درجة {scoreLabel(c.score)}</span>
-                <span className="px-1.5 rounded-sm" style={{ border: `1px solid ${T.line}`, color: suitedColor(c.is_suited) }}>
-                  {suitedLabel(c.is_suited)}
+                <span className="px-1.5 rounded-sm" style={{ border: `1px solid ${T.line}`, color: T.muted }}>
+                  بحسب إدخالك · {c.is_suited == null ? "الملاءمة مجهولة" : suitedLabel(c.is_suited)}
                 </span>
-                {c.highlighted && <span className="px-1.5 rounded-sm" style={{ border: `1px solid ${T.line}`, color: '#86efac' }}>ضمن المُقترَح</span>}
                 {c.flags_ar.map((f) => <span key={f} style={{ color: '#fdba74' }}>⚠ {f}</span>)}
               </div>
             ))}

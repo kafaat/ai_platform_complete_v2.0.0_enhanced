@@ -10,6 +10,7 @@ import {
   Cpu, Wifi, WifiOff, Plus, RefreshCw, Loader2, Activity,
   Droplets, CloudSun, Gauge, Camera, ToggleRight, HardDrive,
 } from 'lucide-react';
+import DeviceLeaseControl from '../components/DeviceLeaseControl';
 import { useDevices, useDeviceTelemetry, useRegisterDevice, useFieldSoilMoisture } from '../hooks/useApi';
 import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
@@ -222,12 +223,13 @@ function RegisterDeviceForm() {
     e.preventDefault();
     if (!name.trim()) return;
     try {
-      await reg.mutateAsync({
+      const result = await reg.mutateAsync({
         name: name.trim(),
         type,
         ...(fieldId.trim() ? { field_id: fieldId.trim() } : {}),
         ...(firmware.trim() ? { firmware_version: firmware.trim() } : {}),
       });
+      if (!result?.device_id) throw new Error('unconfirmed_registration');
       toastStore.add('success', '✅ تم تسجيل الجهاز', '');
       setName(''); setFieldId(''); setFirmware('');
     } catch (err) {
@@ -236,7 +238,7 @@ function RegisterDeviceForm() {
         ? 'خدمة الأجهزة غير متاحة حاليّاً (قاعدة البيانات معطّلة).'
         : status === 403
           ? 'لا تملك صلاحية تسجيل الأجهزة (device:manage).'
-          : 'فشل الاتصال بالخادم — لم يُسجَّل الجهاز.';
+          : 'تعذّر تأكيد التسجيل. حدّث قائمة الأجهزة قبل إعادة الطلب.';
       toastStore.add('error', '⚠️ تعذّر تسجيل الجهاز', detail);
     }
   };
@@ -408,6 +410,7 @@ export default function DevicesPage() {
                 </div>
                 {selected.field_id && (
                   <div className="mb-3">
+                    {mutateAllowed && <DeviceLeaseControl fieldId={selected.field_id} deviceId={selected.device_id} />}
                     <FieldSoilMoistureCard fieldId={selected.field_id} />
                   </div>
                 )}

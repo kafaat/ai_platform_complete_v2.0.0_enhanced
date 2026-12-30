@@ -100,6 +100,12 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
     # that main.py does not import, so they are outside the closure.
     "sahool-decision-service": frozenset(
         {
+            # Policy, local release manifest, task switch and an optional internal authority.
+            "ADVICE_FARM_CLAIM_POLICY",
+            "DECISION_CLAIM_AUTHORITY_KEY",
+            "DECISION_CLAIM_PLATFORM_URL",
+            "DECISION_MODEL_RELEASES_FILE",
+            "DECISION_TASK_RELAY_ENABLED",
             "ACTIVATION_CACHE_TTL_SECONDS",
             "ACTIVATION_ENVIRONMENT_ID",
             "ACTIVATION_EVIDENCE_SIGNING_KEY",
@@ -178,6 +184,7 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
     # SMTP_* and SMS_* name external providers; see _GATED_OUTBOUND.
     "sahool-auth": frozenset(
         {
+            "SAHOOL_OWNER_CALLS",  # local PostgreSQL routine switch, never a destination
             "ADMIN_PASSWORD",
             "AUTH_COOKIE_SAMESITE",
             "AUTH_COOKIE_SECURE",
@@ -229,6 +236,10 @@ _OUTBOUND_MODULES = frozenset(
 # install and the default-deny policy blocks nothing that runs. Turning one on needs the setting
 # and an egress rule together (SMTP is port 587, outside publicHttpsEgress).
 _GATED_OUTBOUND: dict[str, dict[str, frozenset[str]]] = {
+    # The claim check is internal HTTPS only. No public egress permission follows.
+    "sahool-decision-service": {
+        "httpx": frozenset({"DECISION_CLAIM_PLATFORM_URL", "DECISION_CLAIM_AUTHORITY_KEY"}),
+    },
     "sahool-auth": {
         # Password-reset and verification email (services/auth/main.py send_reset_email).
         "aiosmtplib": frozenset({"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"}),

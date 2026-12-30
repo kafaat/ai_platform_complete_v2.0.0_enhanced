@@ -24,6 +24,7 @@ from shared.agronomy.crop_salinity import (
     Quantity,
     SourceRef,
     SuitabilityPolicy,
+    ValueMeaning,
     ZeroScoreLimit,
     records_from_zero_score_profiles,
 )
@@ -43,7 +44,7 @@ CROP_PROFILES: dict[str, dict] = {
         "label_ar": "قمح",
         "ph_opt": (6.0, 7.5),
         "ph_ok": (5.5, 8.5),
-        "ec_max": 6.0,  # يساوي عتبة FAO لبداية تدهور القمح (6.0) — تطابق معنى، انظر العقد
+        "ec_max": 6.0,  # يساوي عتبة FAO لبداية تدهور القمح (6.0) — تطابق عددي فقط، انظر العقد
         "textures": {"loam", "clay loam", "silt loam", "silty clay loam"},
     },
     "sorghum": {
@@ -136,8 +137,21 @@ def crop_suitability(
     if texture_key is not None:
         factors["texture"] = 1.0 if texture_key in profile["textures"] else 0.4
 
+    missing = [key for key, value in (("ph", ph), ("ec", ec)) if value is None]
+    metadata = {
+        "ec_quantity": Quantity.SOIL_ECE.value,
+        "salinity_meaning": ValueMeaning.ZERO_SCORE_LIMIT.value,
+        "zero_score_limit_ds_m": profile["ec_max"],
+        "source_id": SALINITY_SOURCE.source_id,
+        "policy": SUITABILITY_POLICY.value,
+        "display_only": True,
+        "missing_inputs": missing,
+    }
     if not factors:
         return {
+            **metadata,
+            "decision": "HOLD",
+            "provisional_score": None,
             "crop": crop,
             "label_ar": profile["label_ar"],
             "score": None,
@@ -158,15 +172,27 @@ def crop_suitability(
     elif score > 0:
         rating = "ضعيف"
     else:
-        rating = "غير ملائم"
+        rating = "مراجعة العامل المقيّد"
 
+    notes = [_lim_ar[limiting]] if score < 1 else []
+    salinity_note = None
+    if ec is None:
+        notes.append("لم تُقَس ملوحة التربة ECe. التقييم محدود.")
+    elif soil_ece(ec).value_ds_m >= profile["ec_max"]:
+        salinity_note = f"بلغت درجة الملوحة صفرًا عند حدّ {profile['ec_max']} dS/m أو فوقه. هذا لا يقدّر فقد الغلّة."
+    if ph is None:
+        notes.append("قياس الحموضة pH مفقود.")
     return {
+        **metadata,
         "crop": crop,
         "label_ar": profile["label_ar"],
-        "score": round(score, 3),
-        "rating_ar": rating,
+        "decision": "HOLD" if missing or score == 0 else "PROVISIONAL",
+        "score": None if missing else round(score, 3),
+        "provisional_score": round(score, 3) if missing else None,
+        "rating_ar": "تقييم محدود" if missing and score > 0 else rating,
         "factors": factors,
-        "limiting_ar": _lim_ar[limiting] if score < 1.0 else "لا قيد بارز",
+        "limiting_ar": " ".join(notes) or "لا قيد بارز",
+        "salinity_note_ar": salinity_note,
     }
 
 
@@ -175,7 +201,7 @@ def rank_crops(
 ) -> list[dict]:
     """يُرتّب كلّ المحاصيل تنازليّاً بالملاءمة لظروف تربة معطاة (المُقيَّم أوّلاً)."""
     out = [crop_suitability(crop=c, ph=ph, ec=ec, texture_key=texture_key) for c in CROP_PROFILES]
-    return sorted(out, key=lambda r: (r["score"] is None, -(r["score"] or 0.0)))
+    return sorted(out, key=lambda r: -(r["score"] or r["provisional_score"] or 0.0))
 
 
 class SoilEceInput(FiniteNumericInput):

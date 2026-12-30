@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -1504,6 +1504,7 @@ async function readyToSave(what: string) {
 }
 
 it.each(['a zone', 'a pivot'])('keeps %s for its owner when the session has expired before the save', async what => {
+  const errors = vi.spyOn(console, 'error');
   // The real client finds the expiry, on the first request of the save, and signs the person out.
   const token = (seconds: number) => ['h', btoa(JSON.stringify({ exp: Date.now() / 1000 + seconds })), 's'].join('.');
   const get = vi.mocked(kongApi.get).getMockImplementation()!;
@@ -1534,6 +1535,7 @@ it.each(['a zone', 'a pivot'])('keeps %s for its owner when the session has expi
       kind: what === 'a zone' ? 'management-zone' : 'pivot', properties: { fieldId: A.field_id } });
     expect(getAuthScope()).toBeNull();
     expect(sent.filter(request => request.startsWith('post'))).toEqual([]);
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('skipToken');
   } finally {
     window.removeEventListener('sahool:auth:unauthorized', leave);
   }
@@ -1658,6 +1660,7 @@ it('stops saying a zone is tied to a season that the save found closed', async (
 });
 
 it('reads the sowing depth of the season the seasons list names, and of no other field', async () => {
+  const errors = vi.spyOn(console, 'error');
   answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, 'now')];
   answers[pathOf(B.field_id, 'seasons')] = async () => [season(B, 'next', 'planned')];
   const asked: string[] = [];
@@ -1682,4 +1685,36 @@ it('reads the sowing depth of the season the seasons list names, and of no other
   expect(await screen.findByText(/تعذّر قراءة الأدلة الحقلية/)).toBeInTheDocument();
   await switchTo(B);
   await waitFor(() => expect(read()).toBeDisabled());
+  expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
+  await switchTo(A);
+  // A repeated key leaves the card of the field left behind on the screen.
+  for (const card of ['crop-knowledge', 'what-if-scenarios', 'planting-advisor', 'specialty-crops']) {
+    expect(screen.getAllByTestId(card), card).toHaveLength(1);
+  }
 });
+
+it.each([['on', true], ['off', false], ['unread', null]])(
+  'offers the economic comparison only where the field has it switched on: %s', async (_, economics) => {
+    const field = `/api/v1/fields/${A.field_id}`;
+    let asked = 0;
+    const get = vi.mocked(kongApi.get).getMockImplementation()!;
+    vi.mocked(kongApi.get).mockImplementation(async (path, config) => {
+      if (path === field && (config?.params as { view?: string } | undefined)?.view === 'integrations') {
+        asked += 1;
+        if (economics === null) throw new Error('settings unread');
+        const links = { salinity: false, stress: false, observations: false, economics, manual: false, leases: false };
+        return { data: { tenant_id: 'map-switch', farm_id: 'farm-1', field_id: A.field_id, season_id: null, device_id: null, links } };
+      }
+      if (path !== '/api/v1/fields' && path !== field && !/available-dates$/.test(path)) throw new Error('not in this test');
+      return get(path, config);
+    });
+    localStorage.setItem('sahool:fieldview:mode', 'expert');
+    await visit();
+    const card = await screen.findByTestId('what-if-scenarios');
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await settle();
+    await settle();
+    const tab = () => within(card).queryByRole('button', { name: 'الاقتصاد' });
+    if (economics) await waitFor(() => expect(tab()).toBeInTheDocument());
+    else expect(tab()).not.toBeInTheDocument();
+  });

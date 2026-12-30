@@ -113,26 +113,38 @@ def polygon_area_ha(geometry: GeoJSON) -> float:
     deterministic and good enough for validation/fallback; authoritative area
     should still use PostGIS geography or a projected CRS.
     """
-    rings: list[list[list[float]]] = []
-    gtype = geometry.get("type")
-    if gtype == "Polygon":
-        rings = geometry.get("coordinates", [])[:1]
-    elif gtype == "MultiPolygon":
-        rings = [poly[0] for poly in geometry.get("coordinates", []) if poly]
+    coordinates = geometry.get("coordinates", [])
+    if geometry.get("type") == "Polygon":
+        polygons = [coordinates]
+    elif geometry.get("type") == "MultiPolygon":
+        polygons = coordinates
     else:
         return 0.0
     total_m2 = 0.0
-    for ring in rings:
-        if len(ring) < 4:
+    for polygon in polygons:
+        if not polygon or len(polygon[0]) < 4:
             continue
-        lat0 = math.radians(sum(float(p[1]) for p in ring) / len(ring))
+        shell = polygon[0]
+        lat0 = math.radians(sum(float(p[1]) for p in shell) / len(shell))
         meters_per_lon = 111_320.0 * math.cos(lat0)
-        meters_per_lat = 110_540.0
-        pts = [(float(x) * meters_per_lon, float(y) * meters_per_lat) for x, y, *_ in ring]
-        shoelace = 0.0
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=False):
-            shoelace += x1 * y2 - x2 * y1
-        total_m2 += abs(shoelace) / 2.0
+        x0, y0 = float(shell[0][0]), float(shell[0][1])
+        # Every ring uses the shell's projection. GeoJSON defines holes by position,
+        # even when an older exporter used the same winding as the outer ring.
+        net_m2 = 0.0
+        for index, ring in enumerate(polygon):
+            if len(ring) < 4:
+                continue
+            pts = [
+                ((float(x) - x0) * meters_per_lon, (float(y) - y0) * 110_540.0) for x, y, *_ in ring
+            ]
+            shoelace = sum(
+                x1 * y2 - x2 * y1
+                for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=False)
+            )
+            net_m2 += (1 if index == 0 else -1) * abs(shoelace) / 2.0
+        if net_m2 <= 0:
+            return 0.0
+        total_m2 += net_m2
     return round(total_m2 / 10_000.0, 4)
 
 

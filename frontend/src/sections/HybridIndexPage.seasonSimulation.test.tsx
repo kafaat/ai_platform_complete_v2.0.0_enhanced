@@ -62,7 +62,12 @@ function renderPage(role: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><HybridIndexPage /></QueryClientProvider>);
 }
-const runButton = () => screen.findByRole('button', { name: /تشغيل المحاكاة/ });
+const runButton = async () => {
+  // Wait for the season row before computing accessible names across the full page.
+  // Repeated role scans during loading can starve the query's render in jsdom.
+  await screen.findByLabelText(/تشغيل المحاكاة لموسم/);
+  return screen.getByRole('button', { name: /تشغيل المحاكاة/ });
+};
 const queryRunButton = () => screen.queryByRole('button', { name: /تشغيل المحاكاة/ });
 
 afterEach(() => {
@@ -222,5 +227,28 @@ describe('HybridIndexPage offers the season simulation run (F-U01)', () => {
     expect(alert).toHaveTextContent(/لا نتيجة تُعرَض/);
     expect(within(dialog).queryByText(/الإنتاج المُقدَّر/)).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'تشغيل المحاكاة' })).toBeEnabled();
+  });
+
+  it('says that the numbers in the row are not of a running season, and of which year', async () => {
+    api.fetchSeasons.mockResolvedValue([
+      { ...SEASON, status: 'closed', sowing_date: '2024-10-10', sim_yield_kg_ha: 4000 },
+    ]);
+    renderPage('manager');
+    expect(await screen.findByText('موسم سابق 2024')).toBeInTheDocument();
+    cleanup();
+    api.fetchSeasons.mockResolvedValue([
+      { ...SEASON, status: 'closed', sowing_date: null, season_end: '2025-05-01' },
+    ]);
+    renderPage('manager');
+    expect(await screen.findByText('موسم سابق 2025')).toBeInTheDocument();
+    cleanup();
+    api.fetchSeasons.mockResolvedValue([{ ...SEASON, status: 'planned', season_end: '2027-05-01' }]);
+    renderPage('manager');
+    expect(await screen.findByText('موسم مخطَّط 2026')).toBeInTheDocument();
+    cleanup();
+    api.fetchSeasons.mockResolvedValue([{ ...SEASON, sim_yield_kg_ha: 4000 }]);
+    renderPage('manager');
+    await runButton();
+    expect(screen.queryByText(/موسم سابق|موسم مخطَّط/)).toBeNull();
   });
 });

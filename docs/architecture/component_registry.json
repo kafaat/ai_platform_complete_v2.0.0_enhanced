@@ -230,7 +230,8 @@
       "authority_kind": "operational_coordination",
       "component_kind": "service",
       "deployment_units": [
-        "sahool-realtime-session"
+        "sahool-realtime-session",
+        "sahool-xiaozhi"
       ],
       "domain": "realtime-control-plane-experimental",
       "source_path": "services/realtime-session"
@@ -338,6 +339,8 @@
       "authority_kind": "system_of_record",
       "component_kind": "service",
       "deployment_units": [
+        "sahool-weather-grid-import",
+        "sahool-weather-overlay-worker",
         "sahool-weather-service"
       ],
       "domain": "weather-truth",

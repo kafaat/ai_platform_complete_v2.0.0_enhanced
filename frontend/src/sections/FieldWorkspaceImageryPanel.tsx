@@ -1,3 +1,5 @@
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
+import IndicatorObservations from '../components/IndicatorObservations';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Image as ImageIcon, Satellite } from 'lucide-react';
 import { getFieldImageryAvailableDates, getFieldImageryTimeline, type FieldImageryDateOption, type FieldImageryTimelineItem } from '../services/api/fieldImagery';
@@ -89,6 +91,7 @@ export default function FieldWorkspaceImageryPanel({
   fieldId: string;
   seasonId?: string | null;
 }) {
+  const integrations = useFieldIntegrations(fieldId);
   const workspaceQ = useQuery({
     queryKey: ['field-workspace', fieldId, seasonId, 'remote-sensing-overview'],
     queryFn: () => getRemoteSensingWorkspaceOverview(fieldId, seasonId as string),
@@ -110,6 +113,8 @@ export default function FieldWorkspaceImageryPanel({
 
   return (
     <section className="space-y-4" dir="rtl" aria-label="صور الحقل">
+      {integrations.data?.links.observations === true && <IndicatorObservations fieldId={fieldId} seasonId={seasonId} />}
+      {integrations.isError && <p role="alert">تعذّر التحقق من إعدادات مشاهدات المؤشر.</p>}
       <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
         <div className="mb-4 flex items-center gap-2">
           <Satellite className="h-5 w-5 text-emerald-300" aria-hidden="true" />

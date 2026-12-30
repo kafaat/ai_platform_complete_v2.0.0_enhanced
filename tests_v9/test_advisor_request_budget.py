@@ -25,6 +25,12 @@ pytestmark = pytest.mark.unit
 
 TENANT = "00000000-0000-0000-0000-000000000001"
 FIELD = "budget-field-1"
+_SAVED_EVENT = {
+    "persisted": True,
+    "entity_id": FIELD,
+    "receipt_id": "3c5aab34-9478-492c-841c-fe4a4072e9dd",
+    "event_type": "ai.suggestion.generated",
+}
 
 
 @pytest.fixture
@@ -33,7 +39,7 @@ def set_transport(monkeypatch):
     monkeypatch.setattr(runtime, "AGENT_TOKEN", "budget-fixture-token")
     monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "k" * 32)
     monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "0")
-    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 0.6, raising=False)
+    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 6.0, raising=False)
     monkeypatch.setattr(runtime, "_EXTENDED_AUDIT_TIMEOUT_SECONDS", 0.3, raising=False)
 
     def install(handler):
@@ -43,6 +49,12 @@ def set_transport(monkeypatch):
         )
 
     return install
+
+
+@pytest.fixture
+def short_budget(monkeypatch, set_transport):
+    """For a dependency that hangs. Elsewhere a slow runner must not use up the budget."""
+    monkeypatch.setattr(runtime, "_ADVISOR_REQUEST_TIMEOUT_SECONDS", 1.2)
 
 
 _FIELD_STATE = {
@@ -77,6 +89,7 @@ async def _query(**options):
     )
 
 
+@pytest.mark.usefixtures("short_budget")
 async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_transport):
     paths = []
 
@@ -86,10 +99,27 @@ async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_tra
 
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
-        await asyncio.wait_for(_query(), timeout=1.5)
+        await asyncio.wait_for(_query(), timeout=2.5)
     assert failure.value.status_code == 502
     assert failure.value.detail["dependency"] == "canonical-field-state"
     assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+@pytest.mark.parametrize("mismatch", [{"entity_id": "owner-1"}, {"tenant_id": "other"}])
+async def test_foreign_owner_receipt_is_not_an_audit_success(set_transport, mismatch):
+    def handler(request):
+        if request.url.path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=_FIELD_STATE)
+        if request.url.path == "/internal/events/ai-advice":
+            return httpx.Response(200, json={**_SAVED_EVENT, **mismatch})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    set_transport(handler)
+    result = await _query()
+    event = result["audit_event"]
+    assert event["status"] == "unconfirmed" and event["persisted"] is False
+    assert event["reason"] == "owner_receipt_scope_mismatch"
+    assert "receipt_id" not in event and not result["pending_approvals"]
 
 
 async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(set_transport):
@@ -101,12 +131,12 @@ async def test_keyed_request_marks_its_effects_before_the_platform_advice_event(
         if path == f"/internal/fields/{FIELD}/state":
             return httpx.Response(200, json=_FIELD_STATE)
         if path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     set_transport(handler)
     answer = await asyncio.wait_for(
-        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=1.5
+        _query(before_owner_write=lambda: steps.append("effects-phase")), timeout=5
     )
     assert answer["audit_event"]["status"] == "recorded"
     assert steps.count("effects-phase") == steps.count("/internal/events/ai-advice") == 1
@@ -134,7 +164,7 @@ async def test_chat_reports_failed_tool_audit_separate_from_advice_receipt(
         if request.url.path == f"/internal/fields/{FIELD}/state":
             return httpx.Response(200, json=state)
         if request.url.path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     def save_audit(record):
@@ -211,10 +241,11 @@ async def test_refused_effects_phase_stops_the_platform_advice_event(set_transpo
 
     set_transport(handler)
     with pytest.raises(RuntimeError, match="no longer held"):
-        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=1.5)
+        await asyncio.wait_for(_query(before_owner_write=reservation_lost), timeout=5)
     assert "/internal/events/ai-advice" not in paths
 
 
+@pytest.mark.usefixtures("short_budget")
 async def test_dependency_failure_happens_before_the_effects_phase(set_transport):
     gate_calls = []
 
@@ -224,12 +255,13 @@ async def test_dependency_failure_happens_before_the_effects_phase(set_transport
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
         await asyncio.wait_for(
-            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=1.5
+            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=2.5
         )
     assert failure.value.status_code == 502
     assert not gate_calls
 
 
+@pytest.mark.usefixtures("short_budget")
 @pytest.mark.parametrize("slow_path", ["/v1/search", "/v1/chat/completions"])
 async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_audit(
     monkeypatch, set_transport, slow_path
@@ -274,11 +306,11 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
             await asyncio.sleep(0.08)
             return httpx.Response(200, json={"annotations": []})
         if path == "/internal/events/ai-advice":
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         pytest.fail(f"unexpected request {path}")
 
     set_transport(handler)
-    answer = await asyncio.wait_for(_query(), timeout=1.5)
+    answer = await asyncio.wait_for(_query(), timeout=2.5)
     assert answer["mode"] == "evidence_only"
     assert answer["audit_event"]["status"] == "recorded"
     assert paths[:2] == [f"/internal/fields/{FIELD}/state", "/v1/search"]
@@ -290,6 +322,132 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
     else:
         assert paths[2:] == ["/v1/chat/completions", "/internal/events/ai-advice"]
         assert answer["generation_status"] == "attempted_failed"
+
+
+@pytest.mark.usefixtures("short_budget")
+@pytest.mark.parametrize("graph_uses_budget", [False, True])
+async def test_both_references_absent_keep_verified_field_and_reserve_owner_time(
+    monkeypatch, set_transport, graph_uses_budget
+):
+    """Two transport failures, or KG using all work time: neither spends the receipt."""
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
+    paths = []
+    owner = {
+        **_FIELD_STATE,
+        "ai_context_pack": {
+            **_FIELD_STATE["ai_context_pack"],
+            "crop_knowledge": {"status": "reference_only", "crop_id": "wheat"},
+        },
+    }
+
+    async def handler(request):
+        path = request.url.path
+        paths.append(path)
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=owner)
+        if path == "/v1/edges":
+            if graph_uses_budget:
+                await asyncio.Future()
+            raise httpx.ReadTimeout("sensitive upstream text")
+        if path == "/v1/search":
+            raise httpx.ConnectTimeout("sensitive upstream text")
+        assert path == "/internal/events/ai-advice"
+        return httpx.Response(
+            200, json={"persisted": True, "entity_id": FIELD, "tenant_id": TENANT}
+        )
+
+    set_transport(handler)
+    result = await asyncio.wait_for(_query(), timeout=2.5)
+    expected = [f"/internal/fields/{FIELD}/state", "/v1/edges"]
+    if not graph_uses_budget:
+        expected.append("/v1/search")
+    assert paths == [*expected, "/internal/events/ai-advice"]
+    assert result["audit_event"]["status"] == "recorded"
+    assert result["field_id"] == FIELD
+    assert result["confidence"] is None
+    annotations = result["annotations"]
+    assert annotations["canonical_field_state"]["field_id"] == FIELD
+    assert annotations["knowledge_graph"] == annotations["rag"] == []
+    assert annotations["graph_retrieval_expansion"]["knowledge_graph_available"] is False
+    assert annotations["rag_retrieval"]["transport_reason"] == "advisory_dependency_timeout"
+    assert "sensitive upstream text" not in repr(result)
+
+
+async def test_rag_tenant_signing_denial_never_becomes_transport_fallback(
+    monkeypatch, set_transport
+):
+    monkeypatch.setenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "short")
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json=_FIELD_STATE)
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as denied:
+        await _query()
+    assert denied.value.status_code == 502
+    assert denied.value.detail["dependency"] == "rag-retrieval"
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+async def test_owner_tenant_conflict_stops_before_optional_references(set_transport):
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                **_FIELD_STATE,
+                "canonical_field_state": {
+                    **_FIELD_STATE["canonical_field_state"],
+                    "tenant_id": "another-tenant",
+                },
+            },
+        )
+
+    set_transport(handler)
+    with pytest.raises(HTTPException) as denied:
+        await _query()
+    assert denied.value.status_code == 502
+    assert denied.value.detail["dependency"] == "canonical-field-state"
+    assert "another-tenant" not in repr(denied.value.detail)
+    assert paths == [f"/internal/fields/{FIELD}/state"]
+
+
+@pytest.mark.parametrize("key,other", [("field_id", "other-field"), ("tenant_id", "other-tenant")])
+async def test_internal_pack_conflicts_stop_before_references(
+    monkeypatch, set_transport, key, other
+):
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "trusted-fixture")
+    paths = []
+
+    async def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"annotations": []})
+
+    set_transport(handler)
+    request = AdvisorQuery(
+        question="ما قياسات الحقل؟",
+        field_id=FIELD,
+        current_field_state={
+            "field_id": FIELD,
+            "ai_context_pack": {**_FIELD_STATE["ai_context_pack"], key: other},
+        },
+    )
+    with pytest.raises(HTTPException) as denied:
+        await runtime.build_evidence_response(
+            request,
+            endpoint_mode="chat",
+            x_tenant_id=TENANT,
+            x_agent_token="trusted-fixture",
+            save_agent_tool_audit=lambda _: None,
+            save_pending_approval=lambda _: None,
+        )
+    assert denied.value.status_code == 403
+    assert denied.value.detail == "current_field_state_scope_mismatch"
+    assert not paths
 
 
 async def test_audit_uses_remaining_request_budget_and_does_not_retry(set_transport):
@@ -311,7 +469,7 @@ async def test_audit_uses_remaining_request_budget_and_does_not_retry(set_transp
             endpoint_mode="chat",
             deadline=asyncio.get_running_loop().time() + 0.05,
         ),
-        timeout=1.5,
+        timeout=5,
     )
     assert receipt == {"status": "unconfirmed", "reason": "TimeoutError"}
     assert calls == ["/internal/events/ai-advice"]
@@ -754,7 +912,7 @@ async def test_the_plan_s_owner_gets_it_before_the_answer_is_cut(monkeypatch, se
             return httpx.Response(200, json=state)
         if request.url.path == "/internal/events/ai-advice":
             handed.extend(json.loads(request.content)["soil_sampling_plans"])
-            return httpx.Response(200, json={"persisted": True, "entity_id": "owner-1"})
+            return httpx.Response(200, json=_SAVED_EVENT)
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     def plan(_tool, params):

@@ -334,59 +334,59 @@
 \echo '═══ 110. v104_fields_create_contract.sql ═══'
 \i migrations/v104_fields_create_contract.sql
 
-\echo '═══ 111. v_ai_recommendation_runtime.sql ═══'
-\i migrations/v_ai_recommendation_runtime.sql
-
-\echo '═══ 112. v105_enterprise_imagery_best_practices.sql ═══'
+\echo '═══ 111. v105_enterprise_imagery_best_practices.sql ═══'
 \i migrations/v105_enterprise_imagery_best_practices.sql
 
-\echo '═══ 113. v114_cloud_native_gis_best_practices.sql ═══'
-\i migrations/v114_cloud_native_gis_best_practices.sql
+\echo '═══ 112. v_ai_recommendation_runtime.sql ═══'
+\i migrations/v_ai_recommendation_runtime.sql
 
-\echo '═══ 114. v115_precision_agriculture_phase6.sql ═══'
-\i migrations/v115_precision_agriculture_phase6.sql
-
-\echo '═══ 115. v116_enterprise_gis_phase7.sql ═══'
-\i migrations/v116_enterprise_gis_phase7.sql
-
-\echo '═══ 116. v117_global_scale_phase8.sql ═══'
-\i migrations/v117_global_scale_phase8.sql
-
-\echo '═══ 117. v118_phase9_autonomous_farm_os.sql ═══'
-\i migrations/v118_phase9_autonomous_farm_os.sql
-
-\echo '═══ 118. v119_phase10_continuous_learning.sql ═══'
-\i migrations/v119_phase10_continuous_learning.sql
-
-\echo '═══ 119. v120_phase11_federated_agents.sql ═══'
-\i migrations/v120_phase11_federated_agents.sql
-
-\echo '═══ 120. v121_marketplace_ecosystem.sql ═══'
-\i migrations/v121_marketplace_ecosystem.sql
-
-\echo '═══ 121. v106_phase9_10_runtime_strengthening.sql ═══'
+\echo '═══ 113. v106_phase9_10_runtime_strengthening.sql ═══'
 \i migrations/v106_phase9_10_runtime_strengthening.sql
 
-\echo '═══ 122. v107_phase9_10_event_drift_hardening.sql ═══'
+\echo '═══ 114. v107_phase9_10_event_drift_hardening.sql ═══'
 \i migrations/v107_phase9_10_event_drift_hardening.sql
 
-\echo '═══ 123. v108_phase10_feature_store_model_registry_runtime.sql ═══'
+\echo '═══ 115. v108_phase10_feature_store_model_registry_runtime.sql ═══'
 \i migrations/v108_phase10_feature_store_model_registry_runtime.sql
 
-\echo '═══ 124. v109_phase9_iot_execution_adapters.sql ═══'
+\echo '═══ 116. v109_phase9_iot_execution_adapters.sql ═══'
 \i migrations/v109_phase9_iot_execution_adapters.sql
 
-\echo '═══ 125. v110_phase12_plugin_sandbox_runtime.sql ═══'
+\echo '═══ 117. v110_phase12_plugin_sandbox_runtime.sql ═══'
 \i migrations/v110_phase12_plugin_sandbox_runtime.sql
 
-\echo '═══ 126. v111_phase11_federated_agent_runtime.sql ═══'
+\echo '═══ 118. v111_phase11_federated_agent_runtime.sql ═══'
 \i migrations/v111_phase11_federated_agent_runtime.sql
 
-\echo '═══ 127. v112_mobile_offline_sync_runtime.sql ═══'
+\echo '═══ 119. v112_mobile_offline_sync_runtime.sql ═══'
 \i migrations/v112_mobile_offline_sync_runtime.sql
 
-\echo '═══ 128. v113_phase_runtime_workers_jobs.sql ═══'
+\echo '═══ 120. v113_phase_runtime_workers_jobs.sql ═══'
 \i migrations/v113_phase_runtime_workers_jobs.sql
+
+\echo '═══ 121. v114_cloud_native_gis_best_practices.sql ═══'
+\i migrations/v114_cloud_native_gis_best_practices.sql
+
+\echo '═══ 122. v115_precision_agriculture_phase6.sql ═══'
+\i migrations/v115_precision_agriculture_phase6.sql
+
+\echo '═══ 123. v116_enterprise_gis_phase7.sql ═══'
+\i migrations/v116_enterprise_gis_phase7.sql
+
+\echo '═══ 124. v117_global_scale_phase8.sql ═══'
+\i migrations/v117_global_scale_phase8.sql
+
+\echo '═══ 125. v118_phase9_autonomous_farm_os.sql ═══'
+\i migrations/v118_phase9_autonomous_farm_os.sql
+
+\echo '═══ 126. v119_phase10_continuous_learning.sql ═══'
+\i migrations/v119_phase10_continuous_learning.sql
+
+\echo '═══ 127. v120_phase11_federated_agents.sql ═══'
+\i migrations/v120_phase11_federated_agents.sql
+
+\echo '═══ 128. v121_marketplace_ecosystem.sql ═══'
+\i migrations/v121_marketplace_ecosystem.sql
 
 \echo '═══ 129. v122_rls_with_check_session_unification.sql ═══'
 \i migrations/v122_rls_with_check_session_unification.sql
@@ -777,7 +777,29 @@
 \i migrations/v337_device_measurement_identity.sql
 \echo '═══ 316. v338_automation_rule_time_basis.sql ═══'
 \i migrations/v338_automation_rule_time_basis.sql
-\echo '═══ 317. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 317. v339_weather_overlay_evidence.sql ═══'
+\i migrations/v339_weather_overlay_evidence.sql
+\echo '═══ 318. v341_station_pm_product.sql ═══'
+\i migrations/v341_station_pm_product.sql
+\echo '═══ 319. v342_ml_owner_commands.sql ═══'
+\i migrations/v342_ml_owner_commands.sql
+\echo '═══ 320. v343_weather_owner_commands.sql ═══'
+\i migrations/v343_weather_owner_commands.sql
+\echo '═══ 321. v344_farm_ledger_commands.sql ═══'
+\i migrations/v344_farm_ledger_commands.sql
+\echo '═══ 322. v345_erp_owner_commands.sql ═══'
+\i migrations/v345_erp_owner_commands.sql
+\echo '═══ 323. v346_device_owner_commands.sql ═══'
+\i migrations/v346_device_owner_commands.sql
+\echo '═══ 324. v347_field_lifecycle_season_identity.sql ═══'
+\i migrations/v347_field_lifecycle_season_identity.sql
+\echo '═══ 325. v348_field_measurement_events.sql ═══'
+\i migrations/v348_field_measurement_events.sql
+\echo '═══ 326. v349_weather_overlay_evidence.sql ═══'
+\i migrations/v349_weather_overlay_evidence.sql
+\echo '═══ 327. v351_nursery_events.sql ═══'
+\i migrations/v351_nursery_events.sql
+\echo '═══ 328. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 318. v206_rls_final_hardening.sql ═══'
+\echo '═══ 329. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

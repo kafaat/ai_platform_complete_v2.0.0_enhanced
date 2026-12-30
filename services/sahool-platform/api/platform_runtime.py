@@ -47,6 +47,7 @@ from api.api_models import (
 )
 from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.farm_scope import load_farm_scope
+from api.field_aggregate_ports import fields as field_commands
 from api.field_context import (
     _field_weather_context,
     _historical_rain_3d_mm,
@@ -170,7 +171,7 @@ def get_pool():
 
 
 @asynccontextmanager
-async def tenant_connection(user, *, read_only: bool = False):
+async def tenant_connection(user, *, read_only: bool = False, consistent_snapshot: bool = False):
     """يفتح اتّصالاً ضمن معاملة ويضبط سياق المستأجر لتفعيل RLS فعليّاً.
 
     إصلاح ثغرة عزل المستأجرين: سياسات RLS تعتمد على
@@ -181,9 +182,13 @@ async def tenant_connection(user, *, read_only: bool = False):
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(...)   # مُرشّحة تلقائيّاً بـRLS
     """
+    # Multi-query evidence reads must bind grants, season and assays to a single snapshot.
+    if consistent_snapshot and not read_only:
+        raise ValueError("consistent_snapshot_requires_read_only")
+    isolation = "repeatable_read" if consistent_snapshot else "read_committed"
     pool = get_pool()
     async with pool.acquire() as conn:
-        options = {"isolation": "read_committed", "readonly": True} if read_only else {}
+        options = {"isolation": isolation, "readonly": True} if read_only else {}
         async with conn.transaction(**options):
             # SET LOCAL — يدوم ضمن المعاملة فقط (آمن مع connection pooling)
             await conn.execute(
@@ -306,29 +311,7 @@ def _clamp_list_window(
     return lim, off
 
 
-def _build_versioned_update(
-    set_clause: str, values: list, field_id: str, base_version: int | None
-) -> tuple[str, list]:
-    """يبني UPDATE الحقل مع رفع row_version دائماً + حارس تزامن تفاؤليّ اختياريّ — نقيّ.
-
-    - يُلحق ``row_version = row_version + 1`` بجملة SET فيتغيّر الإصدار كلّ كتابة.
-    - field_id يأخذ placeholder ``${len(values)+1}`` في WHERE.
-    - إن مُرِّر ``base_version`` (اختيار العميل): يُضاف ``AND row_version = ${…+2}``
-      فلا يطابق الصفّ إلّا إن لم يتغيّر منذ قراءة العميل ⇒ كتابة قديمة تُصيب 0 صفّ
-      (يترجمها الـendpoint إلى 409). غيابه ⇒ سلوك سابق (لا فحص، متوافق رجعيّاً).
-
-    يُرجِع (sql, exec_values). لا I/O.
-    """
-    field_idx = len(values) + 1
-    sql = (
-        f"UPDATE fields SET {set_clause}, row_version = row_version + 1 "
-        f"WHERE field_id = ${field_idx}"
-    )
-    exec_values = [*values, field_id]
-    if base_version is not None:
-        sql += f" AND row_version = ${field_idx + 1}"
-        exec_values.append(base_version)
-    return sql, exec_values
+_build_versioned_update = field_commands.versioned_update
 
 
 # تطبيع الأدوار عبر حدود الخدمات: خدمة auth تُصدر admin/expert/farmer، والنواة
@@ -1135,7 +1118,10 @@ def _get_workflow_store(tenant_id: str | None = None):
 
     dsn = os.getenv("DATABASE_URL", "")
     if dsn:
-        return PostgresWorkflowStore(dsn, tenant_id=tenant_id)
+        from uuid import uuid4
+
+        # Each HTTP attempt owns its own lease, even on the same worker process.
+        return PostgresWorkflowStore(dsn, tenant_id=tenant_id, worker_id=str(uuid4()))
     key = str(tenant_id or "")
     store = _INMEM_WORKFLOW_STORES.get(key)
     if store is None:

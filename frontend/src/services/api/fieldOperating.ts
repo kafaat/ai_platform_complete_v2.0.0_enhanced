@@ -95,5 +95,36 @@ export const getFieldDataCompleteness = (fieldId: string): Promise<FieldDataComp
 export const getFarmPriorityQueue = (farmId: string): Promise<PriorityQueueResponse> =>
   kongApi.get<PriorityQueueResponse>(`/api/v1/farms/${farmId}/priority-queue`).then(r => r.data);
 
-export const getFieldPriorityQueue = (fieldId: string): Promise<PriorityQueueResponse> =>
-  kongApi.get<PriorityQueueResponse>(`/api/v1/fields/${fieldId}/priority-queue`).then(r => r.data);
+export const getFieldPriorityQueue = (
+  fieldId: string, options?: { signal: AbortSignal; expectedAuthScope: string },
+): Promise<PriorityQueueResponse> =>
+  kongApi.get<PriorityQueueResponse>(`/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue`, options).then(r => r.data);
+
+export interface FieldIntegrations {
+  field_id: string;
+  tenant_id: string;
+  farm_id: string;
+  season_id: string | null;
+  device_id: string | null;
+  links: Partial<Record<'graph' | 'gis_catalog' | 'gis_analysis' | 'gis_export' | 'gis_edit' | 'gis_cog', boolean>> & Record<'salinity' | 'observations' | 'stress' | 'economics' | 'manual' | 'leases', boolean>;
+  memory: { status: string; as_of: string; burden: number | null; observations: number; sources: string[] } | null;
+}
+
+export async function getFieldIntegrations(
+  field: string, season: string | null | undefined, device: string | null | undefined,
+  options: { signal: AbortSignal; expectedAuthScope: string; tenant: string },
+): Promise<FieldIntegrations> {
+  const { signal, expectedAuthScope, tenant } = options;
+  const { data } = await kongApi.get<FieldIntegrations>(`/api/v1/fields/${encodeURIComponent(field)}`, {
+    params: { view: 'integrations', season_id: season || undefined, device_id: device || undefined },
+    signal, expectedAuthScope,
+  });
+  const flags = ['salinity', 'stress', 'observations', 'economics', 'manual', 'leases'] as const;
+  if (signal.aborted || !data?.farm_id || data.tenant_id !== tenant ||
+      data.field_id !== field || data.season_id !== (season || null) ||
+      data.device_id !== (device || null) ||
+      flags.some(flag => typeof data.links?.[flag] !== 'boolean')) {
+    throw new Error('unexpected integration scope');
+  }
+  return data;
+}

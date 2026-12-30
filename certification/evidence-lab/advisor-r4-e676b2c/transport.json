@@ -1,0 +1,690 @@
+{
+  "candidate_sha": "e676b2c08bbf84d17cc3fccaee814b652baffdbb",
+  "services": 7,
+  "isolated": {
+    "commit": "5d7aef3c505401245649e7dd3eef93bf3435408e",
+    "job": 162553289168,
+    "images": {
+      "sahool-ai-agronomist": "sha256:1196cbea62c4761ea84216a204cbf404a355f46bac2c958ad78697044f9360ae",
+      "sahool-guardrails-engine": "sha256:566c965eba393c78091919cf11d831088210d7cd901713b48cb00c1867a150fe",
+      "sahool-knowledge-graph": "sha256:d23d605c663afac3c717755132283b80d7c57dfc6bbe03606038c4ae1df3f96e",
+      "sahool-ollama": "sha256:dacbdaa86a43fb9ed58174a53d15627780829ba4c34badb15263d4104c0a37ec",
+      "sahool-qdrant": "sha256:e0f50bf8ac92fa03a35e0ca9539fbb038676fad1fd232fb3471c07951e2e7ef5",
+      "sahool-rag-retrieval": "sha256:f39ce3d610e39f9b65f849d045e376d889247447bec7bca0175c677651c67f2e",
+      "sahool-redis-state": "sha256:14bcef5fba23936a5712b8719d31ed2f135ff2a62d7f245a0f223594aa37063e"
+    },
+    "verify": {
+      "answers_certified": false,
+      "read_only": true,
+      "readiness": {
+        "advisor_http": 200,
+        "embedding_parity": true,
+        "operational": true,
+        "rag_http": 200,
+        "sparse_count": 1
+      },
+      "status": "PASS_TRANSPORT",
+      "transport": [
+        {
+          "audit_write_requested": false,
+          "audit_write_scope": null,
+          "authority_promotion": false,
+          "chat_model": "llama3.2:3b",
+          "checks": [
+            {
+              "detail": "Dependencies ready on the same RAG profile",
+              "evidence": {},
+              "name": "advisor_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "0.32.5",
+              "evidence": {
+                "actual_version": "0.32.5"
+              },
+              "name": "ollama_version",
+              "status": "PASS"
+            },
+            {
+              "detail": "llama3.2:3b",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_chat_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "nomic-embed-text:latest",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_embed_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "dimensions=768",
+              "evidence": {
+                "dimensions": 768
+              },
+              "name": "ollama_embedding_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "SAHOOL_OK",
+              "evidence": {
+                "response_nonempty": true
+              },
+              "name": "ollama_chat_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_missing_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_wrong_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 200",
+              "evidence": {},
+              "name": "qdrant_authenticated",
+              "status": "PASS"
+            },
+            {
+              "detail": "768",
+              "evidence": {
+                "vector_size": 768
+              },
+              "name": "embedding_collection_dimension_parity",
+              "status": "PASS"
+            },
+            {
+              "detail": "sparse_index_count=1",
+              "evidence": {
+                "collection_matches": true,
+                "dimensions_match": true,
+                "live_profile_digest_matches": true,
+                "model_matches": true,
+                "profile_revalidation_fresh": true,
+                "sparse_index_count": 1,
+                "vector_size": 768
+              },
+              "name": "rag_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_tenant_mismatch_rejected",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_global_tenant_reserved",
+              "status": "PASS"
+            },
+            {
+              "detail": "hits=1 hybrid_hits=1",
+              "evidence": {
+                "annotations_sha256": "d234f8535ca93f001a7c69b670540efc0dacdaa75b7165c47ee43596266edc35",
+                "hit_count": 1,
+                "hybrid_chunk_ids": [
+                  "lab:1"
+                ],
+                "hybrid_hit_count": 1,
+                "ranking_trace": [
+                  {
+                    "bm25_rank": 1,
+                    "chunk_id": "lab:1",
+                    "dense_rank": 1,
+                    "fused_score": 0.01639344262295082,
+                    "fusion_version": "weighted_rrf_v1",
+                    "rerank_score": 0.016393
+                  }
+                ]
+              },
+              "name": "rag_hybrid_query",
+              "status": "PASS"
+            },
+            {
+              "detail": "provider=local model=llama3.2:3b",
+              "evidence": {
+                "generation_enabled": false,
+                "model": "llama3.2:3b",
+                "provider": "local",
+                "wire_format": "openai_chat"
+              },
+              "name": "ai_local_provider_binding",
+              "status": "PASS"
+            }
+          ],
+          "collection": "sahool_rag_reindex_a9",
+          "crop": "wheat",
+          "embedding_model": "nomic-embed-text:latest",
+          "evidence_scope": "runtime_transport",
+          "expected_ollama_version": "0.32.5",
+          "field_id": "F1",
+          "observed_at": "2026-12-29T14:19:14.375708+00:00",
+          "query_sha256": "6fe4a71feb57b3b229d7ce031872c3f09db37117bb7cdd4ebd0c05566073b52c",
+          "read_only": true,
+          "schema": "sahool.ai-rag-live-certification/v1",
+          "status": "PASS",
+          "tenant_id": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "audit_write_requested": false,
+          "audit_write_scope": null,
+          "authority_promotion": false,
+          "chat_model": "llama3.2:3b",
+          "checks": [
+            {
+              "detail": "Dependencies ready on the same RAG profile",
+              "evidence": {},
+              "name": "advisor_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "0.32.5",
+              "evidence": {
+                "actual_version": "0.32.5"
+              },
+              "name": "ollama_version",
+              "status": "PASS"
+            },
+            {
+              "detail": "llama3.2:3b",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_chat_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "nomic-embed-text:latest",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_embed_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "dimensions=768",
+              "evidence": {
+                "dimensions": 768
+              },
+              "name": "ollama_embedding_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "SAHOOL_OK",
+              "evidence": {
+                "response_nonempty": true
+              },
+              "name": "ollama_chat_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_missing_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_wrong_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 200",
+              "evidence": {},
+              "name": "qdrant_authenticated",
+              "status": "PASS"
+            },
+            {
+              "detail": "768",
+              "evidence": {
+                "vector_size": 768
+              },
+              "name": "embedding_collection_dimension_parity",
+              "status": "PASS"
+            },
+            {
+              "detail": "sparse_index_count=1",
+              "evidence": {
+                "collection_matches": true,
+                "dimensions_match": true,
+                "live_profile_digest_matches": true,
+                "model_matches": true,
+                "profile_revalidation_fresh": true,
+                "sparse_index_count": 1,
+                "vector_size": 768
+              },
+              "name": "rag_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_tenant_mismatch_rejected",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_global_tenant_reserved",
+              "status": "PASS"
+            },
+            {
+              "detail": "hits=1 hybrid_hits=1",
+              "evidence": {
+                "annotations_sha256": "b4ec597cd285e3c06f7a0fa70a3b1ebeefba530d609f9ad90768d579dc9db587",
+                "hit_count": 1,
+                "hybrid_chunk_ids": [
+                  "lab:1"
+                ],
+                "hybrid_hit_count": 1,
+                "ranking_trace": [
+                  {
+                    "bm25_rank": 1,
+                    "chunk_id": "lab:1",
+                    "dense_rank": 1,
+                    "fused_score": 0.01639344262295082,
+                    "fusion_version": "weighted_rrf_v1",
+                    "rerank_score": 0.016393
+                  }
+                ]
+              },
+              "name": "rag_hybrid_query",
+              "status": "PASS"
+            },
+            {
+              "detail": "provider=local model=llama3.2:3b",
+              "evidence": {
+                "generation_enabled": false,
+                "model": "llama3.2:3b",
+                "provider": "local",
+                "wire_format": "openai_chat"
+              },
+              "name": "ai_local_provider_binding",
+              "status": "PASS"
+            }
+          ],
+          "collection": "sahool_rag_reindex_a9",
+          "crop": "wheat",
+          "embedding_model": "nomic-embed-text:latest",
+          "evidence_scope": "runtime_transport",
+          "expected_ollama_version": "0.32.5",
+          "field_id": "F1",
+          "observed_at": "2026-12-29T14:19:15.526494+00:00",
+          "query_sha256": "16257ab1d22033b98d6153c3794caefe36565f66167a1b36f1f14525422dc0cb",
+          "read_only": true,
+          "schema": "sahool.ai-rag-live-certification/v1",
+          "status": "PASS",
+          "tenant_id": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    }
+  },
+  "joined": {
+    "commit": "2f6702c60dc16906b5713a8fd59716f26ed99967",
+    "job": 162555257617,
+    "images": {
+      "sahool-ai-agronomist": "sha256:d343c9dae4a6adb22777dc095cce6f8b8e2a3aa1aacd5f67b2bc3139587daea0",
+      "sahool-guardrails-engine": "sha256:b542dc2daee5ddde74fb26ace4ab29b52432f52a4c0106a39d399a8934b88967",
+      "sahool-knowledge-graph": "sha256:9549e17d0033afc05fdee65aabe392aea04ae23d281e2021e730e74f9ff6f755",
+      "sahool-ollama": "sha256:dacbdaa86a43fb9ed58174a53d15627780829ba4c34badb15263d4104c0a37ec",
+      "sahool-qdrant": "sha256:e0f50bf8ac92fa03a35e0ca9539fbb038676fad1fd232fb3471c07951e2e7ef5",
+      "sahool-rag-retrieval": "sha256:38d7fccc0f9e78e61af09ef0464018d8bb7948327e378e44d8eb91c6356ee80e",
+      "sahool-redis-state": "sha256:14bcef5fba23936a5712b8719d31ed2f135ff2a62d7f245a0f223594aa37063e"
+    },
+    "verify": {
+      "answers_certified": false,
+      "read_only": true,
+      "readiness": {
+        "advisor_http": 200,
+        "embedding_parity": true,
+        "operational": true,
+        "rag_http": 200,
+        "sparse_count": 1
+      },
+      "status": "PASS_TRANSPORT",
+      "transport": [
+        {
+          "audit_write_requested": false,
+          "audit_write_scope": null,
+          "authority_promotion": false,
+          "chat_model": "llama3.2:3b",
+          "checks": [
+            {
+              "detail": "Dependencies ready on the same RAG profile",
+              "evidence": {},
+              "name": "advisor_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "0.32.5",
+              "evidence": {
+                "actual_version": "0.32.5"
+              },
+              "name": "ollama_version",
+              "status": "PASS"
+            },
+            {
+              "detail": "llama3.2:3b",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_chat_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "nomic-embed-text:latest",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_embed_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "dimensions=768",
+              "evidence": {
+                "dimensions": 768
+              },
+              "name": "ollama_embedding_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "SAHOOL_OK",
+              "evidence": {
+                "response_nonempty": true
+              },
+              "name": "ollama_chat_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_missing_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_wrong_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 200",
+              "evidence": {},
+              "name": "qdrant_authenticated",
+              "status": "PASS"
+            },
+            {
+              "detail": "768",
+              "evidence": {
+                "vector_size": 768
+              },
+              "name": "embedding_collection_dimension_parity",
+              "status": "PASS"
+            },
+            {
+              "detail": "sparse_index_count=1",
+              "evidence": {
+                "collection_matches": true,
+                "dimensions_match": true,
+                "live_profile_digest_matches": true,
+                "model_matches": true,
+                "profile_revalidation_fresh": true,
+                "sparse_index_count": 1,
+                "vector_size": 768
+              },
+              "name": "rag_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_tenant_mismatch_rejected",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_global_tenant_reserved",
+              "status": "PASS"
+            },
+            {
+              "detail": "hits=1 hybrid_hits=1",
+              "evidence": {
+                "annotations_sha256": "808bb497cdfa31699db6b9d639cbbeef2dce2bea8a86f88756f00a2863f765e1",
+                "hit_count": 1,
+                "hybrid_chunk_ids": [
+                  "lab:1"
+                ],
+                "hybrid_hit_count": 1,
+                "ranking_trace": [
+                  {
+                    "bm25_rank": 1,
+                    "chunk_id": "lab:1",
+                    "dense_rank": 1,
+                    "fused_score": 0.01639344262295082,
+                    "fusion_version": "weighted_rrf_v1",
+                    "rerank_score": 0.016393
+                  }
+                ]
+              },
+              "name": "rag_hybrid_query",
+              "status": "PASS"
+            },
+            {
+              "detail": "provider=local model=llama3.2:3b",
+              "evidence": {
+                "generation_enabled": false,
+                "model": "llama3.2:3b",
+                "provider": "local",
+                "wire_format": "openai_chat"
+              },
+              "name": "ai_local_provider_binding",
+              "status": "PASS"
+            }
+          ],
+          "collection": "sahool_rag_reindex_a9",
+          "crop": "wheat",
+          "embedding_model": "nomic-embed-text:latest",
+          "evidence_scope": "runtime_transport",
+          "expected_ollama_version": "0.32.5",
+          "field_id": "F1",
+          "observed_at": "2026-12-29T14:23:20.568178+00:00",
+          "query_sha256": "6fe4a71feb57b3b229d7ce031872c3f09db37117bb7cdd4ebd0c05566073b52c",
+          "read_only": true,
+          "schema": "sahool.ai-rag-live-certification/v1",
+          "status": "PASS",
+          "tenant_id": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "audit_write_requested": false,
+          "audit_write_scope": null,
+          "authority_promotion": false,
+          "chat_model": "llama3.2:3b",
+          "checks": [
+            {
+              "detail": "Dependencies ready on the same RAG profile",
+              "evidence": {},
+              "name": "advisor_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "0.32.5",
+              "evidence": {
+                "actual_version": "0.32.5"
+              },
+              "name": "ollama_version",
+              "status": "PASS"
+            },
+            {
+              "detail": "llama3.2:3b",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_chat_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "nomic-embed-text:latest",
+              "evidence": {
+                "models": [
+                  "llama3.2:3b",
+                  "nomic-embed-text:latest"
+                ]
+              },
+              "name": "ollama_embed_model",
+              "status": "PASS"
+            },
+            {
+              "detail": "dimensions=768",
+              "evidence": {
+                "dimensions": 768
+              },
+              "name": "ollama_embedding_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "SAHOOL_OK",
+              "evidence": {
+                "response_nonempty": true
+              },
+              "name": "ollama_chat_smoke",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_missing_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 401",
+              "evidence": {},
+              "name": "qdrant_rejects_wrong_key",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 200",
+              "evidence": {},
+              "name": "qdrant_authenticated",
+              "status": "PASS"
+            },
+            {
+              "detail": "768",
+              "evidence": {
+                "vector_size": 768
+              },
+              "name": "embedding_collection_dimension_parity",
+              "status": "PASS"
+            },
+            {
+              "detail": "sparse_index_count=1",
+              "evidence": {
+                "collection_matches": true,
+                "dimensions_match": true,
+                "live_profile_digest_matches": true,
+                "model_matches": true,
+                "profile_revalidation_fresh": true,
+                "sparse_index_count": 1,
+                "vector_size": 768
+              },
+              "name": "rag_ready",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_tenant_mismatch_rejected",
+              "status": "PASS"
+            },
+            {
+              "detail": "HTTP 403",
+              "evidence": {},
+              "name": "rag_global_tenant_reserved",
+              "status": "PASS"
+            },
+            {
+              "detail": "hits=1 hybrid_hits=1",
+              "evidence": {
+                "annotations_sha256": "48287b4b7453a93e8fd594818cb90475b3b818eb9f06022c79ceba07113bf4d3",
+                "hit_count": 1,
+                "hybrid_chunk_ids": [
+                  "lab:1"
+                ],
+                "hybrid_hit_count": 1,
+                "ranking_trace": [
+                  {
+                    "bm25_rank": 1,
+                    "chunk_id": "lab:1",
+                    "dense_rank": 1,
+                    "fused_score": 0.01639344262295082,
+                    "fusion_version": "weighted_rrf_v1",
+                    "rerank_score": 0.016393
+                  }
+                ]
+              },
+              "name": "rag_hybrid_query",
+              "status": "PASS"
+            },
+            {
+              "detail": "provider=local model=llama3.2:3b",
+              "evidence": {
+                "generation_enabled": false,
+                "model": "llama3.2:3b",
+                "provider": "local",
+                "wire_format": "openai_chat"
+              },
+              "name": "ai_local_provider_binding",
+              "status": "PASS"
+            }
+          ],
+          "collection": "sahool_rag_reindex_a9",
+          "crop": "wheat",
+          "embedding_model": "nomic-embed-text:latest",
+          "evidence_scope": "runtime_transport",
+          "expected_ollama_version": "0.32.5",
+          "field_id": "F1",
+          "observed_at": "2026-12-29T14:23:21.727378+00:00",
+          "query_sha256": "16257ab1d22033b98d6153c3794caefe36565f66167a1b36f1f14525422dc0cb",
+          "read_only": true,
+          "schema": "sahool.ai-rag-live-certification/v1",
+          "status": "PASS",
+          "tenant_id": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    }
+  }
+}

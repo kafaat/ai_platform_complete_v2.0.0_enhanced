@@ -71,6 +71,7 @@ from api.irrigation_state_guard import (
     ledger_trigger_basis,
     named_conflict,
     persist_manual_specification,
+    require_growth_stage,
     seal_automatic_source,
     state_depth_to_pump,
     unavailable_candidate,
@@ -373,13 +374,7 @@ async def field_irrigation_recommendation(
             taw_source=taw_source,
         )
         state = forecast_rain_bound_state(state, forecast_rain)  # named; verdict judged below
-    if stage is None:
-        state = {
-            **state,
-            "available": False,
-            "status": "insufficient_data" if state["available"] else state["status"],
-            "limitations": [*state["limitations"], "growth_stage_unavailable"],
-        }
+    state = require_growth_stage(state, stage)
 
     inputs = {
         "depletion_mm": round(float(depletion_mm), 2) if depletion_mm is not None else None,
@@ -695,6 +690,11 @@ async def field_irrigation_recommendation(
         # (`candidate_lineage_mismatch` — NULL لا يساوي شيئاً). النَّسَبُ بصمةُ المحتوى نفسِه (نمطُ MPC)،
         # والمعرّفُ حتميٌّ منه، فإعادةُ التقديم بالمحتوى نفسِه إعادةٌ لا مرشّحٌ ثانٍ.
         tenant_key = str(getattr(user, "tenant_id", "") or "")
+        provenance = irrigation_decision_provenance(rec, evidence_refs=evidence_ids)
+        if not execution and not applied_hold and not supply.get("source_blocker"):
+            from api.water_decision_bridge import bind_task_evidence
+
+            await bind_task_evidence(user, candidate, provenance["policy_version"], lrow)
         record_payload = {
             "decision_id": seal_irrigation_candidate(
                 candidate, tenant_key=tenant_key, field_id=field_id
@@ -705,7 +705,7 @@ async def field_irrigation_recommendation(
             "stage": CANDIDATE_STAGE,
             "decision_value": candidate,
             "created_by": getattr(user, "user_id", None),  # what an approver is compared with
-            "provenance": irrigation_decision_provenance(rec, evidence_refs=evidence_ids),
+            "provenance": provenance,
             **ac1.record_fields,
         }
         try:

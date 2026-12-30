@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 
 import pytest
+from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
+from api.canonical_energy_microgrid_capability import build_canonical_energy_microgrid_capability
 from api.canonical_hydraulic_capability import PRODUCT_VERSION, build_canonical_hydraulic_capability
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
@@ -88,6 +90,13 @@ def _energy(**overrides):
         "status": "verified",
         "operational_eligible": True,
         "energy_system_id": "energy-1",
+        "product_version": ENERGY_VERSION,
+        "evidence": {
+            "load_profiles": {
+                "main-pump": {"load_type": "main_pump", "continuous_kw": 50.0},
+                "pivot-1": {"load_type": "pivot_drive", "continuous_kw": 8.0},
+            }
+        },
         "hourly_envelopes": [
             {
                 "hour": "2026-07-13T10:00:00Z",
@@ -187,6 +196,151 @@ def test_graph_requires_requalified_hydraulics(version):
         in (constraints["blocking_reasons"])
     )
     assert "maximum_flow_lps" not in constraints
+
+
+@pytest.mark.parametrize("version", [None, "energy-microgrid-capability/1.0.0"])
+def test_energy_needs_joint_load_requalification(version):
+    old = _build(energy_capability=_energy(product_version=version))
+    assert not old.operational_eligible
+    assert "ENERGY::energy_capability_product_version_mismatch" in old.blocking_reasons
+    assert not old.hourly_operating_windows
+
+
+@pytest.mark.parametrize("short", [None, "", "e" * 63])
+@pytest.mark.parametrize("key", ["energy_product_version", "energy_capability_digest"])
+def test_saved_graph_requires_energy_evidence(key, short):
+    saved = _build().to_dict()
+    saved["evidence"][key] = short
+    constraints = irrigation_capability_graph_to_mpc_constraints(saved)
+    assert constraints["status"] == "blocked"
+    assert constraints["reason"] == "canonical_energy_capability_requalification_required"
+    assert constraints["blocking_reasons"] == ["energy_capability_product_version_mismatch"]
+    assert "hourly_operating_windows" not in constraints
+
+
+@pytest.mark.parametrize(
+    ("supply", "certified", "pump_kw", "reason"),
+    [
+        (57.9, 50.0, 48.0, "JOINT_POWER_LIMIT_EXCEEDED"),
+        (58.0, 50.0, 48.0, None),
+        (56.384, 48.384, 48.0, None),
+        (58.0, 50.0, 50.0, None),
+        (90.0, 48.0, 48.0, "PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD"),  # the solver's 48.384
+        (90.0, 50.0, 50.000002, None),  # a rounded product of the same power
+        (90.0, 50.0, 50.1, "PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD"),
+    ],
+)
+def test_a_window_holds_every_load_and_the_pump_within_its_certificate(
+    supply, certified, pump_kw, reason
+):
+    # 42 L/s * 0.32 kWh/m3 * 3.6 = 48.384 kW in the solver. Pivot adds 8 kW.
+    energy = _energy()
+    energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = supply
+    energy["evidence"]["load_profiles"]["main-pump"]["continuous_kw"] = certified
+    graph = _build(
+        energy_capability=energy, hydraulic_capability=_hydraulic(electrical_power_kw=pump_kw)
+    )
+    window = graph.hourly_operating_windows[0]
+    assert graph.operational_eligible is window["operational"] is (reason is None)
+    assert window["reason_codes"] == ([reason] if reason else [])
+    assert window["pump_demand_kw"] == max(pump_kw, 48.384)
+    assert window["certified_pump_kw"] == certified
+
+
+@pytest.mark.parametrize(
+    ("demand", "supply", "opened"),
+    [
+        (61.0, 111, [False, False]),  # both were opened: 132 kW on a source of 111
+        (40.0, 111, [True, True]),
+        (
+            40.0,
+            89,
+            [True, False],
+        ),  # the second waits for power that would be there without the first
+    ],
+)
+def test_two_fields_opened_in_one_hour_never_overdraw_their_source(demand, supply, opened):
+    """Both owners' real products: neither field knows what the other's pump needs."""
+    loads = [
+        {
+            "load_id": f"{kind}-{field}",
+            "load_type": kind,
+            "rated_kw": kw,
+            "starting_kva": 10,
+            "priority": 2 * field + (kind == "pivot_drive"),
+            "certification_status": "certified",
+            "evidence_digest": "a" * 64,
+        }
+        for field in (1, 2)
+        for kind, kw in (("main_pump", 40), ("pivot_drive", 5))
+    ]
+    energy = build_canonical_energy_microgrid_capability(
+        tenant_id="tenant-1",
+        project_id="project-1",
+        system={
+            "energy_system_id": "energy-1",
+            "certification_status": "certified",
+            "quality": "field_validated",
+            "pv_capacity_kwp": 1.0,
+            "inverter_continuous_kw": 200.0,
+            "inverter_peak_kva": 400.0,
+            "pv_system_derate": 0.8,
+            "pv_temperature_coefficient_per_c": -0.004,
+            "evidence_digest": "a" * 64,
+        },
+        battery=None,
+        generator=None,
+        grid={
+            "available": True,
+            "contracted_kw": supply,
+            "starting_kva": 400,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+            "evidence_digest": "2" * 64,
+        },
+        loads=loads,
+        weather_hours=[
+            {
+                "hour": "2026-07-13T20:00:00Z",
+                "solar_radiation_w_m2": 0,
+                "temperature_c": 20,
+                "quality": "forecast",
+                "snapshot_digest": "3" * 64,
+            }
+        ],
+    )
+    windows = [
+        _build(
+            energy_capability=energy,
+            required_energy_load_ids=[f"main_pump-{field}", f"pivot_drive-{field}"],
+            hydraulic_capability=_hydraulic(
+                electrical_power_kw=demand, specific_energy_kwh_m3=demand / 42 / 3.6 - 1e-6
+            ),
+        ).hourly_operating_windows[0]
+        for field in (1, 2)
+    ]
+    assert windows[0]["maximum_available_power_kw"] == supply
+    assert [window["operational"] for window in windows] == opened
+    assert sum(demand + 5 for window in windows if window["operational"]) <= supply
+
+
+def test_two_certified_records_of_one_pump_open_nothing():
+    energy = _energy()
+    energy["evidence"]["load_profiles"]["again"] = {"load_type": "main_pump", "continuous_kw": 60.0}
+    energy["hourly_envelopes"][0]["permitted_load_ids"].append("again")
+    energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = 900.0
+    graph = _build(
+        energy_capability=energy, required_energy_load_ids=["main-pump", "again", "pivot-1"]
+    )
+    window = graph.hourly_operating_windows[0]
+    assert not window["operational"]
+    assert window["reason_codes"] == ["CERTIFIED_LOAD_POWER_UNKNOWN"]
+
+
+def test_joint_window_requires_every_competing_profile():
+    energy = _energy()
+    energy["hourly_envelopes"][0]["permitted_load_ids"].append("pivot-2")
+    assert not _build(energy_capability=energy).operational_eligible
 
 
 def test_current_pipe_velocity_limit_reaches_graph_mpc():

@@ -79,7 +79,7 @@ it('imports with a retry header, forwards season values, and keeps the form open
   fireEvent.click(screen.getByRole('button', { name: 'إزالة طماطم' }));
   expect(screen.queryByRole('button', { name: 'إزالة طماطم' })).toBeNull();
   fireEvent.click(addCrop);
-  fireEvent.click(screen.getByRole('button', { name: /قمح صلب/ }));
+  fireEvent.click(screen.getByRole('button', { name: /قمح/ }));
 
   edit('تسوية الأرض', '2026-10-01');
   edit('حراثة الأرض', '2026-10-05');
@@ -101,7 +101,7 @@ it('imports with a retry header, forwards season values, and keeps the form open
   const [url, body] = post.mock.calls[1];
   expect(url).toBe('/api/v1/fields/imported-id/seasons');
   expect(JSON.parse(JSON.stringify(body))).toEqual({
-    crops: ['قمح صلب'],
+    crops: ['قمح'],
     irrigation_type: 'drip',
     land_leveling_date: '2026-10-01',
     plowing_date: '2026-10-05',

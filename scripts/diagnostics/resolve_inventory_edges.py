@@ -853,6 +853,11 @@ def resolve(
     resolved: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
     for edge in edges:
+        # A browser request proves only a browser consumer. Keep service edges
+        # for their own call-site scanner even when the operations coincide.
+        if edge.get("to") != "frontend":
+            remaining.append(edge)
+            continue
         pending = []
         entrypoints = edge.get("entrypoints") or []
         for entrypoint in dict.fromkeys(entrypoints):

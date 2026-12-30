@@ -7,16 +7,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from core.authorization import Permission, has_permission
 from core.irrigation_water_analysis import WaterSourceType
-from fastapi import HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
+from core.variety_suitability import PlantingScenario
+from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -33,6 +33,8 @@ from shared.ai import advice_audit_receipt as advice_receipt
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
 from shared.farm_clock import farm_zone
+from shared.refused_request import refused_request  # noqa: F401 -- registered in main
+from shared.security.specialty_authority import same_actor
 
 
 async def refuse_unbound_advice(
@@ -71,10 +73,11 @@ class TokenResponse(BaseModel):
 
 class RecommendationRequest(BaseModel):
     tenant_id: str
-    farm_id: str
+    farm_id: str = ""
     field_id: str
     crop: str
-    validation: dict
+    # Legacy clients may send a certificate. The server always computes its own.
+    validation: dict = Field(default_factory=dict)
     current_indicators: dict = Field(default_factory=dict)
     district_id: str | None = None
 
@@ -544,7 +547,7 @@ class WhatIfRequest(BaseModel):
     """
 
     field_id: str
-    crop: str = "قمح صلب"
+    crop: str = "قمح"
     lat: float | None = None
     lon: float | None = None
     soil_type: str = "loam"
@@ -733,10 +736,19 @@ class _CropFieldConditions(FiniteNumericInput):
     ec_quantity: Literal["soil_ece"] = "soil_ece"
     season_rain_mm: FiniteNumber | None = Field(default=None, ge=0)
     temp_mean_c: FiniteNumber | None = None
-    irrigated: bool = True
+    irrigated: bool | None = Field(default=None, strict=True)
+
+
+class PlantingEvidenceScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    field_id: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f]+$")
+    season_id: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f]+$")
 
 
 class CropSuitabilityRequest(_CropFieldConditions):
+    owner_scope: PlantingEvidenceScope | None = None
+    scenario: PlantingScenario | None = None
     crops: list[str] | None = None
 
 
@@ -869,10 +881,10 @@ class SalinityRequest(BaseModel):
     crop_threshold_ece: float | None = None  # عتبة تحمّل المحصول
 
 
-class SeedSourceRequest(BaseModel):
+class SeedSourceRequest(FiniteNumericInput):
     certified: bool
-    purity_pct: float | None = None
-    germination_pct: float | None = None
+    purity_pct: FiniteNumber | None = Field(default=None, ge=0, le=100)
+    germination_pct: FiniteNumber | None = Field(default=None, ge=0, le=100)
 
 
 class FieldFitRequest(_CropFieldConditions):
@@ -1084,6 +1096,45 @@ class InputRecordIn(BaseModel):
         return _non_negative_or_none(v, info.field_name)
 
 
+class ResourceUseIn(BaseModel):
+    resource_type: str
+    quantity: float
+    unit: str
+    estimated_cost: float | None = None
+    inventory_item_id: str | None = None
+
+    @field_validator("quantity", "estimated_cost")
+    @classmethod
+    def _positive(cls, v, info):
+        return _non_negative_or_none(v, info.field_name)
+
+
+class OperationEventIn(BaseModel):
+    event_id: str | None = None
+    occurred_on: date
+    operation_type: str
+    season_id: str | None = None
+    farm_id: str | None = None
+    field_id: str | None = None
+    production_unit_id: str | None = None
+    execution_mode: str = "self"
+    cost_category: str | None = None
+    cost_amount: float | None = None
+    water_m3: float | None = None
+    energy_kwh: float | None = None
+    diesel_liters: float | None = None
+    equipment_hours: float | None = None
+    labor_hours: float | None = None
+    inputs: list[ResourceUseIn] = Field(default_factory=list)
+
+    @field_validator(
+        "cost_amount", "water_m3", "energy_kwh", "diesel_liters", "equipment_hours", "labor_hours"
+    )
+    @classmethod
+    def _positive(cls, v, info):
+        return _non_negative_or_none(v, info.field_name)
+
+
 # ── طلبات المعايرة الإقليميّة (نُقلت من api/routers/calibration.py لحدّ حجم الراوتر) ──
 
 EvidenceRef = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
@@ -1197,12 +1248,246 @@ def _zones_or_sowing_depth(value, handler):
 ZonesRouteRequest = Annotated[ManagementZonesGenerateRequest, WrapValidator(_zones_or_sowing_depth)]
 
 
-async def refused_request(request: Request, exc: RequestValidationError) -> Response:
-    """FastAPI's 422. It repeats the value sent, and NaN or Infinity cannot be written as JSON:
-    that turned a refused number into a 500, so those answers leave the value out. So does the
-    answer to a value nested too deep to repeat."""
-    try:
-        return await request_validation_exception_handler(request, exc)
-    except (ValueError, RecursionError):
-        errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
-        return JSONResponse({"detail": errors}, status_code=422)
+# Decision service model governance requests.
+class ModelEvaluationRunRequest(BaseModel):
+    model_id: str
+    feature_set_id: str | None = None
+    dataset_fingerprint: str
+    dataset_count: int = Field(gt=0)
+    evaluator_version: str
+    baseline_metrics: dict
+    candidate_metrics: dict
+    candidate_artifact_uri: str
+    candidate_artifact_digest: str
+    artifact_format: str
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelPromotionDecisionRequest(BaseModel):
+    evaluation_run_id: str
+    policy_version: str
+    primary_metric: str
+    min_improvement: float = 0.0
+    lower_is_better: bool = False
+    max_regression: float = Field(default=0.0, ge=0.0)
+    guardrail_metrics: list[str] = Field(default_factory=list)
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelActivationRequest(BaseModel):
+    promotion_decision_id: str
+    target_environment: str
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class ModelActivationReview(BaseModel):
+    review_decision: str
+    review_reason: str | None = None
+    registry_alias: str | None = None
+    previous_artifact_uri: str | None = None
+    previous_artifact_digest: str | None = None
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class RegistryActivationClaim(BaseModel):
+    adapter_id: str
+    delivery_token: str
+
+
+class RegistryActivationReceipt(BaseModel):
+    adapter_id: str
+    delivery_token: str
+    receipt_state: str
+    active_artifact_uri: str | None = None
+    active_artifact_digest: str | None = None
+    registry_version: str | None = None
+    failure_reason: str | None = None
+    receipt_payload: dict = Field(default_factory=dict)
+    idempotency_key: str
+
+
+class RegistryRollbackCommand(BaseModel):
+    reason: str
+    idempotency_key: str
+
+
+# Cloud-native GIS workspace requests.
+class Phase6BoundaryExtractRequest(BaseModel):
+    field_id: str
+    seed_geometry: dict[str, Any] | None = None
+    imagery_id: str | None = None
+    imagery_bbox: list[float] | None = None
+    model: str = "sam2-geosam"
+    simplify_tolerance_m: float = Field(default=2.0, ge=0, le=50)
+    human_review_required: bool = True
+
+
+class PrescriptionGenerateRequest(BaseModel):
+    zone_features: list[dict[str, Any]]
+    crop: str
+    prescription_type: str
+    target_yield_t_ha: float | None = Field(default=None, ge=0)
+
+
+class YieldStabilityRequest(BaseModel):
+    history: dict[str, list[float]] | list[dict[str, Any]]
+
+
+class ProfitabilityMapRequest(BaseModel):
+    zones: list[dict[str, Any]]
+    market_price_per_t: float = Field(gt=0)
+    variable_costs_per_ha: dict[str, float] = Field(default_factory=dict)
+
+
+class DigitalTwinSnapshotRequest(BaseModel):
+    farm: dict[str, Any]
+    fields: list[dict[str, Any]] = Field(default_factory=list)
+    weather: dict[str, Any] = Field(default_factory=dict)
+    soil: dict[str, Any] = Field(default_factory=dict)
+    irrigation: dict[str, Any] = Field(default_factory=dict)
+    equipment: list[dict[str, Any]] = Field(default_factory=list)
+    economics: dict[str, Any] = Field(default_factory=dict)
+    ai: dict[str, Any] = Field(default_factory=dict)
+
+
+class CogRegistryRequest(BaseModel):
+    field_id: str | None = None
+    scene_id: str | None = None
+    product_date: str
+    index_type: str = Field(min_length=1)
+    cog_url: str = Field(min_length=1)
+    # غياب القيمة = مجهول، لا 0% (G11). / Absent = unknown cover, not a clear sky.
+    cloud_pct: float | None = Field(default=None, ge=0, le=100)
+    shadow_pct: float = 0
+    nodata_pct: float = 0
+    haze_pct: float = 0
+    resolution_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    bbox: list[float] | dict[str, Any] | None = None
+    bands: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class EditingSessionRequest(BaseModel):
+    field_id: str
+    viewport: dict[str, Any] = Field(default_factory=dict)
+    enabled_layers: list[str] = Field(default_factory=list)
+    active_tool: str | None = None
+    undo_stack: list[dict[str, Any]] = Field(default_factory=list)
+    redo_stack: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LockRequest(BaseModel):
+    field_id: str
+    ttl_seconds: int = Field(default=900, ge=60, le=7200)
+    reason: str | None = None
+
+
+class StacSearchRequest(BaseModel):
+    field_id: str | None = None
+    index_type: str | None = None
+    min_quality: int | None = Field(default=None, ge=0, le=100)
+    max_cloud: float | None = Field(default=None, ge=0, le=100)
+    bbox: list[float] | None = None
+    limit: int = Field(default=100, ge=1, le=1000)
+
+
+class UndoRedoRequest(BaseModel):
+    field_id: str
+    action: str = Field(pattern="^(push|undo|redo)$")
+    event: dict[str, Any] | None = None
+
+
+class BoundaryPlanRequest(BaseModel):
+    field_id: str
+    input_type: str = "sentinel2"
+    bbox: list[float] | None = None
+    model: str = "sam2-geosam"
+
+
+class ManagementZoneRequest(BaseModel):
+    values: list[float]
+    n_zones: int = Field(default=3, ge=2, le=7)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Wire contracts for the platform's non-executing plan, authorization and evidence steps.
+# ────────────────────────────────────────────────────────────────────────────
+
+
+class ExecutionPlanRequest(KeepsUndeclaredKeys):
+    review_id: str
+    candidate_lineage_id: str
+    operation_type: str
+    planned_start: str | None = None
+    planned_end: str | None = None
+    target_zone_ids: list[str] = Field(default_factory=list)
+    required_resources: list[dict] = Field(default_factory=list)
+    constraints: dict = Field(default_factory=dict)
+    safety_conditions: dict = Field(default_factory=dict)
+    weather_window_reference: dict | None = None
+    idempotency_key: str
+
+
+class DispatchAuthorizationRequest(KeepsUndeclaredKeys):
+    decision_id: str
+    review_id: str
+    candidate_lineage_id: str
+    expected_plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    expected_plan_state: str = "planned"
+    policy_version: str
+    weather_snapshot_id: str
+    resource_snapshot_id: str
+    authorization_reason: str | None = None
+    idempotency_key: str
+
+
+class ExecutionOutcomeVerificationRequest(KeepsUndeclaredKeys):
+    execution_plan_id: str
+    dispatch_authorization_id: str
+    decision_id: str
+    receipt_id: str
+    verification_state: str
+    evidence_snapshot_id: str
+    actual: dict = Field(default_factory=dict)
+    metrics: dict = Field(default_factory=dict)
+    idempotency_key: str
+
+
+class LearningAttributionRequest(KeepsUndeclaredKeys):
+    model_id: str
+    feature_set_id: str | None = None
+    attribution_method: str = "verified_outcome"
+    label: str
+    weight: float = 1.0
+    evidence_snapshot_id: str
+    idempotency_key: str
+    metadata: dict = Field(default_factory=dict)
+
+
+def project_execution_reviews(result: dict, workflow: str | None, user) -> dict:
+    """A queue may grant a review action without exposing the other user's identity."""
+    if result.get("workflow") != workflow:
+        raise HTTPException(503, "review queue workflow mismatch")
+    if not workflow:
+        return result
+    authorize = workflow == "authorization"
+    permission = (
+        Permission.DECISION_DISPATCH_AUTHORIZE if authorize else Permission.DECISION_EXECUTE
+    )
+    if not user.tenant_id or not user.user_id or not has_permission(user, permission):
+        raise HTTPException(403, "execution review denied")
+    items = []
+    for row in result["items"]:
+        if not isinstance(row, dict) or not row.get("field_id"):
+            raise HTTPException(503, "unscoped execution review rejected")
+        item = dict(row)
+        reviewer = item.pop("reviewed_by", None)
+        requester = item.pop("requested_by", None)
+        actor = reviewer if authorize else requester
+        item["independent"] = bool(actor) and not same_actor(actor, user.user_id)
+        items.append(item)
+    return {**result, "items": items, "read_only": True}

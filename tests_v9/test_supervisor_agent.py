@@ -60,7 +60,7 @@ class TestSupervisorAgent:
         assert response.status_code == 200
         data = response.json()
         assert "response_ar" in data
-        assert any("ري" in data["response_ar"] or "مياه" in data["response_ar"])
+        assert any(word in data["response_ar"] for word in ("ري", "مياه"))
 
     async def test_market_price_query(self, http_client: AsyncClient, mock_jwt_token: str):
         """TC-SUP-004: Market price query routes to Market skill."""

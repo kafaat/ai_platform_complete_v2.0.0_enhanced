@@ -47,6 +47,7 @@ from api.raster_service_client import (
     raster_service_url,
     search_imagery_scenes,
 )
+from shared.owner_calls import owner_db
 
 logger = logging.getLogger("sahool.imagery_automation")
 
@@ -188,7 +189,7 @@ def _parse_capture_time(value: date | datetime | str | None) -> datetime | None:
 
 async def read_ndvi_projection_state(conn, tenant_id: str, field_id: str):
     """Read the scoped projection under the existing transaction's field lock."""
-    return await conn.fetchrow(
+    return await owner_db(conn).fetchrow(
         """
 SELECT i.last_ndvi_date, i.last_ndvi_mean, i.last_image_date, i.last_image_id,
  i.last_ndmi_date, i.last_ndmi_mean, i.last_msi_date, i.last_msi_mean,

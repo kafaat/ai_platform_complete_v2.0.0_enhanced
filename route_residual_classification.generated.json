@@ -98,7 +98,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 194,
+      "line": 197,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -107,7 +107,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 204,
+      "line": 207,
       "method": "GET",
       "path": "/healthz/ai-provider",
       "function": "ai_provider_snapshot",
@@ -116,7 +116,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 215,
+      "line": 218,
       "method": "GET",
       "path": "/v1/approvals/pending",
       "function": "list_pending_approvals",
@@ -125,7 +125,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 236,
+      "line": 239,
       "method": "POST",
       "path": "/v1/approvals/approve",
       "function": "approve_tool_request",
@@ -134,7 +134,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 285,
+      "line": 288,
       "method": "POST",
       "path": "/v1/approvals/deny",
       "function": "deny_tool_request",
@@ -143,7 +143,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 329,
+      "line": 332,
       "method": "POST",
       "path": "/v1/approvals/resume",
       "function": "resume_approved_tool",
@@ -152,7 +152,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 406,
+      "line": 409,
       "method": "POST",
       "path": "/v1/prescription/export-preview",
       "function": "prescription_export_preview",
@@ -161,7 +161,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 422,
+      "line": 425,
       "method": "GET",
       "path": "/metrics",
       "function": "metrics",
@@ -170,7 +170,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 482,
+      "line": 485,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -179,7 +179,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 553,
+      "line": 563,
       "method": "POST",
       "path": "/v1/query",
       "function": "query",
@@ -188,7 +188,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 573,
+      "line": 583,
       "method": "POST",
       "path": "/v1/chat",
       "function": "chat",
@@ -197,7 +197,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 593,
+      "line": 603,
       "method": "POST",
       "path": "/v1/explain",
       "function": "explain",
@@ -206,7 +206,7 @@
     {
       "service": "ai_agronomist",
       "file": "services/ai_agronomist/main.py",
-      "line": 613,
+      "line": 623,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend",
@@ -215,7 +215,7 @@
     {
       "service": "auth",
       "file": "services/auth/main.py",
-      "line": 415,
+      "line": 419,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_identity",
@@ -224,7 +224,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 613,
+      "line": 621,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_identity",
@@ -233,7 +233,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 619,
+      "line": 627,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -242,7 +242,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 624,
+      "line": 632,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -251,7 +251,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 674,
+      "line": 682,
       "method": "GET",
       "path": "/v1/cutover/readiness",
       "function": "cutover_readiness",
@@ -260,7 +260,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 684,
+      "line": 692,
       "method": "GET",
       "path": "/contract",
       "function": "contract",
@@ -269,7 +269,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 717,
+      "line": 725,
       "method": "POST",
       "path": "/v1/evidence/vegetation-snapshots",
       "function": "create_vegetation_snapshot",
@@ -278,7 +278,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 742,
+      "line": 750,
       "method": "GET",
       "path": "/v1/evidence/vegetation-snapshots/latest",
       "function": "read_latest_vegetation_snapshot",
@@ -287,7 +287,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 838,
+      "line": 846,
       "method": "POST",
       "path": "/v1/decisions/record",
       "function": "record_decision",
@@ -296,7 +296,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 914,
+      "line": 922,
       "method": "GET",
       "path": "/v1/decisions/review-queue",
       "function": "review_queue",
@@ -305,7 +305,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1027,
+      "line": 1056,
       "method": "POST",
       "path": "/v1/decisions/{decision_id}/review",
       "function": "review_candidate",
@@ -314,7 +314,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1135,
+      "line": 1164,
       "method": "POST",
       "path": "/v1/decisions/{decision_id}/execution-plan",
       "function": "build_execution_plan",
@@ -323,7 +323,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1201,
+      "line": 1230,
       "method": "GET",
       "path": "/v1/execution-plans/{execution_plan_id}",
       "function": "read_execution_plan_state",
@@ -332,7 +332,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1229,
+      "line": 1258,
       "method": "POST",
       "path": "/v1/dispatch/decisions",
       "function": "record_dispatch",
@@ -341,7 +341,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1294,
+      "line": 1323,
       "method": "GET",
       "path": "/v1/dispatch/decisions",
       "function": "list_dispatch",
@@ -350,7 +350,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1321,
+      "line": 1350,
       "method": "POST",
       "path": "/v1/outcomes/record",
       "function": "record_outcome",
@@ -359,7 +359,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1359,
+      "line": 1388,
       "method": "POST",
       "path": "/v1/recommendation-outcomes",
       "function": "record_recommendation_outcome",
@@ -368,7 +368,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1405,
+      "line": 1434,
       "method": "POST",
       "path": "/v1/learning/updates",
       "function": "record_learning_update",
@@ -377,7 +377,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1457,
+      "line": 1494,
       "method": "GET",
       "path": "/v1/learning/summary",
       "function": "learning_summary",
@@ -386,7 +386,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1499,
+      "line": 1536,
       "method": "GET",
       "path": "/v1/decisions",
       "function": "list_decisions",
@@ -395,7 +395,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1539,
+      "line": 1576,
       "method": "POST",
       "path": "/v1/evidence/field-counts",
       "function": "read_field_evidence_counts",
@@ -404,7 +404,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1551,
+      "line": 1588,
       "method": "GET",
       "path": "/v1/fields/{field_id}/lineage",
       "function": "field_lineage",
@@ -413,7 +413,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1572,
+      "line": 1609,
       "method": "GET",
       "path": "/v1/outcomes/reconciled",
       "function": "reconciled_outcomes",
@@ -422,7 +422,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1651,
+      "line": 1688,
       "method": "GET",
       "path": "/v1/decisions/{decision_id}/agronomic-evidence",
       "function": "decision_agronomic_evidence",
@@ -431,7 +431,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1669,
+      "line": 1706,
       "method": "GET",
       "path": "/v1/decisions/{decision_id}/lineage",
       "function": "decision_lineage",
@@ -440,7 +440,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1725,
+      "line": 1763,
       "method": "POST",
       "path": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
       "function": "authorize_execution_plan_dispatch",
@@ -449,7 +449,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1828,
+      "line": 1881,
       "method": "POST",
       "path": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "function": "execute_authorized_dispatch",
@@ -458,7 +458,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1888,
+      "line": 1951,
       "method": "POST",
       "path": "/v1/dispatch-authorizations/{dispatch_authorization_id}/automatic-run/end",
       "function": "end_automatic_irrigation_run",
@@ -467,7 +467,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1919,
+      "line": 1982,
       "method": "GET",
       "path": "/v1/automatic-runs/live",
       "function": "live_automatic_irrigation_runs",
@@ -476,7 +476,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 1948,
+      "line": 2011,
       "method": "POST",
       "path": "/v1/reservation-dispatch-intents",
       "function": "ingest_reservation_dispatch_intent",
@@ -485,7 +485,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2078,
+      "line": 2141,
       "method": "POST",
       "path": "/v1/activation/evidence-receipts",
       "function": "store_activation_evidence",
@@ -494,7 +494,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2152,
+      "line": 2215,
       "method": "POST",
       "path": "/v1/activation/evidence-receipts/{evidence_id}/revoke",
       "function": "revoke_activation_evidence",
@@ -503,7 +503,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2195,
+      "line": 2258,
       "method": "POST",
       "path": "/v1/activation/irr_f01_reservation/enforce",
       "function": "activation_enforce",
@@ -512,7 +512,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2220,
+      "line": 2283,
       "method": "POST",
       "path": "/v1/activation/irr_f01_reservation/begin",
       "function": "activation_begin",
@@ -521,7 +521,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2231,
+      "line": 2294,
       "method": "POST",
       "path": "/v1/activation/irr_f01_reservation/complete",
       "function": "activation_complete",
@@ -530,7 +530,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2250,
+      "line": 2313,
       "method": "POST",
       "path": "/v1/activation/irr_f01_reservation/revoke",
       "function": "activation_revoke",
@@ -539,7 +539,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2265,
+      "line": 2328,
       "method": "POST",
       "path": "/v1/activation/irr_f01_reservation/reset",
       "function": "activation_reset",
@@ -548,7 +548,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2276,
+      "line": 2339,
       "method": "GET",
       "path": "/v1/activation/irr_f01_reservation",
       "function": "activation_current",
@@ -557,7 +557,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2283,
+      "line": 2346,
       "method": "GET",
       "path": "/v1/activation/irr_f01_reservation/probe",
       "function": "activation_probe",
@@ -566,7 +566,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2313,
+      "line": 2376,
       "method": "POST",
       "path": "/v1/activation/satellite_cdse/begin",
       "function": "cdse_activation_begin",
@@ -575,7 +575,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2326,
+      "line": 2389,
       "method": "POST",
       "path": "/v1/activation/satellite_cdse/complete",
       "function": "cdse_activation_complete",
@@ -584,7 +584,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2345,
+      "line": 2408,
       "method": "POST",
       "path": "/v1/activation/satellite_cdse/revoke",
       "function": "cdse_activation_revoke",
@@ -593,7 +593,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2360,
+      "line": 2423,
       "method": "POST",
       "path": "/v1/activation/satellite_cdse/reset",
       "function": "cdse_activation_reset",
@@ -602,7 +602,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2373,
+      "line": 2436,
       "method": "GET",
       "path": "/v1/activation/satellite_cdse",
       "function": "cdse_activation_current",
@@ -611,7 +611,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2380,
+      "line": 2443,
       "method": "GET",
       "path": "/v1/activation/satellite_cdse/source",
       "function": "cdse_active_source",
@@ -620,7 +620,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2389,
+      "line": 2452,
       "method": "GET",
       "path": "/v1/activation/satellite_cdse/probe",
       "function": "cdse_activation_probe",
@@ -629,7 +629,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2420,
+      "line": 2483,
       "method": "GET",
       "path": "/v1/execution-requests",
       "function": "list_execution_requests",
@@ -638,7 +638,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2449,
+      "line": 2512,
       "method": "GET",
       "path": "/v1/execution-requests/recovery",
       "function": "list_execution_request_recovery",
@@ -647,7 +647,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2471,
+      "line": 2534,
       "method": "POST",
       "path": "/v1/execution-requests/{execution_request_id}/claim",
       "function": "claim_execution_delivery",
@@ -656,7 +656,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2503,
+      "line": 2566,
       "method": "POST",
       "path": "/v1/execution-requests/{execution_request_id}/receipt",
       "function": "ingest_execution_receipt",
@@ -665,7 +665,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2549,
+      "line": 2612,
       "method": "GET",
       "path": "/v1/execution-requests/{execution_request_id}/observation-context",
       "function": "execution_observation_context",
@@ -674,7 +674,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2566,
+      "line": 2629,
       "method": "POST",
       "path": "/v1/execution-requests/{execution_request_id}/verify-outcome",
       "function": "verify_terminal_execution_outcome",
@@ -683,7 +683,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2626,
+      "line": 2689,
       "method": "POST",
       "path": "/v1/outcomes/{outcome_id}/learning-attribution",
       "function": "attribute_verified_outcome_to_learning",
@@ -692,7 +692,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2661,
+      "line": 2725,
       "method": "GET",
       "path": "/v1/learning/calibration-dataset",
       "function": "get_calibration_dataset",
@@ -701,7 +701,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2703,
+      "line": 2768,
       "method": "POST",
       "path": "/v1/learning/evaluation-runs",
       "function": "register_model_evaluation_run",
@@ -710,7 +710,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2762,
+      "line": 2827,
       "method": "POST",
       "path": "/v1/learning/promotion-decisions",
       "function": "register_model_promotion_decision",
@@ -719,7 +719,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2798,
+      "line": 2863,
       "method": "POST",
       "path": "/v1/learning/activation-requests",
       "function": "register_model_activation_request",
@@ -728,7 +728,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2841,
+      "line": 2906,
       "method": "POST",
       "path": "/v1/learning/activation-requests/{activation_request_id}/review",
       "function": "review_activation_request_boundary",
@@ -737,7 +737,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2893,
+      "line": 2958,
       "method": "POST",
       "path": "/v1/learning/activation-commands/{activation_command_id}/claim",
       "function": "claim_registry_activation_command_boundary",
@@ -746,7 +746,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2934,
+      "line": 2999,
       "method": "POST",
       "path": "/v1/learning/activation-commands/{activation_command_id}/receipt",
       "function": "record_registry_activation_receipt_boundary",
@@ -755,7 +755,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 2980,
+      "line": 3045,
       "method": "POST",
       "path": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "function": "create_registry_rollback_command_boundary",
@@ -764,7 +764,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3017,
+      "line": 3082,
       "method": "POST",
       "path": "/v1/learning/rollback-commands/{rollback_command_id}/claim",
       "function": "claim_registry_rollback_command_boundary",
@@ -773,7 +773,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3053,
+      "line": 3118,
       "method": "POST",
       "path": "/v1/learning/rollback-commands/{rollback_command_id}/receipt",
       "function": "record_registry_rollback_receipt_boundary",
@@ -782,7 +782,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3121,
+      "line": 3186,
       "method": "GET",
       "path": "/v1/learning/models/{model_id}/active-state",
       "function": "active_model_state_boundary",
@@ -791,7 +791,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3153,
+      "line": 3218,
       "method": "POST",
       "path": "/v1/learning/activation-receipts/{activation_receipt_id}/verification",
       "function": "post_activation_verification_boundary",
@@ -800,7 +800,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3193,
+      "line": 3258,
       "method": "POST",
       "path": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan",
       "function": "rollout_plan_boundary",
@@ -809,7 +809,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3231,
+      "line": 3296,
       "method": "POST",
       "path": "/v1/learning/monitoring-snapshots",
       "function": "monitoring_snapshot_boundary",
@@ -818,7 +818,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3273,
+      "line": 3338,
       "method": "POST",
       "path": "/v1/learning/retraining-requests",
       "function": "retraining_request_boundary",
@@ -827,7 +827,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3304,
+      "line": 3369,
       "method": "GET",
       "path": "/v1/learning/runtime-work",
       "function": "runtime_work_feed",
@@ -836,7 +836,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3346,
+      "line": 3411,
       "method": "POST",
       "path": "/v1/learning/runtime-workers/{worker_id}/tenants",
       "function": "register_worker_tenant",
@@ -845,7 +845,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3370,
+      "line": 3435,
       "method": "GET",
       "path": "/v1/learning/runtime-workers/{worker_id}/tenants",
       "function": "worker_tenants",
@@ -854,7 +854,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3400,
+      "line": 3465,
       "method": "POST",
       "path": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt",
       "function": "rollout_receipt_boundary",
@@ -863,7 +863,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3442,
+      "line": 3507,
       "method": "POST",
       "path": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt",
       "function": "retraining_dispatch_receipt_boundary",
@@ -872,7 +872,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3491,
+      "line": 3556,
       "method": "POST",
       "path": "/v1/learning/runtime-schedules",
       "function": "runtime_schedule_boundary",
@@ -881,7 +881,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3539,
+      "line": 3604,
       "method": "POST",
       "path": "/v1/learning/reconcile-evidence",
       "function": "reconcile_evidence_boundary",
@@ -890,7 +890,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3570,
+      "line": 3635,
       "method": "POST",
       "path": "/v1/context-snapshots",
       "function": "compose_context_snapshot",
@@ -899,7 +899,7 @@
     {
       "service": "decision-service",
       "file": "services/decision-service/main.py",
-      "line": 3602,
+      "line": 3667,
       "method": "GET",
       "path": "/v1/context-snapshots/{snapshot_id}",
       "function": "read_context_snapshot",
@@ -971,7 +971,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 261,
+      "line": 250,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -980,7 +980,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 266,
+      "line": 255,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -989,7 +989,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 271,
+      "line": 260,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -998,7 +998,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 313,
+      "line": 302,
       "method": "GET",
       "path": "/contract",
       "function": "contract",
@@ -1007,7 +1007,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 337,
+      "line": 326,
       "method": "GET",
       "path": "/",
       "function": "root",
@@ -1016,7 +1016,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 346,
+      "line": 335,
       "method": "GET",
       "path": "/internal/fields/{field_id}",
       "function": "internal_get_field",
@@ -1025,7 +1025,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 378,
+      "line": 367,
       "method": "GET",
       "path": "/internal/fields",
       "function": "internal_list_fields",
@@ -1070,7 +1070,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 114,
+      "line": 117,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -1079,7 +1079,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 119,
+      "line": 122,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -1088,7 +1088,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 124,
+      "line": 127,
       "method": "GET",
       "path": "/metrics",
       "function": "metrics",
@@ -1097,7 +1097,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 135,
+      "line": 138,
       "method": "GET",
       "path": "/readyz",
       "function": "ready",
@@ -1106,7 +1106,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 155,
+      "line": 158,
       "method": "GET",
       "path": "/v1/indicators/ownership",
       "function": "ownership",
@@ -1115,7 +1115,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 160,
+      "line": 163,
       "method": "GET",
       "path": "/v1/indicators/catalog",
       "function": "catalog",
@@ -1124,7 +1124,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 170,
+      "line": 173,
       "method": "GET",
       "path": "/capabilities",
       "function": "capabilities",
@@ -1133,7 +1133,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 195,
+      "line": 198,
       "method": "GET",
       "path": "/contract",
       "function": "contract",
@@ -1142,7 +1142,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 217,
+      "line": 220,
       "method": "POST",
       "path": "/v1/indicators/compute",
       "function": "compute_indicator",
@@ -1151,7 +1151,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 225,
+      "line": 228,
       "method": "GET",
       "path": "/",
       "function": "root",
@@ -1160,7 +1160,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 348,
+      "line": 351,
       "method": "GET",
       "path": "/v1/fields/{field_id}/observations",
       "function": "field_observations",
@@ -1169,7 +1169,7 @@
     {
       "service": "indicators-service",
       "file": "services/indicators-service/main.py",
-      "line": 402,
+      "line": 405,
       "method": "GET",
       "path": "/v1/fields/{field_id}/observation-timeline",
       "function": "observation_timeline",
@@ -1313,7 +1313,7 @@
     {
       "service": "rag-retrieval",
       "file": "services/rag-retrieval/main.py",
-      "line": 353,
+      "line": 357,
       "method": "POST",
       "path": "/v1/ingest",
       "function": "ingest",
@@ -1322,7 +1322,7 @@
     {
       "service": "rag-retrieval",
       "file": "services/rag-retrieval/main.py",
-      "line": 457,
+      "line": 461,
       "method": "POST",
       "path": "/v1/search",
       "function": "search",
@@ -1421,7 +1421,7 @@
     {
       "service": "scout-ingest-service",
       "file": "services/scout-ingest-service/main.py",
-      "line": 227,
+      "line": 230,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -1430,7 +1430,7 @@
     {
       "service": "scout-ingest-service",
       "file": "services/scout-ingest-service/main.py",
-      "line": 232,
+      "line": 235,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -1439,7 +1439,7 @@
     {
       "service": "scout-ingest-service",
       "file": "services/scout-ingest-service/main.py",
-      "line": 275,
+      "line": 278,
       "method": "GET",
       "path": "/internal/scouting/external-observations",
       "function": "read_external_observations",
@@ -1448,7 +1448,7 @@
     {
       "service": "scout-ingest-service",
       "file": "services/scout-ingest-service/main.py",
-      "line": 394,
+      "line": 397,
       "method": "POST",
       "path": "/internal/ingest/submissions/odk",
       "function": "ingest_odk_submission",
@@ -1457,7 +1457,7 @@
     {
       "service": "scout-ingest-service",
       "file": "services/scout-ingest-service/main.py",
-      "line": 403,
+      "line": 406,
       "method": "POST",
       "path": "/internal/ingest/submissions/kobo",
       "function": "ingest_kobo_submission",
@@ -1466,7 +1466,7 @@
     {
       "service": "soil-service",
       "file": "services/soil-service/main.py",
-      "line": 220,
+      "line": 223,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_evidence_identity",
@@ -1475,7 +1475,7 @@
     {
       "service": "weather-service",
       "file": "services/weather-service/main.py",
-      "line": 56,
+      "line": 60,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_evidence_identity",

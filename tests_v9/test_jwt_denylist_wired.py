@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 
 import pytest
 
@@ -73,6 +74,24 @@ def test_logout_revokes_then_token_rejected(m, fresh_denylist):
         m.get_current_user("Bearer " + tok)  # بعد الخروج ⇒ مرفوض
     assert e.value.status_code == 401
     assert "مُبطَل" in e.value.detail
+
+
+def test_logout_revokes_a_token_without_an_end(m, fresh_denylist, monkeypatch):
+    """وضع observe يقبله، فكان الخروج يقول «تمّ» ويبقى الرمز صالحاً."""
+    import jwt
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("SAHOOL_ACCESS_TOKEN_CLAIM_POLICY", "observe")
+    claims = jwt.decode(m.create_token(_user(m)), options={"verify_signature": False})
+    del claims["exp"]
+    tok = "Bearer " + jwt.encode(claims, m.JWT_SECRET, algorithm=m.JWT_ALGORITHM)
+    m.auth_logout(authorization=tok, user=m.get_current_user(tok))
+    with pytest.raises(HTTPException) as refused:
+        m.get_current_user(tok)
+    assert refused.value.status_code == 401 and "مُبطَل" in refused.value.detail
+    # الرمز بلا نهاية: إبطالٌ يزول بعد حين يُعيده صالحاً.
+    [until] = fresh_denylist._revoked.values()
+    assert until - time.time() > 9 * 365 * 86400
 
 
 def test_other_token_unaffected_by_revocation(m, fresh_denylist):

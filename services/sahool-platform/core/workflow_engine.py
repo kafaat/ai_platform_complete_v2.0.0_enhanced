@@ -24,9 +24,13 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from importlib import import_module
 from typing import Any
 
 logger = logging.getLogger("sahool.workflow_engine")
+
+
+workflow_commands = import_module("services.odoo-bridge.workflow_commands")
 
 
 class StepStatus(str, Enum):
@@ -40,6 +44,7 @@ class WorkflowStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"  # خطوة فشلت — قابل للاستئناف
     SUSPENDED = "suspended"  # ينتظر حدثاً خارجيّاً (مثل موافقة بشريّة)
+    COMPENSATING = "compensating"
     COMPENSATED = "compensated"  # فشل + تراجع عن الخطوات المكتملة (Saga)
     # فشل التعويض نفسه على خطوة واحدة على الأقلّ ⇒ النظام في حالة غير متّسقة
     # (تراجعٌ جزئيّ): لا نُخفيه تحت COMPENSATED. حالة نهائيّة تحتاج تدخّلاً يدويّاً.
@@ -76,30 +81,12 @@ def _reject_template_result(step_id: str, result: object) -> None:
         )
 
 
-class WorkflowLeasedError(RuntimeError):
-    """يُرفَع حين يكون workflow محجوزاً بعقد حيّ (single-writer lease) لعامل آخر.
-
-    حارس الكاتب-الواحد: workflow قابل للاستئناف بلا عقد كان يسمح لعاملَين
-    باستئناف نفس workflow_id فينفّذان الخطوات معاً (تنفيذ مزدوج لأثر جانبيّ).
-    استثناء واضح قابل للالتقاط (لا يُعطّل العمليّة) — على المتّصل أن يلتقطه
-    ويتخطّى/يؤجّل (عامل آخر يملك التنفيذ الآن). عقد منتهٍ قابل لإعادة المطالبة.
-    """
-
-    def __init__(self, workflow_id: str, owner: str | None = None) -> None:
-        self.workflow_id = workflow_id
-        self.owner = owner
-        super().__init__(
-            f"workflow '{workflow_id}' محجوز بعقد حيّ لعامل آخر"
-            + (f" (owner={owner})" if owner else "")
-            + " — حارس الكاتب-الواحد يمنع التنفيذ المزدوج."
-        )
+WorkflowLeasedError = workflow_commands.WorkflowLeasedError
+_lease_refuses = workflow_commands._lease_refuses
 
 
-def _lease_refuses(lease_owner: Any, lease_live: Any, worker_id: str) -> bool:
-    """قرار الرفض النقيّ (DB-less، قابل للاختبار وحدويّاً): عقد حيّ بيد مالك مختلف
-    يمنع التنفيذ. عقد فارغ/منتهٍ (lease_live=False) أو بيد نفس العامل ⇒ لا رفض
-    (قابل للمطالبة/التجديد). مصدر واحد لمنطق الرفض بين claim والاختبارات."""
-    return bool(lease_live) and lease_owner is not None and lease_owner != worker_id
+class WorkflowInputConflict(ValueError):
+    """Resume tried to change the subject of a committed step."""
 
 
 @dataclass
@@ -174,47 +161,6 @@ class WorkflowState:
         )
 
 
-# ── SQL مشترك بين المخزنين المتزامن وغير المتزامن (مصدر واحد للحقيقة) ──────
-# upsert على workflow_state. يشمل compensation_failures (fail-loud: تراجع تعويض
-# جزئيّ يصمد في الحالة المعمّرة، لا يُبتلَع). $12 هو compensation_failures::jsonb.
-_WORKFLOW_UPSERT_SQL = """
-    INSERT INTO workflow_state
-      (workflow_id, tenant_id, status, completed_steps, step_results, context,
-       current_step, error, compensated_steps, workflow_version, correlation_id,
-       compensation_failures, updated_at)
-    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW())
-    ON CONFLICT (workflow_id) DO UPDATE SET
-      status=EXCLUDED.status, completed_steps=EXCLUDED.completed_steps,
-      step_results=EXCLUDED.step_results, context=EXCLUDED.context,
-      current_step=EXCLUDED.current_step, error=EXCLUDED.error,
-      compensated_steps=EXCLUDED.compensated_steps,
-      workflow_version=EXCLUDED.workflow_version,
-      correlation_id=EXCLUDED.correlation_id,
-      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW()
-"""
-
-
-def _state_insert_args(state: WorkflowState) -> tuple:
-    """يحوّل الحالة إلى وسائط upsert (بترتيب _WORKFLOW_UPSERT_SQL). JSON يُسلسَل."""
-    import json
-
-    d = state.to_dict()
-    return (
-        d["workflow_id"],
-        d["tenant_id"],
-        d["status"],
-        json.dumps(d["completed_steps"]),
-        json.dumps(d["step_results"]),
-        json.dumps(d["context"]),
-        d["current_step"],
-        d["error"],
-        json.dumps(d["compensated_steps"]),
-        d["workflow_version"],
-        d["correlation_id"],
-        json.dumps(d["compensation_failures"]),
-    )
-
-
 def _row_to_state(row: Any) -> WorkflowState:
     """يبني WorkflowState من صفّ workflow_state (asyncpg Record)."""
     import json
@@ -260,11 +206,15 @@ class InMemoryWorkflowStore:
         self._store: dict = {}
 
     def save(self, state: WorkflowState) -> None:
-        self._store[state.workflow_id] = state.to_dict()
+        from copy import deepcopy
+
+        self._store[state.workflow_id] = deepcopy(state.to_dict())
 
     def load(self, workflow_id: str) -> WorkflowState | None:
         d = self._store.get(workflow_id)
-        return WorkflowState.from_dict(d) if d else None
+        from copy import deepcopy
+
+        return WorkflowState.from_dict(deepcopy(d)) if d else None
 
 
 class PostgresWorkflowStore:
@@ -332,28 +282,9 @@ class PostgresWorkflowStore:
 
         conn = await asyncpg.connect(self._dsn)
         try:
-            await self._set_tenant(conn, state.tenant_id)
-            await conn.execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state))
-            # عقد الكاتب-الواحد (v135): جدّد العقد أثناء الجريان (RUNNING) كي لا ينتهي
-            # في منتصف تنفيذ طويل، وحرّره (NULL) عند أيّ حالة غير جارية (COMPLETED/
-            # FAILED/SUSPENDED/COMPENSATED/…) — الـworkflow حينها خامل ومتاح مشروعاً
-            # لعامل آخر ليستأنفه (جوهر القابليّة للاستئناف). الـupsert لا يمسّ أعمدة
-            # العقد (ليست في SET) فلا يدهسها؛ هذا التحديث الصريح مصدر إدارتها.
-            if state.status == WorkflowStatus.RUNNING:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=$2, "
-                    "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                    self._worker_id,
-                    float(self._lease_seconds),
-                )
-            else:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                )
+            await workflow_commands.save(
+                conn, state.to_dict(), self._worker_id, self._lease_seconds
+            )
         finally:
             await conn.close()
 
@@ -390,42 +321,10 @@ class PostgresWorkflowStore:
 
         conn = await asyncpg.connect(self._dsn)
         try:
-            await self._set_tenant(conn, self._tenant_id)
-            async with conn.transaction():
-                # liveness يُحسَب في القاعدة (NOW() الخادم) لتفادي انحراف الساعة.
-                row = await conn.fetchrow(
-                    "SELECT *, (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL "
-                    "AND lease_expires_at > NOW()) AS lease_live "
-                    "FROM workflow_state WHERE workflow_id=$1 FOR UPDATE SKIP LOCKED",
-                    workflow_id,
-                )
-                if row is None:
-                    # SKIP LOCKED يتخطّى صفّاً مقفولاً من مطالِب متزامن؛ نُميّز بفحص
-                    # وجود بلا قفل: موجود ⇒ متنازَع عليه الآن (محجوز فعلاً) ⇒ نرفض؛
-                    # غير موجود ⇒ workflow جديد (لا عقد بعد) ⇒ None ليُنشئه المحرّك.
-                    exists = await conn.fetchrow(
-                        "SELECT 1 FROM workflow_state WHERE workflow_id=$1", workflow_id
-                    )
-                    if exists is not None:
-                        raise WorkflowLeasedError(workflow_id)
-                    return None
-                if _lease_refuses(row["lease_owner"], row["lease_live"], self._worker_id):
-                    raise WorkflowLeasedError(workflow_id, row["lease_owner"])
-                # حالة نهائيّة (لن تُنفَّذ) لا تحتاج عقداً — لا نترك عقداً شارداً عليها.
-                if row["status"] not in (
-                    WorkflowStatus.COMPLETED.value,
-                    WorkflowStatus.COMPENSATED.value,
-                    WorkflowStatus.COMPENSATION_FAILED.value,
-                ):
-                    await conn.execute(
-                        "UPDATE workflow_state SET lease_owner=$2, "
-                        "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                        "WHERE workflow_id=$1",
-                        workflow_id,
-                        self._worker_id,
-                        float(self._lease_seconds),
-                    )
-                return _row_to_state(row)
+            row = await workflow_commands.claim(
+                conn, workflow_id, self._tenant_id, self._worker_id, self._lease_seconds
+            )
+            return _row_to_state(row) if row else None
         finally:
             await conn.close()
 
@@ -508,40 +407,19 @@ class AsyncPostgresWorkflowStore:
                 "(workflow_state.tenant_id NOT NULL + RLS) — شغّل run_workflow_async بـtenant_id."
             )
         async with self._ConnCtx(self) as conn:
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, false)",
-                str(state.tenant_id or ""),
+            await workflow_commands.save(
+                conn, state.to_dict(), self._worker_id, self._lease_seconds
             )
-            await conn.execute(_WORKFLOW_UPSERT_SQL, *_state_insert_args(state))
-            # عقد الكاتب-الواحد (v19.5): جدّد العقد أثناء الجريان (RUNNING) كي لا ينتهي
-            # في منتصف تنفيذ طويل، وحرّره (NULL) عند أيّ حالة غير جارية (workflow خامل
-            # ومتاح مشروعاً لعامل آخر) — نظير PostgresWorkflowStore._save تماماً. الـupsert
-            # لا يمسّ أعمدة العقد (ليست في SET) فلا يدهسها؛ هذا التحديث الصريح مصدر إدارتها.
-            if state.status == WorkflowStatus.RUNNING:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=$2, "
-                    "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                    self._worker_id,
-                    float(self._lease_seconds),
-                )
-            else:
-                await conn.execute(
-                    "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL "
-                    "WHERE workflow_id=$1",
-                    state.workflow_id,
-                )
 
     async def load(self, workflow_id: str) -> WorkflowState | None:
         async with self._ConnCtx(self) as conn:
-            if self._tenant_id:
+            async with conn.transaction():
                 await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, false)", str(self._tenant_id)
+                    "SELECT set_config('app.current_tenant', $1, true)", str(self._tenant_id or "")
                 )
-            row = await conn.fetchrow(
-                "SELECT * FROM workflow_state WHERE workflow_id=$1", workflow_id
-            )
+                row = await conn.fetchrow(
+                    "SELECT * FROM workflow_state WHERE workflow_id=$1", workflow_id
+                )
         return _row_to_state(row) if row else None
 
     async def claim(self, workflow_id: str) -> WorkflowState | None:
@@ -555,87 +433,60 @@ class AsyncPostgresWorkflowStore:
         - عقد فارغ/منتهٍ/لنفس العامل ⇒ يُطالِب/يُجدِّد ويُرجِع الحالة.
         """
         async with self._ConnCtx(self) as conn:
-            if self._tenant_id:
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, false)", str(self._tenant_id)
-                )
-            async with conn.transaction():
-                # liveness يُحسَب في القاعدة (NOW() الخادم) لتفادي انحراف الساعة.
-                row = await conn.fetchrow(
-                    "SELECT *, (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL "
-                    "AND lease_expires_at > NOW()) AS lease_live "
-                    "FROM workflow_state WHERE workflow_id=$1 FOR UPDATE SKIP LOCKED",
-                    workflow_id,
-                )
-                if row is None:
-                    # SKIP LOCKED يتخطّى صفّاً مقفولاً من مطالِب متزامن؛ نُميّز بفحص
-                    # وجود بلا قفل: موجود ⇒ متنازَع عليه الآن (محجوز فعلاً) ⇒ نرفض؛
-                    # غير موجود ⇒ workflow جديد (لا عقد بعد) ⇒ None ليُنشئه المحرّك.
-                    exists = await conn.fetchrow(
-                        "SELECT 1 FROM workflow_state WHERE workflow_id=$1", workflow_id
-                    )
-                    if exists is not None:
-                        raise WorkflowLeasedError(workflow_id)
-                    return None
-                if _lease_refuses(row["lease_owner"], row["lease_live"], self._worker_id):
-                    raise WorkflowLeasedError(workflow_id, row["lease_owner"])
-                # حالة نهائيّة (لن تُنفَّذ) لا تحتاج عقداً — لا نترك عقداً شارداً عليها.
-                if row["status"] not in (
-                    WorkflowStatus.COMPLETED.value,
-                    WorkflowStatus.COMPENSATED.value,
-                    WorkflowStatus.COMPENSATION_FAILED.value,
-                ):
-                    await conn.execute(
-                        "UPDATE workflow_state SET lease_owner=$2, "
-                        "lease_expires_at=NOW()+make_interval(secs=>$3::float8) "
-                        "WHERE workflow_id=$1",
-                        workflow_id,
-                        self._worker_id,
-                        float(self._lease_seconds),
-                    )
-                return _row_to_state(row)
+            row = await workflow_commands.claim(
+                conn, workflow_id, self._tenant_id, self._worker_id, self._lease_seconds
+            )
+            return _row_to_state(row) if row else None
 
 
-def _compensate(steps: list[WorkflowStep], state: WorkflowState, store: Any) -> bool:
-    """يتراجع عن الخطوات المكتملة بالترتيب العكسي (Saga compensation).
-
-    يستدعي compensate لكلّ خطوة مكتملة عكسيّاً. الخطوة بلا compensate تُعلَن
-    كغير قابلة للتعويض (صدق: لا ندّعي تعويضاً لم يحدث). يُحدِّث compensated_steps.
-
-    صدق (fail-loud): فشل تعويض خطوة لا يُبتلَع صامتاً — يُسجَّل عند ERROR (مع
-    workflow_id والخطوة والخطأ) ويُحفَظ في state.compensation_failures كي يصمد
-    في الحالة المعمّرة ويظهر في الرصد. نُكمل سلسلة التعويض (نُعوّض ما نستطيع)،
-    لكنّ المحرّك يُعلن الحالة COMPENSATION_FAILED لاحقاً (لا COMPENSATED زائفة).
-
-    يُرجِع True إن فشل تعويض خطوة واحدة على الأقلّ (تراجع جزئيّ — حالة غير متّسقة).
-    """
+def _compensation_checkpoints(steps: list[WorkflowStep], state: WorkflowState):
+    """Checkpoint an uncertain outcome *before* cancellation. Never retry it blindly."""
     by_id = {s.step_id: s for s in steps}
-    any_failed = False
-    # عكسيّاً: آخر ما اكتمل يُعوَّض أوّلاً
-    for sid in reversed(list(state.completed_steps)):
+    attempted = set(state.compensated_steps) | {
+        item["step_id"] for item in state.compensation_failures
+    }
+    state.status = WorkflowStatus.COMPENSATING
+    for sid in reversed(state.completed_steps):
         step = by_id.get(sid)
-        if step is None or step.compensate is None:
-            continue  # لا تعويض لهذه الخطوة (تُترَك — تُعلَن في غير المُعوَّض)
+        if sid in attempted or step is None or step.compensate is None:
+            continue
+        attempted.add(sid)
+        marker = {"step_id": sid, "error": "compensation_outcome_unknown"}
+        state.compensation_failures.append(marker)
+        yield state
         try:
             step.compensate(state.context)
-            state.compensated_steps.append(sid)
-            store.save(state)
-        except Exception as ce:  # noqa: BLE001 — فشل تعويض: نُعلنه ونُكمل الباقي
-            # لا ابتلاع صامت: سجّل عند ERROR + احفظ في الحالة (يصمد + يظهر للرصد).
-            any_failed = True
-            logger.error(
+        except Exception as exc:  # noqa: BLE001 — record a partial rollback
+            marker["error"] = str(exc)
+            logger.exception(
                 "فشل تعويض Saga: workflow=%s tenant=%s step=%s error=%s",
                 state.workflow_id,
                 state.tenant_id,
                 sid,
-                ce,
-                exc_info=True,
+                exc,
             )
-            state.compensation_failures.append({"step_id": sid, "error": str(ce)})
-            store.save(state)
-            # لا نوقف سلسلة التعويض بفشل واحد (نُعوّض ما نستطيع)
-            continue
-    return any_failed
+        else:
+            state.compensation_failures.remove(marker)
+            state.compensated_steps.append(sid)
+        yield state
+    state.status = (
+        WorkflowStatus.COMPENSATION_FAILED
+        if state.compensation_failures
+        else WorkflowStatus.COMPENSATED
+    )
+    yield state
+
+
+def _awaiting_decision(state: WorkflowState, steps: list[WorkflowStep]) -> bool:
+    if not state.completed_steps or state.current_step != state.completed_steps[-1]:
+        return False
+    last = next((s for s in steps if s.step_id == state.current_step), None)
+    return bool(
+        last
+        and callable(last.suspends)
+        and last.suspends(state.context)
+        and state.context.get("approval_status") == "pending"
+    )
 
 
 def run_workflow(
@@ -647,6 +498,7 @@ def run_workflow(
     initial_context: dict | None = None,
     compensate_on_failure: bool = False,
     workflow_version: str = "1",
+    immutable_inputs: tuple[str, ...] = (),
 ) -> WorkflowState:
     """يشغّل/يستأنف workflow. يتخطّى الخطوات المكتملة (idempotent).
 
@@ -686,6 +538,12 @@ def run_workflow(
             correlation_id=_corr,
         )
         store.save(state)
+    elif state.status in (
+        WorkflowStatus.COMPLETED,
+        WorkflowStatus.COMPENSATED,
+        WorkflowStatus.COMPENSATION_FAILED,
+    ):
+        return state
     elif state.workflow_version != workflow_version:
         # عدم تطابق النسخة: لا نستأنف بتعريف مختلف (قد يكسر الخطوات)
         state.status = WorkflowStatus.FAILED
@@ -696,20 +554,23 @@ def run_workflow(
         store.save(state)
         return state
 
-    # حالات طرفيّة لا تُستأنف: مكتمل أو مُعوَّض (Saga). COMPENSATED كان يُعاد
-    # تشغيله خطأً (يُهمَل تعويضه) ⇒ نُعامله نهايةً كـCOMPLETED. وكذلك
-    # COMPENSATION_FAILED نهائيّة (تراجع جزئيّ يحتاج تدخّلاً يدويّاً — لا إعادة آليّة).
-    if state.status in (
-        WorkflowStatus.COMPLETED,
-        WorkflowStatus.COMPENSATED,
-        WorkflowStatus.COMPENSATION_FAILED,
-    ):
+    if state.status == WorkflowStatus.COMPENSATING:
+        for checkpoint in _compensation_checkpoints(steps, state):
+            store.save(checkpoint)
         return state
-
-    # دمج المدخلات الخارجيّة عند الاستئناف (قناة بيانات للتعليق/الاستئناف): بدونها
-    # لا تصل موافقة الخبير (أو أيّ إدخال) للخطوات بعد الاستئناف فيُصبح التعليق بلا فائدة.
     if initial_context:
+        if state.completed_steps and any(
+            key in initial_context and initial_context[key] != state.context.get(key)
+            for key in immutable_inputs
+        ):
+            state.status = WorkflowStatus.SUSPENDED
+            store.save(state)
+            raise WorkflowInputConflict(workflow_id)
         state.context.update(initial_context)
+    if _awaiting_decision(state, steps):
+        state.status = WorkflowStatus.SUSPENDED
+        store.save(state)
+        return state
 
     state.status = WorkflowStatus.RUNNING
     state.error = None
@@ -730,15 +591,10 @@ def run_workflow(
         except Exception as e:  # noqa: BLE001 — صدق: نُعلن الفشل لا نخفيه
             state.status = WorkflowStatus.FAILED
             state.error = f"خطوة '{step.step_id}' فشلت: {e}"
-            store.save(state)
-            # Saga: تراجع عن الخطوات المكتملة إن طُلب (rollback semantics)
             if compensate_on_failure and state.completed_steps:
-                comp_failed = _compensate(steps, state, store)
-                if comp_failed:
-                    # تراجع جزئيّ: نظام غير متّسق — نُعلنه (لا COMPENSATED زائفة).
-                    state.status = WorkflowStatus.COMPENSATION_FAILED
-                else:
-                    state.status = WorkflowStatus.COMPENSATED
+                for checkpoint in _compensation_checkpoints(steps, state):
+                    store.save(checkpoint)
+            else:
                 store.save(state)
             return state  # قابل للاستئناف: إعادة التشغيل تبدأ من هذه الخطوة
 
@@ -764,35 +620,6 @@ def run_workflow(
 
 
 # ── المسار غير المتزامن (async-native) — لا asyncio.run داخل حلقة نشطة ─────
-async def _compensate_async(steps: list[WorkflowStep], state: WorkflowState, store: Any) -> bool:
-    """نظير _compensate بـawait على store (للمخزن غير المتزامن). نفس صدق
-    fail-loud: يُسجّل فشل التعويض عند ERROR ويحفظه في الحالة، ويُكمل الباقي."""
-    by_id = {s.step_id: s for s in steps}
-    any_failed = False
-    for sid in reversed(list(state.completed_steps)):
-        step = by_id.get(sid)
-        if step is None or step.compensate is None:
-            continue
-        try:
-            step.compensate(state.context)
-            state.compensated_steps.append(sid)
-            await store.save(state)
-        except Exception as ce:  # noqa: BLE001 — فشل تعويض: نُعلنه ونُكمل الباقي
-            any_failed = True
-            logger.error(
-                "فشل تعويض Saga: workflow=%s tenant=%s step=%s error=%s",
-                state.workflow_id,
-                state.tenant_id,
-                sid,
-                ce,
-                exc_info=True,
-            )
-            state.compensation_failures.append({"step_id": sid, "error": str(ce)})
-            await store.save(state)
-            continue
-    return any_failed
-
-
 async def run_workflow_async(
     workflow_id: str,
     steps: list[WorkflowStep],
@@ -802,6 +629,7 @@ async def run_workflow_async(
     initial_context: dict | None = None,
     compensate_on_failure: bool = False,
     workflow_version: str = "1",
+    immutable_inputs: tuple[str, ...] = (),
 ) -> WorkflowState:
     """نظير run_workflow لمخزن غير متزامن (AsyncPostgresWorkflowStore): يُنتظَر
     store عبر await (لا asyncio.run، لا to_thread). نفس الدلالات تماماً —
@@ -829,6 +657,12 @@ async def run_workflow_async(
             correlation_id=_corr,
         )
         await store.save(state)
+    elif state.status in (
+        WorkflowStatus.COMPLETED,
+        WorkflowStatus.COMPENSATED,
+        WorkflowStatus.COMPENSATION_FAILED,
+    ):
+        return state
     elif state.workflow_version != workflow_version:
         state.status = WorkflowStatus.FAILED
         state.error = (
@@ -838,15 +672,23 @@ async def run_workflow_async(
         await store.save(state)
         return state
 
-    if state.status in (
-        WorkflowStatus.COMPLETED,
-        WorkflowStatus.COMPENSATED,
-        WorkflowStatus.COMPENSATION_FAILED,
-    ):
+    if state.status == WorkflowStatus.COMPENSATING:
+        for checkpoint in _compensation_checkpoints(steps, state):
+            await store.save(checkpoint)
         return state
-
     if initial_context:
+        if state.completed_steps and any(
+            key in initial_context and initial_context[key] != state.context.get(key)
+            for key in immutable_inputs
+        ):
+            state.status = WorkflowStatus.SUSPENDED
+            await store.save(state)
+            raise WorkflowInputConflict(workflow_id)
         state.context.update(initial_context)
+    if _awaiting_decision(state, steps):
+        state.status = WorkflowStatus.SUSPENDED
+        await store.save(state)
+        return state
 
     state.status = WorkflowStatus.RUNNING
     state.error = None
@@ -865,14 +707,10 @@ async def run_workflow_async(
         except Exception as e:  # noqa: BLE001 — صدق: نُعلن الفشل لا نخفيه
             state.status = WorkflowStatus.FAILED
             state.error = f"خطوة '{step.step_id}' فشلت: {e}"
-            await store.save(state)
             if compensate_on_failure and state.completed_steps:
-                comp_failed = await _compensate_async(steps, state, store)
-                state.status = (
-                    WorkflowStatus.COMPENSATION_FAILED
-                    if comp_failed
-                    else WorkflowStatus.COMPENSATED
-                )
+                for checkpoint in _compensation_checkpoints(steps, state):
+                    await store.save(checkpoint)
+            else:
                 await store.save(state)
             return state
 

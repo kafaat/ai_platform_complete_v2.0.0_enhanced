@@ -66,7 +66,6 @@ def test_exact_dispatch_assignment_and_unprintable_bearer():
         {"expires_at": True},
         {"expires_at": 0},
         {"expires_at": float("inf")},
-        {"expires_at": time.time() + 3605},
         {"bearer": "a\nb"},
         {"tenant_id": "tenant-b"},
         {"policy_envelope": {}},
@@ -76,6 +75,14 @@ def test_exact_dispatch_assignment_and_unprintable_bearer():
 def test_context_rejects_cross_identity_expired_and_missing_policy(updates):
     with pytest.raises(LeaseRejected):
         validate_context(context(**updates), SID)
+
+
+def test_voice_lease_uses_the_same_clock_for_both_expiry_boundaries():
+    now = 1_900_000_000.0
+    assert validate_context(context(expires_at=now + 3600), SID, now=now).expires_at == now + 3600
+    for expiry in (now, now + 3601):
+        with pytest.raises(LeaseRejected):
+            validate_context(context(expires_at=expiry), SID, now=now)
 
 
 @pytest.mark.parametrize(

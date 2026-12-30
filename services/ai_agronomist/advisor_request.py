@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from datetime import date
 from threading import Event, Lock
@@ -13,6 +15,7 @@ from fastapi import Header, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from shared.ai.rag_rollout import replay_allowed
 from shared.contracts.soil.reclamation_evidence import verified_reclamation
 from shared.security.gateway_deps import require_authenticated_user
 
@@ -66,6 +69,29 @@ class AdvisorQuery(BaseModel):
         return value
 
 
+# There is no authenticated prior-turn reference in this contract. Match explicit
+# image references or a standalone ambiguous follow-up, never generic ordinal words
+# in a question about a named subject (a second irrigation, a second dose, etc.).
+_IMAGE_REFERENCE = re.compile(
+    r"(?:[وبفل]?ال(?:صورة|لقطة) (?:السابقة|الثانية|الاخرى|الأخرى|التالية)"
+    r"|[وبفل]?المشهد (?:السابق|الثاني|الآخر|التالي)"
+    r"|(?:previous|second|other|next) (?:image|scene|photo))\b"
+)
+_SHORT_FOLLOWUP = re.compile(
+    r"(?:و?(?:ماذا عن |ما حال )?الثانية|و(?:السابقة|الأخرى|الاخرى)"
+    r"|(?:what|how) about the (?:second|other|previous) one)"
+)
+
+
+def _needs_imagery_day(req: AdvisorQuery) -> bool:
+    if not req.field_id or req.selected_imagery_date:
+        return False
+    words = unicodedata.normalize("NFKC", req.question).casefold()
+    words = re.sub(r"[\u0640\u064b-\u065f\u0670]", "", words)
+    text = " ".join(re.findall(r"\w+", words))
+    return bool(_SHORT_FOLLOWUP.fullmatch(text) or _IMAGE_REFERENCE.search(text))
+
+
 class OwnerWriteGate(Protocol):
     """An advance check for the advice event and an outcome-aware guard for tool writes."""
 
@@ -88,6 +114,19 @@ def owner_writes(
         return write
 
     return {name: gated(saver) for name, saver in savers.items()} | {"before_owner_write": gate}
+
+
+def _without_specialist_records(response: dict[str, Any]) -> dict[str, Any]:
+    """Only a live grant check can authorize specialist data. Also scrub old Redis entries."""
+    review = response.get("engine_proposals")
+    if review is None or (
+        isinstance(review, dict)
+        and review.get("enabled") is False
+        and not review.get("proposals")
+        and not review.get("sources_checked")
+    ):
+        return response
+    return {k: v for k, v in response.items() if k != "engine_proposals"}
 
 
 def _has_unconfirmed_owner_receipt(result: dict[str, Any]) -> bool:
@@ -213,6 +252,17 @@ async def run_advisor_request(
     store: RedisAdvisorRequestStore | None,
     run_advisor: Callable[[OwnerWriteGate | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
+    if _needs_imagery_day(req):
+        validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
+        if replay_keys is not None:
+            require_authenticated_user(gateway_user_id)
+        raise HTTPException(
+            422,
+            detail={
+                "code": "imagery_date_required",
+                "message_ar": "حدّد تاريخ الصورة المقصودة ثم أعد السؤال.",
+            },
+        )
     if replay_keys is None:
         return await run_advisor(_UnkeyedGate())
 
@@ -256,6 +306,69 @@ async def run_advisor_request(
     except Exception as exc:  # noqa: BLE001 — Redis could not confirm an exclusive durable claim
         raise HTTPException(503, "advisor_idempotency_store_unavailable") from exc
     if cached is not None:
+        # A retained answer may predate the safety policy. Never rewrite a signed receipt.
+        from .evidence_answer import (
+            REVIEW_ONLY,
+            evidence_lead,
+            may_tell_of_an_injury,
+            permits_measurement_selection,
+            safe_end,
+            safety_response,
+        )
+
+        safety = safety_response(req.question)
+        if safety and (
+            cached.get("answer_ar") != safety[0]
+            or cached.get("message") != safety[0]
+            or cached.get("generation_surfaced")
+            or (cached.get("engine_proposals") or {}).get("proposals")
+            or any(
+                (cached.get("annotations") or {}).get(k)
+                for k in ("rag", "canonical_field_state", "field_evidence")
+            )
+            # A graph reference is published by its identifiers alone.
+            or any(
+                set(edge) - {"subject_id", "edge_id"}
+                for edge in (cached.get("annotations") or {}).get("knowledge_graph") or []
+            )
+            or cached.get("advisory_validation")
+            or not safety[0].startswith(
+                ((cached.get("advisory") or {}).get("summary") or "").rstrip("…")
+            )
+            or cached.get("tool_calls")
+            or cached.get("pending_approvals")
+            or cached.get("generation_status") != "not_attempted"
+            or f"gap:{safety[1]}" not in (cached.get("advisory") or {}).get("evidence_missing", [])
+        ):
+            raise HTTPException(409, "advisor_response_not_retained")
+        if (
+            endpoint_mode == "chat"
+            and may_tell_of_an_injury(req.question)
+            and (cached.get("annotations") or {}).get("rag")
+        ):
+            raise HTTPException(409, "advisor_response_not_retained")
+        if not safety and endpoint_mode == "chat" and not req.voice_read_only:
+            if cached.get("mode") == "evidence_only" and (
+                not (cached.get("answer_ar") or "").endswith(safe_end(req.question))
+                or cached.get("message") != cached.get("answer_ar")
+            ):
+                raise HTTPException(409, "advisor_response_not_retained")
+            if cached.get("mode") == "validated_field_facts":
+                dated = bool(req.selected_imagery_date)
+                _, gap = evidence_lead(
+                    req.question,
+                    owner_state=None,
+                    field_id=req.field_id,
+                    tenant_id=tenant_id,
+                    reference_status=None,
+                    dated=dated,
+                )
+                if (
+                    gap in REVIEW_ONLY
+                    or gap == "question_needs_context"
+                    or not permits_measurement_selection(req.question, dated=dated)
+                ):
+                    raise HTTPException(409, "advisor_response_not_retained")
         # Cached prose can contain the estimate. Refuse the entire answer when
         # the delegated actor can no longer read the identical owner snapshot.
         if "reclamation_evidence" in cached:
@@ -274,7 +387,9 @@ async def run_advisor_request(
                 actor_headers=actor_headers,
                 reclamation_digest=block["evidence_digest"],
             )
-        return cached
+        if not replay_allowed(cached):
+            raise HTTPException(409, "advisor_reference_release_unavailable")
+        return _without_specialist_records(cached)
     if token is None:
         raise HTTPException(503, "advisor_idempotency_store_unavailable")
 
@@ -296,7 +411,7 @@ async def run_advisor_request(
         raise
     try:
         result = jsonable_encoder(result)
-        await asyncio.to_thread(gate.complete, result)
+        await asyncio.to_thread(gate.complete, _without_specialist_records(result))
     except Exception as exc:  # noqa: BLE001 — an effect may hold without a confirmed response
         raise HTTPException(503, "advisor_idempotency_result_unconfirmed") from exc
     return result

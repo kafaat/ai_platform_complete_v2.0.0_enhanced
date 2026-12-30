@@ -9,6 +9,8 @@ P0 Decision / Outcome / Learning SoR Strangler:
 from __future__ import annotations
 
 import os
+from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 from shared.security.decision_service_auth import (
@@ -19,6 +21,14 @@ from shared.security.decision_service_auth import (
 # NOTE: fastapi is imported lazily inside the functions that raise/catch HTTPException.
 
 DEFAULT_DECISION_SERVICE_URL = "http://sahool-decision-service:8160"
+
+
+@lru_cache(maxsize=1)
+def _decision_tls_context():
+    """Load the CA bundle once per process, without sharing cookies or tenant headers."""
+    import httpx
+
+    return httpx.create_ssl_context(trust_env=False)
 
 
 def decision_service_url() -> str:
@@ -87,6 +97,7 @@ async def decision_get_json(
     *,
     tenant_id: str | None = None,
     authorization: str | None = None,
+    evaluated_by: str | None = None,
     params: dict[str, Any] | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
@@ -95,11 +106,17 @@ async def decision_get_json(
 
     url = f"{decision_service_url()}/{path.lstrip('/')}"
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_s, trust_env=False, verify=_decision_tls_context()
+        ) as client:
             resp = await client.get(
                 url,
                 params=params or {},
-                headers=decision_service_headers(tenant_id=tenant_id, authorization=authorization),
+                headers=decision_service_headers(
+                    tenant_id=tenant_id,
+                    authorization=authorization,
+                    **({"evaluated_by": evaluated_by} if evaluated_by else {}),
+                ),
             )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"decision-service غير متاح: {exc}") from exc
@@ -175,7 +192,9 @@ async def decision_post_json(
 
     url = f"{decision_service_url()}/{path.lstrip('/')}"
     try:
-        async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_s, trust_env=False, verify=_decision_tls_context()
+        ) as client:
             resp = await client.post(
                 url,
                 json=payload,
@@ -216,6 +235,7 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
        actor_id, payload_hash, occurred_at,
        payload->>'field_id' AS field_id, payload->>'runtime' AS runtime,
        payload->'advisory_validation'->>'status' AS validation_status,
+       payload->>'advice_dependencies' AS advice_dependencies,
        payload->>'field_material_digest' AS field_digest
   FROM events
  WHERE event_id = $1::uuid AND tenant_id = $2::uuid AND event_type = 'ai.suggestion.generated'
@@ -223,7 +243,12 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
 
 
 async def advice_field_refusal(
-    conn: Any, *, tenant_id: str, field_id: str | None, digest: str | None
+    conn: Any,
+    *,
+    tenant_id: str,
+    field_id: str | None,
+    digest: str | None,
+    dependencies: str | None = None,
 ) -> str | None:
     """Why advice stored with this ``digest`` of its field may not be acted on, or ``None``.
 
@@ -239,42 +264,91 @@ async def advice_field_refusal(
     if not digest:
         return FIELD_NOT_RECORDED
     present = await field_material_digest(conn, tenant_id=tenant_id, field_id=field_id)
-    return None if present == digest else FIELD_CHANGED
+    if present != digest:
+        return FIELD_CHANGED
+    from shared.ai.advice_audit_receipt import r36_profile_enabled
+
+    if r36_profile_enabled():
+        from api.lab_store import advice_field_dependencies
+
+        if (
+            not dependencies
+            or await advice_field_dependencies(conn, tenant_id, field_id) != dependencies
+        ):
+            return "receipt_dependencies_changed"
+    return None
 
 
 async def asked_advice_refusal(
-    conn: Any, question: dict[str, Any], tenant_id: str, *, starting: bool = True
+    conn: Any,
+    question: dict[str, Any],
+    tenant_id: str,
+    *,
+    starting: bool = True,
+    attestation: dict[str, str] | None = None,
 ) -> str | None:
     """The answer to what decision-service cannot see: ``question`` names the receipt and its field,
     and what is being done, for the age the farm allows (ADR-0064). A setting that cannot be read
     raises: nobody may take it for unset. The settings are not even read for a stop, for which
     decision-service names no work, nor for what is over (``starting``): its start was asked."""
-    from shared.agronomy.agronomic_settings import advice_age_keys, read_settings
+    from api.routers.internal_service import verify_advice_receipt
+    from shared.agronomy.agronomic_settings import ADVICE_CLAIM, advice_age_keys, read_settings
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
     from shared.ai.advice_farm_age import OPERATIONS_KEY, farm_age_refusal
 
     receipt_id, field_id = str(question["receipt_id"]), str(question["field_id"])
-    row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
-    if row is None:
-        return "receipt_not_persisted"
-    if row["field_id"] != field_id:
-        return "field_mismatch"
-    refusal = await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
-    )
-    if refusal:
-        return refusal
     if not starting or question.get(OPERATIONS_KEY) == []:
-        return None
+        # A stop or a record of completed work verifies the existing field
+        # binding and dependencies without requiring a fresh signed stamp.
+        row = await conn.fetchrow(ADVICE_RECEIPT_SQL, receipt_id, tenant_id)
+        if row is None:
+            return "receipt_not_persisted"
+        if row["field_id"] != field_id:
+            return "field_mismatch"
+        return await advice_field_refusal(
+            conn,
+            tenant_id=tenant_id,
+            field_id=field_id,
+            digest=row["field_digest"],
+            dependencies=row.get("advice_dependencies"),
+        )
+    # Starting work requires the owner's complete current receipt proof.
+    try:
+        stamp = await verify_advice_receipt(
+            conn, tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
+        )
+    except AdviceReceiptRefused as exc:
+        if exc.status_code >= 500:
+            raise
+        return exc.reason
     keys, broken = advice_age_keys(), set()
-    found = await read_settings(conn, tenant_id, field_id, keys.values(), broken=broken)
+    wanted = list(keys.values())
+    if attestation is not None:
+        wanted.append(ADVICE_CLAIM)
+    found = await read_settings(conn, tenant_id, field_id, wanted, broken=broken)
     limits = {kind: found[key] for kind, key in keys.items() if key in found}
-    asked = question.get(OPERATIONS_KEY), row["occurred_at"]
+    asked = question.get(OPERATIONS_KEY), datetime.fromisoformat(stamp["occurred_at"])
     if refusal := farm_age_refusal(limits, *asked):
         return refusal
     # A stored value that is no value stops the work it is for, and no other: under a limit that
     # no advice meets, is this work refused?
     if farm_age_refusal({kind: -1 for kind, key in keys.items() if key in broken}, *asked):
         raise ValueError("the farm's age of advice for this work is not a value")
+    if attestation is not None:
+        from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, VALID_UNTIL_KEY, farm_deadline
+
+        if ADVICE_CLAIM in broken:
+            raise ValueError("unreadable farm claim policy")
+        deadline = farm_deadline(limits, *asked)
+        attestation[FARM_DEADLINE_KEY] = deadline
+        # A rolling upgrade may still have a 042 decision owner. Keep its signed
+        # wire key alongside the command-bound handoff for every finite limit.
+        if deadline != "unlimited":
+            attestation[VALID_UNTIL_KEY] = deadline
+        if ADVICE_CLAIM in found:
+            attestation["advice_claim_mode"] = (
+                "earliest-v1" if found[ADVICE_CLAIM] == 1 else "request-only-v1"
+            )
     return None
 
 
@@ -293,7 +367,7 @@ def advice_refusal_detail(reason: str) -> dict[str, str]:
     return detail
 
 
-async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> None:
+async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> dict[str, str]:
     """Answer decision-service: 409 when the advice no longer describes its field or is older than
     the farm allows, 503 when that cannot be read. Never "unchanged" for want of an answer."""
     from fastapi import HTTPException
@@ -304,11 +378,13 @@ async def _require_unchanged_field(question: dict[str, Any], tenant_id: str) -> 
 
     try:
         async with platform_runtime.tenant_connection(advice_gate_reader(tenant_id)) as conn:
-            refusal = await asked_advice_refusal(conn, question, tenant_id)
+            signed: dict[str, str] = {}
+            refusal = await asked_advice_refusal(conn, question, tenant_id, attestation=signed)
     except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the field was not compared
         raise HTTPException(503, CHECK_UNAVAILABLE) from exc
     if refusal:
         raise HTTPException(409, advice_refusal_detail(refusal))
+    return signed
 
 
 async def bind_advice_payload(
@@ -683,13 +759,17 @@ async def list_review_queue(
     limit: int = 100,
     field_id: str | None = None,
     season_id: str | None = None,
+    workflow: str | None = None,
+    evaluated_by: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.8 authoritative pending-candidate queue owned by decision-service."""
     return await decision_get_json(
         "/v1/decisions/review-queue",
         tenant_id=tenant_id,
+        **({"evaluated_by": evaluated_by} if evaluated_by else {}),
         params={
             "limit": limit,
+            **({"workflow": workflow} if workflow else {}),
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
         },
     )
@@ -872,16 +952,49 @@ async def create_execution_request(
     For a decision that cites advice the owner asks whether the field is still the one the advice
     was about. It is answered here, for every caller, and asked again with the answer.
     """
+    from shared import water_ledger_version as ledger_versions
+
+    return await _post_with_advice_check(
+        f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
+        payload,
+        words={} if ledger_version is None else {ledger_versions.KEY: ledger_version},
+        tenant_id=tenant_id,
+        requested_by=requested_by,
+    )
+
+
+async def _post_with_advice_check(
+    path: str,
+    payload: dict[str, Any],
+    *,
+    words: dict[str, str],
+    tenant_id: str | None,
+    **actor: str | None,
+) -> dict[str, Any]:
+    """Only the platform can bind a fresh field check to this tenant and request path."""
+    from urllib.parse import urlencode
+
     from fastapi import HTTPException
 
     from shared import water_ledger_version as ledger_versions
     from shared.ai import advice_audit_receipt as advice
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
-    known = {} if ledger_version is None else {ledger_versions.KEY: ledger_version}
-
-    async def ask(**words: str) -> dict[str, Any]:
-        return await _post_execution_request(
-            dispatch_authorization_id, payload, {**known, **words}, tenant_id, requested_by
+    async def ask(**answer: str) -> dict[str, Any]:
+        params = {**words, **answer}
+        if not params:
+            return await decision_post_json(path, payload, tenant_id=tenant_id, **actor)
+        signed_path = f"{path}?{urlencode(params)}"
+        assertion = tenant_assertion_headers(
+            key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
+            key_id="current",
+            service=ledger_versions.SERVICE,
+            tenant_id=str(tenant_id),
+            method="POST",
+            path=signed_path,
+        )
+        return await decision_post_json(
+            signed_path, payload, tenant_id=tenant_id, assertion=assertion, **actor
         )
 
     try:
@@ -892,42 +1005,14 @@ async def create_execution_request(
         unchecked = isinstance(question, dict) and question.get("reason") == advice.FIELD_UNCHECKED
         if exc.status_code != 409 or not unchecked:
             raise
-    if not can_sign_ledger_version():
+    if not tenant_id or not can_sign_ledger_version():
         raise HTTPException(503, advice.CHECK_UNAVAILABLE)
-    await _require_unchanged_field(question, str(tenant_id))
-    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"])})
+    from shared.ai.advice_farm_age import request_binding
 
-
-async def _post_execution_request(
-    dispatch_authorization_id: str,
-    payload: dict[str, Any],
-    words: dict[str, str],
-    tenant_id: str | None,
-    requested_by: str | None,
-) -> dict[str, Any]:
-    """``words`` are what the platform vouches for; they go in the query and are signed with it."""
-    from urllib.parse import urlencode
-
-    from shared import water_ledger_version as ledger_versions
-    from shared.security.tenant_assertion_headers import tenant_assertion_headers
-
-    path = f"/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
-    if not words:
-        return await decision_post_json(
-            path, payload, tenant_id=tenant_id, requested_by=requested_by
-        )
-    path = f"{path}?{urlencode(words)}"
-    assertion = tenant_assertion_headers(
-        key=os.getenv("DECISION_SERVICE_TOKEN", "").strip(),
-        key_id="current",
-        service=ledger_versions.SERVICE,
-        tenant_id=str(tenant_id),
-        method="POST",
-        path=path,
-    )
-    return await decision_post_json(
-        path, payload, tenant_id=tenant_id, requested_by=requested_by, assertion=assertion
-    )
+    signed = await _require_unchanged_field(question, str(tenant_id)) or {}
+    if signed:
+        signed["advice_request_binding"] = request_binding(payload)
+    return await ask(**{advice.FIELD_UNCHANGED_KEY: str(question["receipt_id"]), **signed})
 
 
 async def list_live_automatic_runs(*, tenant_id: str) -> list[dict[str, Any]]:
@@ -1180,3 +1265,17 @@ async def submit_irrigation_candidate(payload: dict, tenant_id: str | None) -> d
     طابور) يبقى في مسار decision_dispatch. تعذّر الخدمة ⇒ HTTPException.
     """
     return await record_decision(payload, tenant_id=tenant_id)
+
+
+async def mirror_committed_weather_decisions(tenant_id: str, payloads: list[dict]) -> None:
+    import logging
+
+    for payload in payloads:
+        try:
+            await record_decision(payload, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001 — local decision and event committed together
+            logging.getLogger(__name__).warning(
+                "decision-service mirror failed for committed weather decision %s (%s)",
+                payload.get("decision_id", "unknown"),
+                type(exc).__name__,
+            )

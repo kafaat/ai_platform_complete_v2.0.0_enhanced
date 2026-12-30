@@ -27,8 +27,8 @@
         "services/ai_agronomist"
       ],
       "kind": "service",
-      "incoming": 1,
-      "outgoing": 6,
+      "incoming": 2,
+      "outgoing": 10,
       "orphan": false
     },
     {
@@ -37,9 +37,9 @@
         "services/auth"
       ],
       "kind": "service",
-      "incoming": 0,
+      "incoming": 1,
       "outgoing": 0,
-      "orphan": true
+      "orphan": false
     },
     {
       "id": "decision-service",
@@ -211,7 +211,7 @@
         "services/indicators-service"
       ],
       "kind": "service",
-      "incoming": 6,
+      "incoming": 7,
       "outgoing": 3,
       "orphan": false
     },
@@ -261,15 +261,15 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 11,
-      "outgoing": 35,
+      "incoming": 13,
+      "outgoing": 43,
       "orphan": false
     },
     {
       "id": "production-preflight",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 3,
+      "incoming": 36,
       "outgoing": 0,
       "orphan": false
     },
@@ -310,7 +310,7 @@
       ],
       "kind": "service",
       "incoming": 2,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -330,7 +330,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 4,
+      "outgoing": 5,
       "orphan": false
     },
     {
@@ -376,6 +376,14 @@
       "orphan": false
     },
     {
+      "id": "sahool-alertmanager",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-auth",
       "paths": [],
       "kind": "compose-service",
@@ -396,7 +404,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -404,7 +412,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 3,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -420,7 +428,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 2,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -436,7 +444,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 1,
+      "outgoing": 2,
       "orphan": false
     },
     {
@@ -444,7 +452,15 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-grafana",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -484,7 +500,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -515,8 +531,8 @@
       "id": "sahool-migrate",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 20,
-      "outgoing": 1,
+      "incoming": 22,
+      "outgoing": 2,
       "orphan": false
     },
     {
@@ -524,7 +540,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -572,7 +588,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -580,7 +596,15 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 0,
-      "outgoing": 24,
+      "outgoing": 25,
+      "orphan": false
+    },
+    {
+      "id": "sahool-nginx-exporter",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -588,7 +612,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -612,7 +636,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -628,6 +652,14 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 4,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-otel-collector",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
       "outgoing": 1,
       "orphan": false
     },
@@ -668,7 +700,15 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-prometheus",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -676,7 +716,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 4,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -720,11 +760,19 @@
       "orphan": false
     },
     {
+      "id": "sahool-realtime-agent",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-realtime-session",
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -732,7 +780,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 9,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -740,7 +788,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 4,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -764,7 +812,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -788,7 +836,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -816,6 +864,14 @@
       "orphan": false
     },
     {
+      "id": "sahool-titiler",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-tts-service",
       "paths": [],
       "kind": "compose-service",
@@ -840,6 +896,14 @@
       "orphan": false
     },
     {
+      "id": "sahool-vllm-jais",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-water-ledger-worker",
       "paths": [],
       "kind": "compose-service",
@@ -848,11 +912,27 @@
       "orphan": false
     },
     {
+      "id": "sahool-weather-grid-import",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-weather-mcp",
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-weather-overlay-worker",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -860,7 +940,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 1,
+      "outgoing": 2,
       "orphan": false
     },
     {
@@ -876,7 +956,15 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
+      "id": "sahool-xiaozhi",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 1,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -892,7 +980,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -921,7 +1009,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 24,
+      "incoming": 31,
       "outgoing": 1,
       "orphan": false
     },
@@ -932,7 +1020,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 8,
+      "outgoing": 9,
       "orphan": false
     },
     {
@@ -971,7 +1059,7 @@
         "services/weather-service"
       ],
       "kind": "service",
-      "incoming": 5,
+      "incoming": 6,
       "outgoing": 1,
       "orphan": false
     },
@@ -1025,6 +1113,12 @@
     },
     {
       "source": "ai-agronomist",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/ai_agronomist/main.py"
+    },
+    {
+      "source": "ai-agronomist",
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/ai_agronomist/advisor_request.py"
@@ -1033,7 +1127,25 @@
       "source": "ai-agronomist",
       "target": "soil-service",
       "kind": "shared-contract",
+      "evidence": "services/ai_agronomist/advisor_water.py"
+    },
+    {
+      "source": "ai-agronomist",
+      "target": "soil-service",
+      "kind": "shared-contract",
       "evidence": "services/ai_agronomist/ai_evidence_runtime.py"
+    },
+    {
+      "source": "ai-agronomist",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/ai_agronomist/field_answer.py"
+    },
+    {
+      "source": "ai-agronomist",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/ai_agronomist/field_measurements.py"
     },
     {
       "source": "decision-service",
@@ -1187,6 +1299,12 @@
     },
     {
       "source": "platform",
+      "target": "auth",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/decision_service_client.py"
@@ -1214,6 +1332,18 @@
       "target": "indicators-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/indicators.py"
+    },
+    {
+      "source": "platform",
+      "target": "indicators-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "platform",
@@ -1286,6 +1416,12 @@
       "target": "soil-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1379,6 +1515,30 @@
     },
     {
       "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/core/salinity_policy.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/core/sensor_intake.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/core/thresholds.py"
+    },
+    {
+      "source": "platform",
+      "target": "weather-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/weather_service_client.py"
@@ -1406,6 +1566,18 @@
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/raster-service/imagery_source_gate.py"
+    },
+    {
+      "source": "raster-tiler-service",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "realtime-session",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/realtime-session/realtime_session/provisioning.py"
     },
     {
       "source": "realtime-session",
@@ -1546,6 +1718,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-alertmanager",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-auth",
       "target": "sahool-migrate",
       "kind": "compose-depends-on",
@@ -1588,6 +1766,18 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-decision-service",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-edge",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-erp-bridge",
       "target": "sahool-odoo",
       "kind": "compose-depends-on",
@@ -1598,6 +1788,12 @@
       "target": "sahool-postgres",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-fastbee",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-field-management",
@@ -1625,9 +1821,27 @@
     },
     {
       "source": "sahool-field-segmentation",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-field-segmentation",
       "target": "sahool-sam2-inference",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.gpu.yml"
+    },
+    {
+      "source": "sahool-frontend",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-grafana",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-guardrails-engine",
@@ -1666,6 +1880,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-jaeger-storage-init",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-knowledge-graph",
       "target": "sahool-redis",
       "kind": "compose-depends-on",
@@ -1691,9 +1911,21 @@
     },
     {
       "source": "sahool-migrate",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-migrate",
       "target": "sahool-postgres",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-minio",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-minio-init",
@@ -1730,6 +1962,12 @@
       "target": "sahool-nats",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-nats-tls-init",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-nginx",
@@ -1876,6 +2114,24 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-nginx",
+      "target": "sahool-xiaozhi",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-nginx-exporter",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-nginx-tls-init",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-notification-agent",
       "target": "sahool-nats",
       "kind": "compose-depends-on",
@@ -1912,6 +2168,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-ollama",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-ollama-generation",
       "target": "sahool-ollama-models",
       "kind": "compose-depends-on",
@@ -1922,6 +2184,12 @@
       "target": "sahool-ollama",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-otel-collector",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-pg-exporter",
@@ -1964,6 +2232,24 @@
       "target": "sahool-postgres-tls-init",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-postgres-tls-init",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-prometheus",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-qdrant",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-qdrant-seed",
@@ -2038,6 +2324,30 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-realtime-agent",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-realtime-session",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-redis",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-redis-state",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-remote-sensing-workspace-bff",
       "target": "sahool-indicators-service",
       "kind": "compose-depends-on",
@@ -2056,6 +2366,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-sam2-inference",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-scout-ingest",
       "target": "sahool-migrate",
       "kind": "compose-depends-on",
@@ -2078,6 +2394,12 @@
       "target": "sahool-postgres",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-sentinel-hub-mcp",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-soil-service",
@@ -2108,6 +2430,12 @@
       "target": "sahool-redis",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-titiler",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-tts-service",
@@ -2158,6 +2486,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-vllm-jais",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-water-ledger-worker",
       "target": "sahool-migrate",
       "kind": "compose-depends-on",
@@ -2168,6 +2502,30 @@
       "target": "sahool-postgres",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-weather-grid-import",
+      "target": "sahool-migrate",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-weather-mcp",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-weather-overlay-worker",
+      "target": "sahool-migrate",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-weather-service",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "sahool-weather-service",
@@ -2188,10 +2546,28 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-wofost-mcp",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "sahool-xiaozhi",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-zlmediakit",
       "target": "sahool-zlmediakit-config",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.v9.yml"
+    },
+    {
+      "source": "sahool-zlmediakit-config",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
     },
     {
       "source": "soil-service",
@@ -2210,6 +2586,12 @@
       "target": "agriai-engine",
       "kind": "code-reference",
       "evidence": "services/supervisor-agent/skills/crop_model_skill.py"
+    },
+    {
+      "source": "supervisor-agent",
+      "target": "ai-agronomist",
+      "kind": "code-reference",
+      "evidence": "services/supervisor-agent/routers/agent.py"
     },
     {
       "source": "supervisor-agent",
@@ -2322,13 +2704,13 @@
   ],
   "cycles": [],
   "summary": {
-    "nodes": 115,
-    "edges": 222,
-    "orphans": 8,
+    "nodes": 126,
+    "edges": 271,
+    "orphans": 7,
     "cycles": 0,
-    "code_edges": 61,
-    "contract_edges": 19,
-    "compose_edges": 142
+    "code_edges": 68,
+    "contract_edges": 25,
+    "compose_edges": 178
   },
-  "content_sha256": "9e9b4b4190ade5c56cb71ca753c316b6610e96ecfcc67cd68d26a08dab2d9dc4"
+  "content_sha256": "35c8d5efe30d5d3e0a655d83e0e01aa82122c14edc17efb38cdd0617383b128d"
 }

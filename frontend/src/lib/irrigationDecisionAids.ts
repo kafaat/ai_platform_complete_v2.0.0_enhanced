@@ -82,7 +82,7 @@ export interface MoistureDecisionResponse {
   rwc_pct?: number;
   fc_ratio_pct?: number;
   fc_ratio_note_ar?: string;
-  soil_type_ar?: string;
+  soil_type_ar?: string | null;
   theta_fc?: number;
   theta_wp?: number;
   calibrated?: boolean;
@@ -98,7 +98,7 @@ export interface MoistureDecisionResponse {
   disabled?: boolean;
 }
 
-/** soil_moisture_advisor.py — list_soil_types(): قاموس مفاتيح sand/loam/clay. */
+/** soil_moisture_advisor.py — list_soil_types(): قاموس مفاتيحه أسماء القوام في جدول FAO-56. */
 export interface SoilTypeRef {
   name_ar?: string;
   theta_s?: number;
@@ -352,6 +352,16 @@ export function soilTypeRows(resp: SoilTypesResponse | null | undefined): SoilTy
   const dict = resp?.soil_types;
   if (!dict || typeof dict !== 'object') return [];
   return Object.entries(dict).map(([key, v]) => ({ key, ...v }));
+}
+
+/** خيارات القوام: ما يعرفه الخادم كلّه، وإلى أن يجيب الأصناف الثلاثة الثابتة. */
+export function soilTypeOptions(
+  resp: SoilTypesResponse | null | undefined,
+): { key: string; label_ar: string }[] {
+  const rows = soilTypeRows(resp);
+  return rows.length > 0
+    ? rows.map((r) => ({ key: r.key, label_ar: r.name_ar ?? r.key }))
+    : SOIL_TYPE_OPTIONS;
 }
 
 /** محاصيل حساسيّة الماء كما يرتّبها الخادم — بلا مصفوفة ⇒ []. */

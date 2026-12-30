@@ -270,6 +270,12 @@ jobs:
       # راتشِت بأساسٍ مُعلَن يفشل في الاتّجاهين: مخالفةٌ جديدة، ومدخلٌ بائتٌ سُدِّد.
       - name: db writer ownership (tree-wide, ratchet)
         run: python scripts/ci/db_writer_ownership_guard.py --check
+      - name: reviewed reader paths and dynamic SQL bindings
+        run: python -m scripts.ci.review_database_usage
+      - name: typed writer routine bindings and caller packages
+        run: |
+          python -m scripts.ci.owner_call_contract
+          python scripts/ci/embedded_writer_sources.py
       # `A-RATCHET-CLEARED-BY-DELETING-WHAT-IT-MEASURES-01`: الراتشِتُ أعلاه يُخفَّض —
       # بنصّ أساسه — «بنقل الكتابة إلى مالكها **أو بتصحيح العقد**». والثاني بابٌ
       # مفتوح: إضافةُ الخدمة المخالِفة إلى `writers` تُنزِل العدّادَ بلا نقلِ سطر.
@@ -1157,7 +1163,7 @@ jobs:
       # RASTER-SERVICE-TESTS-UNWIRED-TO-CI-01). torch/sam2 (CUDA) يُستبدَلان داخل الاختبار؛
       # fastapi · numpy · rasterio · shapely من `tests_v9/requirements-test.txt` أعلاه ⇒ لا تخطّي.
       - name: SAM2 inference HTTP contract (in-service tests, explicit path)
-        run: pytest -v -p no:cacheprovider services/sam2-inference/tests
+        run: pytest -v -p no:cacheprovider services/sam2-inference/tests --cov=services --cov-append --cov-report=
       # SERVICE-LOCAL-TESTS-UNRUN-BY-CI-01: ٨٣ ملفّ اختبارٍ داخل الخدمات و`shared/` لم
       # تُشغّلها أيُّ وظيفة (`testpaths = tests_v9`)، وخمسةٌ منها كانت حمراء ولا يراها أحد.
       # تُشغَّل هنا في الوظيفة المطلوبة، **عمليّةَ pytest واحدةً لكلّ خدمة** لأنّ اسمي
@@ -1192,6 +1198,7 @@ jobs:
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
             run_group services/field-management-service/tests/test_field_management_service_contract.py services/field-management-service/tests/test_field_task_routes_unit.py services/field-management-service/tests/test_scouting_tasks_unit.py services/field-management-service/tests/test_advice_domain_owner_guards.py services/field-management-service/tests/test_corrective_findings_assets_unit.py
             run_group services/local-ai-rag/test_rag_offline_guards.py
+            run_group services/weather-service/tests/test_weather_readyz_and_cache_backend.py
             run_group scripts/remote_sensing/test_rs10_technical_certification.py
             run_group services/field-segmentation/test_exg_preprocess.py services/field-segmentation/test_segmentation.py
             run_group services/guardrails-engine/test_guardrails_router_decomposition_guard.py
@@ -1207,7 +1214,7 @@ jobs:
             # certification steps). 20 database-free files had been named by none, among them the
             # depth-rounding witness of #1827; tests_v9/test_soil_service_tests_are_wired.py.
             run_group services/soil-service/test_p4_measurements.py services/soil-service/test_seed_placement.py services/soil-service/test_soil_execution_authority.py services/soil-service/test_analog_cohort_identity.py services/soil-service/test_canonical_soil_profile.py services/soil-service/test_farmland_drainage_design.py services/soil-service/test_p3_numeric_contract.py services/soil-service/test_p3_owner_scope.py services/soil-service/test_reclamation_binding_refusal_witness.py services/soil-service/test_reclamation_drainage_identity.py services/soil-service/test_reclamation_drainage_readback.py services/soil-service/test_reclamation_economics_drainage_identity_witness.py services/soil-service/test_reclamation_economics_owner_link.py services/soil-service/test_reclamation_economics_readback_witness.py services/soil-service/test_soil_canonical_duplicate_identity.py services/soil-service/test_synthetic_learning.py services/soil-service/test_synthetic_provenance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_cutover_readiness.py services/soil-service/test_soil_evidence_adapters_and_policy.py services/soil-service/test_soil_hydraulic_projection.py services/soil-service/test_soil_ingest_entrypoint_parity.py services/soil-service/test_soil_lab_supersession_adapter.py services/soil-service/test_soil_land_quality.py services/soil-service/test_soil_observation_provenance.py services/soil-service/test_soil_override_edition.py services/soil-service/test_soil_p1_products.py services/soil-service/test_soil_p2_products.py services/soil-service/test_soil_p3_products.py services/soil-service/test_soil_p4_action_owner.py services/soil-service/test_soil_p4_governance.py services/soil-service/test_soil_p4_write_targets.py services/soil-service/test_soil_p5_calibration_evaluation_owner.py services/soil-service/test_soil_p5_calibration_owner_readback.py services/soil-service/test_soil_p5_certification.py services/soil-service/test_soil_p5_certification_route.py services/soil-service/test_soil_p5_leakage_and_dedup.py services/soil-service/test_soil_p5_learning_owner.py services/soil-service/test_soil_p5_learning_replay_source.py services/soil-service/test_soil_p5_validation_snapshot.py services/soil-service/test_soil_p6_certification.py services/soil-service/test_soil_projection_jobs.py services/soil-service/test_soil_projection_observability.py services/soil-service/test_soil_remote_sensing_evidence.py services/soil-service/test_soil_router_decomposition_guard.py services/soil-service/test_soil_salinity_screening.py services/soil-service/test_soil_sampling_plan_origin.py services/soil-service/test_soil_snapshot_identity.py services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_supersession_current_pointer.py services/soil-service/test_soil_terrain_finite.py services/soil-service/test_soil_spatial_validation.py services/soil-service/test_soil_validation.py services/soil-service/test_terrain_d8.py services/soil-service/test_soil_spatial_diagnostics.py
-            run_group services/supervisor-agent/test_ai_orchestration_forensic.py services/supervisor-agent/test_chaos_resilience.py services/supervisor-agent/test_circuit_breaker.py services/supervisor-agent/test_circuit_observability.py services/supervisor-agent/test_graceful_degradation.py services/supervisor-agent/test_remote_sensing_skill_observation.py services/supervisor-agent/test_router.py services/supervisor-agent/test_supervisor_router_decomposition_guard.py services/supervisor-agent/test_ndvi_scientific_replay.py
+            run_group services/supervisor-agent/test_ai_orchestration_forensic.py services/supervisor-agent/test_chaos_resilience.py services/supervisor-agent/test_circuit_breaker.py services/supervisor-agent/test_circuit_observability.py services/supervisor-agent/test_graceful_degradation.py services/supervisor-agent/test_remote_sensing_skill_observation.py services/supervisor-agent/test_router.py services/supervisor-agent/test_supervisor_router_decomposition_guard.py services/supervisor-agent/test_ndvi_scientific_replay.py services/supervisor-agent/test_skill_execution.py
             run_group services/tts-service/test_tts_router_decomposition_guard.py
             run_group services/vegetation-analysis-service/test_anomaly_engine.py services/vegetation-analysis-service/test_anomaly_store.py services/vegetation-analysis-service/test_baseline_engine.py services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py services/vegetation-analysis-service/test_decision_bridge_candidate.py services/vegetation-analysis-service/test_diagnosis_engine.py services/vegetation-analysis-service/test_geo_batch_client.py services/vegetation-analysis-service/test_geo_bulk.py services/vegetation-analysis-service/test_geo_current_integrity.py services/vegetation-analysis-service/test_ground_verification_bridge.py services/vegetation-analysis-service/test_platform_field_catalog_boundary.py services/vegetation-analysis-service/test_raster_bundle_boundary.py services/vegetation-analysis-service/test_rs_final_hardening.py services/vegetation-analysis-service/test_rs_review_hardening.py services/vegetation-analysis-service/test_verification_delivery.py services/vegetation-analysis-service/test_vegetation_event_admission.py services/vegetation-analysis-service/test_vegetation_logic.py services/vegetation-analysis-service/test_vegetation_router_decomposition_guard.py services/vegetation-analysis-service/test_analysis_satellite_label.py services/vegetation-analysis-service/test_analysis_spatial_sampling.py services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py services/vegetation-analysis-service/test_last_recorded_ndvi.py services/vegetation-analysis-service/test_visit_terms.py services/vegetation-analysis-service/test_water_stress_availability.py services/vegetation-analysis-service/test_evidence_producer_contract.py services/vegetation-analysis-service/test_indicator_registry.py services/vegetation-analysis-service/test_post_execution_bridge.py services/vegetation-analysis-service/test_production_truth_closure.py services/vegetation-analysis-service/test_timeseries_honesty.py services/vegetation-analysis-service/test_vegetation_production_contract.py
             run_group services/video-processor/test_video_processor_router_decomposition_guard.py
@@ -1626,6 +1633,12 @@ jobs:
           # (verify only), the hand-applied staging state, drift, v307 after it and down/up are measured on
           # throwaway databases (tests_v9/test_v310_staging_ownership_sync_live_pg.py); a skip is a failure here.
           STAGING_OWNERSHIP_SYNC_CERTIFICATION_REQUIRED: "1"
+          # The seal, custody and refusal of a harvest lot (tests_v9/test_harvest_guards_live_pg.py)
+          # run in this job alone; a skip is a failure here.
+          HARVEST_GUARDS_CERTIFICATION_REQUIRED: "1"
+          # Nursery batches over HTTP (tests_v9/test_nursery_live_pg.py): permissions, seed stock,
+          # shared expenses, farm damage and corrected plantings; a skip is a failure here.
+          NURSERY_CERTIFICATION_REQUIRED: "1"
           # These four modules require a restricted connection and run in the mandatory C3 step below.
           PYTEST_ADDOPTS: >-
             --ignore=tests_v9/test_harvest_season_filter_live_pg.py
@@ -1810,6 +1823,11 @@ jobs:
           REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
             FROM sahool_app_test;
           REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          -- The ledger worker scans every active field. Keep a migrated database from
+          -- before the other suites insert fields, so concurrent corrections target only
+          -- the test's ledger and the worker cannot rewrite another suite's evidence.
+          CREATE DATABASE sahool_partial_ledger TEMPLATE sahool_test;
+          GRANT CONNECT ON DATABASE sahool_partial_ledger TO sahool_app_test;
           SQL
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
@@ -2129,7 +2147,20 @@ jobs:
             tests_v9/test_soil_moisture_day_live_pg.py \
             tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
             tests_v9/test_water_ledger_expert_fraction_live_pg.py \
+            tests_v9/test_calibration_workbench_flow_live_pg.py \
             tests_v9/test_agronomic_settings_live_pg.py \
+            tests_v9/test_water_source_assignment_journey_live_pg.py \
+            tests_v9/test_manual_recovery_live_pg.py \
+            tests_v9/test_crop_stress_source_to_snapshot_live_pg.py \
+            tests_v9/test_farm_integrations_live_pg.py \
+            tests_v9/test_historical_dispatch_receipt_live_pg.py \
+            tests_v9/test_learning_review_readback_live_pg.py \
+            tests_v9/test_geo_workspace_live_pg.py \
+            tests_v9/test_field_measurement_events_live_pg.py \
+            tests_v9/test_scientific_assessment_live_pg.py \
+            tests_v9/test_field_fact_consumers_live_pg.py \
+            tests_v9/test_project_graph_web_live_pg.py \
+            tests_v9/test_workflow_ownership_recovery.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys
@@ -2351,8 +2382,8 @@ jobs:
       # worker on the owner URL, as deployed. The flag turns any skip into a failure.
       - name: Water ledger partial irrigation write (W0-13, v280, restricted role)
         env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_partial_ledger
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_partial_ledger
           WATER_LEDGER_PARTIAL_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_water_ledger_partial_write_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
@@ -2642,6 +2673,11 @@ jobs:
           REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
             FROM sahool_app_test;
           REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
+          -- The ledger worker scans every active field. Keep a migrated database from
+          -- before the other suites insert fields, so concurrent corrections target only
+          -- the test's ledger and the worker cannot rewrite another suite's evidence.
+          CREATE DATABASE sahool_partial_ledger TEMPLATE sahool_test;
+          GRANT CONNECT ON DATABASE sahool_partial_ledger TO sahool_app_test;
           SQL
           role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
             "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
@@ -2775,6 +2811,16 @@ jobs:
           NATS_OUTBOX_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_nats_outbox_staging_enablement_live.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F01: a signed water sample reaches the salinity projection once, though the worker dies between
+      # its commit and its ack. The test starts its own broker; the switch turns any skip into a failure.
+      - name: Projection from a signed sample over a private JetStream (F01, real-PG)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          PROJECTION_COMMAND_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_projection_from_business_command_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # OUTBOX-EVENT-INTEGRITY-01 (F180-N01, P0): events survive a broker outage. Two same-day
       # opens are two events, a command is one, a replay after PubAck is stored once
       # (Nats-Msg-Id = event_id), a 90 s outage spends no attempt and recovery keeps order per
@@ -3001,7 +3047,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py tests_v9/test_planting_owner_live_pg.py tests_v9/test_planting_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # LIVE-TESTS-NO-CI-JOB-RAN-01: these files read a database URL that no other step gives them, or
       # lie outside `testpaths` and were named by no step, so each one skipped or was never collected:
@@ -3058,6 +3104,32 @@ jobs:
             pytest -v -m integration -rs services/scout-ingest-service/tests/test_ingest_live.py \
             services/scout-ingest-service/tests/test_season_live.py \
             -p tests_v9.required_passes --required-passes 6 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
+      - name: Field ownership and cross-role proofs on the migrated database copy
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_field_proofs
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_field_proofs
+          CI_INTEGRATION_REQUIRED: "1"
+          PGPASSWORD: test_password
+          PYTHONPATH: .
+          COVERAGE_FILE: .coverage.integration-auth
+          FIELD_GEOMETRY_CERTIFICATION_REQUIRED: "1"
+        run: |
+          psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE sahool_field_proofs OWNER sahool_test TEMPLATE sahool_test"
+          pytest -v -m integration -rs \
+            tests_v9/test_field_owner_commands_live_pg.py \
+            tests_v9/test_harvest_finance_live_pg.py \
+            tests_v9/test_weather_station_archive_live_pg.py \
+            tests_v9/test_field_geometry_save_atomic_live_pg.py \
+            tests_v9/test_guarded_irrigation_calibration_live_pg.py \
+            tests_v9/test_field_fact_consumers_live_pg.py \
+            tests_v9/test_weather_owner_commands_live_pg.py \
+            tests_v9/test_recommendation_writer_boundary_live_pg.py \
+            tests_v9/test_selected_dispatch_handoff_live_pg.py \
+            tests_v9/test_embedded_writer_commands.py \
+            -p tests_v9.required_passes --required-passes 157 \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
       - name: Export live auth coverage with Git-relative paths
@@ -3255,6 +3327,8 @@ jobs:
           DECISION_SERVICE_SOR_ENABLED: "true"
         run: >-
           pytest -q -p no:cacheprovider
+          tests/test_farm180_browser_readback.py
+          tests/test_rollback_pending_work.py
           tests/test_wx10_9_execution_plan.py
           tests/test_wx10_10_dispatch_authorization.py
           tests/test_wx10_11_execution_request.py
@@ -3635,6 +3709,9 @@ jobs:
           tests/test_platform_v235_correlation_pg16.py tests/test_migration_037_force_rls_pg16.py
           tests/test_automatic_irrigation_runner_pg16.py
           tests/test_advice_receipt_lifecycle_pg16.py
+          tests/test_advice_dispatch_boundary_pg16.py
+          tests/test_execution_review_queue_pg16.py
+          tests/test_model_release_queue_pg16.py
           -v -p no:cacheprovider --junitxml=decision-033-pg16.xml
           --cov=${{ github.workspace }}/services/decision-service
           --cov-config=${{ github.workspace }}/services/decision-service/.coveragerc
@@ -3824,6 +3901,34 @@ jobs:
           print(f"kg parity: tests={ran} skipped={skipped}")
           assert ran > 0 and skipped == 0, "KG parity ran nothing or skipped"
           PY
+      - name: Execution chain on the schema the platform and decision-service share
+        # The service's own schema has text ids and few NOT NULLs; the platform's has varchar ids.
+        # An INSERT that runs on the first was refused by the second (42P08, PR #2240).
+        env:
+          PGPASSWORD: test_password
+          DATABASE_URL: postgresql://sahool_user:test_password@localhost:5435/decision_shared
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_user:test_password@localhost:5435/authority_shared
+          TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/authority_shared
+          DECISION_SERVICE_SOR_ENABLED: "true"
+          DECISION_SERVICE_ALLOW_SCHEMA_CHANGE: "true"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5435 -U sahool_user -d postgres -v ON_ERROR_STOP=1 \
+            -c "create database decision_shared template sahool" \
+            -c "create database authority_shared template sahool"
+          export PYTHONPATH="$GITHUB_WORKSPACE/services/decision-service:$GITHUB_WORKSPACE/services/sahool-platform:$GITHUB_WORKSPACE"
+          cd services/decision-service
+          python migration_runner.py --apply
+          pytest -q -rs -p no:cacheprovider -o addopts= \
+            tests/test_wx10_9_execution_plan.py \
+            tests/test_wx10_10_dispatch_authorization.py \
+            tests/test_wx10_11_execution_request.py \
+            tests/test_wx10_11b_execution_delivery_receipt.py \
+            tests/test_wx10_12_execution_outcome.py \
+            tests/test_wx11_1_calibration_dataset.py \
+            tests/test_s5_exec_01_outcome_record_idempotency.py \
+            tests/test_snapshot_id_validation.py
       - name: Enforce the dedicated-job contract and emit the measured summary
         # يستبدل عدّ `--collect-only | grep -c '::'`، وكان يقيس **الجمع** لا التنفيذ:
         # ملفٌّ يُجمَع ٣٠ اختباراً ثمّ يتخطّاها كلّها كان يمرّ. والعقد الآن يُفرَض من
@@ -3853,6 +3958,16 @@ jobs:
           set -euo pipefail
           python scripts/ci/live_pg_evidence_guard.py --junit live_pg_evidence.xml \
             --min-executed 30 --evidence live_pg_evidence.json
+      - name: Verify manual COG replay under the restricted PostgreSQL role
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          PYTHONPATH: .:services/raster-service
+        run: |
+          set -euo pipefail
+          python -m pytest -q -rs -o addopts= --junitxml="$RUNNER_TEMP/manual-cog.xml" \
+            services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
+          python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==1 and cases[0].find('skipped') is None" "$RUNNER_TEMP/manual-cog.xml"
       - name: Certify raster concurrency on PostgreSQL 16
         id: raster_live_pg16
         env:
@@ -4351,6 +4466,23 @@ jobs:
             echo "Android NDK $ndk_version is missing or incomplete." >&2
             exit 1
           fi
+      - name: Verify the Android 33 platform used by geocoding before Gradle
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK is required}"
+          platform="$sdk/platforms/android-33"
+          ready() {
+            test -s "$platform/android.jar" && jar tf "$platform/android.jar" >/dev/null &&
+              grep -Eq '^AndroidVersion.ApiLevel[[:space:]]*=[[:space:]]*33[[:space:]]*$' "$platform/source.properties"
+          }
+          for delay in 0 10 30; do
+            if ready; then break; fi
+            sleep "$delay"
+            if ! "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install "platforms;android-33"; then
+              echo "SDK Platform 33 installation failed. Verifying the local package before retrying." >&2
+            fi
+          done
+          ready
       - name: Build Android debug app from the committed native project
         run: flutter build apk --debug --no-pub
         working-directory: mobile/sahool_app

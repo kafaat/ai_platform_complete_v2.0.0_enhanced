@@ -80,11 +80,11 @@ def usda_texture_class(clay: float, sand: float, silt: float) -> dict:
 
 # Tashkeel (U+064B..U+0652), superscript alef (U+0670) and tatweel (U+0640) do not change
 # the class, so "طمية" and "طميّة" are the same label.
-_AR_MARKS = dict.fromkeys([*range(0x064B, 0x0653), 0x0670, 0x0640])
+ARABIC_MARKS = dict.fromkeys([*range(0x064B, 0x0653), 0x0670, 0x0640])
 
 
 def _fold(text: str) -> str:
-    text = text.translate(_AR_MARKS).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    text = text.translate(ARABIC_MARKS).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     return " ".join(text.lower().replace("_", " ").replace("-", " ").split())
 
 

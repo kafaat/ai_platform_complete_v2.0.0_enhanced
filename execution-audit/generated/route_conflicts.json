@@ -9,7 +9,7 @@
       "registrations": [
         {
           "function": "root",
-          "line": 337,
+          "line": 326,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/",
@@ -17,7 +17,7 @@
         },
         {
           "function": "root",
-          "line": 225,
+          "line": 228,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/",
@@ -40,7 +40,7 @@
         },
         {
           "function": "capabilities",
-          "line": 170,
+          "line": 173,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/capabilities",
@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 684,
+          "line": 692,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -63,7 +63,7 @@
         },
         {
           "function": "contract",
-          "line": 313,
+          "line": 302,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/contract",
@@ -71,7 +71,7 @@
         },
         {
           "function": "contract",
-          "line": 195,
+          "line": 198,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/contract",
@@ -110,7 +110,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 266,
+          "line": 255,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/health",
@@ -134,7 +134,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 119,
+          "line": 122,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/health",
@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 194,
+          "line": 197,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 619,
+          "line": 627,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -293,7 +293,7 @@
         },
         {
           "function": "healthz",
-          "line": 261,
+          "line": 250,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/healthz",
@@ -317,7 +317,7 @@
         },
         {
           "function": "healthz",
-          "line": 114,
+          "line": 117,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/healthz",
@@ -397,7 +397,7 @@
         },
         {
           "function": "healthz",
-          "line": 41,
+          "line": 35,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/healthz",
@@ -405,7 +405,7 @@
         },
         {
           "function": "health",
-          "line": 170,
+          "line": 179,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/healthz",
@@ -413,7 +413,7 @@
         },
         {
           "function": "health",
-          "line": 395,
+          "line": 403,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/healthz",
@@ -445,7 +445,7 @@
         },
         {
           "function": "healthz",
-          "line": 227,
+          "line": 230,
           "method": "GET",
           "module": "services/scout-ingest-service/main.py",
           "path": "/healthz",
@@ -516,7 +516,7 @@
         },
         {
           "function": "metrics",
-          "line": 422,
+          "line": 425,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -548,7 +548,7 @@
         },
         {
           "function": "metrics",
-          "line": 124,
+          "line": 127,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/metrics",
@@ -572,7 +572,7 @@
         },
         {
           "function": "metrics",
-          "line": 46,
+          "line": 40,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/metrics",
@@ -651,7 +651,7 @@
         },
         {
           "function": "readyz",
-          "line": 482,
+          "line": 485,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 624,
+          "line": 632,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -683,7 +683,7 @@
         },
         {
           "function": "readyz",
-          "line": 271,
+          "line": 260,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/readyz",
@@ -707,7 +707,7 @@
         },
         {
           "function": "ready",
-          "line": 135,
+          "line": 138,
           "method": "GET",
           "module": "services/indicators-service/main.py",
           "path": "/readyz",
@@ -787,7 +787,7 @@
         },
         {
           "function": "readyz",
-          "line": 204,
+          "line": 198,
           "method": "GET",
           "module": "services/raster-service/routers/observability.py",
           "path": "/readyz",
@@ -795,7 +795,7 @@
         },
         {
           "function": "ready",
-          "line": 174,
+          "line": 183,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/session_runtime.py",
           "path": "/readyz",
@@ -803,7 +803,7 @@
         },
         {
           "function": "ready",
-          "line": 399,
+          "line": 407,
           "method": "GET",
           "module": "services/realtime-session/realtime_session/xiaozhi_gateway.py",
           "path": "/readyz",
@@ -835,7 +835,7 @@
         },
         {
           "function": "readyz",
-          "line": 232,
+          "line": 235,
           "method": "GET",
           "module": "services/scout-ingest-service/main.py",
           "path": "/readyz",
@@ -898,7 +898,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 415,
+          "line": 419,
           "method": "GET",
           "module": "services/auth/main.py",
           "path": "/runtime-identity",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 613,
+          "line": 621,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -946,7 +946,7 @@
         },
         {
           "function": "runtime_evidence_identity",
-          "line": 220,
+          "line": 223,
           "method": "GET",
           "module": "services/soil-service/main.py",
           "path": "/runtime-identity",
@@ -962,7 +962,7 @@
         },
         {
           "function": "runtime_evidence_identity",
-          "line": 56,
+          "line": 60,
           "method": "GET",
           "module": "services/weather-service/main.py",
           "path": "/runtime-identity",
@@ -1117,7 +1117,7 @@
         },
         {
           "function": "ingest",
-          "line": 353,
+          "line": 357,
           "method": "POST",
           "module": "services/rag-retrieval/main.py",
           "path": "/v1/ingest",
@@ -1179,7 +1179,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 553,
+          "line": 563,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1210,7 +1210,7 @@
         },
         {
           "function": "recommend",
-          "line": 613,
+          "line": 623,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1198,
-  "route_inventory_sha256": "d82b51fdf0cb122e9db5ded6f04af528251386ebe6bf93abad62a2a6e951f783",
+  "route_count": 1202,
+  "route_inventory_sha256": "e9a5db9af4fb409c857005462dbd39486af8e38f4456b85c2ba3f1159609ef52",
   "runtime_verified": false,
   "schema_version": 1
 }

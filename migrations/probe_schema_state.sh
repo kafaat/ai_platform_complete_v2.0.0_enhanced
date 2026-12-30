@@ -249,3 +249,9 @@ echo "SCHEMA_CATALOG_SUMMARY status=${catalog_status}${catalog_reason:+ reason=$
 echo "  ملاحظة: القياسُ وجودُ الجداول/الأعمدة فقط — القيودُ والفهارسُ والدوالّ خارج هذه القراءة، وRLS والسياساتُ والمشغِّلات والمنحُ تُطبَع لجداول ملفّات الكتالوج وحدها (SCHEMA_CATALOG، لا تحجب)."
 echo "SCHEMA_STATE readable=true read_only=on db=${database} user=${user} tables=$((n_tables - m_tables))/${n_tables} columns=$((n_columns - m_columns))/${n_columns} first_missing=${first_missing:-none} scope=tables_and_columns_only"
 echo "SCHEMA_INSPECTION status=${status} read_only=${READ_ONLY} manifest_sha256=${manifest_sha256} files_parsed=${parsed} expected_tables=${n_tables} present_tables=$((n_tables - m_tables)) expected_columns=${n_columns} present_columns=$((n_columns - m_columns)) first_missing=${first_missing:-none}"
+
+# Inspection stays diagnostic for legacy callers. A production pre-upgrade hook
+# must also fail when the database is readable but the contract is incomplete.
+if [ "${SAHOOL_REQUIRE_COMPLETE_SCHEMA:-0}" = 1 ] && [ "$status" != PASS ]; then
+  exit 4
+fi

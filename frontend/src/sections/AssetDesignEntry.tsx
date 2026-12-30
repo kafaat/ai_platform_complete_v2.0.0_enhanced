@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BUTTON, FIELD, QUANTITY, amount, refused, unread, type Detail } from '../lib/farmAssets';
 import { inspectionSessionMatches, type InspectionScope } from '../lib/inspectionSession';
 import { normalizeRole } from '../lib/permissions';
-import { sessionGet, sessionPost } from '../lib/sessionRequests';
+import { sessionGet } from '../lib/sessionRequests';
+import { saveAssetDesign } from '../services/api/irrigationCommissioning';
 import { Quantity, ReadFailed } from './AsBuiltVersion';
 
 type FieldRow = { field_id: string; farm_id: string; name_ar: string };
@@ -49,7 +50,7 @@ function DesignForm({ context, farmId, asset, assetKey, onDone }: Props & { onDo
   const complete = !!fieldId && source.trim().length >= 3 && !!issued && issued <= today() &&
     typed.every(([, value]) => value !== undefined) && Object.keys(quantities).length > 0;
   const save = useMutation({
-    mutationFn: () => sessionPost<AssetDesign>(context, '/api/v1/irrigation/engineering/commissioning/certificates', {
+    mutationFn: () => saveAssetDesign(context, {
       record: 'asset_design', asset_id: asset.asset_id, field_id: fieldId, quantities,
       source_reference: source.trim(), observed_at: issued + 'T00:00:00Z',
     }),
@@ -61,7 +62,7 @@ function DesignForm({ context, farmId, asset, assetKey, onDone }: Props & { onDo
   if (own.length === 0) return <p>لا حقول في هذه المزرعة. يُحفظ التصميم لحقل يخدمه الأصل.</p>;
   return <form aria-label="إدخال تصميم" onSubmit={e => { e.preventDefault(); if (complete) save.mutate(); }}>
     <fieldset disabled={save.isPending} className="flex flex-col gap-2">
-      <p>اكتب ما يذكره المخطط فقط. الخانة الفارغة تعني أن المخطط لا يذكرها. ويُحفظ التصميم كما يُكتب هنا، ولا يراجعه أحد.</p>
+      <p>اكتب ما يذكره المخطط فقط. الخانة الفارغة تعني أن المخطط لا يذكرها. يُحفظ التصميم كما تُدخله دون مراجعة. حفظه لا يُصدر شهادة تشغيل.</p>
       <label className="block">الحقل الذي يخدمه الأصل <select className={FIELD} value={fieldId} onChange={e => setChosen(e.target.value)}>
         <option value="">اختر الحقل</option>
         {own.map(f => <option key={f.field_id} value={f.field_id}>{f.name_ar}</option>)}</select></label>

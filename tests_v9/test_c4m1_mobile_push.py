@@ -137,3 +137,139 @@ async def test_fallback_rejects_when_no_tenant(agent_mod, monkeypatch):
     with pytest.raises(agent_mod.InvalidNotification):
         await agent_mod._record_push_fallback({"event_type": "x"}, reason="r")
     assert sink == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enabled", "status", "pending"),
+    [(True, "queued", ["push"]), (True, "sent", []), (False, "queued", [])],
+)
+async def test_dormant_provider_retains_only_enabled_unfinished_push(
+    agent_mod, monkeypatch, enabled, status, pending
+):
+    async def claim(tenant, action, body):
+        assert action == "claim" and body["record_only"] is True
+        assert body["reason"] == (
+            "fcm_temporarily_unavailable" if enabled else "mobile_push_disabled"
+        )
+        return {"claimed": False, "status": status}
+
+    monkeypatch.setattr(agent_mod, "_platform_delivery_call", claim)
+    monkeypatch.setattr(agent_mod, "mobile_push_enabled", lambda: enabled)
+    monkeypatch.setattr(agent_mod, "fcm_push_active", lambda: False)
+    data = {"tenant_id": "11111111-1111-1111-1111-111111111111", "user_id": 7}
+    prefs = {"event_types": ["weather_alert"], "push_enabled": True, "push_token": "test"}
+    result = await agent_mod._deliver_to_recipient(data, prefs, "weather_alert", "test", "", {})
+    assert result == pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", [None, "u42"])
+async def test_channel_retry_does_not_repeat_the_in_app_notification(
+    agent_mod, monkeypatch, target
+):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    manager = SimpleNamespace(send_to_user=AsyncMock(), broadcast_tenant=AsyncMock())
+    monkeypatch.setattr(agent_mod, "manager", manager)
+    monkeypatch.setattr(agent_mod, "get_prefs", AsyncMock(return_value={"enabled": True}))
+    monkeypatch.setattr(
+        agent_mod, "get_tenant_subscribers", AsyncMock(return_value=[("u42", {"enabled": True})])
+    )
+    failed = AsyncMock(return_value=["push"])
+    monkeypatch.setattr(agent_mod, "_deliver_to_recipient", failed)
+    dead = AsyncMock()
+    monkeypatch.setattr(agent_mod, "_dead_letter", dead)
+    msg = SimpleNamespace(
+        data=json.dumps(dict(tenant_id="tenant-A", user_id=target, event_type="alert")).encode(),
+        metadata=SimpleNamespace(stream="N", sequence=SimpleNamespace(stream=17)),
+        nak=AsyncMock(),
+        ack=AsyncMock(),
+    )
+    for attempt in range(1, 11):
+        msg.metadata.num_delivered = attempt
+        await agent_mod.handle_msg(msg)
+    assert manager.send_to_user.await_count == int(target is not None)
+    assert manager.broadcast_tenant.await_count == int(target is None)
+    assert failed.await_count == 10
+    assert msg.nak.await_count == 9
+    dead.assert_awaited_once_with(msg, "delivery_attempts_exhausted")
+    msg.ack.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_fcm_recovery_reports_sent_before_ack_without_repeating_websocket(
+    agent_mod, monkeypatch
+):
+    """Retry the same JetStream message after FCM recovers and the device token changes."""
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock, call
+
+    tenant = "11111111-1111-1111-1111-111111111111"
+    event = {
+        "tenant_id": tenant,
+        "user_id": "u42",
+        "event_type": "weather_alert",
+        "title": "Weather",
+        "message": "Rain",
+    }
+    prefs = {"event_types": ["weather_alert"], "push_enabled": True}
+    lookup = AsyncMock(side_effect=[prefs | {"push_token": key} for key in ("old", "new")])
+    manager = SimpleNamespace(send_to_user=AsyncMock(), broadcast_tenant=AsyncMock())
+    dead = AsyncMock()
+    monkeypatch.setenv("FEATURE_MOBILE_PUSH", "1")
+    monkeypatch.setattr(agent_mod, "manager", manager)
+    monkeypatch.setattr(agent_mod, "get_prefs", lookup)
+    monkeypatch.setattr(agent_mod, "fcm_push_active", Mock(side_effect=[False, True]))
+    monkeypatch.setattr(agent_mod, "_dead_letter", dead)
+
+    platform = AsyncMock(
+        side_effect=[
+            {"claimed": False, "status": "queued"},
+            {"claimed": True, "status": "queued", "claim_token": "attempt-2"},
+            {"status": "sent"},
+        ]
+    )
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(agent_mod, "_platform_delivery_call", platform)
+    monkeypatch.setattr(agent_mod, "send_push", send)
+    msg = SimpleNamespace(
+        data=json.dumps(event).encode(),
+        metadata=SimpleNamespace(stream="N", sequence=SimpleNamespace(stream=17), num_delivered=1),
+        nak=AsyncMock(),
+        ack=AsyncMock(),
+    )
+    trace = Mock()
+    trace.attach_mock(platform, "platform")
+    trace.attach_mock(send, "push")
+    trace.attach_mock(msg.nak, "nak")
+    trace.attach_mock(msg.ack, "ack")
+    scope = {"tenant_id": tenant, "alert_key": "notification:N:17:user:u42", "channel": "push"}
+    queued = scope | {"record_only": True, "reason": "fcm_temporarily_unavailable"}
+
+    await agent_mod.handle_msg(msg)
+    assert trace.mock_calls == [call.platform(tenant, "claim", queued), call.nak(delay=30)]
+    msg.nak.assert_awaited_once_with(delay=30)
+    msg.ack.assert_not_awaited()
+    manager.send_to_user.assert_awaited_once_with("u42", event | {"_delivery_id": "N:17"})
+
+    msg.metadata.num_delivered = 2
+    await agent_mod.handle_msg(msg)
+    claimed = scope | {"record_only": False, "reason": None}
+    reported = scope | {"claim_token": "attempt-2", "status": "sent", "error": None}
+    assert trace.mock_calls[2:] == [
+        call.platform(tenant, "claim", claimed),
+        call.push("new", "Weather", "Rain"),
+        call.platform(tenant, "report", reported),
+        call.ack(),
+    ]
+    assert lookup.await_args_list == [call("u42", tenant), call("u42", tenant)]
+    assert platform.await_count == 3
+    send.assert_awaited_once_with("new", "Weather", "Rain")
+    msg.ack.assert_awaited_once_with()
+    manager.send_to_user.assert_awaited_once()
+    manager.broadcast_tenant.assert_not_awaited()
+    dead.assert_not_awaited()

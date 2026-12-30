@@ -1,3 +1,4 @@
+import { CROP_OPTIONS } from './cropOptions';
 import { describe, expect, it } from 'vitest';
 import { matchCropId, summarizeCropCard, type CropCardDoc, type CropIndexEntry } from './fieldCropCard';
 
@@ -8,6 +9,10 @@ const crops: CropIndexEntry[] = [
 ];
 
 describe('matchCropId — explicit, no guessing', () => {
+  it('maps every exact picker label through its declared id', () => {
+    const index = CROP_OPTIONS.map((o) => ({ crop_id: o.id }));
+    for (const o of CROP_OPTIONS) expect(matchCropId(o.label, index)).toBe(o.id);
+  });
   it('matches exact Arabic name with/without ال التعريف', () => {
     expect(matchCropId('القمح', crops)).toBe('wheat');
     expect(matchCropId('قمح', crops)).toBe('wheat');
@@ -16,8 +21,15 @@ describe('matchCropId — explicit, no guessing', () => {
     expect(matchCropId('WHEAT', crops)).toBe('wheat');
     expect(matchCropId('faba_bean', crops)).toBe('faba_bean');
   });
-  it('matches containment only when unambiguous', () => {
-    expect(matchCropId('قمح بلدي', crops)).toBe('wheat');
+  it.each(['قمح بلدي', 'Durum wheat', 'wheat_durum'])('requires exact identities for %s', (label) => {
+    expect(matchCropId(label, crops)).toBeNull();
+  });
+  it('keeps the card of fields stored under the former picker label', () => {
+    expect(matchCropId('قمح صلب', crops)).toBe('wheat');
+    expect(matchCropId('قمح صلب', crops.filter((c) => c.crop_id !== 'wheat'))).toBeNull();
+  });
+  it('withholds ambiguous normalized labels', () => {
+    expect(matchCropId('قمح', [...crops, { ...crops[0], crop_id: 'other' }])).toBeNull();
   });
   it('returns null honestly for unknown or empty labels', () => {
     expect(matchCropId('بنّ', crops)).toBeNull();
@@ -53,7 +65,7 @@ describe('summarizeCropCard — real facts only', () => {
       'N-P-K (كغ/هـ)',
       'آفات مرصودة',
     ]);
-    expect(facts.find((f) => f.label === 'عتبة الملوحة ECe')!.value).toBe('1.5 dS/m (−9.6٪/وحدة)');
+    expect(facts.find((f) => f.label === 'عتبة الملوحة ECe')!.value).toBe('بداية تراجع الغلّة عند 1.5 dS/m (−9.6٪/وحدة)');
     expect(facts.find((f) => f.label === 'N-P-K (كغ/هـ)')!.value).toBe('25-50-40');
   });
 

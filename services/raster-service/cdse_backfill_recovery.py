@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import math
 from contextlib import asynccontextmanager
+from importlib import import_module
 
 import httpx
 import imagery_source_gate
 from cdse_client import CdseCatalogError
 from cdse_recovery_tasks import checkpoint
 from fastapi import HTTPException
+
+imagery = import_module("services.sahool-platform.api.raster_service_client")
+
 
 # Six-hour provider maintenance fits within this fixed outage horizon. At most
 # 128 claims retries; ordinary retries cap at five minutes; longer provider holds win.
@@ -118,8 +122,8 @@ async def save_plan(pool, run, scenes, months):
         revision = await gate()
     plan = {"provider": "cdse", "scenes": selected, "months": months, "gate": revision}
     async with pool.acquire() as conn, tenant_transaction(conn, run["tenant_id"]):
-        await conn.execute(
-            "UPDATE backfill_runs SET cdse_scene_plan=$2::jsonb WHERE id=$1",
+        await imagery.save_plan(
+            conn,
             run["id"],
             json.dumps(plan),
         )
@@ -189,17 +193,13 @@ class BorrowedConnection:
 async def fail(conn, run, reason):
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(run["tenant_id"]))
-        await conn.execute(
-            "UPDATE backfill_run_items SET status='failed', processed_at=now(), error=$2 WHERE run_id=$1 AND status IN ('queued','processing')",
+        await imagery.fail_pending_items(
+            conn,
             run["id"],
             reason,
         )
-        await conn.execute(
-            """UPDATE backfill_runs SET status='failed', error=$2, cdse_retry_due_at=NULL, updated_at=now(),
-        jobs_scheduled=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL),
-        items_failed=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='failed'),
-        items_persisted=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='persisted'),
-        items_skipped=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='skipped') WHERE id=$1""",
+        await imagery.fail_run(
+            conn,
             run["id"],
             reason,
         )
@@ -213,13 +213,8 @@ async def defer(conn, run, hold):
             await conn.execute(
                 "SELECT set_config('app.current_tenant',$1,true)", str(run["tenant_id"])
             )
-            scheduled = await conn.fetchval(
-                """UPDATE backfill_runs SET status='retry_wait', error=$2,
-            cdse_retry_started_at=COALESCE(cdse_retry_started_at,now()), cdse_retry_attempts=cdse_retry_attempts+1,
-            cdse_retry_due_at=now()+make_interval(secs=>$3), updated_at=now(),
-            cdse_scene_plan=COALESCE(cdse_scene_plan,$5::jsonb)
-            WHERE id=$1 AND now()+make_interval(secs=>$3) <= COALESCE(cdse_retry_started_at,now())+make_interval(secs=>$4)
-            RETURNING id""",
+            scheduled = await imagery.defer_run(
+                conn,
                 run["id"],
                 hold.reason,
                 delay,
@@ -227,8 +222,8 @@ async def defer(conn, run, hold):
                 json.dumps(hold.pending_plan) if hold.pending_plan is not None else None,
             )
             if scheduled:
-                await conn.execute(
-                    "UPDATE backfill_run_items SET status='queued', error=$2 WHERE run_id=$1 AND status='processing'",
+                await imagery.reset_items(
+                    conn,
                     run["id"],
                     hold.reason,
                 )

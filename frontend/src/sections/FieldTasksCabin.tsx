@@ -96,6 +96,8 @@ export default function FieldTasksCabin() {
     [tasksQ.data],
   );
 
+  const tasksKnown = !tasksQ.isLoading && !tasksQ.isError && Array.isArray(tasksQ.data?.tasks);
+
   // عدّ فعليّ لكلّ حالة (StatGrid + شارات).
   const counts = useMemo(() => {
     const c = { pending: 0, in_progress: 0, completed: 0, cancelled: 0 };
@@ -111,8 +113,8 @@ export default function FieldTasksCabin() {
       title="المهام"
       subtitle="مسار كلّ مهمّة من حالتها الحقيقيّة — kong /tasks"
       headerRight={
-        <Pill tone={tasks.length ? 'info' : 'ok'} icon={<ListChecks style={{ width: 12, height: 12 }} />}>
-          {tasks.length} مهمّة
+        <Pill tone={!tasksKnown ? 'neutral' : tasks.length ? 'info' : 'ok'} icon={<ListChecks style={{ width: 12, height: 12 }} />}>
+          {tasksKnown ? tasks.length : '—'} مهمّة
         </Pill>
       }
       footer={<BottomTabBar tabs={TABS} active={tab} onChange={setTab} />}
@@ -125,17 +127,17 @@ export default function FieldTasksCabin() {
     >
       {/* نظرة سريعة (StatGrid) — عدّ فعليّ */}
           <Card pad={14} style={{ marginBottom: 10 }}>
-            <SectionLabel action={<Badge tone={tasksQ.isLoading ? 'neutral' : tasksQ.isError ? 'danger' : 'ok'}>
-              {tasksQ.isLoading ? 'تحميل…' : tasksQ.isError ? 'خطأ' : 'مباشر'}
+            <SectionLabel action={<Badge tone={tasksQ.isLoading ? 'neutral' : tasksKnown ? 'ok' : 'danger'}>
+              {tasksQ.isLoading ? 'تحميل…' : tasksKnown ? 'مباشر' : 'خطأ'}
             </Badge>}>
               نظرة المهام
             </SectionLabel>
             <StatGrid
               items={[
-                { label: 'مجدولة', value: counts.pending, color: T.info, icon: <Clock style={{ width: 16, height: 16, color: T.info }} /> },
-                { label: 'جارية', value: counts.in_progress, color: T.warn, icon: <Loader style={{ width: 16, height: 16, color: T.warn }} /> },
-                { label: 'مكتملة', value: counts.completed, color: T.ok, icon: <CheckCircle2 style={{ width: 16, height: 16, color: T.ok }} /> },
-                { label: 'ملغاة', value: counts.cancelled, color: counts.cancelled ? T.danger : T.muted, icon: <XCircle style={{ width: 16, height: 16, color: counts.cancelled ? T.danger : T.muted }} /> },
+                { label: 'مجدولة', value: tasksKnown ? counts.pending : '—', color: T.info, icon: <Clock style={{ width: 16, height: 16, color: T.info }} /> },
+                { label: 'جارية', value: tasksKnown ? counts.in_progress : '—', color: T.warn, icon: <Loader style={{ width: 16, height: 16, color: T.warn }} /> },
+                { label: 'مكتملة', value: tasksKnown ? counts.completed : '—', color: T.ok, icon: <CheckCircle2 style={{ width: 16, height: 16, color: T.ok }} /> },
+                { label: 'ملغاة', value: tasksKnown ? counts.cancelled : '—', color: counts.cancelled ? T.danger : T.muted, icon: <XCircle style={{ width: 16, height: 16, color: counts.cancelled ? T.danger : T.muted }} /> },
               ]}
             />
           </Card>
@@ -143,7 +145,7 @@ export default function FieldTasksCabin() {
           {/* قائمة المهام المفلترة بالوجهة */}
           {tasksQ.isLoading ? (
             <div style={{ color: T.muted, fontSize: 13, padding: '16px 0', textAlign: 'center' }}>جارٍ تحميل المهام…</div>
-          ) : tasksQ.isError ? (
+          ) : !tasksKnown ? (
             <div style={{ color: T.danger, fontSize: 13, padding: '16px 0', textAlign: 'center' }}>تعذّر تحميل المهام.</div>
           ) : tasks.length === 0 ? (
             <div className="flex flex-col items-center" style={{ color: T.muted, fontSize: 13, padding: '24px 0', gap: 8 }}>

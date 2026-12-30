@@ -43,14 +43,21 @@ def test_worker_exists():
 def test_conflict_reattaches_and_requeues_unready_items():
     src = _source()
     # The DO NOTHING insert stays (global dedup) ...
-    assert "ON CONFLICT (tenant_id, idempotency_key) DO NOTHING" in src
+    assert "await imagery.enqueue_item(" in src
+    assert "await imagery.retry_item(" in src
+    owner = (
+        Path(__file__).resolve().parents[1]
+        / "services"
+        / "sahool-platform/api/raster_service_client.py"
+    ).read_text(encoding="utf-8")
+    assert "ON CONFLICT (tenant_id, idempotency_key) DO NOTHING" in owner
     # ... but a conflict must recover the row and reset it to queued rather than
     # continue past it silently.
-    assert "UPDATE backfill_run_items" in src
-    assert "status='queued'" in src
-    assert "job_id=NULL" in src
-    assert "error=NULL" in src
-    assert "processed_at=NULL" in src
+    assert "UPDATE backfill_run_items" in owner
+    assert "status='queued'" in owner
+    assert "job_id=NULL" in owner
+    assert "error=NULL" in owner
+    assert "processed_at=NULL" in owner
 
 
 def test_ready_asset_still_short_circuits_to_skip():

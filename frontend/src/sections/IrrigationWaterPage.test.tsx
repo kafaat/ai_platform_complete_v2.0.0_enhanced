@@ -41,6 +41,19 @@ vi.mock('../hooks/useWaterFieldOps', () => ({
   useSubmitWaterLabResult: () => ({ mutateAsync: lab.submitWater, isPending: false }),
 }));
 
+const sources = vi.hoisted(() => ({ readFieldSources: vi.fn(), writeSourceSample: vi.fn() }));
+vi.mock('../services/api/waterSources', async importOriginal => ({
+  ...await importOriginal<typeof import('../services/api/waterSources')>(),
+  ...sources,
+}));
+const account = vi.hoisted(() => ({ user: { tenant_id: 't', id: 'u', role: 'manager' } }));
+vi.mock('../hooks/useAuth', () => ({
+  useAuthSessionQueryIdentity: () => [account.user.tenant_id, account.user.id, account.user.role, 1],
+  useAuthStore: (select: (state: typeof account) => unknown) => select(account),
+}));
+vi.mock('../lib/authStorage', async importOriginal => ({
+  ...await importOriginal<typeof import('../lib/authStorage')>(), getAuthScope: () => JSON.stringify([account.user.tenant_id, account.user.id]),
+}));
 import IrrigationWaterPage from './IrrigationWaterPage';
 import { today } from '../lib/harvestEntry';
 
@@ -95,6 +108,8 @@ describe('IrrigationWaterPage', () => {
     renderPage();
     expect(screen.getByRole('note').textContent).toContain('لا تُحفظ النتيجة ولا تُربط بأيّ حقل');
     expect(screen.queryByText('field-selector')).toBeNull();
+    expect(screen.getByRole('button', { name: 'تسجيل قياس أولي لمصدر ريّ مرتبط بحقل' }))
+      .toHaveAttribute('aria-expanded', 'false');
   });
 
   it('names an uncomputable index instead of calling it missing data', () => {
@@ -170,6 +185,36 @@ describe('IrrigationWaterPage', () => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   const openSave = () => fireEvent.click(screen.getByRole('button', { name: 'حفظ كنتيجة مخبر لحقل' }));
   const saveButton = () => screen.getByRole('button', { name: /حفظ النتيجة للحقل/ });
+
+  it('D02 never promotes the calculation or the saved field lab result into source evidence', async () => {
+    lab.createSample.mockResolvedValue({ sample_id: 'lab-1', field_id: 'fld_7', kind: 'water', status: 'sampled' });
+    lab.submitWater.mockResolvedValue({ sample_id: 'lab-1', result_id: 'lab-result', quality_status: 'unreviewed' });
+    sources.readFieldSources.mockResolvedValue({
+      field_id: 'fld_7', revision: 'r', can_sample: true, sources: [{ source_id: 'src', name: 'خزان', selectable: true }],
+      assignments: [{ source_id: 'src', valid_from: '2026-01-01' }], verdicts: [], pending: [],
+    });
+    sources.writeSourceSample.mockResolvedValue({ sample_id: 'source-result', decision_grade: false });
+    renderPage();
+    fill(/التوصيليّة EC/, '1.2');
+    analyze();
+    openSave();
+    fill(/^الحقل$/, 'fld_7');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(lab.submitWater).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText(/مصادر مياه الحقل وعيّناتها/));
+    fill(/حقل الربط/, 'fld_7');
+    expect((await screen.findByLabelText('EC (dS/m)') as HTMLInputElement).value).toBe('');
+    expect(sources.writeSourceSample).not.toHaveBeenCalled();
+    fill(/مصدر العينة/, 'src');
+    fill(/وقت العينة المحلي/, '2026-02-01T00:00');
+    fill(/^EC \(dS\/m\)$/, '2.1');
+    fireEvent.click(screen.getByText('حفظ عينة المصدر'));
+    await screen.findByText(/إيصال العينة source-result/);
+    expect(sources.writeSourceSample.mock.calls[0][3]).toMatchObject({ quality: 'measured', ec_ds_m: '2.1' });
+    expect(sources.readFieldSources).toHaveBeenCalledTimes(2);
+    expect(mut.mutate).toHaveBeenCalledTimes(1);
+    expect(lab.submitWater).toHaveBeenCalledTimes(1);
+  });
 
   it('requires explicit lab destination even when FieldView has an active field', () => {
     renderPage();

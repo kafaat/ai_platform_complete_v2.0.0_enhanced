@@ -30,8 +30,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -98,8 +100,12 @@ async def short_lock_waits(conn) -> AsyncIterator[None]:
 async def take_lock(conn, sql: str, *args) -> None:
     """Run the locking statement ``sql`` under :func:`short_lock_waits`. Other statements keep
     their own limit."""
+    from shared.owner_calls import owner_db
+
     async with short_lock_waits(conn):
-        await conn.execute(sql, *args)
+        # PostgreSQL requires UPDATE privileges for row locks, including FOR KEY SHARE.
+        executor = owner_db(conn) if "FROM fields " in sql else conn
+        await executor.execute(sql, *args)
 
 
 def retention_days() -> int:
@@ -123,6 +129,11 @@ def request_digest(effective_payload) -> str:
     """
     canonical = json.dumps(effective_payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def evidence_request_id(producer: str, digest: str) -> str:
+    """Stable replay identity for a producer's evidence, independent of commands.command_id."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{producer}:{digest}"))
 
 
 def _explicit_defaults(model) -> list[str]:
@@ -204,6 +215,7 @@ async def _idempotent(
     payload,
     request_digest,
     present_replay: Callable[[Any], Awaitable[Any]] | None = None,
+    source=None,
 ):
     """منطق idempotency نقيّ (store مُحقَن ⇒ قابل للاختبار). يُرجِع نتيجة العمل (JSON).
 
@@ -237,7 +249,7 @@ async def _idempotent(
         actor_id,
         tenant_id,
         stored_payload,
-        source=CommandSource.MOBILE,
+        source=CommandSource.MOBILE if source is None else CommandSource(source),
         command_id=command_id,
     )
     if await store.insert(cmd):  # أُدرِج الآن ⇒ تنفيذ أوّل
@@ -253,7 +265,9 @@ async def _idempotent(
     if existing is None or not _same_tenant(existing.tenant_id, tenant_id):
         raise _conflict(REASON_PAYLOAD_MISMATCH, _MSG_PAYLOAD_MISMATCH)
     # D4: المفتاح مربوطٌ بنوع العمليّة أيضاً — مفتاح «إنشاء حقل» لا يُعيد ناتجه لـ«إنشاء موسم».
-    if existing.command_type != command_type:
+    # A command key is not a bearer token. Preserve existing digests and compare
+    # the authenticated actor already stored on every command before any replay.
+    if existing.command_type != command_type or str(existing.actor_id) != str(actor_id):
         raise _conflict(REASON_PAYLOAD_MISMATCH, _MSG_PAYLOAD_MISMATCH)
     # U06/T6: البصمة تُقارَن دائماً؛ صفٌّ قديم بلا بصمة لا يُعامَل إعادةً صادقة (Copilot #1001).
     stored = (existing.payload or {}).get("request_digest")
@@ -271,3 +285,29 @@ async def _idempotent(
     if present_replay is not None:
         return await present_replay(existing.result)
     return existing.result  # نتيجة مخزّنة — لا إعادة تنفيذ (idempotent)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# A missing or temporarily unavailable owner may never supply a positive proof.
+# ────────────────────────────────────────────────────────────────────────────
+
+
+async def read_optional(conn, source, limitations, reader, *args, **kwargs):
+    """Keep a failed optional statement out of the transaction issuing the receipt.
+
+    Only local timeouts, canceled statements and busy locks degrade. Privilege errors,
+    cancellation of the request, scope conflicts and lost transactions must propagate.
+    """
+    try:
+        async with conn.transaction():
+            async with asyncio.timeout(2):
+                return await reader(conn, *args, **kwargs)
+    except Exception as exc:
+        if not isinstance(exc, TimeoutError) and getattr(exc, "sqlstate", None) not in {
+            "57014",
+            "55P03",
+        }:
+            raise
+        logging.warning("Timed out reading recommendation source %s", source)
+        limitations.append(source + "_unavailable")
+        return None

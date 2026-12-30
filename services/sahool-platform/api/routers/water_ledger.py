@@ -26,14 +26,23 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from api import platform_runtime
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
+from api.canonical_well_capability import list_measurement_sources
+from api.idempotency import _idem_key
+from api.irrigation_source_binding import (
+    RegisterWaterSource,
+    ReplaceSourceMix,
+    change_field_sources,
+    field_source_view,
+)
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -70,6 +79,13 @@ class WaterLedgerUpsertRequest(KeepsUndeclaredKeys):
 
     كلّ القيم الرقميّة اختياريّة: الناقص يبقى ``None`` ⇒ ``NULL`` (لا تلفيق).
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def separate_source_commands(cls, data):
+        if isinstance(data, dict) and "source_action" in data:
+            raise ValueError("source commands cannot also write a daily balance")
+        return data
 
     ledger_date: str = Field(..., min_length=1, description="يوم الدفتر (YYYY-MM-DD)")
     et0_mm: float | None = None
@@ -157,9 +173,10 @@ async def _refuse_figures_without_balance(conn, user, field_id: str, norm, colum
 
 @router.post("/api/v1/fields/{field_id}/water-ledger")
 async def upsert_water_ledger(
-    req: WaterLedgerUpsertRequest,
+    req: RegisterWaterSource | ReplaceSourceMix | WaterLedgerUpsertRequest,
     field_id: str = Path(..., description="معرّف الحقل لتسجيل قيد دفتره اليوميّ"),
     user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
+    idem: str | None = Depends(_idem_key),
 ):
     """يُدِيم (upsert) قيد دفتر مياه يوميّاً للحقل (معزول بالمستأجِر، RLS).
 
@@ -173,6 +190,14 @@ async def upsert_water_ledger(
     موثَّق (لا ادّعاء حفظ)؛ مدخل غير صالح أو بلا عمود واحد ⇒ 422؛ لا اختراع أرقام —
     الناقص في قيدٍ جديد يُحفَظ NULL.
     """
+    if isinstance(req, (RegisterWaterSource, ReplaceSourceMix)):
+        try:
+            async with tenant_connection(user) as conn:
+                return await change_field_sources(conn, user, field_id, req, idem)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise _db_unavailable("تحديث مصادر ماء الحقل", exc) from exc
     # The day's balance is what the next proposal to irrigate is computed from (ADR-0055).
     await refuse_unbound_advice(req)
     try:
@@ -249,6 +274,7 @@ async def list_water_ledger(
     date_from: str | None = Query(None, alias="from", description="من تاريخ (YYYY-MM-DD)"),
     date_to: str | None = Query(None, alias="to", description="إلى تاريخ (YYYY-MM-DD)"),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    view: Literal["ledger", "sources", "measurement_sources"] = "ledger",
 ):
     """دفتر مياه الحقل اليوميّ (مرتَّب بالتاريخ تصاعديّاً) — معزول بالمستأجِر (RLS).
 
@@ -257,6 +283,30 @@ async def list_water_ledger(
     مفعّلة (``DATABASE_URL``) ⇒ قائمة فارغة + سبب (لا قيود مخترَعة)؛ تعذّر القاعدة
     أثناء التنفيذ ⇒ 503 موثَّق؛ تاريخ غير صالح ⇒ 422.
     """
+    # Current source bindings are not historical entries; do not mix the two views.
+    if view == "measurement_sources":
+        if not has_permission(user, Permission.IRRIGATION_MANAGE):
+            raise HTTPException(403, "water_source_management_required")
+        if date_from is not None or date_to is not None:
+            raise HTTPException(422, "water_sources_current_only")
+        try:
+            async with tenant_connection(user, read_only=True) as conn:
+                await _assert_field_in_tenant(conn, field_id)
+                return await list_measurement_sources(conn, user, field_id)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise _db_unavailable("قراءة مصادر مياه الحقل", exc) from exc
+    if view == "sources":
+        if date_from is not None or date_to is not None:
+            raise HTTPException(422, "invalid_water_ledger_view")
+        try:
+            async with tenant_connection(user) as conn:
+                return await field_source_view(conn, user, field_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise _db_unavailable("قراءة مصادر ماء الحقل", exc) from exc
     try:
         d_from = parse_ledger_date(date_from) if date_from else None
         d_to = parse_ledger_date(date_to) if date_to else None

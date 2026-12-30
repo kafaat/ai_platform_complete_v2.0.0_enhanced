@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 import re
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -266,6 +268,13 @@ def _validate_phenology(card: dict, errors: list) -> None:
     _validate_nutrient_provenance(ph, stages, errors)  # سلسلة الاشتقاق إلزاميّة متى وُجدت المنحنيات
 
 
+@lru_cache(maxsize=128)
+def _parse_card(contents: str) -> dict | None:
+    # A twin may consult the same card many times in a single request. Cache by
+    # content so edits are visible immediately, even on same-size replacements.
+    return yaml.safe_load(contents)
+
+
 def load_crop_card(crop_id: str) -> dict | None:
     """يحمّل بطاقة محصول بمعرّفها (مع حماية من path traversal)."""
     safe = _safe_id(crop_id)
@@ -274,7 +283,7 @@ def load_crop_card(crop_id: str) -> dict | None:
     path = CARDS_DIR / f"{safe}.yaml"
     if not path.exists():
         return None
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return deepcopy(_parse_card(path.read_text(encoding="utf-8")))
 
 
 def list_crop_cards() -> list[str]:
@@ -384,7 +393,7 @@ def load_variety_card(variety_id: str) -> dict | None:
     path = VARIETIES_DIR / f"{safe}.yaml"
     if not path.exists():
         return None
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return deepcopy(_parse_card(path.read_text(encoding="utf-8")))
 
 
 def list_variety_cards() -> list[str]:
@@ -434,3 +443,14 @@ def validate_variety_card(card: dict) -> dict:
         if "days_to_maturity" not in ph:
             errors.append("phenology بلا days_to_maturity")
     return {"valid": len(errors) == 0, "errors": errors, "variety_id": card.get("variety_id", "?")}
+
+
+def kc_calendar_days(card: dict | None) -> int | None:
+    """Length of the supplied four-stage Kc profile without extrapolation or defaults."""
+    kc = card.get("kc") if isinstance(card, dict) else None
+    lengths = kc.get("stage_days") if isinstance(kc, dict) else None
+    if not isinstance(lengths, list) or len(lengths) != 4:
+        return None
+    if not all(type(n) is int and n > 0 for n in lengths):
+        return None
+    return sum(lengths)

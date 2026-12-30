@@ -73,6 +73,7 @@ import SowingDepthZonesCard from '../components/fieldview/SowingDepthZonesCard';
 import DiagnosticsCard from '../components/fieldview/DiagnosticsCard';
 import SoilGovernanceCard from '../components/fieldview/SoilGovernanceCard';
 import MpcGovernanceCard from '../components/fieldview/MpcGovernanceCard';
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
 import WhatIfScenariosCard from '../components/fieldview/WhatIfScenariosCard';
 import WaterHarvestingCard from '../components/fieldview/WaterHarvestingCard';
 import IrrigationDecisionAidsCard from '../components/fieldview/IrrigationDecisionAidsCard';
@@ -151,7 +152,7 @@ const HubMapGL = lazy(() => import('../components/maphub/HubMapGL'));
 
 // هل محرّك MapLibre مُفعَّل؟ (الافتراض leaflet). المرحلة 2ب: الرسم/القياس (Terra
 // Draw) والدبابيس والتراكبات متاحة في كِلا المحرّكين (تكافؤ المزايا).
-const GL_ENGINE = MAP_ENGINE === 'maplibre';
+
 const EMPTY_DRAWINGS: PersistedDrawFeature[] = [];
 
 
@@ -333,6 +334,8 @@ const NO_DAYS: DaysRead = { asked: 0, days: [] };
 const NO_DATES: ShownDates = { refused: 0, read: false, prepared: NO_DAYS, strip: NO_DAYS };
 
 function MapHubCore() {
+  const [glUnavailable, setGlUnavailable] = useState(false);
+  const showGL = MAP_ENGINE === 'maplibre' && !glUnavailable;
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const routeState = (location.state ?? {}) as MapHubLocationState;
@@ -355,11 +358,13 @@ function MapHubCore() {
   const mutateAllowed = canMutate(user?.role);
   // كتابات الرسم (Pivot/Zones) تتطلّب FIELD_EDIT في الخلفيّة (owner/manager)؛ الدبابيس
   // يقبلها الخادم من أيّ مستخدم مسجَّل (get_current_user) — فلا تُحجَب عن المُشاهِد.
+  const fieldCreateAllowed = can(user?.role, 'create', 'field');
   const fieldEditAllowed = canMutate(user?.role, 'field');
   const fieldDeleteAllowed = deleteScope !== null && can(user?.role, 'delete', 'field');
   const pinAllowed = !!user;
 
   const detailQ = useFieldDetail(fieldId || undefined);
+  const integrationsQ = useFieldIntegrations(fieldId);
 
   // ── حالة العرض (تُستعاد تلقائيّاً من localStorage — «العودة لنفس البيئة») ──────
   const savedWorkspace = useMemo(() => loadWorkspace(), []);
@@ -629,10 +634,17 @@ function MapHubCore() {
     setShowWeather(true);
   }, [requestedWeatherOpen]);
 
-  // رابط عميق ?add=1 (من «حقولي») يفتح نموذج إنشاء الحقل — مقيَّد بصلاحيّة التعديل.
+  // رابط عميق ?add=1 (من «حقولي») يفتح نموذج إنشاء الحقل — مقيَّد بصلاحيّة الإنشاء.
   useEffect(() => {
-    if (requestedAddOpen && mutateAllowed) { setAddFieldTool(null); setShowAddField(true); }
-  }, [requestedAddOpen, mutateAllowed]);
+    if (!fieldCreateAllowed) {
+      setShowAddField(false);
+      setShowSplitMerge(false);
+      setAddFieldTool(null);
+    } else if (requestedAddOpen) {
+      setAddFieldTool(null);
+      setShowAddField(true);
+    }
+  }, [requestedAddOpen, fieldCreateAllowed]);
 
   // التقاط عرض الخريطة (moveend من أيّ محرّك) — كتابة مُتسامِحة (idempotent): إن
   // لم يتغيّر المركز/التكبير لا نُحدّث الحالة، فلا حلقة استعادة↔حركة ولا حفظ زائد.
@@ -1497,7 +1509,12 @@ function MapHubCore() {
   const stageActionsQ = useFieldStageActions(expertMode ? (fieldId ?? null) : null);
   // سجلّ التتبّع: مواسم الحقل + العمليّات المكتملة (Farmonaut) — تقرير قابل للمشاركة.
   // A zone or pivot drawn in either mode is stored under the field's season.
-  const seasonsQ = useSeasons(expertMode || zoneDesigner || pivotDesigner || fieldPivotDrafts.length > 0 ? (fieldId ?? undefined) : undefined);
+  const seasonsField = expertMode || zoneDesigner || pivotDesigner || fieldPivotDrafts.length > 0 ? (fieldId ?? undefined) : undefined;
+  const seasonsQ = useSeasons(seasonsField);
+  // A pending save can outlive the designer, its field or the session. Keep the owner's
+  // offline draft, but never refetch a disabled query or another field's seasons.
+  const seasonsFieldRef = useRef(seasonsField);
+  seasonsFieldRef.current = seasonsField;
   // Strictly the active season: the crop twin reads only this, never a planned/closed one.
   const strictlyActiveSeason = useMemo(
     () => (seasonsQ.data ?? []).find((s) => s.status === 'active') ?? null,
@@ -1681,7 +1698,8 @@ function MapHubCore() {
     try {
       const season = await askSeasonOfDrawing(savingFieldId, drawingOwnerScope);
       if (someoneElseSignedIn(drawingOwnerScope)) return;
-      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
+      if ((season.id ?? null) !== selectedActiveSeasonId && seasonsFieldRef.current === savingFieldId
+          && getAuthScope() === drawingOwnerScope) void rereadSeasons();
       const outcomes = await savePivotDraftBatch(fieldPivotDrafts.map((draft) => (
         { ...draft, properties: { ...draft.properties, seasonId: season.id } })), drawingOwnerScope);
       if (currentOwnerRef.current !== drawingOwnerScope) return;
@@ -1736,7 +1754,8 @@ function MapHubCore() {
     try {
       const season = await askSeasonOfDrawing(selected.id, drawingOwnerScope);
       if (someoneElseSignedIn(drawingOwnerScope)) return;
-      if ((season.id ?? null) !== selectedActiveSeasonId) void rereadSeasons();
+      if ((season.id ?? null) !== selectedActiveSeasonId && seasonsFieldRef.current === selected.id
+          && getAuthScope() === drawingOwnerScope) void rereadSeasons();
       const feature = buildAgriculturalZoneFeature({ ...drawing, seasonId: season.id });
       const saved = await createDrawingFeature(feature, drawingOwnerScope);
       if (season.unsure && currentOwnerRef.current === drawingOwnerScope) warnSeasonless();
@@ -1905,7 +1924,7 @@ function MapHubCore() {
               <Mountain className="w-3.5 h-3.5" /> تضاريس الحقل
             </button>
           </div>
-          {mutateAllowed && (
+          {fieldCreateAllowed && (
             <button
               type="button" onClick={() => setShowSplitMerge(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
@@ -1951,7 +1970,7 @@ function MapHubCore() {
       {fields.length === 0 ? (
         <EmptyState
           title="لا حقول مُسجّلة بعد"
-          hint={mutateAllowed ? 'أضِف حقلاً (رسم/استيراد) لتبدأ.' : 'لا حقول متاحة لعرضها.'}
+          hint={fieldCreateAllowed ? 'أضِف حقلاً (رسم/استيراد) لتبدأ.' : 'لا حقول متاحة لعرضها.'}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-3">
@@ -2110,11 +2129,10 @@ function MapHubCore() {
                         أحدهما يُعطّل الآخر (والمقارنة) — وإلّا كلّ نقرة قياس تُسقط دبّوساً بالخطأ. */}
                     <MapHubToolToggle testid="btn-draw" active={drawTools} onClick={() => { setDrawTools((v) => !v); setPinMode(false); setCompare(false); setPivotDesigner(false); setZoneDesigner(false); }} icon={<Ruler className="w-3.5 h-3.5" />} label="رسم/قياس" />
                     {pinAllowed && <MapHubToolToggle secondary testid="btn-pins" active={pinMode} onClick={() => { setPinMode((v) => !v); setCompare(false); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }} icon={<Crosshair className="w-3.5 h-3.5" />} label="دبابيس" />}
-                    {/* أداتا الريّ المحوريّ في الشريط الرئيسيّ لمن يملك تعديل الحقول: «حقل دائري» يفتح
-                        حوار إضافة الحقل بالدائرة جاهزة، و«تصميم الريّ المحوريّ» يفعّل مصمّم المحاور. */}
-                    {fieldEditAllowed && <><MapHubToolToggle testid="btn-circle-field" active={showAddField && addFieldTool === 'circle'} onClick={() => openFieldTool('circle')} icon={<CircleDot className="w-3.5 h-3.5" />} label="حقل دائري" title="أضف حقلاً دائريّاً (ريّ محوريّ): انقر المركز ثمّ حرّك لتحديد نصف القطر" />
-                    <MapHubToolToggle testid="btn-freehand-field" active={showAddField && addFieldTool === 'freehand'} onClick={() => openFieldTool('freehand')} icon={<Pencil className="w-3.5 h-3.5" />} label="رسم حدود حر" />
-                    <MapHubToolToggle testid="btn-pivot-designer" disabled={!canDesignPivot} active={pivotDesigner} onClick={() => { setPivotDesigner((v) => !v); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); setZoneDesigner(false); }} icon={<Target className="w-3.5 h-3.5" />} label="تصميم الريّ المحوريّ" />
+                    {/* إنشاء حدود حقل جديد يتطلب FIELD_CREATE وتصميم المحاور والمناطق يتطلب FIELD_EDIT. */}
+                    {fieldCreateAllowed && <><MapHubToolToggle testid="btn-circle-field" active={showAddField && addFieldTool === 'circle'} onClick={() => openFieldTool('circle')} icon={<CircleDot className="w-3.5 h-3.5" />} label="حقل دائري" title="أضف حقلاً دائريّاً (ريّ محوريّ): انقر المركز ثمّ حرّك لتحديد نصف القطر" />
+                    <MapHubToolToggle testid="btn-freehand-field" active={showAddField && addFieldTool === 'freehand'} onClick={() => openFieldTool('freehand')} icon={<Pencil className="w-3.5 h-3.5" />} label="رسم حدود حر" /></>}
+                    {fieldEditAllowed && <><MapHubToolToggle testid="btn-pivot-designer" disabled={!canDesignPivot} active={pivotDesigner} onClick={() => { setPivotDesigner((v) => !v); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); setZoneDesigner(false); }} icon={<Target className="w-3.5 h-3.5" />} label="تصميم الريّ المحوريّ" />
                     <MapHubToolToggle secondary testid="btn-zone-designer" active={zoneDesigner} onClick={() => { setZoneDesigner((v) => !v); setPivotDesigner(false); setPinMode(false); setCompare(false); setDrawTools(false); setShowPivots(true); }} icon={<Combine className="w-3.5 h-3.5" />} label="مناطق الإدارة" /></>}
                   </div>
                 <button type="button" className="map-settings-toggle" aria-expanded={settingsOpen}
@@ -2707,7 +2725,7 @@ function MapHubCore() {
 
             {/* الخريطة */}
             <MapCanvasBoundary
-              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : GL_ENGINE ? 'maplibre' : 'leaflet'}
+              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : showGL ? 'maplibre' : 'leaflet'}
               fieldId={fieldId}
               indicatorId={indicatorActive}
               hasGeometry={Boolean(selected?.geometry)}
@@ -2784,11 +2802,12 @@ function MapHubCore() {
               </Card>
             ) : (
               <div style={{ position: 'relative' }}>
-                {GL_ENGINE ? (
+                {showGL ? (
                   // محرّك MapLibre GL (WebGL) — المرحلة 2ب: تكافؤ مزايا Leaflet
                   // (رسم/قياس Terra Draw + دبابيس + تراكبات). مقسوم بالكود (lazy).
                   <Suspense fallback={<LoadingState message="جارٍ تحميل محرّك MapLibre GL…" />}>
                     <HubMapGL
+                      onUnavailable={() => setGlUnavailable(true)}
                       key={`gl-${restoreKey}`}
                       fields={fields}
                       selectedId={fieldId}
@@ -2877,7 +2896,7 @@ function MapHubCore() {
                   <div className="text-[11px] mt-0.5" style={{ color: T.faint }}>{mapDataStatus.hint}</div>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]" style={{ color: T.muted }}>
-                  <span>المحرك: {GL_ENGINE ? 'MapLibre GL' : 'Leaflet'}</span>
+                  <span>المحرك: {showGL ? 'MapLibre GL' : 'Leaflet'}</span>
                   {selected && <span>· الحقل: {selected.name}</span>}
                   {indicatorActive && <span>· الطبقة: {LAYER_LEGEND[indicatorActive]?.short ?? indicatorActive}</span>}
                 </div>
@@ -3039,7 +3058,7 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <FieldEconomicsCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
+          key={JSON.stringify(['economics', drawingOwnerScope, selected.id, activeSeasonId, selected.area])}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           irrigationMm={seasonWaterMm}
           irrigationPeriod={waterPeriod}
@@ -3048,7 +3067,7 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && drawingOwnerScope && (
         <PumpingCostScenarioCard
-          key={JSON.stringify([drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
+          key={JSON.stringify(['pumping-cost', drawingOwnerScope, selected.id, lifecycleMpcSeasonId, selected.area])}
           authScope={drawingOwnerScope}
           fieldId={selected.id}
           activeSeasonId={lifecycleMpcSeasonId}
@@ -3115,6 +3134,7 @@ function MapHubCore() {
           أصناف يمنيّة) على محصول الحقل النشط — كانت قدرة خلفيّة يتيمة عن الواجهة. */}
       {selected && fieldMode === 'expert' && (
         <CropKnowledgeCard
+          key={JSON.stringify(['crop-knowledge', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
           cropLabel={selected.crop}
           sowingDate={activeSeason?.sowing_date ?? null}
           enabled={expertMode}
@@ -3176,6 +3196,8 @@ function MapHubCore() {
           المستخدم، الخادم يعلن أنّها ليست تنبّؤاً معايَراً والإخلاء يُعرَض بارزاً. */}
       {selected && fieldMode === 'expert' && (
         <WhatIfScenariosCard
+          key={JSON.stringify(['what-if', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          economicsEnabled={integrationsQ.data?.links.economics === true}
           fieldId={fieldId ?? null}
           cropLabel={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
@@ -3187,8 +3209,11 @@ function MapHubCore() {
           كانت بلا مسار عمليّ في الواجهة. أحكام الخادم تُعرَض لا يُعاد الحكم. */}
       {selected && fieldMode === 'expert' && (
         <PlantingAdvisorCard
+          key={JSON.stringify(['planting-advisor', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])}
+          fieldId={selected.id}
+          farmId={!detailQ.isPlaceholderData && !detailQ.isError && detailQ.data?.field_id === selected.id
+            ? detailQ.data.farm_id : null}
           cropLabel={selected.crop}
-          todayIso={new Date().toISOString().slice(0, 10)}
           enabled={expertMode}
         />
       )}
@@ -3239,7 +3264,8 @@ function MapHubCore() {
       {/* المحاصيل المتخصّصة والتوقيت التراثيّ: عالية القيمة/متخصّصة/عطريّة/أعلاف + بطاقة
           الإدخال وملاءمة الحقل + تخطيط البستان واقتصاده + النجوم/التقويم الثقافيّ/الإقليميّ. */}
       {selected && fieldMode === 'expert' && (
-        <SpecialtyCropsCard cropLabel={selected.crop} enabled={expertMode} />
+        <SpecialtyCropsCard
+          key={JSON.stringify(['specialty-crops', drawingOwnerScope, selected.id, selected.crop, selectedActiveSeasonId])} cropLabel={selected.crop} enabled={expertMode} />
       )}
 
       {/* المديريّات والطقس والتهيئة: معرفة إقليميّة (نوافذ الآفات) + توصية موقع +
@@ -3259,8 +3285,11 @@ function MapHubCore() {
           الإكثار الخضري والأصل + الأساليب + صمود الجفاف + تقييم البذار + العيّنات. */}
       {selected && fieldMode === 'expert' && (
         <CropPropagationCard
+          key={JSON.stringify([drawingOwnerScope, user?.role, selected.id, selected.crop, selectedActiveSeasonId])}
           fieldId={fieldId ?? null}
           seasonId={strictlyActiveSeason?.season_id ?? null}
+          expectedAuthScope={!auth.isDemoMode && selected.id === fieldId &&
+            selectedActiveSeasonId === strictlyActiveSeason?.season_id ? deleteScope : null}
           cropLabel={
             strictlyActiveSeason
               ? (strictlyActiveSeason.crops?.length === 1 ? strictlyActiveSeason.crops[0] : null)
@@ -3397,21 +3426,15 @@ function MapHubCore() {
           activeLayerId={indicatorActive}
         />
 
-        <PriorityQueuePanel
-          fieldId={fieldId}
-          activeSeasonId={activeSeasonId}
-          hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
-          hasWeatherWindow={Boolean(weatherMarker)}
-        />
+        <PriorityQueuePanel fieldId={fieldId} />
 
         <MapActionPalette
           fieldId={fieldId}
           canMutate={mutateAllowed}
+          canCreateField={fieldCreateAllowed}
           hasGeometry={Boolean(selected?.geometry)}
           hasActiveSeason={Boolean(strictlyActiveSeason)}
           hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
           // UI-G2: CompareMap و3D لا يقبلان الدبابيس؛ الدخول من اللوحة يعود إلى الخريطة
           // التفاعليّة ثنائيّة الأبعاد ويُطفئ الأوضاع المتنافسة — كزرّ «دبابيس» في الشريط.
           onPinScouting={() => { setMode('2d'); setCompare(false); setPinMode(true); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }}
@@ -3432,7 +3455,7 @@ function MapHubCore() {
       </FieldDrawerShell>
 
       {/* إنشاء/استيراد حقل داخل المركز */}
-      {showAddField && (
+      {showAddField && fieldCreateAllowed && (
         <AddFieldWithMap
           onSave={handleSaveField}
           onImport={handleImportField}
@@ -3442,8 +3465,8 @@ function MapHubCore() {
       )}
 
       {/* أداة دمج/تقسيم الحقول (CRUD حقيقيّ مُتلِف — فحص الموسم النشط مسبقاً، أمانة صارمة).
-          البوّابة الأماميّة mutateAllowed؛ صلاحيّة FIELD_DELETE يفرضها الخادم (403 يُعرَض بصدق). */}
-      {showSplitMerge && mutateAllowed && (
+          يستبدل الخادم الحقول ضمن معاملة واحدة بصلاحيّة FIELD_CREATE. */}
+      {showSplitMerge && fieldCreateAllowed && (
         <FieldSplitMergeTool
           fields={fields}
           selectedId={fieldId}

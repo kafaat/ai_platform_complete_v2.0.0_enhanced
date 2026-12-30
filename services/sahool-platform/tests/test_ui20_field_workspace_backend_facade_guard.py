@@ -61,7 +61,7 @@ def test_field_workspace_frontend_contract_has_backend_counterparts():
         "/api/v1/farms/{farm_id}/priority-queue",
     ]:
         assert path in backend_files
-    assert "/api/v1/fields/${fieldId}/priority-queue" in api
+    assert "/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue" in api
     assert "/api/v1/farms/${farmId}/priority-queue" in api
 
 

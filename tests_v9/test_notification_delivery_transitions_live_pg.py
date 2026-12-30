@@ -493,7 +493,6 @@ def test_only_the_claim_holder_can_report(monkeypatch):
 def test_the_report_statement_alone_refuses_a_token_that_holds_no_claim(monkeypatch):
     """Each claim layer alone: REPORT_SQL itself, without the handler's Python comparison in
     front of it, writes nothing for a wrong token, as the restricted role under RLS."""
-    from shared.notification_delivery_state import REPORT_SQL
 
     async def case(live, notifications):
         from api.platform_runtime import tenant_connection
@@ -504,7 +503,13 @@ def test_the_report_statement_alone_refuses_a_token_that_holds_no_claim(monkeypa
         before = await live.row(live.tenant_a, key)
         async with tenant_connection(_user(live.tenant_a)) as conn:
             wrong = await conn.fetchrow(
-                REPORT_SQL, live.tenant_a, key, "push", str(uuid.uuid4()), "sent", None
+                notifications.REPORT_SQL,
+                live.tenant_a,
+                key,
+                "push",
+                str(uuid.uuid4()),
+                "sent",
+                None,
             )
         assert wrong is None, "REPORT_SQL wrote for a token that holds no claim"
         after = await live.owner.fetchrow(
@@ -520,7 +525,13 @@ def test_the_report_statement_alone_refuses_a_token_that_holds_no_claim(monkeypa
         )
         async with tenant_connection(_user(live.tenant_a)) as conn:
             right = await conn.fetchrow(
-                REPORT_SQL, live.tenant_a, key, "push", claim["claim_token"], "sent", None
+                notifications.REPORT_SQL,
+                live.tenant_a,
+                key,
+                "push",
+                claim["claim_token"],
+                "sent",
+                None,
             )
         assert right is not None and right["status"] == "sent"
 

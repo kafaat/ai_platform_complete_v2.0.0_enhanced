@@ -62,6 +62,7 @@ pydantic==2.13.4
 asyncpg==0.30.0
 redis>=5.0.0
 PyJWT[crypto]==2.15.0
+nats-py==2.10.0
 
 # --- services/edge-inference/requirements-common.txt ---
 fastapi==0.136.3
@@ -382,6 +383,9 @@ aiomqtt>=2.0.0
 python-multipart>=0.0.18
 PyJWT[crypto]==2.15.0
 
+# --- services/weather-service/requirements-station.txt ---
+asyncpg==0.30.0
+
 # --- services/weather-service/requirements.txt ---
 fastapi==0.136.3
 uvicorn[standard]==0.30.6
@@ -389,6 +393,7 @@ httpx==0.28.1
 pydantic==2.13.4
 redis==5.3.1
 prometheus-client==0.20.0
+asyncpg>=0.30.0,<0.32.0
 
 # --- services/weather-signal-engine/requirements.txt ---
 asyncpg>=0.30.0,<0.32.0

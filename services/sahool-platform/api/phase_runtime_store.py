@@ -13,10 +13,17 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, Request
+
+from shared.owner_calls import platform_caller
+
+model_commands = import_module("services.agriai-engine.model_commands")
+evidence_commands = import_module("services.raster-service.evidence_commands")
+feature_candidates = import_module("services.field-management-service.feature_candidates")
 
 logger = logging.getLogger(__name__)
 
@@ -202,17 +209,34 @@ async def persist_runtime_event(
     return {"persisted": True, "event_type": event_type}
 
 
+def phase9_tenant(request: Request, plan: dict[str, Any]) -> UUID | None:
+    """Resolve a plan once, rejecting contradictory tenant claims before any write."""
+    header = tenant_id_from_request(request)
+    claimed = plan.get("tenant_id")
+    tenant = _uuid(header or claimed)
+    if header and claimed and (tenant is None or tenant != _uuid(claimed)):
+        raise HTTPException(409, "phase9_tenant_mismatch")
+    return tenant
+
+
 async def persist_phase9_plan(request: Request, plan: dict[str, Any]) -> dict[str, Any]:
     pool = _pool(request)
-    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, plan)
     field = _uuid(plan.get("field_id"))
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
-    if pool is None or field is None:
-        return _missing_runtime_dependency(request, "db_pool_or_valid_field_id_missing")
+    if pool is None or field is None or tenant is None:
+        return _missing_runtime_dependency(request, "db_pool_or_valid_tenant_field_missing")
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
+        existing_id = await previous_plan(conn, tenant, field, plan)
+        if existing_id:
+            return {
+                "persisted": True,
+                "execution_plan_id": str(existing_id),
+                "commands": len(plan["commands"]),
+            }
         row = await conn.fetchrow(
             """
             INSERT INTO autonomous_execution_plan
@@ -231,24 +255,7 @@ async def persist_phase9_plan(request: Request, plan: dict[str, Any]) -> dict[st
         )
         plan_id = row["id"]
         for cmd in plan.get("commands") or []:
-            await conn.execute(
-                """
-                INSERT INTO actuator_command_outbox
-                    (tenant_id, field_id, execution_plan_id, command_id, actuator_type, protocol, target_id,
-                     command, idempotency_key, status)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,'pending')
-                ON CONFLICT (idempotency_key) DO NOTHING
-                """,
-                tenant,
-                field,
-                plan_id,
-                str(cmd.get("command_id")),
-                str(cmd.get("actuator_type")),
-                str(cmd.get("protocol")),
-                str(cmd.get("target_id")),
-                _json(cmd.get("command")),
-                str(cmd.get("idempotency_key")),
-            )
+            await enqueue_command(conn, tenant, field, plan_id, cmd)
     return {
         "persisted": True,
         "execution_plan_id": str(plan_id),
@@ -264,7 +271,7 @@ async def persist_phase9_verification(
 ) -> dict[str, Any]:
     pool = _pool(request)
     field = _uuid(execution_plan.get("field_id"))
-    tenant = _uuid(execution_plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, execution_plan)
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
@@ -294,24 +301,7 @@ async def persist_model_version(request: Request, model: dict[str, Any]) -> dict
     if pool is None:
         return _missing_runtime_dependency(request, "db_pool_missing")
     async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO model_registry_version
-                (model_id, name, task, version, status, metrics, training_feature_sets)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)
-            ON CONFLICT (name, task, version) DO UPDATE SET
-                status = EXCLUDED.status,
-                metrics = EXCLUDED.metrics,
-                training_feature_sets = EXCLUDED.training_feature_sets
-            """,
-            str(model.get("model_id")),
-            str(model.get("name")),
-            str(model.get("task")),
-            str(model.get("version")),
-            str(model.get("status", "candidate")),
-            _json(model.get("metrics")),
-            _json(model.get("training_feature_sets", [])),
-        )
+        await model_commands.register(conn, model)
     return {"persisted": True}
 
 
@@ -332,40 +322,8 @@ async def persist_feature_dataset(
     ]
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
-        await conn.execute(
-            """
-            INSERT INTO feature_set_specs
-                (tenant_id, feature_set_id, name, version, entity_type, feature_names, label_names, freshness_hours, quality_gates)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9::jsonb)
-            ON CONFLICT (tenant_id, feature_set_id) DO UPDATE SET quality_gates = EXCLUDED.quality_gates
-            """,
-            tenant,
-            str(spec.get("feature_set_id")),
-            str(spec.get("name")),
-            str(spec.get("version")),
-            str(spec.get("entity_type")),
-            _json(spec.get("feature_names", [])),
-            _json(spec.get("label_names", [])),
-            int(spec.get("freshness_hours", 24)),
-            _json(spec.get("quality_gates")),
-        )
-        await conn.execute(
-            """
-            INSERT INTO training_datasets
-                (tenant_id, dataset_id, feature_set_id, entity_type, entity_count, row_count, status, quality, object_uri)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
-            ON CONFLICT (tenant_id, dataset_id) DO UPDATE SET status = EXCLUDED.status, quality = EXCLUDED.quality
-            """,
-            tenant,
-            str(dataset.get("dataset_id")),
-            str(dataset.get("feature_set_id")),
-            str(dataset.get("entity_type")),
-            int(dataset.get("entity_count", 0)),
-            int(dataset.get("row_count", 0)),
-            str(dataset.get("status")),
-            _json(dataset.get("quality")),
-            dataset.get("object_uri"),
-        )
+        await record_learning(conn, tenant, "spec", spec)
+        await record_learning(conn, tenant, "dataset", dataset)
         for rec, event_time in zip(records, event_times, strict=True):
             entity_id = str(rec.get("entity_id"))
             await conn.execute(
@@ -388,8 +346,13 @@ async def persist_feature_dataset(
     return {"persisted": True, "online_rows": len(dataset.get("records", []) or [])}
 
 
-def phase9_feature_event_times(records: list[dict[str, Any]]) -> list[datetime | None]:
-    """The records' event times; a bad one is refused (422) before anything is stored."""
+def phase9_feature_event_times(
+    records: list[dict[str, Any]], *, tenant: UUID | None
+) -> list[datetime | None]:
+    """Validate the batch tenant and timestamps before even the plan is stored."""
+    for rec in records:
+        if tenant and rec.get("tenant_id") and _uuid(rec["tenant_id"]) != tenant:
+            raise HTTPException(409, "feature_tenant_mismatch")
     return [
         _timestamp(rec.get("event_time"), f"records[{i}].event_time", optional=True)
         for i, rec in enumerate(records)
@@ -400,35 +363,17 @@ async def persist_phase9_feature_batch(
     request: Request, plan: dict[str, Any], records: list[dict[str, Any]]
 ) -> dict[str, Any]:
     pool = _pool(request)
-    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, plan)
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
     if pool is None or tenant is None:
         return _missing_runtime_dependency(request, "db_pool_or_tenant_missing")
-    event_times = phase9_feature_event_times(records)
+    event_times = phase9_feature_event_times(records, tenant=tenant)
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
         for rec, event_time in zip(records, event_times, strict=True):
-            await conn.execute(
-                """
-                INSERT INTO field_feature_store_candidate
-                    (tenant_id, entity_type, entity_id, feature_id, feature_set, source_state_id, event_time, features, labels, quality)
-                VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz, now()),$8::jsonb,$9::jsonb,$10::jsonb)
-                ON CONFLICT (feature_id) DO UPDATE SET
-                    features = EXCLUDED.features, labels = EXCLUDED.labels, quality = EXCLUDED.quality
-                """,
-                tenant,
-                str(rec.get("entity_type")),
-                str(rec.get("entity_id")),
-                str(rec.get("feature_id")),
-                str(rec.get("feature_set")),
-                rec.get("source_state_id"),
-                event_time,
-                _json(rec.get("features")),
-                _json(rec.get("labels")),
-                _json(rec.get("quality")),
-            )
+            await feature_candidates.store(conn, tenant=tenant, record=rec, event_time=event_time)
     return {"persisted": True, "features": len(records)}
 
 
@@ -442,44 +387,16 @@ async def persist_iot_dispatch_batch(
     non-persisted marker instead of pretending success.
     """
     pool = _pool(request)
-    tenant = _uuid(execution_plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, execution_plan)
     field = _uuid(execution_plan.get("field_id"))
     tenant_error = _tenant_required(request, tenant)
     if tenant_error is not None:
         return tenant_error
     if pool is None or tenant is None or field is None:
         return _missing_runtime_dependency(request, "db_pool_or_valid_tenant_field_missing")
-    rows = 0
     async with pool.acquire() as conn, conn.transaction():
         await _set_rls_tenant(conn, tenant)
-        for result in batch.get("results") or []:
-            await conn.execute(
-                """
-                INSERT INTO iot_command_dispatch
-                    (tenant_id, field_id, execution_id, dispatch_batch_id, envelope_id, command_id,
-                     protocol, target_id, status, physical_effect, reason, adapter_receipt, verification_contract)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb)
-                ON CONFLICT (tenant_id, envelope_id) DO UPDATE SET
-                    status = EXCLUDED.status,
-                    physical_effect = EXCLUDED.physical_effect,
-                    adapter_receipt = EXCLUDED.adapter_receipt,
-                    verification_contract = EXCLUDED.verification_contract
-                """,
-                tenant,
-                field,
-                str(execution_plan.get("execution_id")),
-                str(batch.get("dispatch_batch_id")),
-                str(result.get("envelope_id")),
-                str(result.get("command_id")),
-                str(result.get("protocol")),
-                str(result.get("target_id")),
-                str(result.get("status")),
-                bool(result.get("physical_effect")),
-                result.get("reason"),
-                _json(result.get("adapter_receipt")),
-                _json(result.get("verification_contract")),
-            )
-            rows += 1
+        rows = await record_dispatches(conn, tenant, field, execution_plan, batch)
     return {
         "persisted": True,
         "rows": rows,
@@ -510,23 +427,7 @@ async def persist_phase10_learning_outputs(
         await _set_rls_tenant(conn, tenant)
         promotion = outputs.get("model_promotion") or {}
         if promotion:
-            await conn.execute(
-                """
-                INSERT INTO model_lifecycle_decisions
-                    (tenant_id, decision_id, task, champion_model_id, challenger_model_id, decision, reasons, metric_deltas, rollout)
-                VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb)
-                ON CONFLICT (tenant_id, decision_id) DO UPDATE SET decision = EXCLUDED.decision, rollout = EXCLUDED.rollout
-                """,
-                tenant,
-                str(promotion.get("decision_id")),
-                str(promotion.get("task")),
-                promotion.get("champion_model_id"),
-                promotion.get("challenger_model_id"),
-                str(promotion.get("decision")),
-                _json(promotion.get("reasons", [])),
-                _json(promotion.get("metric_deltas", {})),
-                _json(promotion.get("rollout", {})),
-            )
+            await record_learning(conn, tenant, "decision", promotion)
         update = outputs.get("online_learning_update") or {}
         service_owns_learning_update = False
         if update:
@@ -627,43 +528,13 @@ async def persist_phase10_learning_outputs(
             )
         scenario = outputs.get("scenario_result") or {}
         if scenario:
-            await conn.execute(
-                """
-                INSERT INTO scenario_runs
-                    (tenant_id, scenario_id, field_id, crop, assumptions, baseline, projected, deltas, risk_flags)
-                VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb)
-                ON CONFLICT (tenant_id, scenario_id) DO UPDATE SET projected = EXCLUDED.projected, deltas = EXCLUDED.deltas
-                """,
-                tenant,
-                str(scenario.get("scenario_id")),
-                _uuid(scenario.get("field_id")),
-                scenario.get("crop"),
-                _json(scenario.get("assumptions", {})),
-                _json(scenario.get("baseline", {})),
-                _json(scenario.get("projected", {})),
-                _json(scenario.get("deltas", {})),
-                _json(scenario.get("risk_flags", [])),
+            await record_learning(
+                conn, tenant, "scenario", {**scenario, "field_id": _uuid(scenario.get("field_id"))}
             )
         registry = feature_runtime.get("registry") or {}
         feature_set = registry.get("feature_set") or {}
         if feature_set:
-            await conn.execute(
-                """
-                INSERT INTO feature_set_versions_runtime
-                    (tenant_id, feature_set_id, name, version, entity_type, feature_ids, feature_names, registry_version)
-                VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)
-                ON CONFLICT (tenant_id, feature_set_id) DO UPDATE SET
-                    feature_ids = EXCLUDED.feature_ids, feature_names = EXCLUDED.feature_names
-                """,
-                tenant,
-                str(feature_set.get("feature_set_id")),
-                str(feature_set.get("name")),
-                str(feature_set.get("version")),
-                str(feature_set.get("entity_type")),
-                _json(feature_set.get("feature_ids", [])),
-                _json(feature_set.get("feature_names", [])),
-                str(feature_set.get("registry_version", "feature-store.v1")),
-            )
+            await record_learning(conn, tenant, "feature_set", feature_set)
         for definition in registry.get("definitions") or []:
             await conn.execute(
                 """
@@ -707,147 +578,31 @@ async def persist_phase10_learning_outputs(
                 int(offline.get("missing_event_time_count", 0)),
             )
         if snapshot.get("snapshot_id"):
-            await conn.execute(
-                """
-                INSERT INTO point_in_time_snapshots_runtime
-                    (tenant_id, snapshot_id, feature_set_id, as_of, row_count, excluded_count, rows)
-                VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7::jsonb)
-                ON CONFLICT (tenant_id, snapshot_id) DO NOTHING
-                """,
-                tenant,
-                str(snapshot.get("snapshot_id")),
-                str((feature_runtime.get("offline_dataset_version") or {}).get("feature_set_id")),
-                snapshot_as_of,
-                int(snapshot.get("row_count", 0)),
-                int(snapshot.get("excluded_count", 0)),
-                _json(snapshot.get("rows", [])),
+            await evidence_commands.capture_features(
+                conn,
+                tenant=tenant,
+                snapshot=snapshot,
+                as_of=snapshot_as_of,
+                feature_set_id=str(
+                    (feature_runtime.get("offline_dataset_version") or {}).get("feature_set_id")
+                ),
             )
         model_runtime = outputs.get("model_registry_runtime") or {}
-        for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
-            if model:
-                await conn.execute(
-                    """
-                    INSERT INTO model_versions_runtime
-                        (tenant_id, model_id, model_name, version, task, framework, artifact_uri, artifact_hash, dataset_version_id, feature_set_id, metrics, status)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)
-                    ON CONFLICT (tenant_id, model_id) DO UPDATE SET metrics = EXCLUDED.metrics, status = EXCLUDED.status
-                    """,
-                    tenant,
-                    str(model.get("model_id")),
-                    str(model.get("model_name")),
-                    str(model.get("version")),
-                    str(model.get("task")),
-                    str(model.get("framework", "python")),
-                    str(model.get("artifact_uri")),
-                    str(model.get("artifact_hash")),
-                    model.get("dataset_version_id"),
-                    model.get("feature_set_id"),
-                    _json(model.get("metrics", {})),
-                    str(model.get("status", "registered")),
-                )
         serving = model_runtime.get("serving_promotion") or {}
+        # Retain the refusal in promotion history, but never bind a model version
+        # to a dataset rejected for temporal leakage. Its lineage is immutable.
+        temporal_block = serving.get(
+            "decision"
+        ) == "blocked" and "temporal_integrity_unverified" in (serving.get("reasons") or [])
+        if not temporal_block:
+            for model in [model_runtime.get("champion"), model_runtime.get("challenger")]:
+                if model:
+                    await record_learning(conn, tenant, "model", model)
         if serving:
-            inserted_promotion = await conn.fetchval(
-                """
-                INSERT INTO model_promotion_history_runtime
-                    (tenant_id, promotion_id, alias, decision, target_model_id, previous_model_id, challenger_model_id, metric_delta, reasons, rollback_target_model_id)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)
-                ON CONFLICT (tenant_id, promotion_id) DO NOTHING
-                RETURNING promotion_id
-                """,
-                tenant,
-                str(serving.get("promotion_id")),
-                str(serving.get("alias")),
-                str(serving.get("decision")),
-                serving.get("target_model_id"),
-                serving.get("previous_model_id"),
-                serving.get("challenger_model_id"),
-                _json(serving.get("metric_delta", {})),
-                _json(serving.get("reasons", [])),
-                serving.get("rollback_target_model_id"),
-            )
-            # A promote recorded before the decision joined the promotion identity has an
-            # older id, so its resend inserts again. That older id is exactly
-            # `legacy_promotion_id` (same alias, pair and policy, no decision): a promote row
-            # under it is this promotion, and the alias must not move a second time. Any other
-            # earlier promote (another policy, another pair) is a different promotion.
-            legacy_id = serving.get("legacy_promotion_id")
-            already_promoted = (
-                inserted_promotion is not None
-                and serving.get("decision") == "promote"
-                and bool(legacy_id)
-                and legacy_id != serving.get("promotion_id")
-                and await conn.fetchval(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM model_promotion_history_runtime
-                        WHERE tenant_id = $1 AND promotion_id = $2 AND decision = 'promote'
-                    )
-                    """,
-                    tenant,
-                    str(legacy_id),
-                )
-            )
-            if already_promoted:
-                # The history table is also the model worker's queue (it claims
-                # status='pending', v288). Left pending, this replay row would be claimed as
-                # newer than the promotion the alias points to, republished, and the alias
-                # reset to pending_external_ack (Devin on #1772). Close it as the replay it is.
-                await conn.execute(
-                    """
-                    UPDATE model_promotion_history_runtime
-                       SET status = 'skipped', status_reason = $3
-                     WHERE tenant_id = $1 AND promotion_id = $2 AND status = 'pending'
-                    """,
-                    tenant,
-                    str(serving.get("promotion_id")),
-                    f"replay_of:{legacy_id}",
-                )
-            if (
-                inserted_promotion is not None
-                and not already_promoted
-                and serving.get("decision") == "promote"
-                and serving.get("target_model_id")
-            ):
-                # F-D04: a promote decision is a request, not serving. The alias waits as
-                # pending_external_ack until an acknowledgement from the serving backend is
-                # recorded; it never becomes active here (v108's column default was 'active').
-                # Only a new promotion may point the alias at its candidate. An exact
-                # resend must preserve an acknowledgement or a newer promotion already
-                # recorded for this alias. The history insert serializes concurrent resends.
-                await conn.execute(
-                    """
-                    INSERT INTO model_serving_aliases_runtime
-                        (tenant_id, alias, model_id, previous_model_id, promotion_id, status)
-                    VALUES ($1,$2,$3,$4,$5,'pending_external_ack')
-                    ON CONFLICT (tenant_id, alias) DO UPDATE SET
-                        model_id = EXCLUDED.model_id, previous_model_id = EXCLUDED.previous_model_id,
-                        promotion_id = EXCLUDED.promotion_id, status = 'pending_external_ack',
-                        updated_at = now()
-                    """,
-                    tenant,
-                    str(serving.get("alias")),
-                    str(serving.get("target_model_id")),
-                    serving.get("previous_model_id"),
-                    str(serving.get("promotion_id")),
-                )
+            await model_commands.request_promotion(conn, tenant, serving)
         rollback = model_runtime.get("rollback_plan") or {}
         if rollback:
-            await conn.execute(
-                """
-                INSERT INTO model_rollback_history_runtime
-                    (tenant_id, rollback_id, alias, from_model_id, to_model_id, reason, status)
-                VALUES ($1,$2,$3,$4,$5,$6,$7)
-                ON CONFLICT (tenant_id, rollback_id) DO NOTHING
-                """,
-                tenant,
-                str(rollback.get("rollback_id")),
-                str(rollback.get("alias")),
-                str(rollback.get("from_model_id")),
-                str(rollback.get("to_model_id")),
-                str(rollback.get("reason")),
-                str(rollback.get("status", "planned")),
-            )
+            await model_commands.plan_rollback(conn, tenant, rollback)
     # The platform-owned mirror is best effort and runs only after *all* local
     # rows commit and the connection is released. It must never observe or send
     # a partial local cycle. A mirror error leaves the complete local commit intact.
@@ -869,128 +624,73 @@ async def persist_phase10_learning_outputs(
     return {"persisted": True}
 
 
-async def persist_marketplace_app(request: Request, registration: dict[str, Any]) -> dict[str, Any]:
+async def _marketplace(request, kind, record):
+    """Only the ERP function writes. Bind both tenant settings before switching role."""
+    from shared.owner_calls import platform_caller
+
     pool = _pool(request)
-    app = registration.get("app") or {}
-    manifest = app.get("manifest") or {}
     if pool is None:
         return _missing_runtime_dependency(request, "db_pool_missing")
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO marketplace_apps
-                (app_key, name, version, author, category, manifest, status, risk_level, review_findings, published_at)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,NULL)
-            ON CONFLICT (app_key) DO UPDATE SET
-                manifest = EXCLUDED.manifest,
-                status = EXCLUDED.status,
-                risk_level = EXCLUDED.risk_level,
-                review_findings = EXCLUDED.review_findings,
-                updated_at = now()
-            """,
-            str(app.get("app_id")),
-            str(manifest.get("name")),
-            str(manifest.get("version")),
-            str(manifest.get("author")),
-            str(app.get("category", "agronomy")),
-            _json(manifest),
-            str(app.get("status")),
-            str(app.get("risk_level")),
-            _json(app.get("review_findings", [])),
-        )
-    return {"persisted": True, "app_key": str(app.get("app_id"))}
+    tenant = _uuid(tenant_id_from_request(request))
+    if tenant is None:
+        raise HTTPException(400, "marketplace_tenant_header_required")
+    if kind != "app" and _uuid(record.get("tenant_id")) != tenant:
+        raise HTTPException(409, "marketplace_tenant_mismatch")
+    try:
+        payload = json.dumps(record, default=str, allow_nan=False)
+    except ValueError as exc:
+        raise HTTPException(422, "marketplace_payload_invalid") from exc
+    async with pool.acquire() as conn, conn.transaction():
+        await _set_rls_tenant(conn, tenant)
+        try:
+            async with platform_caller(conn, tenant):
+                receipt = await conn.fetchval(
+                    "SELECT public.erp_marketplace_command($1::uuid,$2::text,$3::jsonb)",
+                    tenant,
+                    kind,
+                    payload,
+                )
+        except Exception as exc:
+            status = {"23505": 409, "P0002": 404, "22023": 422, "42501": 403}.get(
+                getattr(exc, "sqlstate", None)
+            )
+            if status is None:
+                raise
+            raise HTTPException(status, "marketplace_command_refused") from exc
+        if not isinstance(receipt, UUID):
+            raise HTTPException(503, "marketplace_receipt_missing")
+    return {"persisted": True, "record_id": str(receipt)}
+
+
+async def persist_marketplace_app(request: Request, registration: dict[str, Any]) -> dict[str, Any]:
+    app = registration.get("app") or {}
+    result = await _marketplace(request, "app", app)
+    if result["persisted"]:
+        result["app_key"] = app["app_id"]
+    return result
 
 
 async def persist_marketplace_installation(
     request: Request, result: dict[str, Any], app_key: str | None = None
 ) -> dict[str, Any]:
-    pool = _pool(request)
-    installation = result.get("installation") or {}
-    tenant = _uuid(installation.get("tenant_id") or tenant_id_from_request(request))
-    tenant_error = _tenant_required(request, tenant)
-    if tenant_error is not None:
-        return tenant_error
-    if pool is None or tenant is None or not result.get("installed"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_installed_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        app_row = await conn.fetchrow(
-            "SELECT id FROM marketplace_apps WHERE app_key = $1",
-            str(app_key or installation.get("app_id")),
-        )
-        if app_row is None:
-            return _missing_runtime_dependency(
-                request, "marketplace_app_not_found", status_code=404
-            )
-        installed_by = _uuid(installation.get("installed_by"))
-        await conn.execute(
-            """
-            INSERT INTO marketplace_installations
-                (tenant_id, app_id, granted_permissions, status, installed_by, quota)
-            VALUES ($1,$2,$3::jsonb,$4,$5,$6::jsonb)
-            ON CONFLICT (tenant_id, app_id) DO UPDATE SET
-                granted_permissions = EXCLUDED.granted_permissions,
-                status = EXCLUDED.status,
-                quota = EXCLUDED.quota
-            """,
-            tenant,
-            app_row["id"],
-            _json(installation.get("granted_permissions", [])),
-            str(installation.get("status", "active")),
-            installed_by,
-            _json(installation.get("quota", {})),
-        )
-    return {"persisted": True}
+    if not result.get("installed"):
+        return _missing_runtime_dependency(request, "installation_not_accepted")
+    installation = result["installation"]
+    if app_key and app_key != installation.get("app_id"):
+        raise HTTPException(409, "marketplace_app_mismatch")
+    return await _marketplace(request, "install", installation)
 
 
 async def persist_webhook_subscription(request: Request, result: dict[str, Any]) -> dict[str, Any]:
-    pool = _pool(request)
-    wh = result.get("webhook") or {}
-    tenant = _uuid(wh.get("tenant_id") or tenant_id_from_request(request))
-    if pool is None or tenant is None or not result.get("created"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_created_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        await conn.execute(
-            """
-            INSERT INTO webhook_subscriptions (tenant_id, url, events, secret_ref, active)
-            VALUES ($1,$2,$3::jsonb,$4,$5)
-            ON CONFLICT (tenant_id, url) DO UPDATE SET events = EXCLUDED.events, active = EXCLUDED.active
-            """,
-            tenant,
-            str(wh.get("url")),
-            _json(wh.get("events", [])),
-            str(wh.get("secret_ref")),
-            bool(wh.get("active", True)),
-        )
-    return {"persisted": True}
+    if not result.get("created"):
+        return _missing_runtime_dependency(request, "webhook_not_accepted")
+    return await _marketplace(request, "webhook", result["webhook"])
 
 
 async def persist_usage_record(request: Request, result: dict[str, Any]) -> dict[str, Any]:
-    pool = _pool(request)
-    usage = result.get("usage") or {}
-    tenant = _uuid(usage.get("tenant_id") or tenant_id_from_request(request))
-    if pool is None or tenant is None or not result.get("recorded"):
-        return _missing_runtime_dependency(request, "db_pool_or_tenant_or_recorded_missing")
-    async with pool.acquire() as conn, conn.transaction():
-        await _set_rls_tenant(conn, tenant)
-        app_row = await conn.fetchrow(
-            "SELECT id FROM marketplace_apps WHERE app_key = $1", str(usage.get("app_id"))
-        )
-        await conn.execute(
-            """
-            INSERT INTO usage_metering_records (tenant_id, app_id, meter, quantity, idempotency_key, metadata)
-            VALUES ($1,$2,$3,$4,$5,$6::jsonb)
-            ON CONFLICT (tenant_id, app_id, idempotency_key) DO NOTHING
-            """,
-            tenant,
-            app_row["id"] if app_row else None,
-            str(usage.get("meter")),
-            float(usage.get("quantity", 0)),
-            str(usage.get("idempotency_key")),
-            _json(usage.get("metadata")),
-        )
-    return {"persisted": True}
+    if not result.get("recorded"):
+        return _missing_runtime_dependency(request, "usage_not_accepted")
+    return await _marketplace(request, "usage", result["usage"])
 
 
 async def persist_phase11_cycle(request: Request, cycle: dict[str, Any]) -> dict[str, Any]:
@@ -1091,3 +791,185 @@ async def persist_phase11_cycle(request: Request, cycle: dict[str, Any]) -> dict
                 _json(authority.get("evidence", {})),
             )
     return {"persisted": True, "cycle_id": cycle_id, "proposals": len(cycle.get("proposals") or [])}
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# v307 producer calls. No runtime grants are added and no actuator is called.
+# ────────────────────────────────────────────────────────────────────────────
+
+
+def _decode(value):
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def _conflict():
+    raise HTTPException(409, "command_identity_conflict")
+
+
+async def _lock_batch(conn, kind, keys):
+    """Acquire in a stable order, including a duplicate replay in reverse order."""
+    if len(set(keys)) != len(keys) or any(not isinstance(k, str) or not k.strip() for k in keys):
+        _conflict()
+    for key in sorted(keys):
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))", kind + ":" + key
+        )
+
+
+async def previous_plan(conn, tenant, field, plan):
+    """An identical retry returns its original plan. Never link it to a new empty plan."""
+    commands = plan.get("commands") or []
+    if not commands:
+        return None
+    keys = [cmd.get("idempotency_key") for cmd in commands]
+    await _lock_batch(conn, "outbox", keys)
+    rows = await conn.fetch(
+        """SELECT o.execution_plan_id, o.idempotency_key, o.command_id, o.actuator_type,
+                  o.protocol, o.target_id, o.command, o.field_id, p.recommendation_id,
+                  p.source_state_id, p.mode, p.status, p.safety_gate, p.verification_plan,
+                  (SELECT count(*) FROM actuator_command_outbox a
+                   WHERE a.tenant_id=$1 AND a.execution_plan_id=p.id) AS n
+             FROM actuator_command_outbox o JOIN autonomous_execution_plan p
+               ON p.id=o.execution_plan_id AND p.tenant_id=o.tenant_id AND p.field_id=o.field_id
+            WHERE o.tenant_id=$1 AND o.idempotency_key=ANY($2::text[])""",
+        tenant,
+        keys,
+    )
+    if not rows:
+        return None
+    if len(rows) != len(commands) or len({r["execution_plan_id"] for r in rows}) != 1:
+        _conflict()
+    by_key = {c["idempotency_key"]: c for c in commands}
+    for row in rows:
+        cmd = by_key[row["idempotency_key"]]
+        if (
+            row["field_id"] != field
+            or row["n"] != len(commands)
+            or any(
+                row[k] != str(cmd.get(k))
+                for k in ("command_id", "actuator_type", "protocol", "target_id")
+            )
+            or any(
+                row[k] != str(plan.get(k))
+                for k in ("recommendation_id", "source_state_id", "mode", "status")
+            )
+            or _decode(row["command"]) != cmd.get("command")
+            or _decode(row["safety_gate"]) != plan.get("safety_gate", {})
+            or _decode(row["verification_plan"]) != plan.get("verification_plan", {})
+        ):
+            _conflict()
+    return rows[0]["execution_plan_id"]
+
+
+async def enqueue_command(conn, tenant, field, plan_id, cmd):
+    async with platform_caller(conn, tenant):
+        await conn.execute(
+            "SELECT public.write_actuator_command_outbox_enqueue("
+            "$1::uuid,$2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::jsonb,$9::text)",
+            tenant,
+            field,
+            plan_id,
+            str(cmd["command_id"]),
+            str(cmd["actuator_type"]),
+            str(cmd["protocol"]),
+            str(cmd["target_id"]),
+            json.dumps(cmd["command"], allow_nan=False),
+            cmd["idempotency_key"],
+        )
+    # A conflicting global idempotency key may belong to a different tenant. The
+    # function uses ON CONFLICT DO NOTHING. No receipt here means no local commit.
+    if not await conn.fetchval(
+        """SELECT EXISTS(SELECT 1 FROM actuator_command_outbox
+               WHERE tenant_id=$1 AND field_id=$2 AND execution_plan_id=$3
+                 AND command_id=$4 AND idempotency_key=$5)""",
+        tenant,
+        field,
+        plan_id,
+        cmd["command_id"],
+        cmd["idempotency_key"],
+    ):
+        _conflict()
+
+
+async def record_dispatches(conn, tenant, field, execution, batch):
+    """Keep terminal and claimed dispatches immutable on a producer replay."""
+    results = batch.get("results") or []
+    await _lock_batch(conn, "dispatch:" + str(tenant), [r.get("envelope_id") for r in results])
+    for result in results:
+        expected = (
+            field,
+            execution["execution_id"],
+            batch["dispatch_batch_id"],
+            result["command_id"],
+            result["protocol"],
+            result["target_id"],
+        )
+        previous = await conn.fetchrow(
+            """SELECT field_id, execution_id, dispatch_batch_id, command_id, protocol, target_id
+                 FROM iot_command_dispatch WHERE tenant_id=$1 AND envelope_id=$2""",
+            tenant,
+            result["envelope_id"],
+        )
+        if previous:
+            if tuple(previous) != expected:
+                _conflict()
+            continue
+        async with platform_caller(conn, tenant):
+            await conn.execute(
+                "SELECT public.write_iot_command_dispatch_dispatch("
+                "$1::uuid,$2::uuid,$3::text,$4::text,$5::text,$6::text,$7::text,$8::text,"
+                "$9::text,$10::boolean,$11::text,$12::jsonb,$13::jsonb)",
+                tenant,
+                field,
+                execution["execution_id"],
+                batch["dispatch_batch_id"],
+                result["envelope_id"],
+                result["command_id"],
+                result["protocol"],
+                result["target_id"],
+                result["status"],
+                bool(result.get("physical_effect")),
+                result.get("reason"),
+                json.dumps(result.get("adapter_receipt") or {}, allow_nan=False),
+                json.dumps(result.get("verification_contract") or {}, allow_nan=False),
+            )
+    return len(results)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Call the tenant-bound Agriai Phase 10 commands inside the caller's transaction.
+# ────────────────────────────────────────────────────────────────────────────
+
+# Only persisted fields are sent, in particular never the dataset's record array.
+_FIELDS = {
+    "spec": "feature_set_id name version entity_type feature_names label_names freshness_hours quality_gates",
+    "dataset": "dataset_id feature_set_id entity_type entity_count row_count status quality object_uri",
+    "decision": "decision_id task champion_model_id challenger_model_id decision reasons metric_deltas rollout",
+    "scenario": "scenario_id field_id crop assumptions baseline projected deltas risk_flags",
+    "feature_set": "feature_set_id name version entity_type feature_ids feature_names registry_version",
+    "model": "model_id model_name version task framework artifact_uri artifact_hash dataset_version_id feature_set_id metrics status",
+}
+
+
+async def record_learning(conn, tenant, kind, record):
+    fields = _FIELDS[kind].split()
+    if record.get("tenant_id") is not None and str(record["tenant_id"]) != str(tenant):
+        raise HTTPException(409, "learning_tenant_mismatch")
+    payload = {k: record[k] for k in fields if record.get(k) is not None}
+    key = payload.get(fields[0])
+    if not isinstance(key, str) or not key.strip():
+        raise HTTPException(422, "learning_identity_required")
+    try:
+        async with platform_caller(conn, tenant):
+            receipt = await conn.fetchval(
+                "SELECT public.agriai_record_learning($1::uuid,$2::text,$3::jsonb)",
+                tenant,
+                kind,
+                json.dumps(payload, default=str, allow_nan=False),
+            )
+    except Exception as exc:
+        if getattr(exc, "sqlstate", None) == "23505":
+            raise HTTPException(409, "learning_identity_conflict") from exc
+        raise
+    if receipt != key:
+        raise HTTPException(503, "learning_owner_receipt_missing")

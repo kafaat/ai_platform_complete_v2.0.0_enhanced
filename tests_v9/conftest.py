@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import functools
+import gc
 import inspect
+import itertools
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -159,9 +161,9 @@ async def http_client():
 
 # ── fixtures مفقودة كانت تكسر اختبارات supervisor/MCP/e2e (المراجعة) ──
 @pytest.fixture
-def mock_jwt_token() -> str:
+def mock_jwt_token(mock_field_data) -> str:
     """رمز JWT اختباري للمستأجر (كان مفقوداً → 'fixture not found')."""
-    return make_token(user_id=1, role="farmer")
+    return make_token(user_id=1, role="farmer", tenant_id=mock_field_data["tenant_id"])
 
 
 @pytest.fixture
@@ -172,8 +174,9 @@ def mock_field_data() -> dict:
     تصل إليها (mock_field_data['crop']) فتفشل بـKeyError قبل بلوغ الخدمة.
     """
     return {
-        "field_id": "test-field-001",
-        "tenant_id": "test-tenant-001",
+        "field_id": os.getenv("SAHOOL_E2E_FIELD_ID", "test-field-001"),
+        "tenant_id": os.getenv("SAHOOL_E2E_TENANT_ID") or str(uuid4()),
+        "area_ha": 2.0,
         "crop_id": "wheat",
         "crop": "wheat",
         "planting_date": "2026-01-15",
@@ -185,6 +188,46 @@ def mock_field_data() -> dict:
             ],
         },
     }
+
+
+@pytest.fixture
+def guardrails_case(mock_field_data):
+    """Synthetic evidence for the service-only evaluation route. No approvals or actions."""
+
+    def build(action_type, action_data):
+        return {
+            "user_id": 1,
+            "tenant_id": mock_field_data["tenant_id"],
+            "action_type": action_type,
+            "action_data": action_data,
+            "farm_context": {
+                "field_area_ha": mock_field_data["area_ha"],
+                "water_source": "groundwater",
+                "season_water_used_m3_ha": 500,
+                "annual_revenue_usd": 5000,
+                "annual_costs_usd": 1200,
+                "current_debt_usd": 0,
+                "cash_reserve_usd": 1000,
+                "capital_usd": 3000,
+                "annual_N_kg_ha": 0,
+                "season_carbon_kg_co2e": 0,
+            },
+            "evaluation_only": True,
+        }
+
+    return build
+
+
+@pytest.fixture
+def guardrails_test_headers():
+    """Use a dedicated integration token only when a live request needs it."""
+
+    def headers():
+        token = os.getenv("SAHOOL_E2E_GUARDRAILS_TOKEN")
+        assert token, "Set SAHOOL_E2E_GUARDRAILS_TOKEN for the isolated guardrails service"
+        return {"X-Agent-Token": token}
+
+    return headers
 
 
 @pytest.fixture
@@ -238,3 +281,21 @@ def _judge_the_report(request):
     node = request.node
     if request.cls is None and not inspect.iscoroutinefunction(node.obj):
         node.obj = _judged(node.obj)
+
+
+_tests_begun = itertools.count()
+
+
+def _set_aside(begun):
+    """Collect first: garbage that is set aside is never freed."""
+    if begun % 100 == 0:
+        gc.collect()
+        gc.freeze()
+
+
+@pytest.fixture(autouse=True)
+def _earlier_tests_cost_no_test_its_time():
+    """Python stops to look through every object it still tracks, whenever that falls due. Late in
+    the suite that takes a second or more, and a test with a time limit failed when it fell inside.
+    Every few tests, outside any measurement, look once and set aside what is still in use."""
+    _set_aside(next(_tests_begun))

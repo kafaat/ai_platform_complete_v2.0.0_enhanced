@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
+import 'package:sahool_app/core/network/idempotency_conflict.dart';
 import 'package:sahool_app/core/permissions/permissions.dart';
 import 'package:sahool_app/core/routing/app_navigator.dart';
 import 'package:sahool_app/core/theme/sahool_tokens.dart';
@@ -23,7 +24,7 @@ import 'package:sahool_app/features/fields/data/fields_api.dart';
 /// الحقل محصولاً. كلّ تسمية تُحلّ خادميّاً إلى بطاقة محصول (resolve_crop_id) — يحرسها
 /// tests_v9/test_crop_picker_options_resolve.py.
 const List<String> kEngineCrops = [
-  'قمح صلب',
+  'قمح',
   'شعير',
   'ذرة صفراء',
   'سورغم',
@@ -81,6 +82,7 @@ class RecommendationsScreen extends StatelessWidget {
     final a = api ?? AdvisorApi.instance;
     final loader = fieldLoader ?? FieldsApi.instance.listFields;
     return BlocProvider(
+      key: ValueKey((fieldId, a.sessionGeneration)),
       create: (_) {
         final c = RecommendationsCubit(a, fieldLoader: loader);
         final id = fieldId;
@@ -137,7 +139,7 @@ class _RecommendationsView extends StatelessWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: state.requesting ? null : () => _pick(context),
+                      onPressed: () => _pick(context),
                       child: Text(field == null ? 'اختر حقلاً' : 'غيّر'),
                     ),
                   ],
@@ -157,7 +159,16 @@ class _RecommendationsView extends StatelessWidget {
                 _Column(state: state, onRetry: cubit.load),
                 const SizedBox(height: SahoolSpacing.lg),
                 if (canRequestRecommendation(role))
-                  _EngineSection(api: api, state: state, field: field)
+                  _EngineSection(
+                    key: ValueKey((
+                      field.id,
+                      field.farmId,
+                      state.column?.seasonId,
+                    )),
+                    api: api,
+                    state: state,
+                    field: field,
+                  )
                 else
                   Text(
                     'طلب توصية من المحرّك وتسجيل القبول/الرفض متاحان للمالك والمدير والمهندس.',
@@ -193,7 +204,42 @@ class _RecommendationsView extends StatelessWidget {
 /// نصّ خطأ التوصيات: عقد الرسالة + سبب الخادم إن أرسله (503 هنا يعني «لا توصية
 /// أمكن توليدها» ويقول الخادم لماذا).
 String recommendationsErrorText(ApiException e) {
+  switch (recommendationFailureReason(e)) {
+    case 'insufficient_inputs':
+      return 'لا تكفي البيانات لتوليد توصيات. راجع موقع الحقل وموسمه ثم حدّث القائمة.';
+    case 'engines_disabled':
+      return 'محركات التوصيات غير مفعلة لهذا الحساب.';
+    case 'engines_unavailable':
+      return 'تعذّر إكمال التقييم حالياً. حاول لاحقاً.';
+  }
+  switch (idempotencyConflictReason(e)) {
+    case IdempotencyConflict.inProgress:
+      return 'الطلب السابق قيد المعالجة. أعد المحاولة لاحقًا بنفس الطلب.';
+    case IdempotencyConflict.payloadMismatch:
+      return 'تغيّرت بيانات الطلب. راجع التوصيات السابقة قبل أي طلب جديد.';
+    case IdempotencyConflict.retentionExpired:
+      return 'انتهت مهلة استعادة الطلب. راجع السجل قبل أي طلب جديد.';
+  }
   final d = e.detail;
+  if (e.statusCode == 503 && d == 'recommendation_not_stored') {
+    return 'تعذّر حفظ التوصية. أعد المحاولة بنفس الطلب.';
+  }
+  if (e.statusCode == 503 && d == 'recommendation_store_required') {
+    return 'حفظ التوصيات غير متاح حاليًا. أعد المحاولة لاحقًا.';
+  }
+  if (e.statusCode == 409 && d == 'field_context_changed') {
+    return 'تغيّر سياق الحقل. حدّث بياناته قبل طلب توصية جديدة.';
+  }
+  if (e.statusCode == 422 && d == 'crop_mismatch') {
+    return 'المحصول المختار لا يطابق الموسم الحالي. راجع محصول الحقل.';
+  }
+  if (e.statusCode == 422 && d == 'field_not_in_farm') {
+    return 'الحقل لا يتبع المزرعة المحددة. حدّث اختيار الحقل.';
+  }
+  if (e.statusCode == 501) {
+    return 'محرّك التوصية غير متاح في هذا الإصدار.';
+  }
+  if (e.isForbidden || e.isUnauthorized) return e.messageAr;
   if (d is String && d.trim().isNotEmpty && d.trim() != e.messageAr) {
     return '${e.messageAr}\n${d.trim()}';
   }
@@ -224,7 +270,12 @@ class _Column extends StatelessWidget {
                 recommendationsErrorText(e),
                 style: context.textStyles.bodyMedium,
               ),
-              if (!e.isForbidden && !e.isUnauthorized) ...[
+              if (!e.isForbidden &&
+                  !e.isUnauthorized &&
+                  !const {
+                    'engines_disabled',
+                    'insufficient_inputs',
+                  }.contains(recommendationFailureReason(e))) ...[
                 const SizedBox(height: SahoolSpacing.sm),
                 SecondaryButton(
                   label: 'أعد المحاولة',
@@ -239,6 +290,47 @@ class _Column extends StatelessWidget {
         return _ColumnBody(set: state.column!);
     }
   }
+}
+
+const _inputNames = {
+  'et0_mm': 'البخر والنتح المرجعي',
+  'rain_recent_mm': 'المطر الأخير',
+  'forecast_rain_mm': 'توقع المطر',
+  'temp_c': 'الحرارة',
+  'humidity_pct': 'الرطوبة',
+  'rain_mm_3d': 'مطر آخر ثلاثة أيام',
+  'crop': 'المحصول',
+  'stage': 'مرحلة النمو',
+  'sowing_date': 'تاريخ البذار',
+  'salinity_class': 'تصنيف الملوحة',
+  'critical_ece': 'قياس ملوحة التربة',
+};
+
+String _engineNotice(FieldEngineResult result) {
+  final name = result.id == 'salinity_caution'
+      ? 'تنبيه الملوحة'
+      : kRecommendationCategoryAr[result.id] ?? 'تقييم إضافي';
+  final missing = result.missing
+      .map((k) => _inputNames[k])
+      .whereType<String>()
+      .toSet();
+  final message = switch (result.status) {
+    'missing_data' when result.id == 'salinity_caution' =>
+      'يلزم تصنيف الملوحة أو قياسها المعتمد',
+    'missing_data' =>
+      missing.isEmpty ? 'بيانات ناقصة' : 'يلزم استكمال ${missing.join('، ')}',
+    'failed' => 'تعذّر إكمال الحساب',
+    'unavailable' => 'مصدر البيانات غير متاح',
+    'disabled' => 'التقييم غير مفعّل',
+    'not_applicable' => 'لا ينطبق على هذا الحقل',
+    'blocked' when result.reasonCode == 'salinity_check_failed' =>
+      'الري محجوب لتعذّر التحقق من الملوحة',
+    'blocked' => 'التقييم محجوب',
+    'no_action' => 'اكتمل التقييم دون توصية',
+    _ => 'حالة التقييم غير معروفة',
+  };
+  final next = result.nextStepAr;
+  return '• $name — $message${next == null ? '' : '. $next'}';
 }
 
 class _ColumnBody extends StatelessWidget {
@@ -267,7 +359,13 @@ class _ColumnBody extends StatelessWidget {
                 label: 'مستوى الثقة: ${set.confidenceLevel}',
                 icon: Icons.speed_outlined,
               ),
-            if (set.weatherAvailable == false)
+            if (set.completeness == 'partial')
+              const StatusChip(
+                label: 'توصيات جزئية',
+                tone: StatusTone.warning,
+                icon: Icons.info_outline,
+              ),
+            if (set.weatherAvailable == false && set.engineResults.isEmpty)
               const StatusChip(
                 label: 'الطقس غير متاح',
                 tone: StatusTone.warning,
@@ -275,7 +373,7 @@ class _ColumnBody extends StatelessWidget {
               ),
           ],
         ),
-        if (set.weatherAvailable == false)
+        if (set.weatherAvailable == false && set.engineResults.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: SahoolSpacing.xs),
             child: Text(
@@ -283,6 +381,9 @@ class _ColumnBody extends StatelessWidget {
               style: small,
             ),
           ),
+        for (final result in set.engineResults)
+          if (result.status != 'ready')
+            Text(_engineNotice(result), style: small),
         for (final r in set.reasonsAr.take(3)) Text('• $r', style: small),
         const SizedBox(height: SahoolSpacing.sm),
         if (set.items.isEmpty)
@@ -344,6 +445,7 @@ class _ColumnBody extends StatelessWidget {
 
 class _EngineSection extends StatefulWidget {
   const _EngineSection({
+    super.key,
     required this.api,
     required this.state,
     required this.field,
@@ -378,7 +480,7 @@ class _EngineSectionState extends State<_EngineSection> {
 
   Future<void> _feedback(bool accepted, EngineRecommendation rec) async {
     final crop = _crop ?? _fieldCrop;
-    if (crop == null) return;
+    if (crop == null || !rec.canFollowUp) return;
     final ok = await showOutcomeFeedbackSheet(
       context,
       api: widget.api,
@@ -427,19 +529,33 @@ class _EngineSectionState extends State<_EngineSection> {
                 value: crop,
                 onChanged: state.requesting
                     ? null
-                    : (v) => setState(() => _crop = v),
+                    : (v) {
+                        if (crop != v) cubit.clearEngine();
+                        setState(() => _crop = v);
+                      },
               ),
               AppTextField(
                 label: 'مرحلة النموّ (اختياريّ)',
                 controller: _stage,
+                onChanged: (_) => cubit.clearEngine(),
                 enabled: !state.requesting,
               ),
               const SizedBox(height: SahoolSpacing.md),
               PrimaryButton(
-                label: 'اطلب توصية',
-                icon: Icons.auto_awesome_outlined,
+                label: state.issueConflict
+                    ? 'حدّث توصيات الحقل'
+                    : state.engineError != null
+                    ? 'أعد طلب التوصية'
+                    : 'اطلب توصية',
+                icon: state.issueConflict
+                    ? Icons.refresh
+                    : Icons.auto_awesome_outlined,
                 loading: state.requesting,
-                onPressed: crop == null
+                onPressed: state.issueConflict
+                    ? (state.columnPhase == LoadPhase.loading
+                          ? null
+                          : cubit.load)
+                    : crop == null || state.resolvingField
                     ? null
                     : () => cubit.requestEngine(
                         crop: crop,
@@ -478,8 +594,8 @@ class _EngineSectionState extends State<_EngineSection> {
             child: EngineRecommendationCard(
               rec: rec,
               onAccept: rec.canAccept ? () => _feedback(true, rec) : null,
-              onReject: rec.delivered ? () => _feedback(false, rec) : null,
-              onDetails: rec.recId == null || !rec.delivered
+              onReject: rec.canFollowUp ? () => _feedback(false, rec) : null,
+              onDetails: !rec.canFollowUp
                   ? null
                   : () => context.openRoute(
                       AdvisorPaths.recommendationDetail(rec.recId!),

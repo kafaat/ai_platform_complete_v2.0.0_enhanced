@@ -10,17 +10,17 @@
 
 ## ما يقوله هذا الجرد قبل أيّ تفصيل
 
-- حرّاس تحجب في CI: **298**
+- حرّاس تحجب في CI: **300**
 - منها **مُثبَتة بالتكذيب** (لها مواصفة طفرة نُفِّذت): **67**
 - إجماليّ الطفرات المُسجَّلة: **512**
-- وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **416** على 142 مصدراً
+- وطفراتٌ **سلوكيّة** تُزرَع في منطق الإنتاج نفسه: **420** على 144 مصدراً
 
 والسلوكيّة محورٌ آخر لا زيادةٌ في العدد: الحارس الساكن يقيس **وقوع** الشيء —
 أنّ المسار يستشير مفتاح الطوارئ مثلاً — ويمرّ أخضر على مسارٍ يستشيره ثمّ يتجاهل
 نتيجته، أو يستشيره بنطاقٍ أضيق فلا يُطابِق. فتلك تُزرَع في المصدر الفيزيائيّ
 ويجب أن يحمرّ اختبارُ **أثرها**.
 
-أي أنّ **231** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
+أي أنّ **233** حارساً يحجب الدمج ولم يُثبَت قطّ أنّه
 يفشل حين يوجد العطل. هذا ليس اتّهاماً لها بل **قياس لِما نعرفه عنها**: اختبار
 الحارس المعتاد يقيس أنّه يمرّ على شجرة سليمة، وهي خاصّيّة يُحقّقها حارسٌ لا يفعل
 شيئاً. ومواصفة الطفرة هي الفرق بين «يمرّ» و«يمسك».
@@ -1234,7 +1234,7 @@
 
 ---
 
-## حرّاس تحجب ولم تُثبَت بالتكذيب (231)
+## حرّاس تحجب ولم تُثبَت بالتكذيب (233)
 
 تعمل، وتُسقِط بناءً حين تُخالَف — لكنّ أحداً لم يقِس أنّها **تفشل حين يوجد**
 **العطل**. عند إضافة مواصفة لأيٍّ منها ينتقل صفّها إلى القسم أعلاه تلقائيّاً.
@@ -1281,6 +1281,7 @@
 | `certify_artifact_contract.py` | عقدُ مصنوعة الاعتماد: اسمٌ مشتقٌّ من ``head_sha`` و``run_attempt``، وexactly-one، وهويّةٌ تُس… | `certify` |
 | `collect_full_branch_ci_evidence.py` | يجمع شاهدَ `P-CERT-1` من **عدّاء CI الحقيقيّ على هذه البصمة**، لا من مِسبارِ دخان. | `full-branch-ci-evidence` |
 | `collect_guard_surface_evidence.py` | شاهدُ `GUARDS`: أيُّ حارسٍ حاجبٍ **شُغِّل فعلاً** على هذه البصمة — والفارقُ لا العدد. | `guard-surface-evidence` |
+| `collect_runtime_evidence.py` | Collect observations for the signed certification workflow. No fixture fallback. | `model-provisioning-evidence` · `redis-live-evidence` |
 | `compose_env_contract_gate.py` | Fail-closed contract gate for docker-compose ↔ .env compatibility. | `structural-lint` |
 | `compose_runtime_target_resolver.py` | Resolve runtime probe targets to internal Docker Compose service URLs. | `capability-registry` |
 | `consumer_contract_gate.py` | WS-E — CI consumer-contract gate. | `structural-lint` |
@@ -1306,6 +1307,7 @@
 | `edge_inference_service_contract_gate.py` | CI guard for edge-inference service runtime/config contracts. | `field-workspace-closure` |
 | `edge_model_contract_guard.py` | Guard the edge-inference model contract. | `edge-model-contract` · `model-provisioning-evidence` |
 | `edge_production_readiness_guard.py` | Guard Edge production-readiness policy. | `edge-production-readiness` · `model-provisioning-evidence` |
+| `embedded_writer_sources.py` | Keep each runtime's deploy trigger in step with the owner commands its image embeds. | `structural-lint` |
 | `emit_certification_evidence.py` | يكتب ملفَّ دليلِ حاجبٍ واحدٍ **من بيئة التشغيل**، لا من وسائطِ المُنادي. | `certification-verdict` · `full-branch-ci-evidence` |
 | `endpoint_ui_coverage_gate.py` | SAHOOL endpoint-ui-coverage-gate. | `structural-lint` |
 | `env_compose_drift_guard.py` | حارس انجراف env↔compose (السجل التشغيليّ #3) — صنف عضّ مرتين، فأُغلِق بحارس. | `structural-lint` |

@@ -28,7 +28,7 @@ async def readyz():
     # بلا تبعيّة صلبة قصداً: مُنسِّق بلا قاعدة؛ خدمات MCP الخلفيّة تُعالَج بتدهور
     # لطيف عبر قواطع الدائرة (لا تُعطِّل الجاهزيّة). صحّة تلك التبعيّات تُكشَف في
     # /health (يردّ 503 عند فتح قاطع). لا شيء صلب ننتظره هنا ⇒ جاهز بصدق.
-    return {"status": "ready", "version": "9.1.0"}
+    return {"status": "ready", "service": "supervisor-agent", "version": "9.1.0"}
 
 
 @router.get("/metrics")
@@ -69,6 +69,6 @@ async def healthz_deps():
 @router.get("/runtime-identity")
 async def runtime_identity():
     """Immutable build identity emitted from image metadata."""
-    from shared.runtime_identity import load_build_identity
+    from shared.runtime_identity import http_build_identity as load_build_identity
 
     return load_build_identity("supervisor-agent")

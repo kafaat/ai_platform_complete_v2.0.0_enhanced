@@ -39,9 +39,9 @@ def list_registry_workflows(
 
     التنفيذ يبقى في core/workflow_engine ومحرّكات النطاق؛ هنا الوصف فقط (انظر
     api/workflow_definitions)."""
-    from api.workflow_definitions import list_workflows
+    from api.workflow_definitions import list_workflows, workflow_ownership
 
-    return {"workflows": list_workflows()}
+    return {"workflows": list_workflows(), "ownership": workflow_ownership()}
 
 
 @router.get("/api/v1/registry/indices")

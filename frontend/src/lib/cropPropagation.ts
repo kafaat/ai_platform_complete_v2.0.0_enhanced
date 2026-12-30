@@ -41,11 +41,84 @@ export function serverMessage(
 export interface SuitabilityScore {
   crop?: string;
   name_ar?: string;
-  score?: number; // 0-1
+  score?: number | null;
+  decision?: 'HOLD' | 'PROVISIONAL' | 'REJECT';
+  source_id?: string;
+  missing_inputs?: string[];
   rating_ar?: string; // ممتاز/جيّد/حدّي/غير مناسب (نصّ الخادم)
   reasons_ar?: string[];
 }
+/** One crop in one server-assessed zone. All polygon rings use the same local
+ * projected [x, y] coordinates, with positive y up. No holes or implicit field
+ * boundary. Open rings and a repeated closing vertex are both accepted. */
+export interface PlantingZone {
+  zone_id: string;
+  polygon: readonly (readonly number[])[];
+  status: 'UNKNOWN' | 'CONFLICT' | 'EXCLUDED' | 'CONDITIONAL';
+  reason_ar: string;
+}
+
+export interface PlantingComparisonRow {
+  crop: string;
+  name_ar?: string;
+  variety_id?: string | null;
+  status: PlantingZone['status'];
+  missing?: string[];
+  limits?: string[];
+  conflicts?: string[];
+  soil_reason_ar?: string;
+  germination_max_ds_m?: number | null;
+  yield_onset_ds_m?: number | null;
+  relative_yield_salinity_only_pct?: number | null;
+  governing_max_ds_m?: number | null;
+  card_source?: string | null;
+  water?: {
+    gross_m3: number;
+    monthly_m3?: Record<string, number>;
+    unserved_m3?: number;
+    peak_m3: number;
+    peak_deficit_m3: number;
+    seasonal_deficit_m3: number;
+    feasible_ha: number;
+  } | null;
+  economics?: { margin: number; return_per_m3: number | null; currency: string } | null;
+  orchard?: { npv: number | null; risk_years: number[]; discounted_payback_years: number | null } | null;
+  zones?: PlantingZone[];
+}
+
+type EvidenceStatus = 'AVAILABLE' | 'UNKNOWN' | 'CONFLICT' | 'BLOCKED';
+export interface PlantingFieldEvidence {
+  field_id: string;
+  season_id: string;
+  area_ha: number | null;
+  sowing_date: string | null;
+  season_end: string | null;
+  irrigation_type: string | null;
+  surface: {
+    status: EvidenceStatus; value: number | null; basis: string;
+    result_id?: string | null; test_id?: string | null; sampled_on?: string | null;
+    depth_from_cm?: number | null; depth_to_cm?: number | null;
+  };
+  water?: {
+    status: EvidenceStatus;
+    samples?: {
+      water_source_id: string; water_quality_sample_id: string | null; sampled_at: string | null;
+      status: 'blocked' | 'clear'; mixing_ratio: number | null;
+    }[];
+    values: Partial<Record<'ecw_ds_m' | 'sar' | 'boron_mg_l' | 'chloride_mg_l', number | null>>;
+  };
+}
+
 export interface CropSuitabilityResponse {
+  field_evidence?: PlantingFieldEvidence;
+  decision?: string;
+  comparison?: PlantingComparisonRow[];
+  comparison_order?: number[];
+  mix?: { case_ha: number[]; unplanted_ha: number; gross_m3: number; margin: number; currency: string; blocks: number } | null;
+  source_ref?: string;
+  goal?: 'water' | 'profit' | 'return_per_m3' | 'npv';
+  display_only?: boolean;
+  zones?: PlantingZone[];
   ranked?: SuitabilityScore[];
   note_ar?: string;
   disclaimer_ar?: string;

@@ -364,7 +364,7 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
 
     from services.ai_agronomist import ai_evidence_runtime as runtime
     from services.ai_agronomist import main
-    from tests_v9.test_b6m4_structured_advisory import state
+    from tests_v9.test_b6m4_structured_advisory import rehash, state
 
     TENANT, FIELD = farm.tenant, await farm.add_field(_BOUNDARY)
     p = _reclamation(owner_builders)
@@ -437,7 +437,9 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     live_pack = await field_ai_context.field_ai_context_pack(FIELD, days=730, user=user)
     assert len(live_pack.model_dump_json().encode()) <= 36000
     assert live_pack.reclamation_evidence == block
-    stable = state()
+    # The owner's state is of the field asked: another field's is discarded whole.
+    stable = state() | {"field_id": FIELD}
+    rehash(stable)
     stable["ai_context_pack"] = live_pack.model_dump(mode="json")
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=stable))
     monkeypatch.setenv("AI_GENERATION_ENABLED", "false")
@@ -465,6 +467,19 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     )
     # The same intact block, sent by a service caller instead of read from the owner.
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "service-token")
+    # A valid digest cannot move the owner's evidence to a different field.
+    mismatched = rehash({**stable, "field_id": "field-contract-test"})
+    refused = TestClient(main.app).post(
+        "/v1/chat",
+        headers={"X-Tenant-Id": TENANT, "X-Agent-Token": "service-token"},
+        json={
+            "field_id": FIELD,
+            "question": "ما تقدير الجبس وتصنيف الأرض؟",
+            "current_field_state": mismatched,
+        },
+    )
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "current_field_state_scope_mismatch"
     handed = chat(
         {"X-Agent-Token": "service-token"}, current_field_state=json.loads(json.dumps(stable))
     )

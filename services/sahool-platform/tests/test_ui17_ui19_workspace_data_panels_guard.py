@@ -29,10 +29,16 @@ def test_workspace_timeline_panel_uses_unified_timeline_contract():
 
 def test_workspace_priority_panel_uses_priority_queue_without_fabrication():
     panel = read(FRONTEND / "sections" / "FieldWorkspacePriorityPanel.tsx")
-    assert "getFieldPriorityQueue" in panel
-    assert "['field-workspace', fieldId, 'priority-queue']" in panel
+    hook = read(FRONTEND / "hooks" / "useFieldPriorityQueue.ts")
+    assert "useFieldPriorityQueue(fieldId)" in panel
+    assert "getFieldPriorityQueue(fieldId, { signal, expectedAuthScope: scope })" in hook
+    assert "['field-workspace', fieldId, 'priority-queue', identity]" in hook
+    assert "data.field_id !== fieldId" in hook
+    assert "scope === getAuthScope()" in hook
     assert "لا يتم ترتيب عناصر مصطنعة" in panel or "لا يتم عرض أولويات بديلة" in panel
-    assert "query.data.degraded" in panel
+    assert "enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined" in panel
+    assert "data.degraded && <DegradedState" in panel
+    assert "data.degraded ? null" in panel
 
 
 def test_workspace_route_shell_renders_data_timeline_priority_panels():
@@ -56,4 +62,4 @@ def test_field_operating_api_contract_remains_explicit():
     assert "/api/v1/fields/${fieldId}/readiness" in api
     assert "/api/v1/fields/${fieldId}/data-completeness" in api
     assert "/api/v1/fields/${fieldId}/unified-timeline" in api
-    assert "/api/v1/fields/${fieldId}/priority-queue" in api
+    assert "/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue" in api

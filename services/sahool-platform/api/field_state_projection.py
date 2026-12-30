@@ -26,6 +26,7 @@ from datetime import UTC, date, datetime
 
 from core.salinity_policy import critical_beside, critical_ece_ar, ece_label, surface_evidence_ar
 
+from api.field_aggregate_ports import projection
 from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 from .boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
@@ -1202,57 +1203,14 @@ async def recompute_field_state(
         # The caller read a version that no longer exists (or never did): refuse the write.
         raise FieldStateVersionConflict(field_id, expected_version)
 
-    # Optimistic concurrency: with an expected version the conflict branch updates only while
-    # the stored version still matches; a stale writer then affects no row ("INSERT 0 0").
-    version_guard = "" if expected_version is None else "\n        WHERE field_state.version = $14"
-    version_args = () if expected_version is None else (expected_version,)
-    status = await conn.execute(
-        """
-        INSERT INTO field_state
-            (field_id, tenant_id, validity, execution_mode, confidence_level,
-             ndvi_age_days, soil_age_days, weather_age_hours,
-             reasons_ar, conflicts, freshness_warnings, inputs, agronomic, computed_at,
-             recomputed_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                $9::jsonb, $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb, NOW(), NOW())
-        ON CONFLICT (field_id) DO UPDATE SET
-            validity = EXCLUDED.validity,
-            execution_mode = EXCLUDED.execution_mode,
-            confidence_level = EXCLUDED.confidence_level,
-            ndvi_age_days = EXCLUDED.ndvi_age_days,
-            soil_age_days = EXCLUDED.soil_age_days,
-            weather_age_hours = EXCLUDED.weather_age_hours,
-            reasons_ar = EXCLUDED.reasons_ar,
-            conflicts = EXCLUDED.conflicts,
-            freshness_warnings = EXCLUDED.freshness_warnings,
-            inputs = EXCLUDED.inputs,
-            agronomic = EXCLUDED.agronomic,
-            computed_at = NOW(),
-            version = field_state.version + 1,
-            recomputed_at = NOW()"""
-        + version_guard,
-        field_id,
-        tenant_id,
-        state["validity"],
-        state["execution_mode"],
-        state.get("confidence_level"),
-        inputs.get("ndvi_age_days"),
-        inputs.get("soil_age_days"),
-        inputs.get("weather_age_hours"),
-        json.dumps(state.get("reasons_ar", [])),
-        json.dumps(state.get("conflicts", [])),
-        json.dumps(state.get("freshness_warnings", [])),
-        # With the NDVI it was computed from: ``ImageryAutomation`` finds a state whose value was
-        # withdrawn or replaced since. As text, exactly the number that was read.
-        json.dumps(
-            inputs
-            | {
-                "ndvi_mean": None if _ndvi is None else str(_ndvi),
-                "ndvi_date": state["remote_sensing"]["ndvi_date"],
-            }
-        ),
-        json.dumps(state.get("agronomic")),  # الحقائق الزراعيّة (NULL إن لا إشارات)
-        *version_args,
+    status = await projection.persist(
+        conn,
+        field_id=field_id,
+        tenant_id=tenant_id,
+        state=state,
+        inputs=inputs,
+        ndvi=_ndvi,
+        expected_version=expected_version,
     )
     if expected_version is not None:
         if not (isinstance(status, str) and status.split()[-1:] == ["1"]):

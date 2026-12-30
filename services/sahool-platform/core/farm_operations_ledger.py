@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -17,6 +18,7 @@ from typing import Any
 
 from core.authorization import Permission, has_permission
 from core.farm_costing import ActualCostLine, SeasonBudgetLine, compute_variances
+from shared.owner_calls import platform_caller
 
 
 class BusinessUnitType(str, Enum):
@@ -210,6 +212,8 @@ class LedgerSummary:
     # Fuel of ``_JOBS_WITHOUT_A_PUMP`` is a machine's, not a pump whose kWh is missing.
     energy_records_total: int = 0
     energy_records_measured: int = 0
+    # The part of ``energy_kwh`` a pump may have used; ``None`` when nobody told them apart.
+    pumping_energy_kwh: float | None = None
     # Priced operations in another currency than the report's: its cost is then a part only.
     costs_in_other_currencies: int = 0
 
@@ -220,6 +224,11 @@ class LedgerSummary:
             self.energy_records_total > 0
             and self.energy_records_measured == self.energy_records_total
         )
+
+    @property
+    def energy_for_water_kwh(self) -> float:
+        """What is divided by the water: a cold store's kWh says nothing about a pump."""
+        return self.energy_kwh if self.pumping_energy_kwh is None else self.pumping_energy_kwh
 
     @property
     def water_measurement_complete(self) -> bool:
@@ -292,7 +301,11 @@ def summarize_operational_records(
         )
         if v is not None
     ]
-    water_records_total = len(water or [])
+    with_water = {r.operation_id for r in (water or [])}
+    water_records_total = len(water or []) + sum(
+        op.operation_type == OperationType.IRRIGATION and op.record_id not in with_water
+        for op in operations
+    )
     water_records_measured = len(measured_volumes)
     water_volume = sum(measured_volumes) if measured_volumes else None
     energy_kwh = sum((_non_negative(r.kwh, field_name="kwh") or 0.0) for r in (energy or []))
@@ -362,7 +375,7 @@ def ai_feature_row(summary: LedgerSummary, *, area_ha: float | None = None) -> d
             complete_volume / area if (area and complete_volume is not None) else None
         ),
         "kwh_per_m3": (
-            summary.energy_kwh / complete_volume
+            summary.energy_for_water_kwh / complete_volume
             if (
                 summary.energy_measurement_complete
                 and complete_volume is not None
@@ -479,11 +492,9 @@ async def persist_operation_subrecords(
     """
     counts = {"water": 0, "energy": 0, "equipment": 0, "labor": 0, "inputs": 0}
     if water:
-        await conn.execute(
-            """INSERT INTO farm_water_records
-               (tenant_id, operation_id, record_date, farm_id, field_id, well_id, pump_id,
-                pivot_id, hours_operated, water_volume_m3, measurement_method, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)""",
+        await record_farm(
+            conn,
+            "water",
             tenant_id,
             operation_id,
             record_date,
@@ -499,11 +510,9 @@ async def persist_operation_subrecords(
         )
         counts["water"] = 1
     if energy:
-        await conn.execute(
-            """INSERT INTO farm_energy_records
-               (tenant_id, operation_id, record_date, energy_source, kwh, diesel_liters,
-                hours_operated, equipment_id, well_id, pivot_id, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)""",
+        await record_farm(
+            conn,
+            "energy",
             tenant_id,
             operation_id,
             record_date,
@@ -518,11 +527,9 @@ async def persist_operation_subrecords(
         )
         counts["energy"] = 1
     for e in equipment or ():
-        await conn.execute(
-            """INSERT INTO farm_equipment_records
-               (tenant_id, operation_id, record_date, equipment_id, operator_id, hours_worked,
-                fuel_liters, maintenance_cost, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)""",
+        await record_farm(
+            conn,
+            "equipment",
             tenant_id,
             operation_id,
             record_date,
@@ -535,11 +542,9 @@ async def persist_operation_subrecords(
         )
         counts["equipment"] += 1
     for lab in labor or ():
-        await conn.execute(
-            """INSERT INTO farm_labor_records
-               (tenant_id, operation_id, record_date, worker_id, workers_count, hours,
-                wage_amount, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)""",
+        await record_farm(
+            conn,
+            "labor",
             tenant_id,
             operation_id,
             record_date,
@@ -551,11 +556,9 @@ async def persist_operation_subrecords(
         )
         counts["labor"] += 1
     for i in inputs or ():
-        await conn.execute(
-            """INSERT INTO farm_input_records
-               (tenant_id, operation_id, record_date, input_type, inventory_item_id, quantity,
-                unit, estimated_cost, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)""",
+        await record_farm(
+            conn,
+            "input",
             tenant_id,
             operation_id,
             record_date,
@@ -1183,6 +1186,11 @@ _JOBS_WITHOUT_A_PUMP = (
 )
 
 
+#: Finished irrigations nobody wrote any water for, over the CTE ``ops``: unmeasured, not absent.
+IRRIGATION_WITHOUT_WATER_SQL = """(SELECT COUNT(*) FROM ops WHERE ops.operation_type = 'irrigation'
+              AND NOT EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))"""
+
+
 async def fetch_ledger_summary_for_season(
     conn, tenant_id: str, season_id: str, currency: str | None, *, as_of: date | None = None
 ) -> LedgerSummary:
@@ -1190,6 +1198,9 @@ async def fetch_ledger_summary_for_season(
     money = money_filter_sql(3)
     actual, args = _actual_as_of((tenant_id, season_id, currency), as_of)
     machines = ", ".join(f"'{job}'" for job in _JOBS_WITHOUT_A_PUMP)
+    may_pump = f"""(e.well_id IS NOT NULL OR e.pivot_id IS NOT NULL
+                 OR ops.operation_type NOT IN ({machines})
+                 OR EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))"""
     row = await conn.fetchrow(
         f"""WITH ops AS (
             SELECT * FROM farm_operation_ledger WHERE tenant_id = $1::uuid AND season_id = $2
@@ -1202,15 +1213,16 @@ async def fetch_ledger_summary_for_season(
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND cost_category IN ('administration','overhead','supervision','security','management')), 0)::float AS indirect_cost,
             COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND sync_status IN ('ready_for_sync','synced','sync_failed')), 0)::float AS syncable_cost,
             (SELECT SUM(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::float AS water_volume_m3,
-            (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
+            ((SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)
+              + {IRRIGATION_WITHOUT_WATER_SQL})::int AS water_records_total,
             (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
             COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS energy_kwh,
             (SELECT COUNT(*) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
-              WHERE e.kwh IS NOT NULL OR e.diesel_liters IS NULL
-                 OR e.well_id IS NOT NULL OR e.pivot_id IS NOT NULL
-                 OR ops.operation_type NOT IN ({machines})
-                 OR EXISTS (SELECT 1 FROM farm_water_records w WHERE w.operation_id = ops.operation_id))::int AS energy_records_total,
-            (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::int AS energy_records_measured,
+              WHERE {may_pump} OR (e.kwh IS NULL AND e.diesel_liters IS NULL))::int AS energy_records_total,
+            (SELECT COUNT(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
+              WHERE {may_pump})::int AS energy_records_measured,
+            COALESCE((SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id
+              WHERE {may_pump}), 0)::float AS pumping_energy_kwh,
             COALESCE((SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id), 0)::float AS diesel_liters,
             COALESCE((SELECT SUM(hours_worked) FROM farm_equipment_records q JOIN ops ON ops.operation_id = q.operation_id), 0)::float AS equipment_hours,
             COALESCE((SELECT SUM(hours) FROM farm_labor_records l JOIN ops ON ops.operation_id = l.operation_id), 0)::float AS labor_hours
@@ -1237,6 +1249,7 @@ async def fetch_ledger_summary_for_season(
         },
         **water_summary_from_row(row),
         energy_kwh=float(row["energy_kwh"] or 0.0),
+        pumping_energy_kwh=float(row["pumping_energy_kwh"]),
         energy_records_total=int(row["energy_records_total"]),
         energy_records_measured=int(row["energy_records_measured"]),
         costs_in_other_currencies=int(row["costs_in_other_currencies"]),
@@ -1695,3 +1708,43 @@ def threadsafe_farm_context_fn(
         return farm
 
     return farm_context_fn
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Tenant-bound ledger submissions to the field service's v344 command.
+# ────────────────────────────────────────────────────────────────────────────
+
+_COLUMNS = {
+    "lock_receipt": "tenant_id custody_event_id",
+    "lock_typed": "tenant_id season_id revenue_id",
+    "water": "tenant_id operation_id record_date farm_id field_id well_id pump_id pivot_id hours_operated water_volume_m3 measurement_method notes",
+    "energy": "tenant_id operation_id record_date energy_source kwh diesel_liters hours_operated equipment_id well_id pivot_id notes",
+    "equipment": "tenant_id operation_id record_date equipment_id operator_id hours_worked fuel_liters maintenance_cost notes",
+    "labor": "tenant_id operation_id record_date worker_id workers_count hours wage_amount notes",
+    "input": "tenant_id operation_id record_date input_type inventory_item_id quantity unit estimated_cost notes",
+    "operation": "operation_id tenant_id season_id production_unit_id farm_id field_id operation_type operation_date execution_mode contractor_id status notes cost_amount cost_category currency sync_status created_by task_id",
+    "reverse": "tenant_id custody_event_id harvest_reversal_ref harvest_reversed_by harvest_reversal_reason field_id season_id",
+    "link": "tenant_id field_id season_id revenue_date quantity unit_price amount currency harvest_linked_by custody_event_id harvest_receipt_line harvest_lot_id revenue_id sold_at",
+    "custody": "tenant_id field_id season_id revenue_date quantity unit_price amount currency created_by custody_event_id harvest_receipt_line harvest_lot_id revenue_id harvest_supersedes_line",
+    "budget": "budget_line_id tenant_id season_id stage category planned_quantity unit planned_unit_cost planned_cost currency source editable notes created_by",
+    "revenue": "revenue_id tenant_id season_id production_unit_id field_id revenue_date product_name quantity unit unit_price amount currency source notes created_by harvest_receipt_line distinct_from_receipt_line",
+    "declare": "tenant_id revenue_id harvest_receipt_line distinct_from_receipt_line harvest_linked_by",
+}
+
+
+async def record_farm(conn, kind, *args):
+    """Issue a named, fixed-shape command. The enclosing transaction still owns rollback."""
+    values = dict(zip(_COLUMNS[kind].split(), args, strict=True))
+    tenant = values["tenant_id"]
+    async with platform_caller(conn, tenant):
+        written = await conn.fetchval(
+            "SELECT public.field_record_farm_ledger($1::uuid,$2::text,$3::jsonb)",
+            tenant,
+            kind,
+            json.dumps(values, allow_nan=False, default=str),
+        )
+    if kind in ("lock_receipt", "lock_typed"):
+        return json.loads(written) if written is not None else None
+    if written is None and kind not in ("budget", "reverse", "custody", "link"):
+        raise RuntimeError("farm_ledger_write_unconfirmed")
+    return written

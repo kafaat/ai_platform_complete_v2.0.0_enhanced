@@ -30,6 +30,11 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field, ValidationError
 
+from api.alert_delivery import (
+    CLAIM_SQL,
+    ENSURE_ROW_SQL,
+    REPORT_SQL,
+)
 from api.alert_models import _ALERT_SEVERITIES
 from api.api_models import NotificationPreferences
 from api.platform_runtime import (
@@ -43,13 +48,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
-from shared.notification_delivery_state import (
-    CLAIM_SQL,
-    ENSURE_ROW_SQL,
-    REPORT_SQL,
-    STATUSES,
-    transition_guard_sql,
-)
+from shared.notification_delivery_state import STATUSES, transition_guard_sql
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +59,9 @@ router = APIRouter()
 _DELIVERY_STATUSES = set(STATUSES)
 
 # The state machine is the ON CONFLICT … WHERE guard, decided by PostgreSQL under the row
-# lock. It is built from the same rule the notification agent's UPDATE uses
-# (shared/notification_delivery_state.py), so both writers of the table obey one rule.
+# lock. It is built from the same rule the platform's internal report uses
+# (shared/notification_delivery_state.py). ADR-0043 keeps the SQL in the owner service,
+# while the HTTP agent calls this router without a table grant.
 _DELIVERY_GUARD = transition_guard_sql(
     "notification_delivery.status",
     "EXCLUDED.status",

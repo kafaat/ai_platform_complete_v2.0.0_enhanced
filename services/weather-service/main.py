@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import weather_runtime as rt
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+
+from shared.refused_request import refused_request
 
 app = FastAPI(title="SAHOOL Weather Service", version="10.0")
+app.add_exception_handler(RequestValidationError, refused_request)
 
 # Compatibility re-exports: existing tests/operators monkeypatch these names on ``main``.
 fetch_current = rt.fetch_current
@@ -54,6 +58,6 @@ app.get("/v1/weather/cache-stats")(rt.tile_cache_stats)
 # Mutable runtime environment values are deliberately not trusted.
 @app.get("/runtime-identity", include_in_schema=True)
 def runtime_evidence_identity():
-    from shared.runtime_identity import load_build_identity
+    from shared.runtime_identity import http_build_identity as load_build_identity
 
     return load_build_identity("weather-service")

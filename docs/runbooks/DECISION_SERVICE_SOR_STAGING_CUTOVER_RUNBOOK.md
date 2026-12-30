@@ -9,7 +9,8 @@ sequence for staging only. It does not authorize production cutover, platform de
 **Deadline:** the authority exceptions that track `DECISION-SOR-CUTOVER-WIRING-01` were due to
 expire on **2026-11-30** (`AUTHORITY-EXCEPTIONS-CO-EXPIRE-ON-2026-11-30-01`). On 2026-11-22 the owner extended
 them to **2026-12-31** (SHR-01, `sahool-brain/decisions/ledger.md`). A staging cutover does not close
-that gap. Before 2026-12-31 the owner either closes the gap or records a new decision.
+that gap. On 2026-12-30 the owner extended them again, to **2027-02-28** (SHR-02, same ledger).
+Before that day the owner either closes the gap or records a new decision.
 
 Every live step needs credentials the repository does not hold. The operator runs them. Pass
 connection strings and tokens as environment variables in the execution shell; never paste them
@@ -236,6 +237,13 @@ gate before step 4c has shown the row.
 
 Leave `DECISION_SERVICE_OUTBOX_VERIFIED` unset.
 
+**Before the flag: the claim settings.** Set `DECISION_CLAIM_PLATFORM_URL` on the decision-service,
+`DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
+characters or more) on both. Without them, in production, every irrigation opening is refused with
+`claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
+start, and the Helm values name none of the three: add them by hand. Details:
+[P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+
 **4b. The flag, with the outbox gate still missing.** Set `DECISION_SERVICE_SOR_ENABLED=true` and
 redeploy. `/readyz` must show `sor_capability.mode: persisted`,
 `persisted_without_verified_gates: true`, `missing_gates: ["DECISION_SERVICE_OUTBOX_VERIFIED"]`
@@ -254,8 +262,17 @@ WHERE aggregate_id = '<decision_id from the answer>';
 -- expect exactly one row: DECISION_RECORDED, decision_record, pending
 ```
 
-The row stays `pending`: no relay reads `decision_outbox_events` or sets `published_at`, so the
-event is recorded and not delivered to any consumer (F-D01). Do not wait for it to change state.
+The `DECISION_RECORDED` row stays `pending`. It is recorded and not delivered to any
+consumer (F-D01). No general outbox relay is available.
+
+The optional `task_relay.py` process publishes only `EXECUTION_REQUEST_CREATED` notifications
+for eligible human irrigation tasks. Operators must explicitly configure the tenant, stream,
+NATS connection and `DECISION_TASK_RELAY_ENABLED=1`. The `task_notifications: jetstream_ack_only`
+field in readiness describes this configuration. A matching JetStream acknowledgement allows
+that one pending row to become `published`. It proves neither worker delivery nor execution.
+Confirm actual execution by looking up the authoritative task receipt. Do not use a task
+notification or an acknowledged broker message as cutover evidence.
+
 `/readyz` reports this openly in its `outbox` block (`relay_implemented: false`,
 `delivery: not_delivered`, the pending count and the age of the oldest pending row). Under the
 restricted runtime role (`decision_service_app`, NOBYPASSRLS) that block reads

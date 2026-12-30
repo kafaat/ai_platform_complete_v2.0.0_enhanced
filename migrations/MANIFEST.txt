@@ -997,6 +997,24 @@ v337_device_measurement_identity.sql
 # v338: which clock the hours and days of an automation rule are written on (ADR-0063). Rules that
 #   exist keep UTC; a rule written from now on is on the farm's own clock. BEFORE the actuator.
 v338_automation_rule_time_basis.sql
+v339_weather_overlay_evidence.sql
+# v340 was withdrawn before it was applied anywhere (ADR-0065): device bindings wait for calibrated devices.
+# v341: station reference evapotranspiration provenance.
+v341_station_pm_product.sql
+# v342: tenant-scoped learning owner routines.
+v342_ml_owner_commands.sql
+# v343: scoped owner commands.
+v343_weather_owner_commands.sql
+# v344: scoped owner commands.
+v344_farm_ledger_commands.sql
+# v345: scoped owner commands.
+v345_erp_owner_commands.sql
+v346_device_owner_commands.sql
+v347_field_lifecycle_season_identity.sql
+# v348: field measurement source settings, readings and independent reviews (field-management-service).
+v348_field_measurement_events.sql
+v349_weather_overlay_evidence.sql
+v351_nursery_events.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

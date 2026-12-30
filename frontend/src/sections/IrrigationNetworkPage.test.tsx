@@ -128,6 +128,9 @@ describe('IrrigationNetworkPage — مُجدية غير متحقَّق منها 
     expect(screen.getByText('pressure:p1')).toBeInTheDocument();
     // لا تُعرَض كـ«مُجدية» نظيفة (تلك الحالة لها وسمها المميّز).
     expect(screen.queryByText('مُجدية')).not.toBeInTheDocument();
+    expect(screen.getByText('جدوى الشبكة غير متحقَّق منها')).toBeInTheDocument();
+    expect(screen.getByText('0 من 1 منطقة مُجدية')).toBeInTheDocument();
+    expect(screen.queryByText('الشبكة مُجدية للتنفيذ')).not.toBeInTheDocument();
   });
 });
 
@@ -148,5 +151,41 @@ describe('IrrigationNetworkPage — الميزة غير مُفعَّلة (404)',
 
     expect(await screen.findByText('تعذّر فحص جدوى الشبكة')).toBeInTheDocument();
     expect(screen.queryByText('الميزة غير مُفعَّلة')).not.toBeInTheDocument();
+  });
+});
+
+describe('IrrigationNetworkPage — a value the server refuses', () => {
+  it('422 ⇒ يطلب مراجعة القيم لا إعادة المحاولة وحدها', async () => {
+    mockCheck.mockRejectedValueOnce({ response: { status: 422 } });
+    render(<IrrigationNetworkPage />);
+    fireEvent.click(screen.getByText('افحص الجدوى'));
+
+    expect(await screen.findByText(/راجع القيم/)).toBeInTheDocument();
+    expect(screen.queryByText('تعذّر فحص جدوى الشبكة')).not.toBeInTheDocument();
+  });
+});
+
+describe('IrrigationNetworkPage — missing owner evidence', () => {
+  it('does not present absent demand or well capacity as zero or a pass', async () => {
+    mockCheck.mockResolvedValueOnce({
+      ...UNVERIFIED,
+      zones: [{ ...UNVERIFIED.zones[0], demand_m3: 0, unchecked: ['demand', 'shared_demand:w1'] }],
+      wells: [{ ...UNVERIFIED.wells[0], capacity_m3: null, load_m3: 0 }],
+    });
+    render(<IrrigationNetworkPage />);
+    fireEvent.click(screen.getByText('افحص الجدوى'));
+    expect(await screen.findByText('جدوى الشبكة غير متحقَّق منها')).toBeInTheDocument();
+    expect(screen.getByText('الطلب: غير معلوم')).toBeInTheDocument();
+    expect(screen.getByText('غير معلوم', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('0 (حد أدنى)')).toBeInTheDocument();
+    expect(screen.queryByText('ضمن السعة')).not.toBeInTheDocument();
+  });
+
+  it('does not certify an empty zone list', async () => {
+    mockCheck.mockResolvedValueOnce({ ...FEASIBLE, zones: [], wells: [], zone_count: 0, feasible_count: 0 });
+    render(<IrrigationNetworkPage />);
+    fireEvent.click(screen.getByText('افحص الجدوى'));
+    expect(await screen.findByText('جدوى الشبكة غير متحقَّق منها')).toBeInTheDocument();
+    expect(screen.queryByText('الشبكة مُجدية للتنفيذ')).not.toBeInTheDocument();
   });
 });

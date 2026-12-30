@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
+from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -59,6 +60,9 @@ from shared.security.token_revocation import (
     revocation_reason,
 )
 from shared.startup_retry import retry_startup_connect
+
+automation = import_module("services.sahool-platform.core.automation_ledger")
+
 
 # The pure delivery state machine lives next to this file; make the service directory
 # importable whichever way this module is loaded (uvicorn, spec_from_file_location, tests).
@@ -3057,19 +3061,24 @@ async def _run_rules(
                         tenant_id, device, cmd, success, queue, field_id=valve_field
                     )
 
-                if queue.reason == "device_already_open":
-                    # Case 9: the valve may still be open from an earlier OPEN whose duration has
-                    # not elapsed. Nothing was sent; this is not a failure to compensate for.
+                if queue.reason in _HELD_BY_LAST_OPENING:
+                    # The valve may still be open from an earlier OPEN: its duration has not elapsed
+                    # (case 9), or nobody confirmed the CLOSE after it. Nothing was sent; this is
+                    # not a failure to compensate for.
                     _dedup_last_fired.pop(dedup_key, None)
                     if ACTUATOR_IDEMPOTENCY_MODE != "local":
                         await _cluster_clear(tenant_id, field_id, device, cmd)
+                    if queue.reason == "earlier_close_unconfirmed":
+                        # This one does not end by itself: say why the field is not watered.
+                        await _refuse_rule(row, queue.reason, tenant_id, triggered)
+                        continue
                     triggered.append(
                         {
                             "rule_id": str(row["rule_id"]),
                             "device": device,
                             "command": cmd,
                             "sent": False,
-                            "reason": "device_already_open",
+                            "reason": queue.reason,
                         }
                     )
                     continue
@@ -3112,14 +3121,8 @@ async def _run_rules(
                 if _pool:
                     async with _db() as conn, conn.transaction():
                         await _set_tenant(conn, tenant_id)  # AA-03: نفس سياق RLS للقراءة
-                        await conn.execute(
-                            """UPDATE automation_rules
-                                SET last_triggered = NOW(),
-                                    today_run_count = CASE
-                                        WHEN last_reset_date >= $3::date THEN today_run_count + 1
-                                        ELSE 1 END,
-                                    last_reset_date = GREATEST(last_reset_date, $3::date)
-                                WHERE rule_id = $1 AND tenant_id = $2::uuid""",
+                        await automation.record_trigger(
+                            conn,
                             row["rule_id"],
                             tenant_id,
                             day,
@@ -3241,6 +3244,52 @@ _END_CLOSE_FIELD = "end_close"
 #: The service's own fields, which do not make two commands different.
 _OWN_FIELDS = f"ARRAY['{_CLOSE_TIME_FIELD}', '{_OPEN_TIME_FIELD}', '{_END_CLOSE_FIELD}']::text[]"
 _ASKED_CLOSE = f"c.triggered_by IS DISTINCT FROM '{_END_CLOSE_TRIGGERED_BY}'"
+#: In the payload of a person's CLOSE: they looked at the valve and it is closed. Believed only in
+#: rows of the manual route, which writes who said so next to it (``_SEEN_CLOSED_BY_FIELD``).
+_SEEN_CLOSED_FIELD = "valve_seen_closed"
+_SEEN_CLOSED_BY_FIELD = "valve_seen_closed_by"
+#: Is the device's last opening over with a CLOSE that nobody confirmed? (ADR-0048, addendum 5.)
+#:   * Only the last OPEN that may have opened the valve: an acknowledged CLOSE after it answers
+#:     every earlier one too.
+#:   * Only if a CLOSE was due: the OPEN carries the end-CLOSE mark, or somebody sent a CLOSE after
+#:     it. An opening that the device's own timer ended, with no CLOSE at all, holds nothing.
+#:   * Any CLOSE after it counts as due, handed over or not, except one that this service refused;
+#:     only an acknowledged one is an answer.
+#:   * A person's word counts from the end of the opening on, for the valve as they saw it then.
+#:   * The command id of a republish has a row, and the insert below classifies it.
+#: No limit of age: time does not close a valve.
+_CLOSE_UNCONFIRMED_SQL = f"""
+SELECT EXISTS (
+  SELECT 1 FROM (
+    SELECT o.* FROM device_commands_log o
+     WHERE o.tenant_id = $1::uuid AND o.device_id = $2
+       AND {_sql_canonical_command("o.command")} = ANY($3::text[])
+       AND {_MAY_HAVE_OPENED}
+     ORDER BY o.sent_at DESC, o.command_id DESC LIMIT 1) o
+   CROSS JOIN LATERAL {_OPEN_TIMES}
+   WHERE ((o.payload ? '{_END_CLOSE_FIELD}') IS TRUE OR EXISTS (
+       SELECT 1 FROM device_commands_log c
+        WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
+          AND {_sql_canonical_command("c.command")} = ANY($4::text[])
+          AND CASE WHEN c.delivery_state IS NULL THEN c.status NOT IN ('rejected', 'blocked')
+                   ELSE c.delivery_state <> 'simulated' END
+          AND c.sent_at >= o.sent_at))
+     AND NOT EXISTS (
+       SELECT 1 FROM device_commands_log c
+        WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
+          AND {_sql_canonical_command("c.command")} = ANY($4::text[])
+          AND (({_CLOSED_AFTER_OPEN})
+               OR (c.triggered_by = 'manual'
+                   AND c.payload -> '{_SEEN_CLOSED_FIELD}' = 'true'::jsonb
+                   AND c.sent_at >= GREATEST(t.sent_by, o.device_acked_at)
+                                    + make_interval(secs => t.seconds)))))
+   AND NOT EXISTS (
+     SELECT 1 FROM device_commands_log mine
+      WHERE mine.tenant_id = $1::uuid AND mine.command_id = $5)
+"""
+#: An OPEN refused for one of these was held by the opening before it. Nothing was sent, and it is
+#: no failure to compensate for.
+_HELD_BY_LAST_OPENING = frozenset({"device_already_open", "earlier_close_unconfirmed"})
 #: The time of the latest CLOSE on record for a device, whatever its origin and outcome. Without a
 #: request time it is the row's own, which is later: an OPEN requested in between is refused.
 _LATEST_CLOSE_SQL = f"""
@@ -4500,6 +4549,10 @@ async def record_command_queued(
                         _STILL_OPEN_SQL, tenant_id, device_id, *_WIRE_ALIASES, command_id
                     ):
                         raise _ExistingCommand("device_already_open")
+                    if await conn.fetchval(
+                        _CLOSE_UNCONFIRMED_SQL, tenant_id, device_id, *_WIRE_ALIASES, command_id
+                    ):
+                        raise _ExistingCommand("earlier_close_unconfirmed")
                 inserted = await conn.execute(
                     """INSERT INTO device_commands_log
                         (tenant_id, rule_id, device_id, command, payload, status, mqtt_topic,

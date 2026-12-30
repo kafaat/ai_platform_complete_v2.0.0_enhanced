@@ -31,6 +31,7 @@ from test_aquifer_budget_live_pg import (
     _seed_tenant,
 )
 from test_manual_irrigation_reservation_live_pg import (
+    APP_DSN,
     AQUIFER,
     AUTHORITY,
     HOUR,
@@ -2905,7 +2906,23 @@ async def test_a_caller_without_the_farm_cannot_hold_its_water(auto, monkeypatch
 
 
 # ── the other platform path, and the manual path beside this one ─────────────────────────────
-async def test_the_phase9_queue_refuses_irrigation_of_a_well_field(auto, monkeypatch):
+@pytest.fixture
+async def phase9_pool(auto):
+    """Only the Phase 9 request may enter the platform caller role."""
+    from tests_v9.platform_test_login import create_platform_test_login
+
+    dsn, cleanup = await create_platform_test_login(APP_DSN)
+    try:
+        async with asyncpg.create_pool(dsn, min_size=1, max_size=1, statement_cache_size=0) as pool:
+            assert not await pool.fetchval(
+                "SELECT has_table_privilege(current_user, 'public.iot_command_dispatch', 'INSERT')"
+            )
+            yield pool
+    finally:
+        await cleanup()
+
+
+async def test_the_phase9_queue_refuses_irrigation_of_a_well_field(auto, monkeypatch, phase9_pool):
     from types import SimpleNamespace
 
     from api import phase9_autonomous_farm_os as phase9
@@ -2920,7 +2937,7 @@ async def test_the_phase9_queue_refuses_irrigation_of_a_well_field(auto, monkeyp
         ctx["source"],
     )
     request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(db_pool=ctx["pool"])),
+        app=SimpleNamespace(state=SimpleNamespace(db_pool=phase9_pool)),
         headers={"x-tenant-id": str(ctx["tenant"])},
         state=SimpleNamespace(),
     )

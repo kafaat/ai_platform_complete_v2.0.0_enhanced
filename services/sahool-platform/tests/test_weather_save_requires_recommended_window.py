@@ -237,6 +237,6 @@ def test_both_save_paths_gate_and_check_the_point_before_inserting():
         conn = names.index("tenant_connection")
         point = names.index("_refuse_point_outside_field")
         # The write: an INSERT here, or (DATA-01 PR-2) the call that has the owner create the task.
-        writes = {"fetchrow", "execute", "owner_create_task", "create_weather_task"}
+        writes = {"fetchrow", "execute", "owner_create_task", "create_weather_task", "issue"}
         insert = min(i for i, n in enumerate(names) if n in writes)
         assert gate < conn < point < insert, (handler.__name__, names)

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 from collections import Counter
@@ -125,23 +126,64 @@ def test_the_triage_claims_no_resolution() -> None:
         assert row["remedy"].strip(), key
 
 
-def test_weather_signals_writer_count_follows_the_tree() -> None:
-    """كان هذا الاختبار يُثبِت بُعدَ «كاتبَين غيرِ مالكَين» على ``weather_signals`` الحقيقيّ.
-    وأُزيل أحدُ الكاتبَين (weather-polygon-worker) بقرار مالك 2026-10-17
-    (WEATHER-FORECAST-TOPIC-HAS-NO-PUBLISHER-01)، فصار الصفُّ كاتباً واحداً. البُعدُ نفسُه
-    يبقى مُثبَتاً على شجرةٍ اصطناعيّة في
-    ``test_an_unobserved_owner_with_two_writers_is_flagged_and_never_called_the_only_one``؛
-    وهنا يُقاس أنّ الصفَّ الحقيقيّ يتبع العدد لا يحمل وصفَ الحالة السابقة."""
-    rows = _triage()["rows"]
-    assert "weather_signals::weather-polygon-worker" not in rows, (
-        "صفُّ كاتبٍ أُزيل من الشجرة ما زال في الفرز — الفرزُ بائت"
+def test_notification_delivery_sql_is_private_to_one_platform_importer():
+    """Both SQL sites and their runtime consumer must stay inside the platform."""
+    mod = _guard()
+    key = "notification_delivery::shared"
+    assert key not in _triage()["rows"]
+    assert not any(k.startswith("notification_delivery::") for k in _triage()["rows"])
+    assert "CLAIM_SQL" not in (ROOT / "shared/notification_delivery_state.py").read_text(
+        encoding="utf-8"
     )
-    row = rows["weather_signals::weather-signal-engine"]
-    assert row["declared_owner"] == "weather-service"
-    assert row["owner_writes_table"] is False
-    assert row["measured_writers_of_table"] == ["weather-signal-engine"]
-    assert row["measured_writer_count"] == 1
-    assert row["multiple_non_owner_writers"] is False
+    sql_files = ["shared/notification_delivery_state.py"]
+
+    # Pin direct Python consumers of the SQL, including aliased and module imports.
+    # A new consumer needs review even if it carries no literal SQL of its own.
+    statements = {"CLAIM_SQL", "REPORT_SQL", "ENSURE_ROW_SQL"}
+    importers = set()
+    for service_root in mod._RUNTIME_ROOTS:
+        for file in (ROOT / service_root).rglob("*.py"):
+            rel = file.relative_to(ROOT).as_posix()
+            if any(part in "/" + rel for part in mod._SKIP_PARTS):
+                continue
+            source = file.read_text(encoding="utf-8")
+            if "alert_delivery" not in source:
+                continue
+            tree = ast.parse(source)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = {n.name for n in node.names}
+                    if (node.module or "").split(".")[-1] == "alert_delivery":
+                        if names & (statements | {"*"}):
+                            importers.add(rel)
+                # The module also holds the delivery logic, so a module import counts
+                # only when the statement is reached through it.
+                elif isinstance(node, ast.Attribute) and node.attr in statements:
+                    importers.add(rel)
+    assert importers == {"services/sahool-platform/api/routers/notifications.py"}
+
+    # Any additional measured writer must restore the ordinary conflict assessment.
+    sites = {
+        key: sql_files,
+        "notification_delivery::sahool-platform": list(importers),
+        "notification_delivery::agents": ["agents/notification/agent.py"],
+    }
+    row = mod.triage_rows(sites=sites, violations={key: sql_files})[key]
+    assert row["remedy"] == mod.remedy("dual-writer", 2)[0]
+
+
+def test_weather_signals_writer_count_follows_the_tree() -> None:
+    """The service command owns replacement, including the empty-batch delete."""
+    rows = _triage()["rows"]
+    assert not any(key.startswith("weather_signals::") for key in rows)
+    mod = _guard()
+    rel = Path("services/weather-service/owner_commands/weather_signals.py")
+    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+    assert Counter(
+        op
+        for key, op in mod._write_operations(rel, tree)
+        if key == "weather_signals::weather-service"
+    ) == {"DELETE": 2, "INSERT": 1}
     for key, r in rows.items():
         assert r["measured_writer_count"] == len(r["measured_writers_of_table"]), key
         assert r["multiple_non_owner_writers"] == (len(r["non_owner_writers"]) > 1), key
@@ -328,8 +370,10 @@ def test_a_hand_edited_row_or_exclusion_is_reported_as_drift(monkeypatch) -> Non
     """المصنوعةُ المخزَّنة تُقاس لا تُصدَّق: صفٌّ مُرقّى بيدٍ أو استبعادٌ مُضاف يُحمِّر --check."""
     mod = _guard()
     tampered = json.loads(json.dumps(_triage()))
-    first = next(iter(tampered["rows"]))
-    tampered["rows"][first]["category"] = "dual-writer"
+    # A zero-debt tree must still detect a hand-edited classification.
+    first = "fixture::consumer"
+    measured = {first: {"category": "owner-never-writes"}}
+    tampered["rows"][first] = {"category": "dual-writer"}
     tampered["excluded_write_sites"]["phantom::svc"] = {
         "files": ["services/svc/x.py"],
         "reason": "sqlite_only_backend",
@@ -337,6 +381,6 @@ def test_a_hand_edited_row_or_exclusion_is_reported_as_drift(monkeypatch) -> Non
         "contract_state": "outside_contract",
     }
     monkeypatch.setattr(mod, "_stored_triage", lambda: tampered)
-    drift = mod.triage_drift()
+    drift = mod.triage_drift(rows=measured)
     assert any(first in item and "category" in item for item in drift)
     assert any("phantom::svc" in item for item in drift)

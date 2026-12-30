@@ -22,9 +22,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import sys
 from datetime import UTC, datetime
+
+from shared.process_secrets import REDACTED, redact_secrets, redact_values  # noqa: F401
 
 # الحقول القياسيّة في LogRecord (نستثنيها عند جمع الحقول الإضافيّة)
 _RESERVED = {
@@ -79,9 +80,9 @@ class JSONFormatter(logging.Formatter):
             if key not in _RESERVED and not key.startswith("_"):
                 try:
                     json.dumps(val)  # تأكّد أنّها قابلة للتسلسل
-                    payload[key] = val
                 except (TypeError, ValueError):
-                    payload[key] = repr(val)
+                    val = repr(val)
+                payload[key] = redact_values(val)
         # ensure_ascii=False ليبقى العربي مقروءاً لا \uXXXX
         return json.dumps(payload, ensure_ascii=False)
 
@@ -90,33 +91,7 @@ class JSONFormatter(logging.Formatter):
 # httpx يسجّل رابط كلّ طلب بمستوى INFO؛ سرّ في الاستعلام (ZLMediaKit ``secret=``…) كان
 # يُكتَب في السجلّ عند كلّ فحص جاهزيّة. حزام ثانٍ بعد نقل السرّ إلى جسم الطلب: أيّ
 # ``<param>=<قيمة>`` لمعامِل سرّيّ معروف يُقنَّع قبل الكتابة، أيّاً كان المُسجِّل.
-_SECRET_PARAMS = (
-    "secret",
-    "client_secret",
-    "token",
-    "access_token",
-    "refresh_token",
-    "id_token",
-    "api_key",
-    "apikey",
-    "password",
-    "passwd",
-    "jwt",
-    "signature",
-    "sig",
-)
-# القيمة كلّها حتّى ``&`` أو مسافة أو علامة اقتباس أو نهاية النصّ — لا تقف عند ترقيم داخليّ:
-# صنفٌ سابق وقف عند ``,`` ``;`` ``)`` ``<`` ``>`` فكان ``password=prefix;CANARY`` يُكتَب
-# ``password=***;CANARY`` (مراجعة PR #1324). الإفراط في التقنيع آمن؛ التفريط تسريب.
-_SECRET_PARAM_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_-])(" + "|".join(_SECRET_PARAMS) + r")=([^&\s\"']+)"
-)
-REDACTED = "***"
-
-
-def redact_secrets(text: str) -> str:
-    """يقنّع قيم المعامِلات السرّيّة المعروفة (``secret=…`` → ``secret=***``)."""
-    return _SECRET_PARAM_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
+# الأنماطُ وأسرارُ العمليّة نفسها في ``shared/process_secrets.py``.
 
 
 class SecretRedactionFilter(logging.Filter):

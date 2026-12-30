@@ -235,6 +235,62 @@ def test_learning_update_stores_a_well_formed_or_absent_evidence_id(monkeypatch,
 
 
 @pytest.mark.unit
+def test_what_the_platforms_tables_cannot_hold_is_refused_by_name(monkeypatch):
+    async def refused(**kwargs):
+        raise persistence.LearningUpdateIncomplete("feature_set_id")
+
+    monkeypatch.setattr(mod, "persist_learning_update", refused)
+    monkeypatch.setattr(mod, "sor_enabled", lambda: True)
+    body = {"model_id": "m", "decision_id": "dec_1"}
+    r = client.post("/v1/learning/updates", json=body, headers=HEADERS)
+    assert r.status_code == 422, f"{r.status_code} {r.text}"
+    assert r.json()["detail"] == "learning_update_field_required: feature_set_id"
+    shared = dict(decision_id=40, field_id=50, region=40, created_by=80)
+    for model, needed, limits in (
+        (
+            mod.OutcomeRecordIn,
+            {"decision_id": "d"},
+            shared | dict(outcome_id=40, idempotency_key=80),
+        ),
+        (mod.DecisionRecordIn, {}, shared | dict(decision_type=60)),
+        (mod.LearningUpdateIn, {"model_id": "m"}, dict(field_id=50)),
+    ):
+        for name, limit in limits.items():
+            assert getattr(model(**needed | {name: "x" * limit}), name) == "x" * limit
+            with pytest.raises(ValueError, match=name):
+                model(**needed | {name: "x" * (limit + 1)})
+
+
+@pytest.mark.unit
+def test_only_the_shared_learning_source_constraint_is_translated(monkeypatch):
+    class SourceViolation(Exception):
+        table_name = "online_learning_updates"
+        constraint_name = "chk_oluj_source_type"
+
+    exc = SourceViolation()
+    violation = persistence._learning_check_violation(exc)
+    assert isinstance(violation, persistence.LearningUpdateSourceTypeInvalid)
+    exc.table_name = "unrelated"
+    assert persistence._learning_check_violation(exc) is None
+    exc.table_name = "online_learning_updates"
+    exc.constraint_name = "chk_oluj_source_type_other"
+    assert persistence._learning_check_violation(exc) is None
+
+    async def refused(**kwargs):
+        raise violation
+
+    body = {"model_id": "m", "source_type": "private-probe", "source_id": "s1"}
+    monkeypatch.setattr(mod, "persist_learning_update", refused)
+    monkeypatch.setattr(mod, "sor_enabled", lambda: True)
+    response = client.post("/v1/learning/updates", json=body, headers=HEADERS)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "learning_update_source_type_invalid"}
+    monkeypatch.setattr(mod, "sor_enabled", lambda: False)
+    mirror = client.post("/v1/learning/updates", json=body, headers=HEADERS)
+    assert mirror.status_code == 200 and mirror.json()["persisted"] is False
+
+
+@pytest.mark.unit
 def test_learning_update_unresolved_veg_evidence_is_a_named_409(monkeypatch):
     async def refused(**kwargs):
         raise persistence.LearningUpdateEvidenceInvalid("unknown_evidence_snapshot")
@@ -582,12 +638,12 @@ def test_live_identical_replay_of_a_stored_outcome_is_not_re_judged():
 def _learning_payload(**over) -> SimpleNamespace:
     fields = dict(
         model_id="m-veg",
-        feature_set_id=None,
+        feature_set_id="fs",
         learning_rate=0.01,
         sample_count=0,
         label_summary={},
         drift_score=0.0,
-        action=None,
+        action="hold",
         source_type=None,
         source_id=None,
         field_id=None,
@@ -686,7 +742,7 @@ def test_live_learning_update_resend_of_a_stored_veg_id_is_not_re_judged():
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,$3,$4,$5)",
+                "evidence_snapshot_id,feature_set_id,action) VALUES($1,$2::uuid,$3,$4,$5,'fs','hold')",
                 update_id,
                 TENANT_A,
                 payload.model_id,
@@ -708,6 +764,114 @@ def test_live_learning_update_resend_of_a_stored_veg_id_is_not_re_judged():
 
 @pytest.mark.integration
 @live
+def test_live_a_missing_required_field_is_named_or_stored():
+    """The platform's table holds these NOT NULL; the service's own table takes the row."""
+
+    async def required():
+        c = await _connect()
+        try:
+            return await c.fetchval(
+                "SELECT attnotnull FROM pg_attribute "
+                "WHERE attrelid='online_learning_updates'::regclass AND attname='feature_set_id'"
+            )
+        finally:
+            await c.close()
+
+    payload = _learning_payload(feature_set_id=None)
+    if _run(required()):
+        with pytest.raises(persistence.LearningUpdateIncomplete, match="feature_set_id"):
+            _learn(TENANT_A, payload)
+    else:
+        assert _learn(TENANT_A, payload)["write"] == "inserted"
+
+
+@pytest.mark.integration
+@live
+def test_live_learning_source_check_preserves_replay_and_outbox_on_both_schemas(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(mod, "sor_enabled", lambda: True)
+    update_id = "lu_" + uuid4().hex[:16]
+    body = {"update_id": update_id, **vars(_learning_payload(source_id="s1"))}
+
+    async def scenario():
+        conn = await _connect()
+
+        async def state():
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT_A)
+                row = await conn.fetchval(
+                    "SELECT to_jsonb(u) FROM online_learning_updates u "
+                    "WHERE tenant_id=$1::uuid AND update_id=$2",
+                    TENANT_A,
+                    update_id,
+                )
+                events = await conn.fetchval(
+                    "SELECT count(*) FROM decision_outbox_events "
+                    "WHERE tenant_id=$1::uuid AND aggregate_id=$2",
+                    TENANT_A,
+                    update_id,
+                )
+                return row, events
+
+        try:
+            restricted = await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM pg_constraint "
+                "WHERE conrelid='online_learning_updates'::regclass "
+                "AND conname='chk_oluj_source_type')"
+            )
+            transport = httpx.ASGITransport(app=mod.app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+
+                async def post(source):
+                    return await api.post(
+                        "/v1/learning/updates",
+                        json={**body, "source_type": source},
+                        headers=HEADERS,
+                    )
+
+                async def reject(source):
+                    response = await post(source)
+                    assert response.status_code == 422, response.text
+                    assert response.json() == {"detail": "learning_update_source_type_invalid"}
+
+                if restricted:
+                    unresolved = await api.post(
+                        "/v1/learning/updates",
+                        json={
+                            **body,
+                            "source_type": "unknown",
+                            "evidence_snapshot_id": "veg_" + uuid4().hex[:20],
+                        },
+                        headers=HEADERS,
+                    )
+                    assert unresolved.status_code == 409, unresolved.text
+                    assert unresolved.json()["detail"] == "unknown_evidence_snapshot"
+                    for invalid in ("unknown", "غير_صالح", "OUTCOME_RECORD"):
+                        await reject(invalid)
+                    assert await state() == (None, 0)
+                source = "outcome_record" if restricted else "ci-probe"
+                first = await post(source)
+                assert first.status_code == 200 and first.json()["write"] == "inserted"
+                before = await state()
+                assert before[0] is not None and before[1] == 1
+                if restricted:
+                    await reject("unknown")
+                replay = await post(source)
+                assert replay.status_code == 200 and replay.json()["write"] == "unchanged"
+                assert replay.json()["replayed"] is True
+                assert await state() == before
+                updated = await post("human_feedback")
+                assert updated.status_code == 200 and updated.json()["write"] == "updated"
+                assert (await state())[1] == 2
+        finally:
+            await conn.close()
+
+    _run(scenario())
+
+
+@pytest.mark.integration
+@live
 def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(monkeypatch):
     """Only a true replay is exempt: a resend that changes any mutable column (action, drift,
     source, or the agronomic review) must resolve its evidence, so a row stored before resolution
@@ -720,7 +884,8 @@ def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(mo
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,'m-veg',$3,$4)",
+                "evidence_snapshot_id,feature_set_id,action) "
+                "VALUES($1,$2::uuid,'m-veg',$3,$4,'fs','hold')",
                 update_id,
                 TENANT_A,
                 decision_id,
@@ -751,6 +916,8 @@ def test_live_mutating_resend_of_a_legacy_row_with_unresolved_evidence_is_409(mo
     body = {
         "update_id": update_id,
         "model_id": "m-veg",
+        "feature_set_id": "fs",
+        "action": "hold",
         "decision_id": decision_id,
         "evidence_snapshot_id": sid,
     }
@@ -798,7 +965,7 @@ def test_live_replay_exemption_locks_the_row_until_the_write_decision():
         try:
             await c.execute(
                 "INSERT INTO online_learning_updates(update_id,tenant_id,model_id,decision_id,"
-                "evidence_snapshot_id) VALUES($1,$2::uuid,$3,$4,$5)",
+                "evidence_snapshot_id,feature_set_id,action) VALUES($1,$2::uuid,$3,$4,$5,'fs','hold')",
                 update_id,
                 TENANT_A,
                 payload.model_id,

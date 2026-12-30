@@ -128,7 +128,15 @@ class TestOwnerRoleAndFreshTenant:
         جديد معزول). لا req.tenant_id (العميل لا يختار المستأجِر — منع تصادم/تصعيد)."""
         body = _provision_src()
         # عمود tenant_id لا يَرِد في قائمة أعمدة INSERT (الافتراضيّ يتكفّل به).
-        assert "INSERT INTO users (email, password_hash, full_name, role)" in body
+        assert "identity.register_founder(" in body
+        commands = ROOT / "services" / "sahool-platform" / "core" / "identity.py"
+        founder = (
+            commands.read_text(encoding="utf-8")
+            .split("async def register_founder(", 1)[1]
+            .split("\nasync def ", 1)[0]
+        )
+        assert "INSERT INTO users (email, password_hash, full_name, role)" in founder
+        assert "VALUES ($1, $2, $3, 'owner')" in founder
         assert "req.tenant_id" not in body
 
     def test_returns_fresh_tenant_and_owner_user_id(self):

@@ -224,11 +224,11 @@ def test_crop_suitability():
     from api.crop_suitability import FieldConditions, rank_crops
 
     r = []
-    res = rank_crops(FieldConditions(ph=7.8, ec_dsm=5.0, irrigated=True))
+    res = rank_crops(FieldConditions(ph=7.8, ec_dsm=5.0, irrigated=True, temp_mean_c=20))
     tomato = [s for s in res["ranked"] if s["crop"] == "tomato"][0]
     barley = [s for s in res["ranked"] if s["crop"] == "barley"][0]
-    if tomato["rating_ar"] == "غير مناسب":
-        r.append(("✓", "الطماطم غير مناسبة عند الملوحة العالية"))
+    if tomato["decision"] == "REJECT":
+        r.append(("✓", "استبعاد الطماطم خارج نطاق الحموضة الحاكم"))
     if barley["score"] > tomato["score"]:
         r.append(("✓", "الشعير يتحمّل الملوحة (أعلى)"))
     if res["disclaimer_ar"]:
@@ -706,17 +706,19 @@ def test_crop_introduction():
     from api.crop_introduction import check_field_fit, crop_card, list_candidates
 
     r = []
-    if len(list_candidates()["candidates"]) == 23:
-        r.append(("✓", "23 مرشّحاً (فواكه+زيتيّة+صناعيّة+خضروات+بقوليّات)"))
+    if len(list_candidates()["candidates"]) == 30:
+        r.append(("✓", "30 مرشّحاً (فواكه+زيتيّة+صناعيّة+خضروات+بقوليّات)"))
     if all(crop_card(c)["supported"] for c in ["بامية", "خيار", "فلفل", "باذنجان", "لوبيا", "ماش"]):
         r.append(("✓", "خضروات صيفيّة + بقوليّات (6 جديدة بالعربي)"))
     if crop_card("سمسم")["supported"] and "يمني أصيل" in crop_card("سمسم")["inspiration_ar"]:
         r.append(("✓", "السمسم: محصول يمني أصيل + استلهام جازان"))
-    fit_good = check_field_fit("mango", ph=6.5, ec_dsm=1.5, season_rain_mm=700, temp_mean_c=30)
-    fit_salty = check_field_fit("mango", ph=8.5, ec_dsm=8.0, temp_mean_c=30)
+    fit_good = check_field_fit(
+        "mango", ph=6.5, ec_dsm=1.5, season_rain_mm=700, temp_mean_c=30, irrigated=True
+    )
+    fit_salty = check_field_fit("mango", ph=8.5, ec_dsm=8.0, temp_mean_c=30, irrigated=True)
     if fit_good["scored"] and fit_good["score"] > fit_salty["score"]:
         r.append(("✓", "الربط الآلي بالملاءمة: تربة جيّدة > مالحة للمانجو"))
-    fit_palm = check_field_fit("date_palm", ph=8.0, ec_dsm=8.0, temp_mean_c=35)
+    fit_palm = check_field_fit("date_palm", ph=8.0, ec_dsm=8.0, temp_mean_c=35, irrigated=True)
     if fit_palm["score"] > fit_salty["score"]:
         r.append(("✓", "النخيل يتفوّق على المانجو في التربة المالحة (صحيح علميّاً)"))
     if check_field_fit("تفاح", ph=6.5, ec_dsm=1.0)["scored"] is False:
@@ -860,14 +862,16 @@ def test_agro_climate_zones():
         r.append(("✓", "تهامة: نخيل/مانجو ملائم، تفاح/بنّ مُتجنّب (صادق)"))
     if (
         identify_zone("صنعاء")["zone"] == "central_highlands"
-        and identify_zone("الحديدة")["zone"] == "tihama"
+        and identify_zone("الحديدة")["multi_zone"]
+        and identify_zone("مدينة الحديدة")["zone"] == "tihama"
     ):
-        r.append(("✓", "تحديد الإقليم من المحافظة (صنعاء→الوسطى، الحديدة→تهامة)"))
+        r.append(("✓", "تحديد الإقليم من المحافظة (صنعاء→الوسطى، مدينة الحديدة→تهامة)"))
     if (
-        identify_zone("حضرموت")["zone"] == "eastern_plateau"
+        identify_zone("حضرموت")["multi_zone"]
+        and identify_zone("سيئون")["zone"] == "eastern_plateau"
         and identify_zone("الجوف")["zone"] == "inland_desert"
     ):
-        r.append(("✓", "حضرموت→الهضبة الشرقيّة، الجوف→الصحراء الداخليّة"))
+        r.append(("✓", "سيئون→الهضبة الشرقيّة، الجوف→الصحراء الداخليّة"))
     w = suited_for_zone("western_highlands")
     if w["rainfed_possible"] and "البنّ" in str(w["suited_crops_ar"]):
         r.append(("✓", "المرتفعات الغربيّة: بعليّ ممكن + البنّ ملائم (موطنه التاريخي)"))
@@ -1136,8 +1140,13 @@ def test_orchard_planner():
     if "pistachio" in _CARDS and "almond" in _CARDS:
         r.append(("✓", "بطاقتا الفستق واللوز أُضيفتا (مكسّرات صحراويّة عالية القيمة)"))
     pl = mixed_orchard_plan(1.0)
-    if pl["supported"] and pl["blocks"][0]["crop_ar"] == "اللوز" and len(pl["blocks"]) == 3:
-        r.append(("✓", "بستان مختلط: لوز(50%)+زيتون(30%)+فستق(20%) — توازن سرعة/استقرار/ربح"))
+    if (
+        pl["supported"]
+        and not pl["is_recommendation"]
+        and pl["blocks"][0]["crop_ar"] == "اللوز"
+        and len(pl["blocks"]) == 3
+    ):
+        r.append(("✓", "مثال بستان مختلط لوز(50%)+زيتون(30%)+فستق(20%)"))
     if "arid_warning_ar" in pl and "cash_flow_timeline_ar" in pl:
         r.append(("✓", "تحذير الكثافة الصحراويّة (تنافس مائي) + جدول تدفّق نقدي زمني"))
     fistuq = [b for b in pl["blocks"] if b["crop_ar"] == "الفستق"][0]
@@ -1147,8 +1156,8 @@ def test_orchard_planner():
     if e["establishment_usd_range"] == [4000, 8000] and "سيناريو لا وعد" in e["disclaimer_ar"]:
         r.append(("✓", "اقتصاد تقديري: تأسيس 4-8 آلاف$ + تنويه صريح (سيناريو لا وعد)"))
     p10 = mixed_orchard_plan(10.0)
-    if p10["total_trees"] == pl["total_trees"] * 10:
-        r.append(("✓", "يتناسب خطّيّاً (10 هكتار = 10× أشجار)"))
+    if p10["total_trees"] == 2000 + 833 + 555 and pl["total_trees"] == 200 + 83 + 55:
+        r.append(("✓", "تُحسَب الأعداد حسب مساحة كل كتلة ومسافاتها وتُقرّب للأسفل"))
     return r
 
 
@@ -1657,16 +1666,6 @@ def test_automation_persistence():
         ],
     }
     r = []
-    # pool وهمي مشترك — يربط args بأسماء الأعمدة (لا بالترتيب) لمقاومة تغيّر
-    # المخطّط (Contract Stabilization، مراجعة الهشاشة). يحلّل INSERT(col,...).
-    import re as _re
-
-    def _parse_insert_cols(q):
-        """يستخرج أسماء الأعمدة من INSERT INTO t (c1, c2, ...) — مطابقة بالاسم."""
-        m = _re.search(r"INSERT\s+INTO\s+\w+\s*\(([^)]+)\)", q, _re.IGNORECASE)
-        if not m:
-            return []
-        return [c.strip() for c in m.group(1).split(",")]
 
     class FConn:
         def __init__(s, st):
@@ -1685,16 +1684,13 @@ def test_automation_persistence():
             if "set_config('app.current_tenant'" in q:
                 s.tenant = a[0]
                 return
-            if "INSERT" not in q:
-                return
-            cols = _parse_insert_cols(q)
-            # خرائط args→أسماء (مقاومة لتغيّر الترتيب)
-            named = dict(zip(cols, a, strict=False)) if cols else {}
-            if "weather_automation_locations" in q:
-                s.st["wloc"].setdefault(a[0], named)
-            elif "weather_automation_cache" in q:
-                # cache: المفتاح location_key، القيمة data (ثاني عمود)
-                s.st["wc"][a[0]] = named.get("weather_data", a[1] if len(a) > 1 else None)
+            if "public.weather_register_cell" in q:
+                assert s.tenant == tenant
+                key, lat, lon, field_id = a
+                s.st["wloc"].setdefault(key, dict(lat=lat, lon=lon, field_id=field_id))
+                return "SELECT 1"
+            if "public.weather_publish_cell" in q:
+                s.st["wc"][a[0]] = a[1]
 
         async def fetchrow(s, q, key, *args):
             if "JOIN public.imagery_automation_fields i" in q:
@@ -1804,6 +1800,9 @@ def test_automation_persistence():
         # طقس دائم
         wa2 = WeatherAutomation()
         wa2.set_pool(pool)
+        async with pool.acquire() as conn:
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+            await wa2.register_on_connection(conn, lat=16.79, lon=44.33, field_id="f1")
         await wa2.register_location_persistent(16.79, 44.33, "f1")
         await wa2.refresh_all()
         if "16.79,44.33" in pool.st["wloc"] and "16.79,44.33" in pool.st["wc"]:

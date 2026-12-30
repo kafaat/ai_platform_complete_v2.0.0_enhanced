@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sys
 import time
 import uuid
+from datetime import UTC, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -88,6 +90,10 @@ pytestmark.append(pytest.mark.skipif(bool(_WHY), reason=f"declared skip (not a p
 
 
 def _load_engine():
+    return _load_weather_module("weather_signal_engine_live", ENGINE_MAIN)
+
+
+def _load_weather_module(module_name: str, path: Path):
     """Load the worker as its image does: ``core`` from sahool-platform, ``shared`` from root."""
     saved = {k: v for k, v in sys.modules.items() if k == "core" or k.startswith("core.")}
     foreign = any(
@@ -100,7 +106,7 @@ def _load_engine():
     added = [p for p in (str(PLATFORM), str(ROOT)) if p not in sys.path]
     sys.path[:0] = added
     try:
-        spec = importlib.util.spec_from_file_location("weather_signal_engine_live", ENGINE_MAIN)
+        spec = importlib.util.spec_from_file_location(module_name, path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
@@ -171,6 +177,7 @@ class Live:
         await self.admin.execute(
             f'GRANT SELECT, INSERT, DELETE ON weather_signals TO "{self.writer}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.reader}";'
+            f'GRANT SELECT(tenant_id,field_id,geometry_version) ON fields TO "{self.reader}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.member}";'
             f'GRANT "{self.writer}" TO "{self.member}";'
             f'GRANT INSERT, DELETE ON weather_signals TO "{self.group}";'
@@ -563,5 +570,521 @@ def test_verify_role_split_refuses_a_writer_that_can_become_a_superuser():
             finally:
                 await reader.close()
                 await writer.close()
+
+    asyncio.run(scenario())
+
+
+def test_same_issue_preserves_row_version_and_forecast_horizon():
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            try:
+                now = await live.admin.fetchval("SELECT now()")
+                record = live.overlay() | {"time": now, "forecast_source": "grid"}
+
+                async def snapshot():
+                    return await live.admin.fetch(
+                        "SELECT id, time, valid_until, xmin FROM weather_signals WHERE tenant_id=$1::uuid AND field_id=$2 ORDER BY id",
+                        live.tenant,
+                        live.field,
+                    )
+
+                await live.engine._write_scoped(pool, record)
+                rows = await snapshot()
+                assert len(rows) == len(live.signal_types())
+                for row in rows:
+                    assert (
+                        row["valid_until"] - now
+                    ).total_seconds() == live.engine.SIGNAL_TTL_HOURS * 3600
+                await live.engine._write_scoped(pool, record)
+                assert await snapshot() == rows
+                newer = await live.admin.fetchval("SELECT clock_timestamp()")
+                await live.engine._write_scoped(pool, record | {"time": newer})
+                changed = await snapshot()
+                assert len(rows) == len(changed)
+                assert {row["id"] for row in rows}.isdisjoint(row["id"] for row in changed)
+            finally:
+                await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_it():
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            reader = await asyncpg.connect(live.dsn[live.reader], statement_cache_size=0)
+            try:
+                version = await live.admin.fetchval(
+                    "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+                    "VALUES($1,$2,'test',15.5,44.5,"
+                    "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+                    "RETURNING geometry_version",
+                    live.field,
+                    live.tenant,
+                )
+                issued = await live.admin.fetchval("SELECT now() - interval '5 minutes'")
+                original = live.overlay() | {
+                    "time": issued,
+                    "forecast_source": "grid",
+                    "field_geometry_version": version,
+                    "frost_risk_hours": 6,
+                    "frost_evaluable_hours": 24,
+                }
+
+                async def publish(record):
+                    await live.admin.execute(
+                        "INSERT INTO field_weather_overlay "
+                        "(tenant_id,field_id,time,forecast_source,field_geometry_version)"
+                        " VALUES ($1,$2,$3,'grid',$4) ON CONFLICT (tenant_id,field_id,time)"
+                        " DO UPDATE SET field_geometry_version=EXCLUDED.field_geometry_version",
+                        live.tenant,
+                        live.field,
+                        record["time"],
+                        record["field_geometry_version"],
+                    )
+                    return await live.engine._write_scoped(pool, record, reader=reader)
+
+                async def frost():
+                    return await live.admin.fetch(
+                        "SELECT id, valid_until FROM weather_signals "
+                        "WHERE tenant_id=$1 AND field_id=$2 AND signal_type='frost_imminent'",
+                        live.tenant,
+                        live.field,
+                    )
+
+                assert await publish(original)
+                old = await frost()
+                assert len(old) == 1
+                # The validity runs from the issue, not from the moment the engine saw it.
+                assert old[0]["valid_until"] == issued + timedelta(
+                    hours=live.engine.SIGNAL_TTL_HOURS
+                )
+                # A row of the current boundary has nothing to retire.
+                await live.engine._retire_old_boundary(reader, pool, original)
+                assert await frost() == old
+                revised = await live.admin.fetchval(
+                    "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
+                    "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
+                    live.tenant,
+                    live.field,
+                )
+                assert revised > version
+                # The overlay is still of the old boundary: its signals go, and none is written.
+                assert await live.engine._write_scoped(pool, original, reader=reader) is None
+                assert await live.counts() == {}
+                # An unmeasured hazard keeps its warning, but never across a boundary.
+                await live.admin.execute(
+                    "INSERT INTO weather_signals(tenant_id,field_id,signal_type,time,valid_until,"
+                    "payload) VALUES ($1,$2,'frost_imminent',$3,now()+interval '1 hour',"
+                    "jsonb_build_object('producer','weather-signal-engine',"
+                    "'forecast_issued_at',$3::timestamptz,'field_geometry_version',$4::int))",
+                    live.tenant,
+                    live.field,
+                    issued,
+                    version,
+                )
+                updated = original | {"field_geometry_version": revised}
+                assert await publish(updated | {"frost_evaluable_hours": 0, "frost_risk_hours": 0})
+                assert await frost() == []
+                assert await publish(updated)
+                latest = await frost()
+                assert len(latest) == 1 and latest[0]["id"] != old[0]["id"]
+                assert latest[0]["valid_until"] == old[0]["valid_until"]
+                assert await live.engine._write_scoped(pool, original, reader=reader) is None
+                assert await frost() == latest
+                partial = updated | {
+                    "time": issued + timedelta(minutes=1),
+                    "frost_risk_hours": 0,
+                    "frost_evaluable_hours": 0,
+                }
+                assert await publish(partial)
+                assert await frost() == latest
+                assert await publish(
+                    partial | {"time": issued + timedelta(minutes=2), "frost_evaluable_hours": 24}
+                )
+                assert await frost() == []
+
+                # A warning of the old boundary says nothing of the new one, measured or not.
+                again = updated | {"time": issued + timedelta(minutes=3)}
+                assert await publish(again)
+                assert len(await frost()) == 1
+                moved = await live.admin.fetchval(
+                    "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.9,16,4326))"
+                    "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
+                    live.tenant,
+                    live.field,
+                )
+                await publish(
+                    again
+                    | {
+                        "field_geometry_version": moved,
+                        "frost_risk_hours": 0,
+                        "frost_evaluable_hours": 0,
+                    }
+                )
+                assert await frost() == []
+
+                # A deleted field keeps no signal, though its last overlay is still there.
+                last = again | {
+                    "time": issued + timedelta(minutes=4),
+                    "field_geometry_version": moved,
+                }
+                assert await publish(last)
+                assert await live.counts()
+                await live.admin.execute(
+                    "DELETE FROM fields WHERE tenant_id=$1 AND field_id=$2", live.tenant, live.field
+                )
+                assert await live.engine._write_scoped(pool, last, reader=reader) is None
+                assert await live.counts() == {}
+            finally:
+                await reader.close()
+                await pool.close()
+
+    asyncio.run(scenario())
+
+
+def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
+    """Simulate a delayed scheduler using the real split writer and a separate reader."""
+
+    async def scenario():
+        async with Live() as live:
+            pool = await live.writer_pool()
+            reader = await asyncpg.connect(live.dsn[live.reader], statement_cache_size=0)
+            try:
+                version = await live.admin.fetchval(
+                    "INSERT INTO fields(field_id,tenant_id,name,lat,lon,geometry) "
+                    "VALUES($1,$2,'test',15.5,44.5,"
+                    "ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+                    "RETURNING geometry_version",
+                    live.field,
+                    live.tenant,
+                )
+                first = await live.admin.fetchval("SELECT now() - interval '5 minutes'")
+                second = await live.admin.fetchval("SELECT now() - interval '3 minutes'")
+                third = await live.admin.fetchval("SELECT now() - interval '1 minute'")
+                original = live.overlay() | {
+                    "time": first,
+                    "forecast_source": "grid",
+                    "field_geometry_version": version,
+                }
+                reduced = original | {"time": second, "spray_suitability_score": 0.0}
+                quiet = reduced | {
+                    "time": third,
+                    "disease_risk_score": 0.0,
+                    "trafficability_score": 100.0,
+                }
+
+                async def publish(record):
+                    await live.admin.execute(
+                        "INSERT INTO field_weather_overlay "
+                        "(tenant_id,field_id,time,forecast_source,field_geometry_version)"
+                        " VALUES ($1,$2,$3,'grid',$4)",
+                        live.tenant,
+                        live.field,
+                        record["time"],
+                        version,
+                    )
+                    return await live.engine._write_scoped(pool, record, reader=reader)
+
+                assert await publish(original) == len(live.signal_types())
+                # Delayed cleanup must not erase a newer issue after waiting for the lock.
+                obsolete_boundary = original | {"field_geometry_version": version - 1}
+                earlier = await live.admin.fetchval("SELECT now() - interval '2 hours'")
+                await live.engine._retire_old_boundary(
+                    reader, pool, obsolete_boundary | {"time": earlier}
+                )
+                assert await live.counts() == dict.fromkeys(live.signal_types(), 1)
+                # The cutoff is inclusive for the obsolete issue itself.
+                await live.engine._retire_old_boundary(reader, pool, obsolete_boundary)
+                assert await live.counts() == {}
+                assert await live.engine._write_scoped(pool, original, reader=reader) == len(
+                    live.signal_types()
+                )
+                # A row over an hour old can still have most of its validity remaining.
+                await live.admin.execute(
+                    "UPDATE weather_signals SET time=now()-interval '2 hours' "
+                    "WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+                assert await publish(reduced) == len(live.signal_types()) - 1
+                assert "spray_window_open" not in await live.counts()
+                # Matching type and scope alone do not prove ownership.
+                await live.admin.execute(
+                    "INSERT INTO weather_signals(tenant_id,field_id,signal_type,time,valid_until)"
+                    " VALUES ($1,$2,'disease_risk_high',now(),now()+interval '1 hour')",
+                    live.tenant,
+                    live.field,
+                )
+                assert await publish(quiet) == 0
+                assert await live.counts() == {"disease_risk_high": 1}
+                for obsolete in (original, reduced):
+                    retired = await live.engine._write_scoped(pool, obsolete, reader=reader)
+                    assert retired is None
+                assert await live.counts() == {"disease_risk_high": 1}
+            finally:
+                await reader.close()
+                await pool.close()
+                await live.admin.execute(
+                    "DELETE FROM field_weather_overlay WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+                await live.admin.execute(
+                    "DELETE FROM fields WHERE tenant_id=$1 AND field_id=$2",
+                    live.tenant,
+                    live.field,
+                )
+
+    asyncio.run(scenario())
+
+
+def _grid_feed(source, issued, *, cells=3, cold=-5):
+    """Two centres in the field and a hotter, wetter third outside it."""
+    stamp = "%Y-%m-%dT%H:00:00Z"
+    data = {"source": source, "issued": issued.strftime(stamp), "cells": []}
+    for i, lon in enumerate((44.25, 44.75, 45.25)[:cells]):
+        hours = [
+            {
+                "time": (issued + timedelta(hours=h)).strftime(stamp),
+                "temperature_2m_c": 55 if i == 2 else cold if h < 6 else 12,
+                "humidity_percent": 40,
+                "wind_speed_10m_ms": 1,
+                "precipitation_mm": (0.25, 0.75, 10)[i],
+                "precipitation_probability": 50,
+                "et0_mm": 0.25,
+                "delta_t_c": 1,
+            }
+            for h in range(24)
+        ]
+        data["cells"].append({"grid_id": f"{source}-{i}", "lat": 15.5, "lon": lon, "hours": hours})
+    return json.dumps(data).encode()
+
+
+class _Between:
+    """The projector's own connection, with something happening just after its write."""
+
+    def __init__(self, conn, write, *, then=None, clock=None):
+        self.conn, self.write, self.then, self.clock = conn, write, then, clock
+        self.written = False
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+    async def fetchval(self, sql, *args):
+        if self.written and self.clock and "clock_timestamp" in sql:
+            return self.clock
+        value = await self.conn.fetchval(sql, *args)
+        if sql == self.write:
+            self.written = True
+            if self.then:
+                await self.then()
+        return value
+
+
+async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source):
+    # The importer explicitly qualifies public.*. Keep these grants and the test
+    # identities uncommitted. CREATE refuses a collision with an existing login.
+    await conn.execute("""
+        CREATE ROLE sahool_weather_grid LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+        CREATE ROLE test_weather_projector LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+        GRANT USAGE ON SCHEMA public TO sahool_weather_grid, test_weather_projector;
+        GRANT SELECT ON public.weather_grid, public.weather_forecasts
+            TO sahool_weather_grid, test_weather_projector;
+        GRANT INSERT (source,forecast_reference_time,grid_id,time,temperature_2m_c,
+            humidity_percent,wind_speed_10m_ms,precipitation_mm,precipitation_probability,
+            et0_mm,delta_t_c,ensemble_member) ON public.weather_forecasts TO sahool_weather_grid;
+        GRANT USAGE ON SEQUENCE public.weather_forecasts_id_seq TO sahool_weather_grid;
+        GRANT SELECT (tenant_id,field_id,geom,geometry_version) ON public.fields
+            TO test_weather_projector;
+        GRANT SELECT, INSERT ON public.field_weather_overlay TO test_weather_projector;
+        GRANT UPDATE (
+            temperature_min_c, temperature_max_c, temperature_avg_c,
+            humidity_avg_percent, wind_speed_avg_ms, precipitation_sum_mm,
+            precipitation_probability, et0_sum_mm, delta_t_avg_c,
+            spray_suitability_score, disease_risk_score, heat_stress_hours,
+            frost_risk_hours, trafficability_score, grid_cells_count,
+            hours_evaluated, frost_evaluable_hours, heat_evaluable_hours,
+            field_geometry_version, wind_gust_max_ms, spatial_coverage
+        ) ON public.field_weather_overlay TO test_weather_projector;
+    """)
+    version = await conn.fetchval(
+        "INSERT INTO public.fields(field_id,tenant_id,name,lat,lon,geometry) "
+        "VALUES ($1,$2,'test',15.5,44.5,ST_AsGeoJSON(ST_MakeEnvelope(44,15,45,16,4326))::jsonb) "
+        "RETURNING geometry_version",
+        field,
+        tenant,
+    )
+    await conn.executemany(
+        "INSERT INTO public.weather_grid(grid_id,source,resolution_deg,lat,lon,geom) "
+        "VALUES ($1,$2,0.1,15.5,$3,ST_SetSRID(ST_Point($3,15.5),4326))",
+        [(f"{source}-{i}", source, lon) for i, lon in enumerate((44.25, 44.75, 45.25))],
+    )
+    # Use the server clock. Avoid starting in the final seconds of an issue.
+    now = await conn.fetchval("SELECT clock_timestamp()")
+    if now.minute == 59 and now.second >= 50:
+        await asyncio.sleep(61 - now.second)
+        now = await conn.fetchval("SELECT clock_timestamp()")
+    issued = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    stale = issued - timedelta(hours=2)
+    batch = grid.parse_feed(_grid_feed(source, issued), source)
+
+    with pytest.raises(ValueError, match="restricted grid login"):
+        await grid.ingest(conn, source, batch)
+    await conn.execute("SET LOCAL ROLE sahool_weather_grid")
+    with pytest.raises(ValueError, match="restricted grid login"):
+        await grid.ingest(conn, source, batch)
+    await conn.execute("RESET ROLE")
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    with pytest.raises(ValueError, match="stale or future"):
+        await grid.ingest(conn, source, grid.parse_feed(_grid_feed(source, stale), source))
+    with pytest.raises(ValueError, match="complete registered grid"):
+        partial = grid.parse_feed(_grid_feed(source, issued, cells=2), source)
+        await grid.ingest(conn, source, partial)
+
+    # A conflict with one existing observation must roll back all 71 new ones.
+    first = batch[2][0]
+    await conn.execute(grid.INSERT, source, issued, *first)
+    changed = grid.parse_feed(_grid_feed(source, issued, cold=-4), source)
+    with pytest.raises(ValueError, match="conflicting forecast"):
+        await grid.ingest(conn, source, changed)
+    observations = (
+        "SELECT grid_id,time,temperature_2m_c FROM public.weather_forecasts "
+        "WHERE source=$1 AND forecast_reference_time=$2 AND ensemble_member=0"
+    )
+    (remaining,) = await conn.fetch(observations, source, issued)
+    assert tuple(remaining) == first[:3]
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="missing or invalid observation"):
+        await overlay.project(conn, tenant, field, source, issued)
+
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    assert await grid.ingest(conn, source, batch) == 71
+    assert await grid.ingest(conn, source, batch) == 0
+    assert len(await conn.fetch(observations, source, issued)) == 72
+
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    assert await conn.fetchval(
+        "SELECT row_security_active('public.fields'::regclass) "
+        "AND row_security_active('public.field_weather_overlay'::regclass)"
+    )
+    other = uuid.uuid4()
+    with pytest.raises(ValueError, match="current UTC forecast hour"):
+        await overlay.project(conn, tenant, field, source, stale)
+    with pytest.raises(ValueError, match="no eligible grid"):
+        await overlay.project(conn, other, field, source, issued)
+    assert await overlay.project(conn, tenant, field, source, issued) == "inserted"
+    assert await overlay.project(conn, tenant, field, source, issued) == "already_recorded"
+    query = "SELECT * FROM public.field_weather_overlay WHERE field_id=$1"
+    (row,) = await conn.fetch(query, field)
+    assert (row["tenant_id"], row["time"], row["forecast_source"]) == (tenant, issued, source)
+    assert row["field_geometry_version"] == version
+    assert row["grid_cells_count"] == 2 and row["hours_evaluated"] == 24
+    assert row["temperature_max_c"] == 12 and row["frost_risk_hours"] == 6
+    assert row["frost_evaluable_hours"] == row["heat_evaluable_hours"] == 24
+    assert row["precipitation_sum_mm"] == 12 and row["et0_sum_mm"] == 6
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(other))
+    assert await conn.fetch(query, field) == []
+
+    # Drop the wetter centre and reproject the same issue in the new boundary.
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+    changed_version = await conn.fetchval(
+        "UPDATE public.fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.6,16,4326))"
+        "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
+        tenant,
+        field,
+    )
+    assert changed_version != version
+    # Values only the first projection could have left behind.
+    await conn.execute(
+        "UPDATE public.field_weather_overlay SET frost_evaluable_hours=3, spatial_coverage=0.5 "
+        "WHERE field_id=$1",
+        field,
+    )
+    # Another source for the same hour never replaces the recorded one, even for a new boundary.
+    rival = f"{source}-rival"
+    await conn.executemany(
+        "INSERT INTO public.weather_grid(grid_id,source,resolution_deg,lat,lon,geom) "
+        "VALUES ($1,$2,0.1,15.5,$3,ST_SetSRID(ST_Point($3,15.5),4326))",
+        [(f"{rival}-{i}", rival, lon) for i, lon in enumerate((44.25, 44.75, 45.25))],
+    )
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    assert await grid.ingest(conn, rival, grid.parse_feed(_grid_feed(rival, issued), rival)) == 72
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="different forecast source"):
+        await overlay.project(conn, tenant, field, rival, issued)
+
+    async def redraw():
+        await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+        await conn.execute(
+            "UPDATE public.fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.5,16,4326))"
+            "::jsonb WHERE tenant_id=$1 AND field_id=$2",
+            tenant,
+            field,
+        )
+        await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+
+    with pytest.raises(ValueError, match="changed during projection"):
+        await overlay.project(
+            _Between(conn, overlay.WRITE, then=redraw), tenant, field, source, issued
+        )
+    late = _Between(conn, overlay.WRITE, clock=issued + timedelta(hours=1))
+    with pytest.raises(ValueError, match="hour expired"):
+        await overlay.project(late, tenant, field, source, issued)
+    assert await overlay.project(conn, tenant, field, source, issued) == "inserted"
+    assert await overlay.project(conn, tenant, field, source, issued) == "already_recorded"
+    await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+    projected = await conn.fetch(query, field)
+    assert len(projected) == 1
+    assert projected[0]["field_geometry_version"] == changed_version
+    assert projected[0]["grid_cells_count"] == 1
+    assert projected[0]["precipitation_sum_mm"] == 6
+    assert projected[0]["frost_risk_hours"] == 6
+    assert projected[0]["frost_evaluable_hours"] == 24
+    assert projected[0]["spatial_coverage"] is None
+    # A row of a newer boundary than the one read is never overwritten.
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+    await conn.execute(
+        "UPDATE public.field_weather_overlay SET field_geometry_version=$2 WHERE field_id=$1",
+        field,
+        changed_version + 5,
+    )
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="field geometry changed"):
+        await overlay.project(conn, tenant, field, source, issued)
+    assert not await conn.fetchval(
+        "SELECT has_column_privilege(current_user,'field_weather_overlay','tenant_id','UPDATE')"
+    )
+
+
+def test_grid_ingestion_and_field_projection_use_restricted_postgres_roles():
+    weather = ROOT / "services" / "weather-service"
+    grid = _load_weather_module("live_grid_import", weather / "grid_import.py")
+    overlay = _load_weather_module("live_overlay_writer", weather / "overlay_writer.py")
+
+    async def scenario():
+        conn = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+        tenant = uuid.uuid4()
+        field, source = f"field-{tenant.hex}", f"grid-{tenant.hex}"
+        try:
+            tx = conn.transaction()
+            await tx.start()
+            try:
+                await conn.execute("SELECT pg_advisory_xact_lock($1)", _SERIAL_LOCK)
+                await _exercise_forecast_writers(conn, grid, overlay, tenant, field, source)
+            finally:
+                await tx.rollback()
+            assert not await conn.fetchval(
+                "SELECT EXISTS(SELECT FROM public.weather_grid WHERE source=$1) "
+                "OR EXISTS(SELECT FROM public.weather_forecasts WHERE source=$1) "
+                "OR EXISTS(SELECT FROM public.fields WHERE tenant_id=$2) "
+                "OR EXISTS(SELECT FROM public.field_weather_overlay WHERE tenant_id=$2)",
+                source,
+                tenant,
+            )
+        finally:
+            await conn.close()
 
     asyncio.run(scenario())

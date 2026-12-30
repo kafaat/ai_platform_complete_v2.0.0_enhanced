@@ -14,6 +14,10 @@ import {
 import { httpStatusOf } from '../lib/decisionDeep';
 import { dispatchStateColor, dispatchStateLabel } from '../lib/decisionRuntime';
 import { T } from '../components/ds';
+import GovernedLearningPanel from './GovernedLearningPanel';
+import { ActivationReviewPanel } from './ModelReleasePanel';
+import { ExecutionReviewPanel } from './ExecutionReviewPanel';
+import DecisionPlanHistory from '../components/approvals/DecisionPlanHistory';
 import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel';
 
 /** كونسول الموافقات الموحَّد (آخر طبقة partial في سجلّ التغطية): طلبات أدوات وكيل
@@ -115,6 +119,10 @@ function ApprovalsConsole() {
       </h1>
 
 
+      <GovernedLearningPanel review />
+      <ActivationReviewPanel />
+      {management && <ExecutionReviewPanel workflow="authorization" />}
+
       {/* WX-10.8 — authoritative decision candidates */}
       {management && <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
@@ -123,6 +131,8 @@ function ApprovalsConsole() {
         </div>
         {reviewQueueQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة الطابور الآمر…</div>
+        ) : reviewQueueQ.isPending ? (
+          <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ مرشّحات القرار. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>
         ) : reviewQueueQ.isError ? (
           <div className="text-[11px]" role="alert" style={{ color: '#fdba74' }}>
             طابور المراجعة غير متاح. في وضع mirror يفشل المسار مغلقاً ولا يعرض قائمة فارغة مضللة.
@@ -182,8 +192,8 @@ function ApprovalsConsole() {
             })}
           </div>
         )}
-        <div className="mt-2 text-[10px]" style={{ color: T.faint }}>
-          الانتقال وحفظ سجل المراجعة مملوكان لـdecision-service؛ هذه الشاشة لا تنشئ مهمة ولا dispatch ولا أمر معدّة.
+        <div className="mt-2 text-sm" style={{ color: T.ink }}>
+          <DecisionPlanHistory />
         </div>
       </section>}
 
@@ -202,6 +212,8 @@ function ApprovalsConsole() {
         )}
         {approvalsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
+        ) : approvalsQ.isPending ? (
+          <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ طلبات الوكيل. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>
         ) : approvalsQ.isError && pending.length === 0 ? null : approvalsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>خدمة الوكيل غير متاحة في هذه البيئة.</div>
         ) : pending.length === 0 ? (
@@ -273,6 +285,8 @@ function ApprovalsConsole() {
         )}
         {decisionsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة قرارات التوزيع…</div>
+        ) : decisionsQ.isPending ? (
+          <div role="status">{decisionsQ.isPaused ? 'قراءة القرارات معلّقة حتى عودة الاتصال.' : 'تعذّر التحقق من جلسة قراءة القرارات.'}</div>
         ) : decisionsQ.isError && pendingDispatch.length === 0 ? null : decisionsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>موزِّع القرار غير مُفعَّل (SAHOOL_DECISION_DISPATCH).</div>
         ) : pendingDispatch.length === 0 ? (

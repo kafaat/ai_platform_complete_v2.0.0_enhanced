@@ -4,7 +4,7 @@
 -- separate from the shared sahool_app (17 services) and sahool_jobs (11 services) roles
 -- lets sahool-platform hold sahool_r27_call_platform membership (NOINHERIT, activated
 -- per transaction via SET LOCAL ROLE sahool_r27_call_platform) without broadening any
--- other Compose service to the 14 R27/v310 SECURITY DEFINER routines.
+-- other Compose service to platform-only SECURITY DEFINER routines.
 --
 -- Psql variables: platform_enabled (true|false), platform_jobs_enabled (true|false),
 --   revoke_direct_imagery_writes (true|false), allow_imagery_write_rollback (true|false),
@@ -169,8 +169,79 @@ WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform')
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE left(r.rolname, 11) = 'sahool_r27_'
-   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner',
+       'sahool_agriai_learning_owner', 'sahool_weather_registration_owner', 'sahool_weather_cache_owner',
+       'sahool_farm_ledger_owner', 'sahool_erp_intake_owner', 'sahool_device_intake_owner')
 \gexec
+
+-- v348: the dedicated HTTP login can only append to the RLS journal.
+-- Unit-test and upgrade databases may not yet have it.
+DO $journal$
+DECLARE
+  journal regclass;
+  identity_seq regclass;
+BEGIN
+  FOREACH journal IN ARRAY ARRAY[to_regclass('public.field_measurement_events')] LOOP
+    CONTINUE WHEN journal IS NULL;
+    SELECT pg_get_serial_sequence(journal::text, 'event_seq')::regclass INTO identity_seq;
+    IF identity_seq IS NULL OR NOT EXISTS (
+        SELECT FROM pg_class WHERE oid=journal AND relrowsecurity AND relforcerowsecurity
+    ) THEN
+      RAISE EXCEPTION 'missing journal sequence or isolation for %', journal;
+    END IF;
+    EXECUTE format('REVOKE ALL ON TABLE %s FROM sahool_platform', journal);
+    EXECUTE format('GRANT SELECT,INSERT ON TABLE %s TO sahool_platform', journal);
+    EXECUTE format('REVOKE ALL ON SEQUENCE %s FROM sahool_platform', identity_seq);
+    EXECUTE format('GRANT USAGE ON SEQUENCE %s TO sahool_platform', identity_seq);
+    IF has_any_column_privilege('sahool_platform',journal,'UPDATE') OR
+       has_table_privilege('sahool_platform',journal,'DELETE,TRUNCATE') OR
+       has_sequence_privilege('sahool_platform',identity_seq,'UPDATE') THEN
+      RAISE EXCEPTION 'effective journal mutation remains on %',journal USING ERRCODE='42501';
+    END IF;
+  END LOOP;
+END $journal$;
+
+-- Contract each producer only when its command has been installed. Runtime
+-- directory ownership and a GRANT to the dedicated caller are different checks.
+DO $commands$
+DECLARE
+  pair record;
+  routine regprocedure;
+  target regclass;
+BEGIN
+  FOR pair IN SELECT * FROM (VALUES
+    ('public.agriai_record_learning(uuid,text,jsonb)', 'sahool_agriai_learning_owner',
+      ARRAY['feature_set_specs','training_datasets','model_lifecycle_decisions','scenario_runs',
+            'feature_set_versions_runtime','model_versions_runtime']),
+    ('public.field_record_farm_ledger(uuid,text,jsonb)', 'sahool_farm_ledger_owner',
+      ARRAY['farm_operation_ledger','farm_revenue_records','farm_season_budget_lines','farm_water_records',
+            'farm_energy_records','farm_input_records','farm_labor_records','farm_equipment_records']),
+    ('public.actuator_device_command(uuid,text,jsonb)', 'sahool_device_intake_owner',
+      ARRAY['iot_devices','device_telemetry']),
+    ('public.erp_marketplace_command(uuid,text,jsonb)', 'sahool_erp_intake_owner',
+      ARRAY['marketplace_apps','marketplace_installations','webhook_subscriptions','usage_metering_records'])
+  ) AS p(signature,owner_name,targets) LOOP
+    routine := to_regprocedure(pair.signature);
+    CONTINUE WHEN routine IS NULL;
+    IF NOT EXISTS (SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+      WHERE p.oid=routine AND p.prosecdef AND r.rolname=pair.owner_name AND NOT r.rolsuper
+        AND NOT r.rolbypassrls AND NOT r.rolcanlogin
+        AND has_function_privilege('sahool_r27_call_platform',routine,'EXECUTE')) THEN
+      RAISE EXCEPTION 'missing dedicated owner for %',pair.signature;
+    END IF;
+    IF pair.owner_name='sahool_agriai_learning_owner' THEN
+      -- Also contract the three v307 producers migrated with this release.
+      pair.targets := pair.targets || ARRAY['actuator_command_outbox','iot_command_dispatch','field_state_snapshots'];
+    END IF;
+    FOR target IN SELECT format('public.%I',t)::regclass FROM unnest(pair.targets) AS t LOOP
+      EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE %s FROM sahool_platform',target);
+      IF has_any_column_privilege('sahool_platform',target,'INSERT,UPDATE')
+         OR has_table_privilege('sahool_platform',target,'DELETE,TRUNCATE') THEN
+        RAISE EXCEPTION 'direct producer privilege remains on %',target USING ERRCODE='42501';
+      END IF;
+    END LOOP;
+  END LOOP;
+END $commands$;
 
 -- Strip ALL pre-existing role memberships from sahool_platform before granting ONLY sahool_r27_call_platform.
 SELECT format('REVOKE %I FROM %I', g.rolname, 'sahool_platform')
@@ -242,7 +313,9 @@ WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform_jobs')
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE left(r.rolname, 11) = 'sahool_r27_'
-   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner',
+       'sahool_agriai_learning_owner', 'sahool_weather_registration_owner', 'sahool_weather_cache_owner',
+       'sahool_farm_ledger_owner', 'sahool_erp_intake_owner', 'sahool_device_intake_owner')
 \gexec
 
 SELECT format('REVOKE %I FROM %I', g.rolname, 'sahool_platform_jobs')
@@ -291,6 +364,53 @@ WHERE rolname IN ('sahool_app', 'sahool_jobs', 'sahool_platform', :'app_role', :
   AND EXISTS (SELECT FROM pg_policy WHERE polrelid = to_regclass('public.weather_automation_cache')
               AND polname = 'weather_cache_worker_update')
 \gexec
+
+-- v343: registration belongs to HTTP and publication to the scheduler. Reapply
+-- the split after the blanket grants to the shared and dedicated service accounts.
+SELECT format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.weather_automation_locations, public.weather_automation_cache FROM %I', rolname)
+FROM pg_roles
+WHERE rolname IN ('sahool_app','sahool_jobs','sahool_platform','sahool_platform_jobs',:'app_role',:'jobs_role')
+  AND to_regprocedure('public.weather_register_cell(text,float8,float8,text)') IS NOT NULL
+  AND to_regprocedure('public.weather_publish_cell(text,jsonb,timestamptz)') IS NOT NULL
+\gexec
+-- Revoke both direct commands even if the helper is invoked after a legacy blanket grant.
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, r.rolname)
+FROM pg_proc p JOIN pg_roles o ON o.oid=p.proowner CROSS JOIN pg_roles r
+WHERE r.rolname IN ('sahool_app','sahool_jobs',:'app_role',:'jobs_role')
+  AND o.rolname IN ('sahool_weather_registration_owner','sahool_weather_cache_owner')
+\gexec
+SELECT format('DO %L', format(
+    'BEGIN RAISE EXCEPTION ''%%'', %L USING ERRCODE = %L; END',
+    'effective weather access remains for ' || r.rolname, '42501'))
+FROM pg_roles r
+WHERE r.rolname IN ('sahool_app','sahool_jobs','sahool_platform','sahool_platform_jobs',:'app_role',:'jobs_role')
+  AND to_regprocedure('public.weather_register_cell(text,float8,float8,text)') IS NOT NULL
+  AND to_regprocedure('public.weather_publish_cell(text,jsonb,timestamptz)') IS NOT NULL
+  AND (has_function_privilege(r.oid,'public.weather_register_cell(text,float8,float8,text)','EXECUTE')
+    OR has_function_privilege(r.oid,'public.weather_publish_cell(text,jsonb,timestamptz)','EXECUTE')
+    OR EXISTS (SELECT FROM unnest(ARRAY['public.weather_automation_cache','public.weather_automation_locations']) t
+               WHERE has_any_column_privilege(r.oid,t,'INSERT,UPDATE')
+                  OR has_table_privilege(r.oid,t,'DELETE,TRUNCATE')))
+\gexec
+DO $weather$
+DECLARE
+  reg regprocedure := to_regprocedure('public.weather_register_cell(text,float8,float8,text)');
+  pub regprocedure := to_regprocedure('public.weather_publish_cell(text,jsonb,timestamptz)');
+BEGIN
+  IF reg IS NULL AND pub IS NULL THEN RETURN; END IF;
+  IF reg IS NULL OR pub IS NULL OR (SELECT count(*) FROM pg_proc p JOIN pg_roles o ON p.proowner=o.oid
+      WHERE p.prosecdef AND NOT o.rolcanlogin AND NOT o.rolbypassrls AND NOT o.rolsuper
+        AND ((p.oid=reg AND o.rolname='sahool_weather_registration_owner')
+          OR (p.oid=pub AND o.rolname='sahool_weather_cache_owner'))) <> 2 THEN
+    RAISE EXCEPTION 'missing or unexpected weather command owner';
+  END IF;
+  GRANT EXECUTE ON FUNCTION public.weather_register_cell(text,float8,float8,text) TO sahool_platform;
+  GRANT EXECUTE ON FUNCTION public.weather_publish_cell(text,jsonb,timestamptz) TO sahool_platform_jobs;
+  IF has_function_privilege('sahool_platform',pub,'EXECUTE')
+     OR has_function_privilege('sahool_platform_jobs',reg,'EXECUTE') THEN
+    RAISE EXCEPTION 'weather caller privileges overlap' USING ERRCODE='42501';
+  END IF;
+END $weather$;
 
 -- ── 4. Negative least-privilege guard: shared app/jobs roles MUST NEVER hold sahool_r27_call_platform ──
 SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', r.rolname)
@@ -401,4 +521,41 @@ ALTER ROLE sahool_platform_jobs LOGIN PASSWORD :'platform_jobs_pw';
 ALTER ROLE sahool_platform_jobs NOLOGIN;
 \endif
 
+-- Sticky v7 cutover. Broad provisioning at startup must never undo the owner ACL.
+-- The private schema is created in the same transaction as all reviewed calls.
+DO $owner_calls$
+BEGIN
+  IF to_regnamespace('sahool_owner_calls') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='sahool_owner_calls'
+                   AND nspowner=current_user::regrole) THEN
+      RAISE EXCEPTION 'untrusted owner call namespace';
+    END IF;
+    REVOKE INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES ON
+       public.decision_policies,
+       public.documents,
+       public.farms,
+       public.field_boundaries,
+       public.field_boundary_graph,
+       public.field_evidence_snapshots,
+       public.field_feature_store_candidate,
+       public.field_geometry_history,
+       public.field_lifecycle,
+       public.field_lifecycle_transitions,
+       public.field_measurement_events,
+       public.field_state,
+       public.fields,
+       public.geometry_editing_sessions,
+       public.geometry_locks,
+       public.marketplace_plugin_execution_runs,
+       public.model_promotion_history_runtime,
+       public.model_registry_version,
+       public.model_rollback_history_runtime,
+       public.model_serving_aliases_runtime,
+       public.point_in_time_snapshots_runtime,
+       public.recommendations,
+       public.workflow_state
+    FROM sahool_platform, sahool_platform_jobs;
+  END IF;
+END
+$owner_calls$;
 COMMIT;

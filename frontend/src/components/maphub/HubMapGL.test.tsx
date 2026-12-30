@@ -12,7 +12,8 @@
 //   • Marker: نعدّ إنشاءاته لِتأكيد عدد علامات التراكب/الدبابيس.
 //   • Terra Draw + المُكيِّف: أصناف no-op (تُحمَّل ديناميكيّاً عند drawTools).
 // ═══════════════════════════════════════════════════════════════
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useState } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FieldOption } from '../../lib/fields';
 import type { ScoutPin } from './HubMap';
@@ -42,6 +43,7 @@ vi.mock('maplibre-gl', () => {
     container: unknown;
     handlers: Record<string, Array<(...a: unknown[]) => void>> = {};
     constructor(opts: { container?: unknown }) {
+      if (!mockState.webglOk) throw new Error('WebGL2 unavailable');
       this.container = opts?.container;
       mockState.mapInstances.push(this);
     }
@@ -101,9 +103,7 @@ vi.mock('maplibre-gl', () => {
     Popup: FakePopup,
     NavigationControl: FakeNavigationControl,
     LngLatBounds: FakeLngLatBounds,
-    // webglSupported() يستدعي maplibregl.supported إن وُجدت؛ نقرؤها حسب العَلَم.
     setWorkerUrl: vi.fn(),
-    supported: () => mockState.webglOk,
   };
   return { __esModule: true, default: api, ...api };
 });
@@ -158,7 +158,12 @@ const BASE_PROPS = {
   indicatorOpacity: 0.7,
 };
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => mockState.webglOk ? ({} as WebGLRenderingContext) : null,
+  );
   mockState.webglOk = true;
   markerInstances.length = 0;
   mapInstances.length = 0;
@@ -169,6 +174,23 @@ beforeEach(() => {
 });
 
 describe('HubMapGL — تظليل MapLibre GL (تغطية أسلاك/منطق)', () => {
+  it.each([true, false])('MapLibre 6 constructor retains selection with WebGL2=%s', (available) => {
+    mockState.webglOk = available;
+    const select = vi.fn();
+    function SelectedMap() {
+      const [fallback, setFallback] = useState(false);
+      const selectedId = BASE_PROPS.fields[1].id;
+      return fallback ? <div>Leaflet {selectedId}</div> :
+        <HubMapGL {...BASE_PROPS} selectedId={selectedId} onSelect={select} onUnavailable={() => setFallback(true)} />;
+    }
+    render(<SelectedMap />);
+    // The mock constructor owns availability. Do not allocate a second WebGL context to probe it.
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
+    expect(mapInstances).toHaveLength(available ? 1 : 0);
+    expect(Boolean(screen.queryByText('Leaflet f2'))).toBe(!available);
+    expect(select).not.toHaveBeenCalled();
+  });
+
   // (1) صدق الاحتياطيّ: WebGL غير مدعوم ⇒ ملاحظة عربيّة أمينة، ولا بناء خريطة.
   it('يعرض الاحتياطيّ الأمين بالعربيّة ولا يبني خريطة حين WebGL غير مدعوم', () => {
     mockState.webglOk = false;

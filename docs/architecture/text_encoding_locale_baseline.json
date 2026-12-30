@@ -276,10 +276,6 @@
       "reads": 3,
       "subprocess": 1
     },
-    "tests/phase6/test_phase6_static_contracts.py": {
-      "reads": 4,
-      "subprocess": 0
-    },
     "tests/release/test_phase14_release_packaging_contracts.py": {
       "reads": 2,
       "subprocess": 1
@@ -379,10 +375,6 @@
     "tests_v9/test_platform_catalog_gate.py": {
       "reads": 0,
       "subprocess": 1
-    },
-    "tests_v9/test_qdrant_snapshot_manager.py": {
-      "reads": 3,
-      "subprocess": 0
     },
     "tests_v9/test_raw_data_processing_contract_guard.py": {
       "reads": 0,

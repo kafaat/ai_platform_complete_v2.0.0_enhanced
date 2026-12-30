@@ -98,7 +98,9 @@ def test_all_four_verify_sites_consume_step():
     mfa_src = _read("services/auth/routers/mfa.py")
     assert "async def _consume_totp_step" in main_src, "دالّة الاستهلاك الذرّيّ مفقودة"
     # التحديث الذرّيّ بشرط التقدّم (آمن ضدّ التسابق).
-    assert "mfa_last_totp_step < $1" in main_src or "mfa_last_totp_step < $" in main_src
+    assert "await identity.consume_step(" in main_src
+    owner = _read("services/sahool-platform/core/identity.py")
+    assert "mfa_last_totp_step < $1" in owner
     # ٤ مواضع تحقّق تستدعي الاستهلاك: 2 في main + 2 في routers/mfa.
     assert main_src.count("_consume_totp_step(") >= 3  # التعريف + استدعاءان
     assert mfa_src.count("_consume_totp_step(") == 2

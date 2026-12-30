@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Map, CalendarDays, CloudSun, Droplets, ClipboardList, FileText, Satellite, Lightbulb, LayoutDashboard } from 'lucide-react';
+import { Map, CalendarDays, SlidersHorizontal, CloudSun, Droplets, ClipboardList, FileText, Satellite, Lightbulb, LayoutDashboard } from 'lucide-react';
 import { FIELD_WORKSPACE_TABS, type FieldWorkspaceTab } from './fieldWorkspaceContract';
 import { getWorkspaceTabAvailability } from './fieldWorkspaceAvailability';
 
@@ -7,6 +7,7 @@ const ICONS: Record<FieldWorkspaceTab, ComponentType<{ className?: string }>> = 
   overview: LayoutDashboard,
   map: Map,
   season: CalendarDays,
+  measurements: SlidersHorizontal,
   imagery: Satellite,
   weather: CloudSun,
   irrigation: Droplets,

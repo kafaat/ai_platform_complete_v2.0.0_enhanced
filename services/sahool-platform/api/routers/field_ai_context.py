@@ -16,12 +16,15 @@ from typing import Any
 from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
 from core.authorization import Permission
 from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
+from core.field_completeness import _freshness_score
+from core.field_completeness import _parse_dt as _parse_dt
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
 from api import freshness_store, lab_store
 from api.field_context import _optional_outcomes, _source_provenance
+from api.field_readiness import advisor_field_facts
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
@@ -47,6 +50,7 @@ class FieldAiContextPack(BaseModel):
     field_profile: dict[str, Any] = Field(default_factory=dict)
     active_season: dict[str, Any] | None = None
     last_verified_harvest: dict[str, Any] | None = None
+    field_facts: dict[str, Any] = Field(default_factory=dict)
     crop_knowledge: dict[str, Any] = Field(default_factory=dict)
     imagery_timeline: dict[str, Any] = Field(default_factory=dict)
     weather_history: dict[str, Any] = Field(default_factory=dict)
@@ -128,39 +132,6 @@ def _budget_list(
 def _stored_total(rows: list) -> int:
     """How many the field has; the read itself stops at its limit."""
     return int(rows[0]["total"]) if rows else 0
-
-
-def _parse_dt(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
-    if hasattr(value, "isoformat"):
-        value = value.isoformat()
-    if isinstance(value, str):
-        try:
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-        except ValueError:
-            return None
-    return None
-
-
-def _freshness_score(items: list[dict[str, Any]], date_keys: tuple[str, ...]) -> float | None:
-    latest: datetime | None = None
-    for item in items:
-        for key in date_keys:
-            dt = _parse_dt(item.get(key))
-            if dt and (latest is None or dt > latest):
-                latest = dt
-    if latest is None:
-        return None
-    age_days = max(0.0, (datetime.now(UTC) - latest.astimezone(UTC)).total_seconds() / 86400.0)
-    if age_days <= 7:
-        return 1.0
-    if age_days >= 730:
-        return 0.0
-    return round(max(0.0, 1.0 - (age_days / 730.0)), 3)
 
 
 async def _fetch_field_profile(
@@ -644,10 +615,7 @@ async def field_ai_context_pack(
 ):
     """Return a compact 2-year context packet for the AI advisor.
 
-    The response is designed to be injected into `/api/ai-agronomist/chat` under
-    `current_field_state.ai_context_pack`, so the model sees the same field,
-    imagery dates, historical weather summary, events, alerts, drawings, and
-    recommendations that the UI displays.
+    The advisor and the UI read the same evidence and measurement fingerprint.
     """
     warnings: list[str] = []
     async with tenant_connection(user) as conn:
@@ -682,6 +650,9 @@ async def field_ai_context_pack(
         from api.harvest_models import read_harvest_context
 
         harvest, _ = await read_harvest_context(conn, user, field_id)
+        facts = await advisor_field_facts(
+            conn, user, field_id, active_season, warnings, include_weather, include_imagery
+        )
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
     reclamation_read = asyncio.create_task(read_reclamation_context(user, field_id))
@@ -714,6 +685,7 @@ async def field_ai_context_pack(
         "field_profile": field_profile,
         "active_season": active_season,
         "last_verified_harvest": harvest,
+        "field_facts": facts,
         "crop_knowledge": crop_knowledge,
         "imagery_timeline": imagery,
         "weather_history": weather,

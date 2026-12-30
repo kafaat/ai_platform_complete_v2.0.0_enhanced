@@ -9,7 +9,8 @@
 // وحدود الأمان مُبرَزة؛ الكتابة لأصحاب الصلاحيّة فقط (canMutate/canManage). لا تلمس
 // CalibrationPage.tsx (لوحة العرض). تطابق أنماط DecisionStudioPage بصريّاً ولونيّاً.
 // ═══════════════════════════════════════════════════════════════
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import CalibrationEvidencePanel from './CalibrationEvidencePanel';
 import {
   SlidersHorizontal, GitCompare, FlaskConical, CheckCircle2, XCircle,
   AlertTriangle, ShieldCheck, History, RefreshCw, Lock, ArrowRightLeft,
@@ -20,12 +21,13 @@ import {
   useDeleteRegionOverride, useApplyAdaptFromEvidence,
 } from '../hooks/useApi';
 import {
-  apiErrorMessage, calibrationErrorAr,
+  apiErrorMessage,
   type CalibrationProfile, type ResolvedCalibration,
   type CalibrationValuesInput, type CalibrationValidation,
 } from '../services/api';
-import { useAuthStore } from '../hooks/useAuth';
-import { canMutate, canManage } from '../lib/permissions';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { calibrationWindow, readCalibrationSummary, type CalibrationSummary } from '../services/api/calibrationSummary';
+import { canMutate, canManage, normalizeRole } from '../lib/permissions';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 
 // مناطق المعايرة المعروفة (تطابق REGION_NAMES_AR الخلفيّة، دون العامّ).
@@ -202,8 +204,71 @@ function ValidationResult({ v }: { v: CalibrationValidation }) {
   );
 }
 
+function CalibrationSummaryForm({ tenant, authScope }: { tenant: string; authScope: string }) {
+  const [summary, setSummary] = useState<CalibrationSummary | { state: 'loading' } | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const invalidate = () => {
+    pending.current?.abort();
+    pending.current = null;
+    setSummary(null);
+  };
+  return (
+    <form className="space-y-3 text-sm" onChange={invalidate} onSubmit={async event => {
+      event.preventDefault();
+      if (pending.current) return;
+      const form = new FormData(event.currentTarget);
+      const model = String(form.get('model') || '').trim();
+      const features = String(form.get('features') || '').trim() || null;
+      if (!model) return;
+      const request = new AbortController();
+      pending.current = request;
+      setSummary({ state: 'loading' });
+      const result = await readCalibrationSummary(model, features, tenant, authScope, request.signal);
+      if (request.signal.aborted || pending.current !== request) return;
+      pending.current = null;
+      setSummary(result);
+    }}>
+      <p>المصدر · خدمة القرار. يشمل الملخّص النتائج المتحقّقة المتاحة لحسابك من أحدث {calibrationWindow} سجلاً للنموذج، بمعزل عن منطقة المعايرة أدناه.</p>
+      <div className="flex flex-wrap gap-3 items-end">
+        <label className="grid gap-1">معرّف النموذج
+          <input name="model" required pattern=".*\S.*" dir="ltr" className="rounded border border-slate-600 bg-transparent px-2 py-1" />
+        </label>
+        <label className="grid gap-1">معرّف مجموعة السمات (اختياري)
+          <input name="features" dir="ltr" className="rounded border border-slate-600 bg-transparent px-2 py-1" />
+        </label>
+        <button type="submit" disabled={summary?.state === 'loading'} className="rounded bg-emerald-700 text-white px-3 py-1.5">
+          قراءة الملخّص
+        </button>
+      </div>
+      <p className="text-xs text-sahool-muted">ترك مجموعة السمات فارغة يقتصر على السجلات التي لا تحمل معرّف مجموعة. العدد وحده لا يثبت جاهزية النموذج.</p>
+      {summary?.state === 'loading' && <p role="status">جارٍ التحقق من الملخّص…</p>}
+      {summary?.state === 'denied' && <p role="alert">لا تملك صلاحية الاطّلاع على بيانات المعايرة.</p>}
+      {summary?.state === 'unavailable' && <p role="alert">خدمة ملخّص المعايرة غير متاحة حالياً.</p>}
+      {summary?.state === 'unverified' && <p role="alert">تعذّر إثبات نطاق الملخّص أو مصدره.</p>}
+      {summary?.state === 'available' && <p role="status">
+        {summary.count === 0 ? 'لا توجد نتائج متحقّقة ضمن النطاق المتاح.' : <>عدد النتائج المتحقّقة المتاحة · {summary.count}</>}
+        {summary.scopedOnly && ' العيّنة جزئية ولا تصلح لتقييم النموذج بأكمله.'}
+      </p>}
+    </form>
+  );
+}
+
+function CalibrationSummaryPanel() {
+  const identity = useAuthSessionQueryIdentity();
+  if (!identity?.[0] || !canManage(identity[2] ?? undefined)) return null;
+  return (
+    <details key={JSON.stringify(identity)} className="rounded-xl border border-slate-600 p-4 space-y-3">
+      <summary className="cursor-pointer font-semibold">ملخّص أدلة المعايرة للقراءة فقط</summary>
+      <CalibrationSummaryForm tenant={identity[0]} authScope={JSON.stringify([identity[0], String(identity[1])])} />
+    </details>
+  );
+}
+
 export default function CalibrationWorkbenchPage() {
+  const account = useAuthStore(s => JSON.stringify([s.tenantId, s.user?.id, s.user?.role]));
   const role = useAuthStore((s) => s.user?.role);
+  const signedIn = useAuthStore(s => s.isAuthenticated && !s.isDemoMode);
   const mayMutate = canMutate(role);   // الكتابة (اقتراح/إدامة/حذف) لغير المُشاهِد
   const mayManage = canManage(role);   // تطبيق التكيّف الآليّ — owner/manager فقط
 
@@ -211,8 +276,6 @@ export default function CalibrationWorkbenchPage() {
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [sourceAr, setSourceAr] = useState('');
   const [validation, setValidation] = useState<CalibrationValidation | null>(null);
-  const [reviewId, setReviewId] = useState('');
-  const [confirmAdapt, setConfirmAdapt] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const base     = useRegionCalibration(region);
@@ -248,8 +311,6 @@ export default function CalibrationWorkbenchPage() {
     setInputs({});
     setSourceAr('');
     setValidation(null);
-    setReviewId('');
-    setConfirmAdapt(false);
     setActionMsg(null);
   };
 
@@ -286,28 +347,6 @@ export default function CalibrationWorkbenchPage() {
     });
   };
 
-  const onApplyAdapt = () => {
-    setActionMsg(null);
-    if (!confirmAdapt || !reviewId.trim()) {
-      setActionMsg({ ok: false, text: 'أدخل معرّف مراجعة الدليل وأكّد تطبيق التكيّف.' });
-      return;
-    }
-    if (!window.confirm('تأكيد: تطبيق التكيّف المحروس بالدليل المُدام (يُدِيم تجاوزاً عند التأهّل فقط)؟')) return;
-    applyAdapt.mutate(
-      { region, input: { confirm: true, review_id: reviewId.trim(), ...(sourceAr.trim() ? { source_ar: sourceAr.trim() } : {}) } },
-      {
-        onSuccess: (r) =>
-          setActionMsg({
-            ok: r.applied,
-            text: r.applied
-              ? 'طُبِّق التكيّف وأُدِيم — ظهر في المقارنة.'
-              : `لم يُطبَّق التكيّف (الحالة: ${r.status}) — غير مؤهَّل/بلا تغيير. لا تطبيق خفيّ.`,
-          }),
-        onError: (e) => setActionMsg({ ok: false, text: calibrationErrorAr(e) ?? apiErrorMessage(e, 'تعذّر تطبيق التكيّف (بلا تأكيد/خارج الأمان/القاعدة غير متاحة).') }),
-      },
-    );
-  };
-
   const regionAr = REGIONS.find((r) => r.key === region)?.ar ?? region;
   const currentOverride = overrides.data?.overrides.find((o) => o.region === region) ?? null;
   const busy = setOverride.isPending || deleteOverride.isPending || applyAdapt.isPending;
@@ -324,6 +363,8 @@ export default function CalibrationWorkbenchPage() {
         <span className="text-ops-warning"> حدود آمنة</span> (يقترح لا يكتب)، ثمّ وافِق فتُدام (بمصدر إلزاميّ)
         أو ارفض فتُعكَس. لا قيمة بلا API — كلّ كتابة محروسة بالصلاحيّة والتحقّق.
       </p>
+
+      {signedIn && mayManage && <CalibrationSummaryPanel />}
 
       {/* اختيار المنطقة */}
       <div className="rounded-xl border p-4 flex flex-wrap items-center gap-2"
@@ -445,32 +486,9 @@ export default function CalibrationWorkbenchPage() {
             )}
           </div>
 
-          {/* تطبيق التكيّف بدليل مُدام — owner/manager فقط، confirm صريح */}
-          {mayManage && (
-            <div className="rounded-xl border p-4 space-y-3" style={{ background: '#1a1400', borderColor: '#f59e0b33' }}>
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400" />
-                <h4 className="text-sm font-bold text-amber-200">تطبيق التكيّف المحروس بالدليل المُدام</h4>
-              </div>
-              <p className="text-[12px] text-amber-200/80">
-                يحسب الخادم الفرق بين أيام الإجهاد المرصودة والمتنبأ بها من نتائج المراجعة المحددة.
-              </p>
-              <label className="flex flex-col gap-1 text-[12px] text-amber-200">
-                معرّف مراجعة الدليل
-                <input value={reviewId} onChange={(e) => setReviewId(e.target.value)} dir="ltr"
-                  className="rounded border border-amber-700 bg-transparent px-2 py-1 text-sahool-text" />
-              </label>
-              <label className="flex items-center gap-2 text-[12px] text-amber-200 cursor-pointer">
-                <input type="checkbox" checked={confirmAdapt} onChange={(e) => setConfirmAdapt(e.target.checked)} />
-                أؤكّد صراحةً تطبيق التكيّف (confirm=true)
-              </label>
-              <button onClick={onApplyAdapt} disabled={!confirmAdapt || !reviewId.trim() || busy}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                style={{ background: '#d97706' }}>
-                <SlidersHorizontal className="w-4 h-4" />
-                {applyAdapt.isPending ? 'جارٍ التطبيق…' : 'طبّق التكيّف'}
-              </button>
-            </div>
+          {(mayManage || normalizeRole(role) === 'agronomist') && (
+            <CalibrationEvidencePanel canApply={mayManage} key={JSON.stringify([region, account])} region={region} source={sourceAr}
+              apply={input => applyAdapt.mutateAsync({ region, input })} refresh={() => { void audit.refetch(); }} />
           )}
         </section>
       )}

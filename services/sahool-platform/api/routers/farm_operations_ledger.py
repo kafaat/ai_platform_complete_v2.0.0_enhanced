@@ -37,6 +37,8 @@ from api.api_models import (
     EquipmentRecordIn,
     InputRecordIn,
     LaborRecordIn,
+    OperationEventIn,
+    ResourceUseIn,  # noqa: F401 — preserved for callers of the preview model
     WaterRecordIn,
     _non_negative_or_none,
 )
@@ -44,12 +46,16 @@ from api.command_store import CommandStore
 from api.farm_ledger_amounts import (
     BudgetLineIn,  # noqa: F401 — re-exported for existing callers
     BudgetLinesIn,
+    NurseryCommand,
     RevenueRecordIn,
     _assert_farm_in_tenant,
     _assert_production_unit_in_tenant,
     _assert_season_in_tenant,
+    append_nursery,
     assert_scope_consistent,
     finance_request_errors,
+    nursery_command,
+    read_nursery,
     report_income,
 )
 from api.farm_scope import on_visible_operation
@@ -125,7 +131,7 @@ def _request_digest(req: OperationLedgerIn) -> str:
 
 @router.post("/api/v1/farm-ledger/operations", status_code=201)
 async def create_operation_ledger_record(
-    req: OperationLedgerIn,
+    req: Annotated[OperationLedgerIn, nursery_command],
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_EXECUTE)),
     idem: str | None = Depends(_idem_key),
 ):
@@ -143,6 +149,9 @@ async def create_operation_ledger_record(
     if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     deduct = _flag_enabled(_INVENTORY_DEDUCTION_FLAG)
+    if isinstance(req, NurseryCommand):
+        async with tenant_connection(user) as conn:
+            return await append_nursery(conn, user, req, idem, deduct=deduct)
     has_batches = any(i.inventory_batch_id for i in req.inputs)
     if refusal := ledger_core.inventory_deduction_refusal(
         enabled=deduct, has_batches=has_batches, idempotency_key=idem, status=req.status, user=user
@@ -173,14 +182,9 @@ async def create_operation_ledger_record(
                 await _assert_farm_in_tenant(conn, tenant_id, req.farm_id)
                 await assert_scope_consistent(conn, tenant_id, req)
                 async with conn.transaction():
-                    await conn.execute(
-                        """INSERT INTO farm_operation_ledger
-                           (operation_id, tenant_id, season_id, production_unit_id, farm_id, field_id,
-                            operation_type, operation_date, execution_mode, contractor_id, status,
-                            notes, cost_amount, cost_category, currency, sync_status, created_by,
-                            task_id, created_at, updated_at)
-                           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                                   $12, $13, $14, $15, $16, $17, $18, now(), now())""",
+                    await ledger_core.record_farm(
+                        conn,
+                        "operation",
                         operation_id,
                         str(user.tenant_id),
                         req.season_id,
@@ -276,8 +280,22 @@ async def list_operation_ledger_records(
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_VIEW)),
+    farm_id: str | None = None,
+    nursery_batch_id: str | None = None,
+    compare_nursery_batch_id: str | None = None,
 ):
     _require_enabled()
+    if nursery_batch_id is not None or compare_nursery_batch_id is not None:
+        if not is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", "")):
+            raise HTTPException(404, "nursery_disabled")
+        if any(v is not None for v in (field_id, season_id, task_id, date_from, date_to)):
+            raise HTTPException(422, "mixed_nursery_and_operation_filters")
+        if platform_runtime._DB_POOL is None:
+            raise HTTPException(503, "farm_operations_ledger_database_unavailable")
+        async with tenant_connection(user) as conn:
+            return await read_nursery(
+                conn, user, farm_id, nursery_batch_id, compare_nursery_batch_id
+            )
     if platform_runtime._DB_POOL is None:
         return {"entries": [], "total": 0, "note_ar": "القاعدة غير مفعلة"}
     clauses = ["tenant_id = $1::uuid", on_visible_operation("farm_operation_ledger")]
@@ -370,7 +388,7 @@ async def farm_ledger_summary(
                     COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND cost_category IN ('administration','overhead','supervision','security','management')), 0)::float AS indirect_cost,
                     COALESCE(SUM(cost_amount) FILTER (WHERE {money} AND sync_status IN ('ready_for_sync','synced','sync_failed')), 0)::float AS syncable_cost,
                     (SELECT SUM(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::float AS water_volume_m3,
-                    (SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_total,
+                    ((SELECT COUNT(*) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id) + {ledger_core.IRRIGATION_WITHOUT_WATER_SQL})::int AS water_records_total,
                     (SELECT COUNT(water_volume_m3) FROM farm_water_records w JOIN ops ON ops.operation_id = w.operation_id)::int AS water_records_measured,
                     (SELECT SUM(kwh) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::float AS energy_kwh,
                     (SELECT SUM(diesel_liters) FROM farm_energy_records e JOIN ops ON ops.operation_id = e.operation_id)::float AS diesel_liters,
@@ -401,12 +419,9 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
     _require_enabled()
     (tenant_id, field_id, season_id), eid = scope, action.custody_event_id
     if isinstance(action, Reversal):
-        return await conn.fetchval(
-            """UPDATE farm_revenue_records SET harvest_reversed_amount=amount, amount=0,
-                  harvest_reversal_ref=$3, harvest_reversal_reason=$5,
-                  harvest_reversed_at=now(), harvest_reversed_by=$4
-               WHERE tenant_id=$1::uuid AND custody_event_id=$2 AND harvest_reversal_ref IS NULL
-                 AND field_id=$6 AND season_id=$7 RETURNING revenue_id""",
+        return await ledger_core.record_farm(
+            conn,
+            "reverse",
             tenant_id,
             eid,
             action.receipt_line,
@@ -418,26 +433,16 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
     args = action.posting_args(scope, user_id, sale, amount)
     if action.manual_revenue_id:
         # Attach evidence to the exact manual row. The DB checks original values too.
-        return await conn.fetchval(
-            """UPDATE farm_revenue_records r SET custody_event_id=$10, harvest_receipt_line=$11,
-                      harvest_linked_by=$9,field_id=$2,product_name=l.crop,quantity=$5,unit='kg',unit_price=$6
-               FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
-                 AND l.field_id=$2 AND l.season_id=$3 AND r.tenant_id=$1::uuid AND r.season_id=$3
-                 AND r.revenue_id=$13 AND r.custody_event_id IS NULL
-                 AND (r.revenue_date=$4 OR r.revenue_date=harvest_local_sale_day($1,$2,$14))
-                 AND r.amount=$7 AND r.currency=$8 RETURNING r.revenue_id""",
+        return await ledger_core.record_farm(
+            conn,
+            "link",
             *args,
             action.manual_revenue_id,
             sale["occurred_at"],
         )
-    return await conn.fetchval(
-        """INSERT INTO farm_revenue_records
-              (tenant_id,field_id,season_id,revenue_date,product_name,quantity,unit,unit_price,amount,
-               currency,source,created_by,custody_event_id,harvest_receipt_line,revenue_id,harvest_supersedes_line)
-           SELECT $1::uuid,$2,$3,$4,l.crop,$5,'kg',$6,$7,$8,'harvest_custody',$9,$10,$11,$13,$14
-             FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
-              AND l.field_id=$2 AND l.season_id=$3
-           ON CONFLICT DO NOTHING RETURNING revenue_id""",
+    return await ledger_core.record_farm(
+        conn,
+        "custody",
         *args,
         f"rev_custody_{eid}_{uuid.uuid4().hex}",
         action.replaces_receipt_line,
@@ -463,26 +468,9 @@ async def upsert_season_budget_lines(
                 for item in req.lines:
                     await _assert_season_in_tenant(conn, tenant_id, item.season_id)
                     line_id = item.budget_line_id or "bud_" + uuid.uuid4().hex[:12]
-                    row = await conn.fetchrow(
-                        """INSERT INTO farm_season_budget_lines
-                           (budget_line_id, tenant_id, season_id, stage, category, planned_quantity,
-                            unit, planned_unit_cost, planned_cost, currency, source, editable,
-                            notes, created_by, created_at, updated_at)
-                           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), now())
-                           ON CONFLICT (budget_line_id) DO UPDATE SET
-                             stage = EXCLUDED.stage,
-                             category = EXCLUDED.category,
-                             planned_quantity = EXCLUDED.planned_quantity,
-                             unit = EXCLUDED.unit,
-                             planned_unit_cost = EXCLUDED.planned_unit_cost,
-                             planned_cost = EXCLUDED.planned_cost,
-                             currency = EXCLUDED.currency,
-                             source = EXCLUDED.source,
-                             editable = EXCLUDED.editable,
-                             notes = EXCLUDED.notes,
-                             updated_at = now()
-                           WHERE (farm_season_budget_lines.tenant_id, farm_season_budget_lines.season_id) = (EXCLUDED.tenant_id, EXCLUDED.season_id)
-                           RETURNING budget_line_id""",
+                    row = await ledger_core.record_farm(
+                        conn,
+                        "budget",
                         line_id,
                         str(user.tenant_id),
                         item.season_id,
@@ -556,12 +544,9 @@ async def create_revenue_record(
             await _assert_season_in_tenant(conn, tenant_id, req.season_id)
             await _assert_production_unit_in_tenant(conn, tenant_id, req.production_unit_id)
             await assert_scope_consistent(conn, tenant_id, req)
-            await conn.execute(
-                """INSERT INTO farm_revenue_records
-                   (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
-                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by,
-                    harvest_receipt_line,distinct_from_receipt_line)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)""",
+            await ledger_core.record_farm(
+                conn,
+                "revenue",
                 *await req.insert_args(conn, user, revenue_id),
             )
     except HTTPException:
@@ -699,45 +684,6 @@ _CANONICAL_ECONOMICS_FLAG = "FEATURE_CANONICAL_ECONOMICS"
 
 def _flag_enabled(name: str) -> bool:
     return is_enabled(name, os.getenv(name, ""))
-
-
-class ResourceUseIn(BaseModel):
-    resource_type: str
-    quantity: float
-    unit: str
-    estimated_cost: float | None = None
-    inventory_item_id: str | None = None
-
-    @field_validator("quantity", "estimated_cost")
-    @classmethod
-    def _positive(cls, v, info):
-        return _non_negative_or_none(v, info.field_name)
-
-
-class OperationEventIn(BaseModel):
-    event_id: str | None = None
-    occurred_on: date
-    operation_type: str
-    season_id: str | None = None
-    farm_id: str | None = None
-    field_id: str | None = None
-    production_unit_id: str | None = None
-    execution_mode: str = "self"
-    cost_category: str | None = None
-    cost_amount: float | None = None
-    water_m3: float | None = None
-    energy_kwh: float | None = None
-    diesel_liters: float | None = None
-    equipment_hours: float | None = None
-    labor_hours: float | None = None
-    inputs: list[ResourceUseIn] = Field(default_factory=list)
-
-    @field_validator(
-        "cost_amount", "water_m3", "energy_kwh", "diesel_liters", "equipment_hours", "labor_hours"
-    )
-    @classmethod
-    def _positive(cls, v, info):
-        return _non_negative_or_none(v, info.field_name)
 
 
 @router.post("/api/v1/farm-ledger/autowrite-preview")

@@ -16,3 +16,6 @@ redis>=5.0.0
 
 # The approver's access token, verified in this service (main.py:_signed_reviewer, ADR-0053).
 PyJWT[crypto]==2.15.0
+
+# JetStream PubAck and expected-stream binding for the opt-in task worker.
+nats-py==2.10.0

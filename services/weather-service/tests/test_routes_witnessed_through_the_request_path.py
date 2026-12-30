@@ -94,7 +94,10 @@ def test_runtime_identity_serves_the_image_file_and_never_invents_one(
         runtime_identity.load_build_identity, metadata_path=tmp_path / "absent.json"
     )
     monkeypatch.setattr(runtime_identity, "load_build_identity", missing)
-    assert client.get("/runtime-identity").status_code == 500
+    absent = client.get("/runtime-identity")
+    assert absent.status_code == 503
+    assert absent.headers["cache-control"] == "no-store"
+    assert absent.json()["detail"] == "immutable_build_identity_unavailable"
 
     # (ب) ملفٌّ صالح ⇒ الجوابُ منه حرفيّاً، واسمُ الخدمة هو ما يطلبه المسار نفسُه.
     metadata = tmp_path / "build.json"
@@ -282,6 +285,20 @@ def test_state_report_route_reads_the_state_not_the_engine(client):
     assert (
         client.post("/v1/weather/agro/state-report", json={"day_of_year": "x"}).status_code == 422
     )
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["{}", "[{}]", "[[1.0, {}]]", '{"rain": {}}', '[{"rain": {}}]'],
+    ids=["plain", "row", "row of rows", "named", "named row"],
+)
+def test_an_overflow_is_refused_however_deep_the_product_keeps_it(where):
+    product = {"daily": json.loads(where.replace("{}", "1e999"))}
+    with pytest.raises(rt.HTTPException) as refused:
+        rt._require_finite_weather_product(product)
+    assert refused.value.status_code == 422
+    kept = {"daily": json.loads(where.replace("{}", "1e300"))}
+    assert rt._require_finite_weather_product(kept) is kept
 
 
 # ── إحصاءُ المخبّأ: يعكس المخبّأ الذي تُكتب فيه المسارات الأخرى فعلاً ───────────────

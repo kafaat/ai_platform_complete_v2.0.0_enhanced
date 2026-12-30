@@ -6,10 +6,10 @@ routes, in the default write mode (``platform_sor``), with no stand-in connectio
 * the advisor's advice event returns a receipt id. A replay of the same advice (sequential or
   concurrent) returns that receipt with no second event; another confidence, answer, validation
   outcome or UTC day is another advice;
-* ``POST /api/v1/decision/record``, ``POST /api/v1/work-orders/from-recommendation`` and
-  ``POST /api/v1/decision/dispatch/execute`` store nothing for a missing, other-tenant,
+* ``POST /api/v1/decision/record`` and ``POST /api/v1/work-orders/from-recommendation``
+  store nothing for a missing, other-tenant,
   other-field, blocked, non-advice or forged receipt, however the citation is spelled, and store
-  the owner's stamp for a verified one;
+  the owner's stamp for a verified one. The retired dispatch writer always returns 410.
 * an advisor approval is stored only with a persisted receipt, and approving or resuming it
   asks the owner again.
 """
@@ -730,7 +730,12 @@ class _Field:
 
         question = {"receipt_id": receipt, "field_id": field or self.w.field, **said}
         try:
-            return await client._require_unchanged_field(question, tenant or self.w.a)
+            signed = await client._require_unchanged_field(question, tenant or self.w.a)
+            end = signed.get("advice_valid_until")
+            self.until = datetime.fromisoformat(end) if end is not None else None
+            if end is not None:
+                assert signed["advice_farm_deadline"] == end
+            return None
         except HTTPException as refused:
             return refused.status_code, refused.detail
 
@@ -1105,7 +1110,12 @@ def test_advice_older_than_the_farm_allows_is_not_carried_out(monkeypatch):
             assert not await refused(old, irrigation), "unset, and another farm's limit"
             await allow("irrigation", 24)
             assert await refused(old, irrigation) and not await refused(fresh, irrigation)
+            given = await w.admin.fetchval(
+                "SELECT occurred_at FROM events WHERE event_id = $1::uuid", fresh
+            )
+            assert f.until == given + timedelta(hours=24), "for the claim, by the farm's limit"
             assert not await refused(old, soil), "nothing was set for the soil"
+            assert f.until is None
             await nothing_else_waits()
             assert await refused(old, {}), "an older decision-service does not name the work"
             await allow("soil", 48)
@@ -1448,7 +1458,7 @@ def test_work_orders_store_only_verified_advice(monkeypatch):
     asyncio.run(run())
 
 
-def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
+def test_dispatch_execute_never_stores_even_verified_advice(monkeypatch):
     async def run():
         async with _world(monkeypatch) as w:
             monkeypatch.setenv("SAHOOL_DECISION_DISPATCH", "1")
@@ -1469,35 +1479,11 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
                 )
                 return r.status_code, r.json(), count
 
-            assert (await dispatch(params={"advice_receipt_id": FAKE}))[::2] == (422, 0)
-            assert (await dispatch(advice_receipt_id=FAKE))[::2] == (422, 0)
-            for declared in ("recommendation_id", "action_type", "command", "device_id"):
-                refused = await dispatch(**{declared: f"ai_advice:{FAKE}"})
-                assert refused[::2] == (422, 0), (declared, refused)
-            for guardrail in ("risk_level", "deficit_salinity_risk"):
-                refused = await dispatch(**{guardrail: f"ai_advice:{FAKE}"})
-                assert refused[::2] == (422, 0), (guardrail, refused)
-            assert (await dispatch(params={"mm": 3}))[::2] == (200, 1)
-            status, body, count = await dispatch(params={"advice_receipt_id": receipt})
-            assert (status, count) == (200, 2), body
-            assert body["advice_audit_receipt"]["event_id"] == receipt
-            # The command is not stored, so the event and the mirrored command keep the citation.
-            event = json.loads(
-                await w.admin.fetchval(
-                    "SELECT payload::text FROM events WHERE tenant_id=$1::uuid"
-                    " AND entity_type='dispatch_decision' AND entity_id=$2",
-                    w.a,
-                    body["decision_id"],
-                )
-            )
-            command = w.mirrored[-1][1]["command"]
-            for kept in (event, command):
-                assert kept["advice_receipt_id"] == receipt
-                assert kept["advice_audit_receipt"] == body["advice_audit_receipt"]
-            # A persisted receipt named by the recommendation id is verified and kept too.
-            status, body, count = await dispatch(recommendation_id=f"ai_advice:{receipt}")
-            assert (status, count) == (200, 3), body
-            assert body["advice_audit_receipt"]["event_id"] == receipt
+            for reference in (FAKE, receipt):
+                for location in ("recommendation_id", "action_type", "command", "device_id"):
+                    assert (await dispatch(**{location: f"ai_advice:{reference}"}))[::2] == (410, 0)
+                assert (await dispatch(params={"advice_receipt_id": reference}))[::2] == (410, 0)
+                assert (await dispatch(advice_receipt_id=reference))[::2] == (410, 0)
 
     asyncio.run(run())
 
@@ -1753,5 +1739,62 @@ def test_approve_and_resume_fail_closed_without_a_verified_receipt(monkeypatch):
             assert status == 503, body
             assert body["detail"]["code"] == "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
             assert app._APPROVAL_STORE.get(pending["id"])["status"] == "pending"
+
+    asyncio.run(run())
+
+
+def test_receipt_dependency_changes_require_new_advice(monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            key = Ed25519PrivateKey.generate()
+            monkeypatch.setenv("ADVICE_RECEIPT_SIGNING_PRIVATE_KEY", key.private_bytes_raw().hex())
+            monkeypatch.setenv(
+                "ADVICE_RECEIPT_VERIFY_PUBLIC_KEY", key.public_key().public_bytes_raw().hex()
+            )
+            monkeypatch.delenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", raising=False)
+            previous = (await w.advise())["receipt_id"]
+            monkeypatch.setenv("ADVICE_RECEIPT_MAX_AGE_SECONDS", "r3.6")
+
+            async def renewed(previous, expected="receipt_dependencies_changed"):
+                status, body, stored = await w.record({"advice_receipt_id": previous})
+                assert (status, stored) == (422, None), body
+                assert body["detail"]["reason"] == expected, body
+                current = (await w.advise())["receipt_id"]
+                assert current and current != previous
+                assert (await w.advise())["receipt_id"] == current
+                status, body, stored = await w.record({"advice_receipt_id": current})
+                assert status == 200 and stored, body
+                return current
+
+            previous = await renewed(previous)
+            await w.admin.execute(
+                "UPDATE fields SET crop='wheat', row_version=row_version+1 WHERE field_id=$1",
+                w.field,
+            )
+            # Material crop and active season changes have precedence over
+            # the narrower dependency receipt rejection.
+            previous = await renewed(previous, CHANGED)
+            try:
+                await w.admin.execute(
+                    "INSERT INTO seasons (season_id, tenant_id, field_id, crops, sowing_date, status)"
+                    " VALUES ($1, $2::uuid, $3, '[]'::jsonb, CURRENT_DATE, 'active')",
+                    "season_" + uuid.uuid4().hex[:12],
+                    w.a,
+                    w.field,
+                )
+                previous = await renewed(previous, CHANGED)
+                await w.admin.execute(
+                    "INSERT INTO soil_lab_tests (test_id, tenant_id, field_id, status, sampled_on, result)"
+                    """ VALUES ($1, $2::uuid, $3, 'published', CURRENT_DATE, '{"ph":7.4}'::jsonb)""",
+                    "soil_" + uuid.uuid4().hex[:12],
+                    w.a,
+                    w.field,
+                )
+                await renewed(previous)
+            finally:
+                await w.admin.execute("DELETE FROM soil_lab_tests WHERE field_id=$1", w.field)
+                await w.admin.execute("DELETE FROM seasons WHERE field_id=$1", w.field)
 
     asyncio.run(run())

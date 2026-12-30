@@ -48,7 +48,7 @@ export const login = (payload: LoginPayload): Promise<AuthResponse> =>
           user_id: d.user_id,
           full_name: d.full_name,
           user: { id: d.user_id, username: payload.email, email: payload.email,
-            role: d.role ?? 'farmer', tenant_id: d.tenant_id, full_name: d.full_name },
+            role: d.role ?? '', tenant_id: d.tenant_id, full_name: d.full_name },
         } as AuthResponse;
       });
 
@@ -135,7 +135,7 @@ export const register = (payload: RegisterPayload): Promise<AuthResponse> =>
       role: d.role,
       user_id: d.user_id,
       full_name: d.full_name ?? payload.full_name,
-      user: { id: d.user_id, username: payload.email, email: payload.email, role: d.role ?? 'farmer',
+      user: { id: d.user_id, username: payload.email, email: payload.email, role: d.role ?? '',
         tenant_id: d.tenant_id, full_name: d.full_name ?? payload.full_name },
     } as AuthResponse;
   });
@@ -478,7 +478,7 @@ export const acceptInvitation = (payload: {
       role: d.role,
       user_id: d.user_id,
       full_name: d.full_name ?? payload.full_name,
-      user: { id: d.user_id, username: '', email: '', role: d.role ?? 'viewer',
+      user: { id: d.user_id, username: '', email: '', role: d.role ?? '',
         tenant_id: d.tenant_id, full_name: d.full_name ?? payload.full_name },
     } as AuthResponse;
   });

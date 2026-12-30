@@ -93,3 +93,10 @@ def test_auto_warns_saline_region_stale():
     )
     assert decision.enabled is False
     assert decision.warn is True
+
+
+def test_rain_limitation_is_visible_only_when_rain_applied():
+    wet = water_balance(_weather(), "قمح", "mid", rain_mm=10, et0_mm=5).to_dict()
+    dry = water_balance(_weather(), "قمح", "mid", rain_mm=0, et0_mm=5).to_dict()
+    assert "daily_rain_using_monthly_scs" in wet["limitations"]
+    assert "daily_rain_using_monthly_scs" not in dry.get("limitations", [])

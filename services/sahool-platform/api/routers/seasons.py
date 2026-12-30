@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.gdd_phenology import SEASON_GDD_METHOD
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
@@ -331,7 +332,7 @@ async def simulate_season_endpoint(
                 daily_t_max=[w.t_max_c for w in weather],
                 base_c=gdd_base,
                 upper_cutoff_c=gdd_cutoff,
-                method="modified",
+                method=SEASON_GDD_METHOD,
                 start_date=start.isoformat(),
                 end_date=win_end.isoformat(),
                 tenant_id=str(user.tenant_id),

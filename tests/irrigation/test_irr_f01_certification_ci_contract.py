@@ -86,3 +86,15 @@ def test_ci_certifies_compensation_after_the_u1_database_reaches_head():
     assert "DROP DATABASE" not in phase, "phase 2 must continue the upgraded database"
     assert "--stop-before" not in phase, "phase 2 applies the whole manifest"
     assert "U1_CAP_DIGEST" in phase, "phase 2 must prove the legacy row survived"
+
+
+def test_local_postgis_waits_for_the_same_tcp_listener_as_migrations():
+    import yaml
+
+    path = ROOT / "docker-compose.irr-f01-test.yml"
+    postgres = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]["postgres"]
+    probe = postgres["healthcheck"]["test"]
+    assert probe[:2] == ["CMD", "pg_isready"]
+    assert probe[probe.index("-h") + 1] == "127.0.0.1"
+    assert probe[probe.index("-p") + 1] == "5432"
+    assert postgres["ports"] == ["127.0.0.1::5432"]
