@@ -15,7 +15,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.cross_domain_optimization import optimize_irrigation
 from core.decision_dispatch import DispatchDecision, evaluate_dispatch
-from core.dispatch_notification import KNOWN_ACTIONS
+from core.dispatch_notification import OPERATION_OF
 from core.execution_ledger_entry import normalize_outcome
 from core.guardrails import check_guardrails
 from core.tenant_audit import AUDIT
@@ -249,7 +249,11 @@ class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
 logger = logging.getLogger(__name__)
 
 
-_FIELD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}")  # fields.field_id is varchar(50)
+# What this platform gives a field (``fld_`` and twelve hex digits), a UUID, or a named and numbered
+# plot. Any other text may be a key, a command or a name.
+_FIELD_ID = re.compile(
+    r"fld_[0-9a-f]{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z]{1,16}[-_]z?[0-9]{1,4}"
+)
 
 
 def _audit_retirement(
@@ -263,27 +267,29 @@ def _audit_retirement(
     """Keep refusals in the tenant denial log, without retaining any command or free text.
 
     The field is the one the request names: a refusal comes before anybody checks that it exists
-    or belongs to the caller. Text that is no field number or no known operation is only said to
-    be that, never kept.
+    or belongs to the caller. Text without the shape of a field number is kept as its digest, and
+    an operation outside the closed list is only said to be that. No failure here changes a refusal.
     """
     if user is None:
         return
     detail = {"status_code": status, "reason_code": code, "executed": False}
-    field_id = field_id or (req.field_id if req is not None else None)
-    if field_id:
-        readable = _FIELD_ID.fullmatch(field_id) is not None
-        detail["requested_field_id"] = field_id if readable else "unreadable"
-    if req is not None:
-        known = req.action_type in KNOWN_ACTIONS
-        detail["operation"] = req.action_type if known else "unlisted"
-        try:
+    try:
+        field_id = field_id or (req.field_id if req is not None else None)
+        if field_id and _FIELD_ID.fullmatch(field_id):
+            detail["requested_field_id"] = field_id
+        elif field_id:
+            detail["requested_field_id"] = "unreadable"
+            ref = f"{user.tenant_id}\0{field_id}".encode("utf-8", "backslashreplace")
+            detail["requested_field_digest"] = hashlib.sha256(ref).hexdigest()
+        if req is not None:
+            detail["operation"] = OPERATION_OF.get(req.action_type, "unlisted")
             ref = f"{user.tenant_id}\0{req.recommendation_id}"
             detail["recommendation_digest"] = hashlib.sha256(ref.encode()).hexdigest()
             preview = _preview_decision(req)
             detail["preview_state"] = preview.state.value
             detail["blocked_by"] = preview.halt_breaches
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("retired dispatch preview unavailable: %s", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("retired dispatch detail unavailable: %s", type(exc).__name__)
     try:
         AUDIT.record(
             "retired_dispatch",

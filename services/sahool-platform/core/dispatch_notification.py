@@ -28,7 +28,21 @@ _ACTION_TITLE_AR = {
     "fertilize": "إجراء تسميد مطلوب",
     "reduce_water": "خفض كمّيّة الماء",
 }
-KNOWN_ACTIONS = frozenset(_ACTION_TITLE_AR)
+# The operation behind each word the platform and its clients use for it. A closed list: the log of
+# refused attempts keeps the operation, never the word that was sent.
+OPERATION_OF = {
+    **{action: action for action in _ACTION_TITLE_AR},
+    "irrigate": "irrigation",
+    "irrigation_advice": "irrigation",
+    "urgent_spray": "spray",
+    "spraying": "spray",
+    "fertilization": "fertilize",
+    "fertilizer": "fertilize",
+    "fertilizer_advice": "fertilize",
+    "fertigation": "fertigation",
+    "harvest": "harvest",
+    "harvesting": "harvest",
+}
 
 # إلحاح الإخطار من مستوى مخاطر القرار (مرآة لشدّة التنبيهات info/warning/critical).
 _RISK_SEVERITY = {"LOW": "info", "MEDIUM": "warning", "HIGH": "critical", "CRITICAL": "critical"}
