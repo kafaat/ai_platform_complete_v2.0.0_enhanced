@@ -137,7 +137,7 @@ def test_dispatch_retirement_cannot_mask_drift(change, tmp_path, monkeypatch):
             'status_code=410, detail={"code": "legacy_ledger_retired"}',
             'status_code=200, detail={"code": "legacy_ledger_retired"}',
         ),
-        ('"legacy_consumer_retired"', '"other"'),
+        ('detail={"code": "legacy_consumer_retired"}', 'detail={"code": "other"}'),
     ],
 )
 def test_dispatch_retirement_needs_an_actual_refusal(before, after, monkeypatch, tmp_path):
