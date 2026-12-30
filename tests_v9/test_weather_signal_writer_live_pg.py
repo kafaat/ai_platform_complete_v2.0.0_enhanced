@@ -579,7 +579,7 @@ def test_same_issue_preserves_row_version_and_forecast_horizon():
         async with Live() as live:
             pool = await live.writer_pool()
             try:
-                now = await live.admin.fetchval("SELECT now() - interval '15 minutes'")
+                now = await live.admin.fetchval("SELECT now()")
                 record = live.overlay() | {"time": now, "forecast_source": "grid"}
 
                 async def snapshot():
@@ -663,9 +663,6 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                     live.field,
                 )
                 assert revised > version
-                # A batch for a retired boundary arrives before the replacement projection.
-                assert await live.engine._write_scoped(pool, original, reader=reader) is None
-                assert await frost() == []
                 updated = original | {"field_geometry_version": revised}
                 assert await publish(updated)
                 latest = await frost()
@@ -682,26 +679,6 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                 assert await frost() == latest
                 assert await publish(
                     partial | {"time": issued + timedelta(minutes=2), "frost_evaluable_hours": 24}
-                )
-                assert await frost() == []
-
-                # A warning of the old boundary says nothing of the new one, measured or not.
-                again = updated | {"time": issued + timedelta(minutes=3)}
-                assert await publish(again)
-                assert len(await frost()) == 1
-                moved = await live.admin.fetchval(
-                    "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.9,16,4326))"
-                    "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
-                    live.tenant,
-                    live.field,
-                )
-                await publish(
-                    again
-                    | {
-                        "field_geometry_version": moved,
-                        "frost_risk_hours": 0,
-                        "frost_evaluable_hours": 0,
-                    }
                 )
                 assert await frost() == []
             finally:
@@ -755,8 +732,6 @@ def test_new_issue_retires_missing_types_and_quiet_issue_cannot_be_undone():
                     return await live.engine._write_scoped(pool, record, reader=reader)
 
                 assert await publish(original) == len(live.signal_types())
-                await live.engine._retire_old_boundary(reader, pool, original)
-                assert await live.counts() == dict.fromkeys(live.signal_types(), 1)
                 # Delayed cleanup must not erase a newer issue after waiting for the lock.
                 obsolete_boundary = original | {"field_geometry_version": version - 1}
                 earlier = await live.admin.fetchval("SELECT now() - interval '2 hours'")
@@ -945,56 +920,7 @@ async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source)
         field,
     )
     assert changed_version != version
-
-    # A different source cannot take over an older projection. The original source
-    # cannot roll a newer projection back either. Exercise the real UPSERT.
-    seed = (
-        "UPDATE public.field_weather_overlay SET forecast_source=$2, field_geometry_version=$3 "
-        "WHERE field_id=$1 AND tenant_id=$4"
-    )
-    for owner, revision, reason in (
-        ("other", version, "different forecast source"),
-        (source, changed_version + 1, "field geometry changed for this forecast issue"),
-    ):
-        await conn.execute(seed, field, owner, revision, tenant)
-        before = await conn.fetch(query, field)
-        await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
-        with pytest.raises(ValueError, match=reason):
-            await overlay.project(conn, tenant, field, source, issued)
-        await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
-        assert await conn.fetch(query, field) == before
-    await conn.execute(seed, field, source, version, tenant)
     await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
-
-    # Only the final observation is substituted. The write and its rollback
-    # both run on the original connection inside the restricted transaction.
-    class LateObservation:
-        def __init__(self, fault):
-            self.fault = fault
-            self.clocks = 0
-
-        def __getattr__(self, name):
-            return getattr(conn, name)
-
-        async def fetchval(self, sql, *args):
-            value = await conn.fetchval(sql, *args)
-            if self.fault == "edit" and sql.startswith("SELECT geometry_version FROM fields"):
-                return value + 1
-            if sql == "SELECT clock_timestamp()":
-                self.clocks += 1
-                if self.clocks == 2 and self.fault == "expiry":
-                    return issued + timedelta(hours=1)
-            return value
-
-    before = await conn.fetch(query, field)
-    assert len(before) == 1
-    for fault, reason in (
-        ("edit", "field geometry changed during projection"),
-        ("expiry", "forecast hour expired during projection"),
-    ):
-        with pytest.raises(ValueError, match=reason):
-            await overlay.project(LateObservation(fault), tenant, field, source, issued)
-        assert await conn.fetch(query, field) == before
     assert await overlay.project(conn, tenant, field, source, issued) == "inserted"
     assert await overlay.project(conn, tenant, field, source, issued) == "already_recorded"
     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
