@@ -6,6 +6,7 @@ import asyncio
 import json
 import sys
 from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import main  # noqa: E402
 from circuit_breaker import CircuitOpenError  # noqa: E402
 from mcp_client import MCPProtocolError  # noqa: E402
-from tool_contracts import ExecutionJournal  # noqa: E402
+from skills.remote_sensing_skill import _satellite_receipts  # noqa: E402
+from tool_contracts import (  # noqa: E402
+    ExecutionJournal,
+    SideEffectClass,
+    ToolContract,
+    ToolRegistry,
+)
 
 
 @pytest.fixture
@@ -277,6 +284,8 @@ def test_scoped_dated_observation_through_api(session, monkeypatch, question):
         {"real_data": False},
         {"index": "other"},
         {"mean": True},
+        {"tenant_id": "farm-b"},
+        {"date": "20260518"},
     ],
 )
 def test_unverified_overview_never_claims_an_observation(session, monkeypatch, mismatch):
@@ -343,6 +352,10 @@ def test_opt_in_satellite_fetch_reports_only_successful_receipts(session, monkey
 @pytest.mark.parametrize(
     "bad",
     [
+        {"price_usd": 0},
+        {"price_usd": -1},
+        {"currency": "EUR"},
+        {"updated": "20260518"},
         {"sample_count": True},
         {"sample_count": -1},
         {"sample_count": 1.5},
@@ -561,3 +574,367 @@ def test_scene_day_matches_raster_utc_across_midnight():
     assert _acquisition_day("2026-05-19T01:30:00+03:00") == "2026-05-18"
     assert _acquisition_day("2026-05-18T21:00:00") == "2026-05-18"
     assert _acquisition_day("2026-05-18T26:30:00Z") is None
+
+
+_INPUT = {
+    "intent": "price_current",
+    "query": "q",
+    "context": {},
+    "user_id": "actor",
+    "tenant_id": "farm-a",
+    "objectives": [],
+}
+
+
+def _tool(implementation):
+    registry = ToolRegistry()
+    schema = main._tool_registry.get_contract("skill.market").input_schema
+    registry.register(
+        ToolContract("t", "1.0.0", "d", schema, {"type": "object"}, SideEffectClass.EXTERNAL_API),
+        implementation,
+    )
+    return registry
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"tenant_id": "farm-b"},
+        {"user_id": "   "},
+        {"context": ["x"]},
+        {"objectives": "profit"},
+    ],
+)
+def test_malformed_or_foreign_input_is_refused_and_recorded(bad):
+    ran = []
+
+    async def implementation(**kwargs):
+        ran.append(kwargs)
+        return {}
+
+    async def run():
+        registry, journal = _tool(implementation), ExecutionJournal()
+        good = await registry.invoke("t", _INPUT, set(), tenant_id="farm-a", journal=journal)
+        refused = await registry.invoke(
+            "t", {**_INPUT, **bad}, set(), tenant_id="farm-a", journal=journal
+        )
+        return good, refused, await journal.replay(refused.invocation_id)
+
+    good, refused, entries = asyncio.run(run())
+    assert good.success and not refused.success and ran == [_INPUT]
+    assert [(e.event, e.payload["reason"]) for e in entries] == [("denial", "invalid_input")]
+
+
+def test_an_unregistered_tool_leaves_a_denial():
+    async def run():
+        journal = ExecutionJournal()
+        answer = await ToolRegistry().invoke("t", _INPUT, set(), tenant_id="a", journal=journal)
+        assert not answer.success
+        return await journal.replay(answer.invocation_id)
+
+    assert [e.payload["reason"] for e in asyncio.run(run())] == ["unregistered"]
+
+
+def test_cancelling_the_caller_cancels_the_tool_and_is_not_swallowed():
+    async def run():
+        started = asyncio.Event()
+
+        async def implementation(**_kwargs):
+            started.set()
+            await asyncio.Future()
+
+        journal, trace = ExecutionJournal(), []
+        task = asyncio.create_task(
+            _tool(implementation).invoke(
+                "t", _INPUT, set(), tenant_id="farm-a", journal=journal, trace=trace
+            )
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return await journal.replay(trace[0])
+
+    _, finish = asyncio.run(run())
+    assert finish.payload["success"] is False
+
+
+def test_the_journal_keeps_one_ending_per_invocation_and_no_context():
+    async def run():
+        journal = ExecutionJournal()
+
+        async def start(name, tenant="a", **more):
+            await journal.record_start(name, "t", {"x": 1, **more}, ["c"], tenant, "1")
+
+        await start("one", context={"secret": 1})
+        await start("two", context={"secret": 2})
+        await journal.record_complete("one", True)
+        await journal.record_complete("one", False)
+        await journal.record_denial("refused", "t", "x", "a")
+        await journal.record_complete("refused", True)
+        with pytest.raises(ValueError, match="duplicate invocation"):
+            await start("one", tenant="b")
+        (await journal.replay("two"))[0].payload["actor_capabilities"].append("added")
+        return [await journal.replay(name) for name in ("one", "two", "refused")]
+
+    one, two, refused = asyncio.run(run())
+    assert [e.event for e in one] == ["start", "complete"] and one[1].payload["success"] is True
+    assert {e.tenant_id for e in one} == {"a"}
+    assert [e.event for e in refused] == ["denial"]
+    # The bound context carries a credential: it must not even change the digest.
+    assert one[0].payload["input_hash"] == two[0].payload["input_hash"]
+    assert two[0].payload["actor_capabilities"] == ["c"]
+    with pytest.raises(ValueError, match="max_invocations"):
+        ExecutionJournal(0)
+
+
+def test_a_skill_runs_only_for_a_caller_with_a_verified_token(monkeypatch):
+    ran = []
+
+    async def execute(**kwargs):
+        ran.append((kwargs["tenant_id"], kwargs["user_id"], kwargs["intent"]))
+        await asyncio.sleep(0.05)  # an ordinary answer takes longer than a few milliseconds
+        return {"type": "price_current"}
+
+    monkeypatch.setattr(main.skill_libraries["market"], "execute", execute)
+    caller = {"sub": "actor", "tenant_id": "farm-a", "_mcp_bearer": "token"}
+    named = {**_INPUT, "tenant_id": "farm-b", "user_id": "other"}
+    named.pop("intent")
+
+    def ask(user):
+        return asyncio.run(main._invoke_skill("market", "price_current", user, [], **named))
+
+    for missing in ("_mcp_bearer", "sub"):
+        with pytest.raises(MCPProtocolError):
+            ask({**caller, missing: None})
+    assert not ran
+    ask(caller)
+    assert ran == [("farm-a", "actor", "price_current")]
+
+
+def test_the_valve_log_shows_the_managers_own_farm_only(session):
+    client, identity = session
+    identity["role"] = "admin"
+    tool = main._tool_registry.list_by_side_effect(SideEffectClass.ACTUATOR)[0]
+    for name, tenant in (("mine", "farm-a"), ("theirs", "farm-b")):
+        asyncio.run(main._execution_journal.record_denial(name, tool, "x", tenant))
+    body = client.get("/v1/agent/actuator-audit").json()
+    assert body["total"] == 1
+    assert [e["invocation_id"] for e in body["entries"]] == ["mine"]
+
+
+def _market(monkeypatch, intent, data, **more):
+    async def read(*_args):
+        return {**envelope(data), **more}
+
+    monkeypatch.setattr(main.mcp_client, "call_tool", read)
+    answer = asyncio.run(
+        main.skill_libraries["market"].execute(
+            intent, tenant_id="farm-a", context={"crop": "wheat", "market": "sanaa"}
+        )
+    )
+    return answer["structured"]
+
+
+def test_a_price_is_named_a_weekly_mean_only_when_its_owner_says_so(monkeypatch):
+    price = {
+        "price_usd": 2.5,
+        "currency": "USD",
+        "sample_count": 3,
+        "updated": "2026-05-18",
+        "aggregation": "mean_last_7_days",
+    }
+    assert _market(monkeypatch, "price_current", price)["aggregation"] == "mean_last_7_days"
+    other = _market(monkeypatch, "price_current", {**price, "aggregation": "median"})
+    assert other["price_usd"] == 2.5 and "aggregation" not in other
+    refused = _market(monkeypatch, "price_current", price, isError=True)
+    assert refused["reason"] == "market_observations_unavailable"
+
+
+def _days(*numbers):
+    return [{"date": f"2026-05-{n:02d}", "price_usd": 2.5} for n in numbers]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"trend_data": _days(18, 17), "period_start": "2026-05-17"},
+        {"trend_data": _days(18, 18, 16)},
+        {"trend_data": _days(18, 16, 17), "period_start": "2026-05-17"},
+        {"updated": "2026-05-19"},
+        {
+            "trend_data": _days(18, 17, 16, 15, 14, 13, 12),
+            "observation_count": 9,
+            "period_start": "2026-05-14",
+        },
+        {"period_start": "2026-05-15"},
+        {"trend_data": _days(18), "observation_count": 1, "period_start": "2026-05-18"},
+    ],
+    ids=[
+        "fewer-points-than-counted",
+        "one-day-twice",
+        "out-of-order",
+        "last-day-is-not-the-update",
+        "point-before-the-period",
+        "period-starts-before-the-points",
+        "change-from-one-point",
+    ],
+)
+def test_an_inconsistent_price_history_is_not_shown(monkeypatch, bad):
+    history = {
+        "current_price_usd": 2.5,
+        "currency": "USD",
+        "observation_count": 3,
+        "updated": "2026-05-18",
+        "period_start": "2026-05-16",
+        "trend_data": _days(18, 17, 16),
+        "historical_change_pct": 8.7,
+    }
+    assert _market(monkeypatch, "price_forecast", history)["current_price_usd"] == 2.5
+    refused = _market(monkeypatch, "price_forecast", {**history, **bad})
+    assert refused["reason"] == "market_observations_unavailable"
+
+
+def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, **change):
+    calls = []
+    data = {
+        "date": "2026-05-18",
+        "field_id": "f1",
+        "tenant_id": "farm-a",
+        "index": "ndvi",
+        "real_data": True,
+        "quality_gate_passed": True,
+        "source": "raster-service",
+        "mean": 0.7,
+        **change,
+    }
+    data.pop(drop, None)
+
+    async def read(*args):
+        calls.append(args)
+        return envelope(data)
+
+    monkeypatch.delenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", raising=False)
+    monkeypatch.setattr(main.mcp_client, "call_tool", read)
+    answer = asyncio.run(
+        main.skill_libraries["remote_sensing"].execute(
+            intent,
+            field_id="f1",
+            tenant_id="farm-a",
+            context=context,
+        )
+    )
+    return answer["type"], [call[2]["date"] for call in calls]
+
+
+@pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow"])
+def test_an_impossible_day_is_refused_before_the_image_is_asked_for(monkeypatch, asked):
+    if asked == "tomorrow":
+        asked = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    assert _ndvi(monkeypatch, context={"date": "2026-05-18"}) == ("ndvi_report", ["2026-05-18"])
+    assert _ndvi(monkeypatch, context={"date": asked}) == ("error", [])
+
+
+@pytest.mark.parametrize("context", [None, {}, {"date": None}, {"date": "latest"}])
+def test_a_question_without_a_day_reads_the_latest_image(monkeypatch, context):
+    assert _ndvi(monkeypatch, context=context) == ("ndvi_report", ["latest"])
+
+
+def test_an_image_with_an_impossible_day_is_not_shown(monkeypatch):
+    later = datetime.now(UTC) + timedelta(hours=1)
+    for day in ((date.today() + timedelta(days=2)).isoformat(), later.isoformat(), "20260518"):
+        assert _ndvi(monkeypatch, date=day)[0] == "error", day
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["date", "field_id", "tenant_id", "index", "real_data", "quality_gate_passed", "source"],
+)
+def test_the_overview_needs_every_mark_of_the_image(monkeypatch, missing):
+    assert _ndvi(monkeypatch, "full_analysis")[0] == "ndvi_report"
+    assert _ndvi(monkeypatch, "full_analysis", drop=missing)[0] == "error"
+
+
+def test_only_a_successful_download_of_the_named_satellite_counts():
+    def count(status="success", **change):
+        data = {"status": "success", "source": "Sentinel-2 L2A", "data_size_bytes": 10, **change}
+        call = {"tool": "fetch_sentinel2_l2a", "status": status, "result": envelope(data)}
+        return len(_satellite_receipts([call]))
+
+    assert count() == 1
+    assert count("failed") == 0
+    assert count(data_size_bytes=0) == count(data_size_bytes=-1) == 0
+    assert count(source="Sentinel-1 GRD") == 0
+
+
+def _optimize(client, monkeypatch, skill, scenarios):
+    async def bound(*_args):
+        return {"query": "q", "context": {}, "objectives": ["balanced"], "field_id": "f1"}
+
+    async def plan(*_args):
+        return {"status": "costed", "source": "agriai plan", "best": {}}
+
+    async def allowed(*_args, **_kwargs):
+        return {"allowed": True, "requires_human_approval": False}
+
+    for name, value in {
+        "_invoke_skill": skill,
+        "_bound_skill_kwargs": bound,
+        "_optimization_inputs_gap": lambda *_: None,
+        "_observed_price_yer_kg": lambda *_: 1.0,
+        "_plan_economics": plan,
+        "_validate_via_guardrails": allowed,
+        "_generate_scenarios": lambda *_: scenarios,
+    }.items():
+        monkeypatch.setattr(main, name, value)
+    response = client.post(
+        "/v1/agent/optimize",
+        json={"query": "q", "field_id": "f1", "tenant_id": "x", "user_id": "x"},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+_SCENARIO = {"yield_kg_ha": 100, "profit_yer_ha": 50, "water_mm": 300, "carbon_kg": 1}
+
+
+def test_options_name_each_real_source_once_and_the_cost_plan(session, monkeypatch):
+    async def skill(domain, *_args, **_kwargs):
+        return {"sources": ["image", "image", " ", 3] if domain == "remote_sensing" else ["model"]}
+
+    body = _optimize(session[0], monkeypatch, skill, [_SCENARIO])
+    assert body["sources"] == ["image", "model", "agriai plan"]
+
+
+def test_no_consistent_option_is_a_named_refusal(session, monkeypatch):
+    async def skill(*_args, **_kwargs):
+        return {"sources": ["model"]}
+
+    body = _optimize(session[0], monkeypatch, skill, [])
+    assert body["structured_data"]["reason"] == "economics_inconsistent"
+    assert "recommended" not in body
+
+
+def test_a_failed_skill_stops_the_others_before_the_answer(session, monkeypatch):
+    stopped, seen_at_answer = [], []
+
+    async def skill(domain, *_args, **_kwargs):
+        if domain == "market":
+            await asyncio.sleep(0)
+            raise MCPProtocolError("x")
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            stopped.append(domain)
+            raise
+
+    answer = main._degraded_response
+
+    def answered(*args, **kwargs):
+        seen_at_answer.extend(sorted(stopped))
+        return answer(*args, **kwargs)
+
+    monkeypatch.setattr(main, "_degraded_response", answered)
+    body = _optimize(session[0], monkeypatch, skill, [_SCENARIO])
+    assert body["structured_data"]["reason"] == "protocol_error"
+    assert seen_at_answer == ["crop_model", "remote_sensing"]
