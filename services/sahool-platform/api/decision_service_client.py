@@ -921,10 +921,9 @@ async def authorize_dispatch(
     authorized_by: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.10 thin transport; decision-service owns authorization persistence."""
-    return await _post_with_advice_check(
+    return await decision_post_json(
         f"/v1/execution-plans/{execution_plan_id}/authorize-dispatch",
         payload,
-        words={},
         tenant_id=tenant_id,
         authorized_by=authorized_by,
     )

@@ -113,10 +113,12 @@ BEGIN
         VALUES(t,p->>'model_id',p->>'model_name',p->>'version',p->>'task',coalesce(p->>'framework','python'),
             p->>'artifact_uri',p->>'artifact_hash',p->>'dataset_version_id',p->>'feature_set_id',
             coalesce(p->'metrics','{}'),coalesce(p->>'status','registered'))
+        -- The same artifact judged again on corrected data is the same model. As before v342 its row
+        -- keeps the dataset and feature set it was first registered with.
         ON CONFLICT (tenant_id,model_id) DO UPDATE SET metrics=excluded.metrics,status=excluded.status
-          WHERE (m.model_name,m.version,m.task,m.artifact_uri,m.artifact_hash,m.dataset_version_id,m.feature_set_id)
+          WHERE (m.model_name,m.version,m.task,m.artifact_uri,m.artifact_hash)
             IS NOT DISTINCT FROM (excluded.model_name,excluded.version,excluded.task,excluded.artifact_uri,
-                                  excluded.artifact_hash,excluded.dataset_version_id,excluded.feature_set_id)
+                                  excluded.artifact_hash)
         RETURNING model_id INTO written;
     END CASE;
     IF written IS DISTINCT FROM p->>key_name THEN

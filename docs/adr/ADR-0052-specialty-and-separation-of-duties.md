@@ -145,6 +145,16 @@ The owner chose (2026-12-23):
   rejecting a water sample needs `water_quality` (`require_current_specialty`); who the second
   specialist may be stays ADR-0045's rule.
 
+- **Who asked for an execution does not verify it (PR #2247; owner decision 2026-12-29).**
+  decision-service refuses the outcome of an execution request from the person who requested it
+  (409 `independent_verifier_required`), whatever `DECISION_REQUIRE_SEPARATION_OF_DUTIES` says and
+  with no single-operator exception. The owner accepted it on one condition: the screen says so in
+  plain words. `ExecutionReviewPanel` tells the requester before they start, and again if the
+  service refuses, who has to verify it instead. A farm with one owner or manager needs a second
+  one before any outcome can be verified and learned from. The phone app has no such screen.
+  Considered: the switch and its exception, as for reviews. Not chosen: an outcome trains the
+  models, and a person who judges their own request is no independent evidence.
+
 ## Verification
 
 - Unit: `services/sahool-platform/tests/test_specialty_authority.py`.

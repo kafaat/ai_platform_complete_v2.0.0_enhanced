@@ -11,6 +11,23 @@ import {
 const button = 'rounded border border-slate-500 px-3 py-1 disabled:opacity-50';
 const input = 'mt-1 block w-full rounded border border-slate-500 bg-sahool-surface p-2';
 
+/** من طلب التنفيذ لا يوثّق نتيجته، ومن اعتمد القرار لا يفوّض إرساله: تُقال قبل المحاولة وعند الرفض. */
+const INDEPENDENCE = {
+  verify: 'أنت من طلب هذا التنفيذ، ولا يوثّق أحد نتيجة طلبه بنفسه. اطلب من مالك أو مدير آخر في منشأتك أن يتحقّق منها.',
+  authorize: 'أنت من اعتمد هذا القرار، ولا يفوّض أحد إرسال ما اعتمده بنفسه. اطلب من مالك أو مدير آخر في منشأتك أن يفوّضه.',
+};
+const REFUSED = new Map<unknown, string>([
+  ['independent_verifier_required', INDEPENDENCE.verify],
+  ['separation_of_duties_violation', INDEPENDENCE.authorize],
+]);
+
+/** سبب خدمة القرار كما هو: المنصّة تعيد جوابها كاملًا داخل detail. */
+function refusalOf(error: unknown): string | undefined {
+  let detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (detail && typeof detail === 'object') detail = (detail as { detail?: unknown }).detail;
+  return REFUSED.get(detail);
+}
+
 function useOperator() {
   const identity = useAuthSessionQueryIdentity();
   const user = useAuthStore(s => s.user);
@@ -44,11 +61,11 @@ function useOperation() {
       if (!controller.signal.aborted) setReceipt(saved);
     } catch (error) {
       const status = httpStatusOf(error);
-      if (!controller.signal.aborted) setReceipt(
-        status === 403 || status === 401 ? 'الصلاحية غير متاحة. تحقّق من هوية المراجع.'
+      if (!controller.signal.aborted) setReceipt(refusalOf(error)
+        ?? (status === 403 || status === 401 ? 'الصلاحية غير متاحة. تحقّق من هوية المراجع.'
           : status === 409 || status === 404 ? 'تعذّر اعتماد الاختيار. حدّث القائمة وراجع السجل.'
           : status === 422 ? 'رُفضت البيانات. تحقّق من مراجع الأدلة.'
-          : 'تعذّر تأكيد الحفظ. راجع السجل قبل اتخاذ إجراء آخر.');
+          : 'تعذّر تأكيد الحفظ. راجع السجل قبل اتخاذ إجراء آخر.'));
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -65,7 +82,7 @@ function ReviewForm({ row, workflow, busy, submit }: {
   const [values, setValues] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const authorize = workflow === 'authorization', attribute = !!row.outcome_id;
-  if (!attribute && !row.independent) return <p>يلزم مراجع مستقل لهذا السجل.</p>;
+  if (!attribute && !row.independent) return <p role="note">{INDEPENDENCE[authorize ? 'authorize' : 'verify']}</p>;
   const set = (name: string, value: string) => {
     setValues(previous => ({ ...previous, [name]: value }));
     setConfirmed(false);
