@@ -181,7 +181,10 @@ class RemoteSensingSkill:
                 "وجودة المشهد، قبل أيّ قرار."
             )
             if overview:  # the question may name a field by its crop, which nothing here checks
-                observation_note += " القياس للحقل المحدّد في الطلب، ولم يُتحقّق من محصوله هنا."
+                observation_note += (
+                    " القياس للحقل المختار في التطبيق أو في حسابك، وقد لا يكون الحقل الذي سمّيته:"
+                    " لم يُتحقّق من محصوله هنا."
+                )
 
             cloud_raw = ndvi_data.get("cloud_coverage")
             cloud_pct = ndvi_data.get("cloud_coverage_pct")

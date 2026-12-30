@@ -60,6 +60,9 @@ def test_asking_after_the_field_never_hides_another_question():
         "كيف حال حقل القمح؟",
         "كيف هو حال حقل الذُّرة اليوم",
         "كيف حال حقل طماطم",
+        "كيف حال حقل الحلبه",
+        "كيف حال حقل البازلاء",
+        "كيف حال حقل الشعير",
     ):
         d, s, _ = _classify(query)
         assert (d, s) == ("remote_sensing", "full_analysis"), f"{query!r} routed to {(d, s)}"
