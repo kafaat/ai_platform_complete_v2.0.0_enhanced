@@ -22855,7 +22855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca9e49bf8baef4fdc49fe5033f37dbb47c63003af5f480f07ffa46b7895cf7b6"
+          "content": "62e3d63dec763531e1ab2ad1fbbfd985c21ae836b209d49db634fe55a8804954"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -22945,7 +22945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a490615e7a459f997da51e8771fe0b50e9dea4dedda16cd6ea8e01a230d079d5"
+          "content": "65dfc6768e3fc3bcc85a752cbff68a7c02f6ce723d28623a475e81197e355a60"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -27785,7 +27785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1edc5a50fb9b1a8a71d7736257a6f50dd1397a50fd15373138920ded278eef8a"
+          "content": "18c19ef3cd6336826d953c2efe63f7cb2801cf51ab7212a489a395ff1e00e503"
         }
       ],
       "name": "services/raster-service/owner_sources.sha256",
@@ -31275,7 +31275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0611b9d3c87007e1f82721f12302e1e1414a70f1f1d875a8d1bb2000cd3ddb85"
+          "content": "81cb062d4a75971944612575ceaa25aaaca46400f7036f347916965aabf8828a"
         }
       ],
       "name": "services/sahool-platform/api/alert_senders.py",
@@ -31895,7 +31895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f0e04bd2521ad9a02a9039def2ad1a43899d31d7076c5e0be099fd5ee5273ce"
+          "content": "d50deb0ab8e7cf18d1a2f43f854ee347bfd4dd296a9abe6035e27304252fe4ba"
         }
       ],
       "name": "services/sahool-platform/api/decision_service_client.py",
@@ -32205,7 +32205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e9e64527f6fdb68e3bd2ad854ee82f80099c3f39ecab1d1b4c9105007a4131e"
+          "content": "7ff6f3464c4c0ae501c408f0cdbcb7ff44262c5282c718ce84a5f8abcc5e05ab"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -32695,7 +32695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d14cee890a5dd4509a792302bc3991a76c1c2fddf61a0d2345af265b1e931a33"
+          "content": "a3ee99332544e16e10b8aed5460fa923b5fbdabaeac4754e10d43f92206270c6"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
@@ -32905,7 +32905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "25e4dc81dd6d636ef855882d701a95c848b6aa75ab04c646188c232b922396e8"
+          "content": "836e3c097b4c267d3bd17bc021a48f169fc6e7b50a7b3bfa0195af72427ec0bd"
         }
       ],
       "name": "services/sahool-platform/api/lab_store.py",
@@ -33265,7 +33265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e0a8b6090e240aaf837c4f5efd9701659b62d3f2892b4175d19fa4ee4d3f06de"
+          "content": "3f60facf5cec04dfe265ef366dfd6a6e9ac923e153d1fd8703703cfc0ee74ea2"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -33865,7 +33865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fcf111580ea5d801c86d56f4577ce51156d901edab646c6833f0e0a6b99a677c"
+          "content": "5d96f1c322c884c504fd53220058e7cc7b0b39358917e647c18c9d6a14ee0c77"
         }
       ],
       "name": "services/sahool-platform/api/routers/etc_dual.py",
@@ -33965,7 +33965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18b91dd05ae272ef37a1d47d3185431e7bb15e12d2ff488610e707238bf9909b"
+          "content": "440e34d3b22e76f6c9c4f5f5b8130cc4860020484bfd29631a0ae9ef86fe1e84"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -34075,7 +34075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bc6e2f3b3e9139944a486e4697cc963a1afe34dc3dfce675376238f92dedf357"
+          "content": "c6ae6d34bbce5a8cb1b3dd824bf3ac3abf01ca3a1ca5b495807e39f7881afe60"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -35765,7 +35765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "00af0c3fd09c914aac3465f20cadf886bbdc02c8d62481db3de9c4f5e9d4fad0"
+          "content": "53914f880ea236df24b387850c9d092d80d476ac5bbfc0123e3247732ec66281"
         }
       ],
       "name": "services/sahool-platform/core/alert_delivery.py",
@@ -41125,7 +41125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "205e3a202e1369da8daa1e291e36691019a241f3a3ce29226d02cb0003ba82e6"
+          "content": "0c67137e86db5d8dde80a0b150ca462a7ae61d9680b8de68c5b32b0e364e7b2f"
         }
       ],
       "name": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
@@ -41325,7 +41325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cefd60c029d67fb1917bd1b41b5374fbeeec8967ead5c58d8a61ed82b721ed3d"
+          "content": "881bb79b9795205f5a5ca9202c0dc3e8ee02723465292e93b47ee4daf4af59c9"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_rules.py",
@@ -43435,7 +43435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a49f509e0378de9947b132a5ef9ee0071a2454302c9c897eec76ce1526d84292"
+          "content": "8967bb54bae00366e2465eaae7e6c3e83e82adf9264737381cdf0fbe30266772"
         }
       ],
       "name": "services/sahool-platform/tests/test_p2_raster_facade_cleanup_guard.py",
@@ -44469,6 +44469,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_sensor_intake.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "46e46ba80a8b797b6742fefc10e96152d4a13e7f9a11a17207d6006f2f2d13ee"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_service_clients_keep_their_token.py",
       "type": "file"
     },
     {
@@ -47645,7 +47655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "abd3a870267dcba8d2e51500f5aabf2d3fae8d48f1741d9f8474178f16ff06a4"
+          "content": "5f2da25c930b3b1cdde54219531b08629be0c8a2c7408891fc955216ff489ba1"
         }
       ],
       "name": "services/supervisor-agent/test_ndvi_scientific_replay.py",
@@ -50835,7 +50845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a93f9eb1e3f9d49ef9529d88bc2c43e85a299ca315a0f87360c5b059ca015d33"
+          "content": "d32a94e2a42956d02381b161782da5487c5916271854d123a8bf8a4adfeb332d"
         }
       ],
       "name": "shared/governance/chemical_lineage.py",
@@ -50955,7 +50965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f01a9032fe625ebbeb6cccd4cc29169993fbae4e716f1da715d1994b189b05ae"
+          "content": "85add5837b0ee578209d73d0cfc58aaa961b46f4f0af51013c7ae04c9a73cd02"
         }
       ],
       "name": "shared/logging_config.py",
@@ -51335,7 +51345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a6f9ec1901e0ea6140653dcc66d1cbdf5fe7f3295b41bf97a94ae184e43c177d"
+          "content": "06f244112f9ec09ed6f2ce54b42da96f9e8931436a5ce7fc19b594298a3d4f30"
         }
       ],
       "name": "shared/process_secrets.py",

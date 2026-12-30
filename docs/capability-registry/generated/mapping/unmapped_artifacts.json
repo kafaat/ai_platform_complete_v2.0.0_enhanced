@@ -11108,6 +11108,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_service_clients_keep_their_token.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_service_health_gateways.py",
     "kind": "tests"
   },

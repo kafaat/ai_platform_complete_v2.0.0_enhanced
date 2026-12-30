@@ -1223,7 +1223,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 733,
+      "evidence_count": 734,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1853,6 +1853,7 @@
         "services/sahool-platform/tests/test_schema_factory.py",
         "services/sahool-platform/tests/test_season_sim_window_kc_link.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
+        "services/sahool-platform/tests/test_service_clients_keep_their_token.py",
         "services/sahool-platform/tests/test_skills_registry.py",
         "services/sahool-platform/tests/test_soil_hydraulic_client_identity.py",
         "services/sahool-platform/tests/test_soil_recommendations.py",
@@ -3067,7 +3068,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 383,
+      "evidence_count": 385,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -3420,6 +3421,7 @@
         "services/sahool-platform/tests/test_recommendation_runtime_honesty.py",
         "services/sahool-platform/tests/test_registry_bff_response_binding.py",
         "services/sahool-platform/tests/test_s5_exec_01_dispatch_cutover.py",
+        "services/sahool-platform/tests/test_service_clients_keep_their_token.py",
         "services/sahool-platform/tests/test_service_health_gateways.py",
         "services/sahool-platform/tests/test_service_proxy_transport.py",
         "services/sahool-platform/tests/test_settings_service_health.py",
@@ -3476,6 +3478,7 @@
         "shared/mlops/agronomic_candidate.py",
         "shared/mlops/runtime.py",
         "shared/nats_stream_contract.py",
+        "shared/process_secrets.py",
         "shared/security/cors_policy.py",
         "shared/security/decision_service_auth.py",
         "shared/security/gateway_deps.py",
@@ -4532,7 +4535,7 @@
         "services/raster-service/raster_api_models.py"
       ],
       "source_evidence_count": 1173,
-      "target_evidence_count": 733,
+      "target_evidence_count": 734,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4643,7 +4646,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/agro_intelligence.py"
       ],
-      "source_evidence_count": 733,
+      "source_evidence_count": 734,
       "target_evidence_count": 277,
       "static_supported": true,
       "runtime_verified": false
@@ -4905,7 +4908,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 86,
-      "target_evidence_count": 383,
+      "target_evidence_count": 385,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4970,7 +4973,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 383,
+      "source_evidence_count": 385,
       "target_evidence_count": 81,
       "static_supported": true,
       "runtime_verified": false
@@ -5138,5 +5141,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "76a732ce51a57189550d566a7ba4b6324d2d16c8dcd6ce37d6591e595ce57fd9"
+  "content_sha256": "07e406607bd082d1767ae49e300da3963fe500d5f697bbd17a88ec0d91f91eb0"
 }
