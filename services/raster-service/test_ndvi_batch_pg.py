@@ -675,6 +675,9 @@ def test_a_field_whose_only_image_has_no_capture_day_has_no_image(tmp_path, monk
     import test_replaced_image as replaced
 
     async def steps(conn, add, field, neighbour):
+        for latest in ("latest", ""):  # a dated image answers for the newest day
+            assert len((await replaced.series(neighbour, dates=latest))["points"]) == 1
+        assert (await replaced.change(neighbour, "latest", "latest"))["available"] is True
         undate = "UPDATE raster_assets SET acquisition_date=NULL WHERE field_id=$1"
         assert await conn.execute(undate, neighbour) == "UPDATE 1"
         no_image = "RASTER_INDICATOR_PRODUCT_UNAVAILABLE"

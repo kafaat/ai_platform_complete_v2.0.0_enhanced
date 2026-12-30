@@ -93,6 +93,8 @@ it('says when a reading comes from an older version of the image, with or withou
   await empty({ ...response(null), quality_reason: 'successor_unreadable' });
   expect(screen.getByText('لا توجد قراءة صالحة في هذا البكسل.')).toBeTruthy();
   expect(screen.getByText(told)).toBeTruthy();
+  mocks.get.mockRejectedValueOnce(new Error('down')); await act(async () => { click(16, 45); });
+  expect(screen.queryByText(told)).toBeNull();
 });
 
 it('discards pixel reads after switching layers and rejects responses for a different field', async () => {

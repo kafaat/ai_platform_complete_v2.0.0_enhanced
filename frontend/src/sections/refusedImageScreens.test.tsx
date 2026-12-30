@@ -87,6 +87,19 @@ const show = async (page: React.ReactElement) => {
 };
 
 describe('SatellitePage', () => {
+  it('says beside the saved grid when it is an older version of the image', async () => {
+    st.ts = series(point('1-10', 0.4));
+    const older = /شبكة المؤشّر المحفوظة.*تعذّرت قراءة النسخة الأحدث/;
+    st.grid = { ...grid(false), successor_unreadable: true };
+    await show(<SatellitePage />);
+    expect(screen.getByText(older)).toBeInTheDocument();
+    cleanup();
+    st.grid = grid(false);
+    await show(<SatellitePage />);
+    expect(screen.getByText(/شبكة المؤشّر المحفوظة/)).toBeInTheDocument();
+    expect(screen.queryByText(older)).not.toBeInTheDocument();
+  });
+
   it('draws and compares approved dates only, and says how many are display-only', async () => {
     st.ts = series(point('1-05', 0.9, false), point('1-10', 0.4), point('2-10', 0.5, true), point('3-10', 0.1, false));
     await show(<SatellitePage />);
@@ -209,6 +222,7 @@ describe('SpatialIndicatorsPage', () => {
     await show(<SpatialIndicatorsPage />);
     expect(screen.getByText('0.21')).toBeInTheDocument();
     expect(screen.getByText(/تعذّرت قراءة النسخة الأحدث/)).toBeInTheDocument();
+    expect(screen.getByText(/⚠️ بيانات حقيقية/)).toBeInTheDocument();
     expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
   });
 
