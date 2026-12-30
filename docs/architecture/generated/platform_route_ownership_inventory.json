@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "3e5c1dc2488426336753b52aa4fb3a8f691fd91a654fc8366292e8d962cd18d7",
+  "inventory_sha256": "f12a6dd511b6af3863e8bb227cd0ae48b7d2b16d855dbf910dc1b2db0006c198",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "73462cf49b21b0a7e35767d4eeb492194110512ae0af08cf81d461382304b4c1",
+  "map_sha256": "1287e9fbeb365a08cb7cc5e8fcc44d7445cdb96096da0df4755f9a3c922120fd",
   "routes": [
     {
       "classification": null,
@@ -6861,7 +6861,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/irrigation_network.py",
       "function": "network_feasibility_endpoint",
-      "line": 55,
+      "line": 61,
       "method": "POST",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

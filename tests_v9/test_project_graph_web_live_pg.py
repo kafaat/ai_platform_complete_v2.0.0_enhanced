@@ -53,6 +53,18 @@ def test_browser_capability_graph_is_bound_to_the_live_project(monkeypatch):
             "graph"
         ]
         assert (await publish(other)).status_code == 404
+        # The project's farm and the person's farm are both checked on every publication.
+        owned = "UPDATE irrigation_projects SET farm_id=(SELECT farm_id FROM fields WHERE field_id=$2) WHERE id=$1"
+        await db.execute(owned, project, other)
+        assert (await publish()).status_code == 404
+        await db.execute(owned, project, field)
+        grants = "UPDATE farm_access_grants SET is_active=$2 WHERE farm_id=$1"
+        actor[:] = [0, 1, "manager"]
+        await db.execute(grants, farm, False)
+        assert (await publish()).status_code == 404
+        await db.execute(grants, farm, True)
+        actor[:] = [0, 0, "owner"]
+        assert publisher.await_count == 0
         assert (await publish()).json() == (await publish()).json() == receipt
         assert (await publish(data={**assets, "pump_id": str(uuid4())})).status_code == 409
         await db.execute(

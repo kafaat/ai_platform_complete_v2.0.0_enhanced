@@ -996,6 +996,38 @@
       ],
       "consumer": "web"
     },
+    "GET /api/v1/decision/dispatch/decisions": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useDispatchDecisions",
+        "sections/DecisionRuntimePage.tsx"
+      ],
+      "consumer": "web"
+    },
+    "GET /api/v1/decision/dispatch/queue": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useDispatchQueue",
+        "sections/DecisionRuntimePage.tsx"
+      ],
+      "consumer": "web"
+    },
+    "GET /api/v1/decision/ledger": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useDecisionLedger",
+        "sections/DecisionRuntimePage.tsx"
+      ],
+      "consumer": "web"
+    },
+    "GET /api/v1/decision/policies": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useDecisionPolicies",
+        "sections/DecisionRuntimePage.tsx"
+      ],
+      "consumer": "web"
+    },
     "GET /api/v1/devices/fleet-health": {
       "call_chain": [
         "services/api.ts",
@@ -1162,19 +1194,31 @@
       "consumer": "web"
     },
     "POST /api/v1/decision/dispatch/consume": {
-      "consumer": "pending",
+      "consumer": "retired",
       "owner": "decision-service",
-      "tracking": "E03-retired-compatibility-removal"
+      "tracking": "E03"
+    },
+    "POST /api/v1/decision/dispatch/evaluate": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useEvaluateDispatch",
+        "components/decision/DispatchReviewPanel.tsx",
+        "Review",
+        "components/decision/DispatchReviewPanel.tsx",
+        "DispatchReviewPanel",
+        "sections/DecisionRuntimePage.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/decision/dispatch/execute": {
-      "consumer": "pending",
+      "consumer": "retired",
       "owner": "decision-service",
-      "tracking": "E03-retired-compatibility-removal"
+      "tracking": "E03"
     },
     "POST /api/v1/decision/ledger": {
-      "consumer": "pending",
+      "consumer": "retired",
       "owner": "decision-service",
-      "tracking": "E03-retired-compatibility-removal"
+      "tracking": "E03"
     },
     "POST /api/v1/decisions/{decision_id}/execution-plan": {
       "call_chain": [
@@ -1447,6 +1491,14 @@
         "services/api/modelGovernance.ts",
         "decidePromotion",
         "sections/ModelGovernancePanel.tsx"
+      ],
+      "consumer": "web"
+    },
+    "POST /api/v1/outcome/measure": {
+      "call_chain": [
+        "hooks/useApi.ts",
+        "useMeasureOutcome",
+        "sections/DecisionRuntimePage.tsx"
       ],
       "consumer": "web"
     },

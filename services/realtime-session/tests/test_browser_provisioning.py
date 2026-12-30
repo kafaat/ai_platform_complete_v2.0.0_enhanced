@@ -243,3 +243,82 @@ def test_scoped_broker_real_private_gateway_claim_and_revoke(monkeypatch):
                 leases.close()
 
     asyncio.run(case())
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"links": {"leases": False}}, 403),
+        ({"links": {}}, 403),
+        ({"links": {"leases": "true"}}, 403),
+        ({"device_id": "pump"}, 403),
+        ({"tenant_id": "other"}, 403),
+        ({"farm_id": "other"}, 404),
+        (None, 404),
+    ],
+)
+def test_no_lease_is_issued_unless_the_farm_allows_this_device(tmp_path, monkeypatch, change, code):
+    device = dict(
+        field_id="field",
+        device_id="sensor",
+        client_id=str(uuid4()),
+        tenant_id="t",
+        farm_id="farm",
+        mac="aa:00:01:02:03:04",
+    )
+    config = tmp_path / "managed.json"
+    config.write_text(
+        json.dumps(
+            dict(
+                origin="https://ui.example",
+                devices=[device],
+                management="https://secure.example",
+                receiver="https://receiver.example",
+                receiver_bearer="delivery-only",
+            )
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SAHOOL_DEVICE_PROVISIONING_FILE", str(config))
+    monkeypatch.setenv("PLATFORM_API_URL", "https://platform.example")
+    monkeypatch.setenv("SAHOOL_REALTIME_ENABLED", "0")
+    outside = []
+
+    def respond(req):
+        if req.url.host != "platform.example":
+            outside.append(str(req.url))
+            return httpx.Response(500)
+        if req.url.path == "/api/v1/me":
+            policy = dict(
+                tenant_id="t",
+                contract="sahool.ai_policy_envelope",
+                contract_version=2,
+                allowed_tools=[],
+            )
+            return httpx.Response(
+                200, json=dict(tenant_id="t", user_id="u", ai_policy_envelope=policy)
+            )
+        if change is None and "view" not in req.url.params:
+            return httpx.Response(404, json={"detail": "field unavailable"})
+        return httpx.Response(200, json={**device, "links": {"leases": True}, **(change or {})})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        provisioning.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(respond), **kw),
+    )
+    with TestClient(create_app()) as client:
+        answer = client.post(
+            PATH,
+            json=dict(
+                field_id="field",
+                device_id="sensor",
+                action="grant",
+                consent=True,
+                voice_consent=True,
+            ),
+            headers={"Origin": "https://ui.example", "Authorization": "Bearer caller"},
+        )
+    assert answer.status_code == code, answer.text
+    assert outside == []

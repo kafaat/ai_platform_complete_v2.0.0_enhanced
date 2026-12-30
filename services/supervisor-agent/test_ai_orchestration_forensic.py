@@ -313,7 +313,8 @@ def test_query_withholds_quantity_and_actions_until_governance_allows(monkeypatc
     ):
         body, calls = _query_http(monkeypatch, proposal, governance)
         assert "29.8" not in json.dumps(body)
-        assert "298" not in json.dumps(body)
+        # The random invocation ids can hold these digits by chance.
+        assert "298" not in json.dumps({**body, "invocation_ids": []})
         assert body["response_en"] is None
         assert body["actions_triggered"] == []
         assert body["structured_data"]["status"] == "withheld"

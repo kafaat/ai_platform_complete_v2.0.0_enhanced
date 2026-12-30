@@ -547,7 +547,27 @@ def test_production_without_a_claim_address_opens_nothing_and_closes(monkeypatch
         assert answer == {"status": "conflict", "reason": "claim_authority_unavailable"}
 
 
-@pytest.mark.parametrize("forged", [None, "proof", "answer"])
+def test_an_opening_is_not_claimed_on_advice_no_longer_accepted(monkeypatch):
+    import live_claim
+
+    async def allowed(*_args, **_kwargs):
+        return None
+
+    async def no_later_close(sql, *_args):
+        assert "SELECT max(r.requested_at)" in sql
+
+    refused = {"status": "conflict", "reason": "advice_receipt_expired"}
+    monkeypatch.setattr(live_claim, "refusal", allowed)
+    monkeypatch.setattr(persistence, "_stored_advice_refusal", lambda *_a, **_k: refused)
+    conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
+    conn.request.update(tenant_id=TENANT, target_id="valve-7", command_payload={"command": "open"})
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+    conn.fetchval = no_later_close
+    assert _claim(monkeypatch, conn) == refused
+    assert not conn.claimed and not conn.updated
+
+
+@pytest.mark.parametrize("forged", [None, "proof", "answer", "question", "number", "redirect"])
 def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
     import httpx
     import live_claim
@@ -557,21 +577,103 @@ def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
     monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 40)
 
     def platform(request):
-        signed = claim_check.proof(request.headers["X-Tenant-Assertion"], forged != "answer")
-        return httpx.Response(200, json={"allowed": True, "proof": forged or signed})
+        if forged == "redirect" and request.url.host == "platform.invalid":
+            return httpx.Response(302, headers={"Location": "http://elsewhere.invalid/"})
+        question = request.headers.get("X-Tenant-Assertion", "")
+        if forged == "question":
+            question = "another question"
+        signed = claim_check.proof(question, forged != "answer")
+        # "answer": the platform's own signature of a refusal, replayed as a grant.
+        proof = "proof" if forged == "proof" else signed
+        allowed = 1 if forged == "number" else True
+        return httpx.Response(200, json={"allowed": allowed, "proof": proof})
 
     client = httpx.AsyncClient
     monkeypatch.setattr(
         httpx,
         "AsyncClient",
-        lambda **_kwargs: client(transport=httpx.MockTransport(platform)),
+        lambda **kwargs: client(**kwargs | {"transport": httpx.MockTransport(platform)}),
     )
     asked = live_claim._query("http://platform.invalid", TENANT, "f1", {"requested_by": "33"})
-    if forged:
+    if forged == "redirect":
+        # The signed question goes to the named address only.
+        with pytest.raises(httpx.HTTPStatusError):
+            asyncio.run(asked)
+    elif forged:
         with pytest.raises(ValueError, match="invalid claim response"):
             asyncio.run(asked)
     else:
         assert asyncio.run(asked) is True
+
+
+_TASK = {
+    "tenant_id": TENANT,
+    "execution_request_id": "exec_1",
+    "dispatch_authorization_id": "auth_1",
+    "execution_plan_id": "plan_1",
+    "decision_id": "dec_1",
+    "requested_by": "33",
+    "target_type": "task",
+    "target_id": "crew-1",
+}
+
+
+_SOURCE = {"target_id": "crew-1", "season_id": "s1"}
+
+
+class _Actors:
+    async def fetchrow(self, *_args):
+        return {"reviewed_by": "11", "authorized_by": "22"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "value", "refused"),
+    [
+        # Evidence with no named source: nothing to compare the task with.
+        ({}, {"dispatch_evidence": {"weather": 1}}, "task_source_missing"),
+        # A request for another target than the reviewed one, or not a task at all.
+        ({"target_id": "crew-2"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({"target_type": "equipment"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({}, {"task_source": _SOURCE | {"season_id": "s2"}}, "task_source_mismatch"),
+        # A first opening asked for by no person has nobody whose grant could be checked.
+        ({"requested_by": "system-scheduler"}, {}, "claim_authority_denied"),
+    ],
+)
+def test_a_task_is_not_claimed_without_its_own_reviewed_source(
+    monkeypatch, changed, value, refused
+):
+    import live_claim
+
+    asked = []
+
+    async def platform(*args):
+        asked.append(args)
+        return True
+
+    monkeypatch.setattr(live_claim, "_query", platform)
+    monkeypatch.setenv("DECISION_CLAIM_PLATFORM_URL", "http://platform.invalid")
+    source = {
+        "field_id": "f1",
+        "season_id": "s1",
+        "decision_type": "irrigation",
+        "decision_value": {"dispatch_evidence": {"weather": 1}, **value},
+    }
+
+    def ask(request, said):
+        return asyncio.run(live_claim.refusal(_Actors(), request, said, production=True))
+
+    assert ask(_TASK | changed, source) == refused
+    assert asked == []
+    source["decision_value"]["task_source"] = _SOURCE
+    assert ask(_TASK, source) is None and len(asked) == 1
+
+
+def test_a_short_claim_key_signs_nothing(monkeypatch):
+    from shared.security import claim_check
+
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 31)
+    with pytest.raises(ValueError, match="claim authority key unavailable"):
+        claim_check.proof("question", True)
 
 
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):

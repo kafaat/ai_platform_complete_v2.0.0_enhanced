@@ -28,8 +28,8 @@ scripts/deploy/decision_service_migrate.sh
 > yields `role_separation_confirmed=false`, which blocks the later REVOKE outright. Details in
 > [`DECISION_SOR_CUTOVER.md`](DECISION_SOR_CUTOVER.md).
 
-This applies **every** migration under `services/decision-service/migrations/` (`001…`, 31 files at
-the time of writing — the set grows, so measure with
+This applies **every** migration under `services/decision-service/migrations/` (`001…`, 43 files on
+2026-12-30 — the set grows, so measure with
 `ls services/decision-service/migrations/*.sql | wc -l` and never hand-pick a subset), re-runs
 `--check` clean, and runs the read-only review parity/quarantine
 verifier. Do not proceed while the quarantine is non-empty — an operator must resolve each ambiguous
@@ -67,6 +67,13 @@ Run dry-run first:
 ```bash
 python services/decision-service/production_promotion.py
 ```
+
+**Before the flag: the claim settings.** Set `DECISION_CLAIM_PLATFORM_URL` on the decision-service,
+`DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
+characters or more) on both. Without them, in production, every irrigation opening is refused with
+`claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
+start, and the Helm values name none of the three: add them by hand. Details:
+[P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
 
 Run live preflight only when the release manager has approved promotion:
 

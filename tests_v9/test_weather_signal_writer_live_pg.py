@@ -656,6 +656,13 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                 assert await publish(original)
                 old = await frost()
                 assert len(old) == 1
+                # The validity runs from the issue, not from the moment the engine saw it.
+                assert old[0]["valid_until"] == issued + timedelta(
+                    hours=live.engine.SIGNAL_TTL_HOURS
+                )
+                # A row of the current boundary has nothing to retire.
+                await live.engine._retire_old_boundary(reader, pool, original)
+                assert await frost() == old
                 revised = await live.admin.fetchval(
                     "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.95,16,4326))"
                     "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
@@ -663,7 +670,23 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                     live.field,
                 )
                 assert revised > version
+                # The overlay is still of the old boundary: its signals go, and none is written.
+                assert await live.engine._write_scoped(pool, original, reader=reader) is None
+                assert await live.counts() == {}
+                # An unmeasured hazard keeps its warning, but never across a boundary.
+                await live.admin.execute(
+                    "INSERT INTO weather_signals(tenant_id,field_id,signal_type,time,valid_until,"
+                    "payload) VALUES ($1,$2,'frost_imminent',$3,now()+interval '1 hour',"
+                    "jsonb_build_object('producer','weather-signal-engine',"
+                    "'forecast_issued_at',$3::timestamptz,'field_geometry_version',$4::int))",
+                    live.tenant,
+                    live.field,
+                    issued,
+                    version,
+                )
                 updated = original | {"field_geometry_version": revised}
+                assert await publish(updated | {"frost_evaluable_hours": 0, "frost_risk_hours": 0})
+                assert await frost() == []
                 assert await publish(updated)
                 latest = await frost()
                 assert len(latest) == 1 and latest[0]["id"] != old[0]["id"]
@@ -701,6 +724,19 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                     }
                 )
                 assert await frost() == []
+
+                # A deleted field keeps no signal, though its last overlay is still there.
+                last = again | {
+                    "time": issued + timedelta(minutes=4),
+                    "field_geometry_version": moved,
+                }
+                assert await publish(last)
+                assert await live.counts()
+                await live.admin.execute(
+                    "DELETE FROM fields WHERE tenant_id=$1 AND field_id=$2", live.tenant, live.field
+                )
+                assert await live.engine._write_scoped(pool, last, reader=reader) is None
+                assert await live.counts() == {}
             finally:
                 await reader.close()
                 await pool.close()
@@ -826,6 +862,27 @@ def _grid_feed(source, issued, *, cells=3, cold=-5):
     return json.dumps(data).encode()
 
 
+class _Between:
+    """The projector's own connection, with something happening just after its write."""
+
+    def __init__(self, conn, write, *, then=None, clock=None):
+        self.conn, self.write, self.then, self.clock = conn, write, then, clock
+        self.written = False
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+    async def fetchval(self, sql, *args):
+        if self.written and self.clock and "clock_timestamp" in sql:
+            return self.clock
+        value = await self.conn.fetchval(sql, *args)
+        if sql == self.write:
+            self.written = True
+            if self.then:
+                await self.then()
+        return value
+
+
 async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source):
     # The importer explicitly qualifies public.*. Keep these grants and the test
     # identities uncommitted. CREATE refuses a collision with an existing login.
@@ -940,7 +997,42 @@ async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source)
         field,
     )
     assert changed_version != version
+    # Values only the first projection could have left behind.
+    await conn.execute(
+        "UPDATE public.field_weather_overlay SET frost_evaluable_hours=3, spatial_coverage=0.5 "
+        "WHERE field_id=$1",
+        field,
+    )
+    # Another source for the same hour never replaces the recorded one, even for a new boundary.
+    rival = f"{source}-rival"
+    await conn.executemany(
+        "INSERT INTO public.weather_grid(grid_id,source,resolution_deg,lat,lon,geom) "
+        "VALUES ($1,$2,0.1,15.5,$3,ST_SetSRID(ST_Point($3,15.5),4326))",
+        [(f"{rival}-{i}", rival, lon) for i, lon in enumerate((44.25, 44.75, 45.25))],
+    )
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION sahool_weather_grid")
+    assert await grid.ingest(conn, rival, grid.parse_feed(_grid_feed(rival, issued), rival)) == 72
     await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="different forecast source"):
+        await overlay.project(conn, tenant, field, rival, issued)
+
+    async def redraw():
+        await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+        await conn.execute(
+            "UPDATE public.fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.5,16,4326))"
+            "::jsonb WHERE tenant_id=$1 AND field_id=$2",
+            tenant,
+            field,
+        )
+        await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+
+    with pytest.raises(ValueError, match="changed during projection"):
+        await overlay.project(
+            _Between(conn, overlay.WRITE, then=redraw), tenant, field, source, issued
+        )
+    late = _Between(conn, overlay.WRITE, clock=issued + timedelta(hours=1))
+    with pytest.raises(ValueError, match="hour expired"):
+        await overlay.project(late, tenant, field, source, issued)
     assert await overlay.project(conn, tenant, field, source, issued) == "inserted"
     assert await overlay.project(conn, tenant, field, source, issued) == "already_recorded"
     await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
@@ -950,6 +1042,18 @@ async def _exercise_forecast_writers(conn, grid, overlay, tenant, field, source)
     assert projected[0]["grid_cells_count"] == 1
     assert projected[0]["precipitation_sum_mm"] == 6
     assert projected[0]["frost_risk_hours"] == 6
+    assert projected[0]["frost_evaluable_hours"] == 24
+    assert projected[0]["spatial_coverage"] is None
+    # A row of a newer boundary than the one read is never overwritten.
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION DEFAULT")
+    await conn.execute(
+        "UPDATE public.field_weather_overlay SET field_geometry_version=$2 WHERE field_id=$1",
+        field,
+        changed_version + 5,
+    )
+    await conn.execute("SET LOCAL SESSION AUTHORIZATION test_weather_projector")
+    with pytest.raises(ValueError, match="field geometry changed"):
+        await overlay.project(conn, tenant, field, source, issued)
     assert not await conn.fetchval(
         "SELECT has_column_privilege(current_user,'field_weather_overlay','tenant_id','UPDATE')"
     )
