@@ -7,7 +7,7 @@
 ## Inventory summary
 
 - Services discovered: **33**
-- Python LOC discovered: **503,361**
+- Python LOC discovered: **503,786**
 - Routes discovered: **1214**
 - Largest service concentration: **sahool-platform**
 - Protected product decision: **MapHub default must be raw field satellite image / truecolor, not weather and not NDVI-only.**
@@ -18,9 +18,9 @@
 |---|---|---|---|---|---:|---:|---:|---:|---|---|---|---|
 | `actuator-service` | IoT Actuation | `actuator-service` | execution | service | 20 | 9764 | 8 | 9 | `services/actuator-service/main.py` | `services/actuator-service/Dockerfile` | `services/actuator-service/requirements.txt` | `normal` |
 | `agriai-engine` | AI Advisor | `agriai-engine` | simulation-experimental | service | 19 | 3310 | 5 | 9 | `services/agriai-engine/main.py` | `services/agriai-engine/Dockerfile` | `services/agriai-engine/requirements.txt` | `normal` |
-| `ai_agronomist` | AI Advisor | `ai_agronomist` | agents | service | 53 | 15361 | 2 | 15 | `services/ai_agronomist/main.py` | `services/ai_agronomist/Dockerfile` | `services/ai_agronomist/requirements.txt` | `normal` |
+| `ai_agronomist` | AI Advisor | `ai_agronomist` | agents | service | 53 | 15438 | 2 | 15 | `services/ai_agronomist/main.py` | `services/ai_agronomist/Dockerfile` | `services/ai_agronomist/requirements.txt` | `normal` |
 | `auth` | Identity & Access | `auth` | identity | service | 23 | 3403 | 2 | 29 | `services/auth/main.py` | `services/auth/Dockerfile` | `services/auth/requirements.txt` | `normal` |
-| `decision-service` | Decision SoR | `decision-service` | decision-governance | service | 119 | 39473 | 94 | 76 | `services/decision-service/main.py` | `services/decision-service/Dockerfile` | `services/decision-service/requirements.txt` | `normal` |
+| `decision-service` | Decision SoR | `decision-service` | decision-governance | service | 119 | 39711 | 94 | 76 | `services/decision-service/main.py` | `services/decision-service/Dockerfile` | `services/decision-service/requirements.txt` | `normal` |
 | `edge-inference` | Edge Inference | `edge-inference` | edge | service | 15 | 3239 | 4 | 7 | `services/edge-inference/main.py` | `services/edge-inference/Dockerfile.arm64` | `services/edge-inference/requirements.txt` | `normal` |
 | `field-management-service` | fields-internal | `field-management-service` | fields-internal | service | 22 | 6836 | 7 | 40 | `services/field-management-service/main.py` | `services/field-management-service/Dockerfile` | `services/field-management-service/requirements.txt` | `normal` |
 | `field-segmentation` | Field Boundary AI | `field-segmentation` | fields-boundary | service | 5 | 1479 | 2 | 4 | `services/field-segmentation/main.py` | `services/field-segmentation/Dockerfile` | `services/field-segmentation/requirements.txt` | `normal` |
@@ -37,9 +37,9 @@
 | `raster-service` | Imagery & Raster | `raster-service` | remote-sensing-truth | service | 328 | 65568 | 192 | 94 | `services/raster-service/main.py` | `services/raster-service/Dockerfile` | `services/raster-service/requirements.txt` | `critical-core-concentration` |
 | `raster-tiler-service` | Imagery & Raster | `raster-tiler-service` | remote-sensing-truth | service | 2 | 233 | 1 | 2 | `services/raster-tiler-service/main.py` | `services/raster-tiler-service/Dockerfile` | `services/raster-tiler-service/requirements.txt` | `normal` |
 | `realtime-agent` | realtime-voice-experimental | `realtime-agent` | realtime-voice-experimental | worker | 21 | 2753 | 11 | 0 | `services/realtime-agent/main.py` | `services/realtime-agent/Dockerfile` | `services/realtime-agent/requirements.txt` | `medium-runtime-contract-gap` |
-| `realtime-session` | realtime-control-plane-experimental | `realtime-session` | realtime-control-plane-experimental | service | 17 | 2342 | 2 | 13 | `services/realtime-session/main.py` | `services/realtime-session/Dockerfile` | `services/realtime-session/requirements.txt` | `normal` |
+| `realtime-session` | realtime-control-plane-experimental | `realtime-session` | realtime-control-plane-experimental | service | 17 | 2417 | 2 | 13 | `services/realtime-session/main.py` | `services/realtime-session/Dockerfile` | `services/realtime-session/requirements.txt` | `normal` |
 | `remote-sensing-workspace-bff` | remote-sensing-workspace | `remote-sensing-workspace-bff` | remote-sensing-workspace | bff | 2 | 748 | 1 | 3 | `services/remote-sensing-workspace-bff/main.py` | `services/remote-sensing-workspace-bff/Dockerfile` | `services/remote-sensing-workspace-bff/requirements.txt` | `normal` |
-| `sahool-platform` | Core Field Platform | `sahool-platform` | platform-core | service | 1323 | 269222 | 634 | 631 | `services/sahool-platform/api/main.py` | `services/sahool-platform/Dockerfile` | `-` | `critical-core-concentration` |
+| `sahool-platform` | Core Field Platform | `sahool-platform` | platform-core | service | 1323 | 269257 | 634 | 631 | `services/sahool-platform/api/main.py` | `services/sahool-platform/Dockerfile` | `-` | `critical-core-concentration` |
 | `sam2-inference` | Field Boundary AI | `sam2-inference` | fields-boundary | service | 4 | 1645 | 1 | 4 | `services/sam2-inference/main.py` | `services/sam2-inference/Dockerfile` | `services/sam2-inference/requirements.txt` | `normal` |
 | `scout-ingest-service` | ground-ingest | `scout-ingest-service` | ground-ingest | service | 19 | 7205 | 5 | 45 | `services/scout-ingest-service/main.py` | `services/scout-ingest-service/Dockerfile` | `services/scout-ingest-service/requirements.txt` | `normal` |
 | `soil-service` | Soil Intelligence | `soil-service` | soil | service | 116 | 20885 | 64 | 64 | `services/soil-service/main.py` | `services/soil-service/Dockerfile` | `services/soil-service/requirements.txt` | `normal` |

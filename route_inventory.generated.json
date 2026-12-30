@@ -6458,7 +6458,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_network.py",
-    "line": 56,
+    "line": 62,
     "method": "POST",
     "path": "/api/v1/irrigation/network/feasibility",
     "function": "network_feasibility_endpoint"

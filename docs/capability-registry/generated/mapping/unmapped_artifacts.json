@@ -484,6 +484,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/CropPropagationCard.lazyPanel.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/CropSafetyKnowledgeCard.tsx",
     "kind": "web"
   },
@@ -14917,6 +14921,10 @@
   },
   {
     "path": "tests_v9/test_planting_receipt_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_planting_refusals.py",
     "kind": "tests"
   },
   {

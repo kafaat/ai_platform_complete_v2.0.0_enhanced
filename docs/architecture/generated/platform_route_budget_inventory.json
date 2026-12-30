@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "0a3110398186a0c4112cf8ffa3079de8e2f24dbf8d397c24b638ba38dc4bd449",
+  "inventory_sha256": "9b6776a9fc422c8d5a57136e9bd617fab7bbd00e0ee17b60f96afba5e878d8d6",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "6857e972fa32846efef231ce804a44cf50da0bfdd6a3ac201d671fe9fe096154"
+    "policy_sha256": "a866f34feb5197f6e5176c7d18142642c85fc07953e651c2c538bd29dc99a3d8"
   },
   "routes": [
     {
@@ -3914,7 +3914,7 @@
     {
       "classification": "domain",
       "function": "network_feasibility_endpoint",
-      "line": 55,
+      "line": 61,
       "method": "POST",
       "path": "/api/v1/irrigation/network/feasibility",
       "source": "api/routers/irrigation_network.py"

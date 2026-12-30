@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1129,
+      "evidence_count": 1130,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -236,6 +236,7 @@
         "services/decision-service/tests/test_element84_inventory_pg16.py",
         "services/decision-service/tests/test_eligibility_assessment_policy.py",
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_irr_f01_activation_endpoints.py",
         "services/decision-service/tests/test_irr_f01_reservation_activation_gate.py",
         "services/decision-service/tests/test_learning_update_review_contract.py",
@@ -3667,7 +3668,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 564,
+      "evidence_count": 565,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3793,6 +3794,7 @@
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
         "services/decision-service/tests/test_execution_plan_boundary_normalisation.py",
         "services/decision-service/tests/test_execution_request_feed.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
         "services/decision-service/tests/test_gate_b_reservation_dispatch_inbox.py",
@@ -4322,6 +4324,7 @@
         "services/decision-service/tests/test_decision_evidence_read.py",
         "services/decision-service/tests/test_decision_provenance_integrity.py",
         "services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py",
+        "services/decision-service/tests/test_execution_request_plan_binding.py",
         "services/decision-service/tests/test_manual_irrigation_source_binding.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
         "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
@@ -4365,10 +4368,9 @@
         "services/raster-service/test_geo_cold.py",
         "services/raster-service/test_ndvi_batch.py",
         "services/raster-service/test_ndvi_qualification.py",
-        "services/raster-service/test_ndvi_revision_inventory.py",
-        "services/raster-service/test_replaced_image.py"
+        "services/raster-service/test_ndvi_revision_inventory.py"
       ],
-      "source_evidence_count": 1129,
+      "source_evidence_count": 1130,
       "target_evidence_count": 711,
       "static_supported": true,
       "runtime_verified": false
@@ -4939,7 +4941,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 85,
-      "target_evidence_count": 564,
+      "target_evidence_count": 565,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4949,5 +4951,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "cede1961509cafec890e115322b12ddc768aa92516585bb54595140d454c08da"
+  "content_sha256": "62e01c15d43cb55075cd7b3fd0f9b6441463b026d44f6e18bcdd45a7ccd56909"
 }

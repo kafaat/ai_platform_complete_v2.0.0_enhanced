@@ -75,7 +75,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4f7473dd344c260b46a4518e890ec375245ee051374971b1daf059ef3595a79"
+          "content": "2430333e5bf3a141f334db9f5bfd8faab54a71e8c20a23595d29c8714c644f76"
         }
       ],
       "name": "docker-compose.production.yml",
@@ -1749,6 +1749,16 @@
         }
       ],
       "name": "frontend/src/components/fieldview/CropKnowledgeCard.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "607dab362e18607c9b098eca561b1a7d0475d94b851a927c64b4890f71569d07"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/CropPropagationCard.lazyPanel.test.tsx",
       "type": "file"
     },
     {
@@ -7285,7 +7295,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60982a20c5d40d53dbdf6ad1c6ef4cabd8591f49bcba2100625f833005746f53"
+          "content": "df29e27456a1a4e62e42e2ec102effecb9ac3a5303f8a7e65bc75b0bbabb4015"
+        }
+      ],
+      "name": "frontend/src/sections/AnalyzeCabin.seasonYield.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "661826e39286b37cc3b2b6023b422174492ae097e9f0eba103badc79f57932f1"
         }
       ],
       "name": "frontend/src/sections/AnalyzeCabin.tsx",
@@ -8215,7 +8235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b0e5fbad52867b899e4db20eb4d9aec25ef48b9db7149efb1fc4e50f4d6bfd5"
+          "content": "2ddb4a63aa6e90220b8fa0a50cf94f86242b710131afbd3fa1405ba15a2cee83"
         }
       ],
       "name": "frontend/src/sections/HybridIndexPage.seasonSimulation.test.tsx",
@@ -8225,7 +8245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "09029242c13977b1f01abc4b488eb3a80365ef42d844aebb743c8cb1eda213b3"
+          "content": "c08a06c97a8d9c8dccdb29153a8c4b084f6c534211982bacf4f163ccf289fcea"
         }
       ],
       "name": "frontend/src/sections/HybridIndexPage.tsx",
@@ -8455,7 +8475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a10fbe187ea4befed762a748e19fe58df2367f6e9decb859b7f5598089e0490"
+          "content": "02476e82d16edd71f5db9a9663861c27999417d356a6447f879b658a35d61f62"
         }
       ],
       "name": "frontend/src/sections/IrrigationNetworkPage.test.tsx",
@@ -8465,7 +8485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "54d0bb9317c4b83f9e5b4453f3941b2901abb00d150c650883e60027adc5ef06"
+          "content": "a6515ea9138c694e66b6c5bf6122c31c197188c002b2f13650171d0f4018b84c"
         }
       ],
       "name": "frontend/src/sections/IrrigationNetworkPage.tsx",
@@ -8695,7 +8715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "328ee2024c5573a8c1d9bf6c725fdeffdd91b8cdb9c8fa30d55fc9d19fa5c1f3"
+          "content": "6356e6c41cc2d5b3761f16adde068e41766e702db422b75436b28e4ab5d4a636"
         }
       ],
       "name": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
@@ -21905,7 +21925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "720775da752c2549ca9f023ced9ab4757d557698bd71ac43f5488ea9148310e2"
+          "content": "5837bb73ce8e34f0b249cc8afbef7b31b322255bc30b1fc6c4460188c70f2e5c"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -23435,7 +23455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efc34e315bd3023988969064c3011b1fc71f08bc6dba27267bad1641830c609e"
+          "content": "256a85c7f25b74dcd35689fc96b9b765421640d51a85a4a555a0a3276f759e93"
         }
       ],
       "name": "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
@@ -23605,7 +23625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9706b78dd56681aede899e76033472fe254663280cde19fccb46efff00344a03"
+          "content": "8f0760a797762295b4d72727a5ca09b38bb809b1727ad9eb75b6e1dc0a30f0fd"
         }
       ],
       "name": "services/decision-service/tests/test_execution_request_plan_binding.py",
@@ -23745,7 +23765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "657fc2a0958a1ece46ac765e00ac8717289ee55447bcef25142a5b496eb39257"
+          "content": "307f57a28bf993aa1e5327f760585eeb1f70982fafabf2baea22dbc98a4d308b"
         }
       ],
       "name": "services/decision-service/tests/test_model_promotion_guardrail_direction.py",
@@ -24045,7 +24065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "da9f67f1f087bdcf0ab4202da854655bae373bcc298f46af0735ac8a3b6e71ed"
+          "content": "f2984a8f989771e50203899fcf1a3d7d91fdd001329b2e735d8a9a00f64b9dc4"
         }
       ],
       "name": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
@@ -29815,7 +29835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "16b13246d4782b7ba1b508e34a2f68a4e5bc86569786169638d856eac7817e6b"
+          "content": "42ed09d1fec2f85162bc4661d24b220ecdfcfe7234110a11c7c40edf4edd8641"
         }
       ],
       "name": "services/realtime-session/tests/test_browser_provisioning.py",
@@ -33025,7 +33045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73f20f35e41c558bfd2e3a3fc21ffb629cd6bd6cf4f6e1ca84a3b9147ba0e6b9"
+          "content": "2623c25f1df3e89ee3d53fff63c0c2d241afaec8be61b9f4ff778e56f24cf550"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_network.py",
@@ -38675,7 +38695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d3495780d6504d8a499b2f1b568c2f0cd566f902887019fab4391adf6358f14"
+          "content": "f531f6467408f5aa6fd7d428bff30f6199ea593bb84b1e15fdb47dca111175d7"
         }
       ],
       "name": "services/sahool-platform/tests/test_candidate_generator.py",
@@ -41265,7 +41285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "93ae837a465ce69f92f7b22d30d1ec3d062b6630e1395aa7b82031f0b2e27886"
+          "content": "99175e1317b201bbaf9a8929564b780f1e207ef0cc15bc6b01d6fce67879d99f"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_network_topology.py",
