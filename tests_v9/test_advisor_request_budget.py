@@ -99,7 +99,7 @@ async def test_canonical_read_is_cancelled_before_dispatching_other_hops(set_tra
 
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
-        await asyncio.wait_for(_query(), timeout=5)
+        await asyncio.wait_for(_query(), timeout=2.5)
     assert failure.value.status_code == 502
     assert failure.value.detail["dependency"] == "canonical-field-state"
     assert paths == [f"/internal/fields/{FIELD}/state"]
@@ -255,7 +255,7 @@ async def test_dependency_failure_happens_before_the_effects_phase(set_transport
     set_transport(handler)
     with pytest.raises(HTTPException) as failure:
         await asyncio.wait_for(
-            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=5
+            _query(before_owner_write=lambda: gate_calls.append("effects-phase")), timeout=2.5
         )
     assert failure.value.status_code == 502
     assert not gate_calls
@@ -310,7 +310,7 @@ async def test_slow_dependency_uses_remaining_work_budget_and_still_gets_owner_a
         pytest.fail(f"unexpected request {path}")
 
     set_transport(handler)
-    answer = await asyncio.wait_for(_query(), timeout=5)
+    answer = await asyncio.wait_for(_query(), timeout=2.5)
     assert answer["mode"] == "evidence_only"
     assert answer["audit_event"]["status"] == "recorded"
     assert paths[:2] == [f"/internal/fields/{FIELD}/state", "/v1/search"]
@@ -357,7 +357,7 @@ async def test_both_references_absent_keep_verified_field_and_reserve_owner_time
         )
 
     set_transport(handler)
-    result = await asyncio.wait_for(_query(), timeout=5)
+    result = await asyncio.wait_for(_query(), timeout=2.5)
     expected = [f"/internal/fields/{FIELD}/state", "/v1/edges"]
     if not graph_uses_budget:
         expected.append("/v1/search")
