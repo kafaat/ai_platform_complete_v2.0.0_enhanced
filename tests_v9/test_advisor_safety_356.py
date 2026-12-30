@@ -716,3 +716,81 @@ def test_a_fall_told_after_a_farm_question_withholds_the_excerpt():
 def test_a_part_that_speaks_of_the_herd_is_no_patient_and_one_that_names_a_person_is():
     assert safety_response("المواشي مريضة وعندها حمى")[1] != "medical_help_required"
     assert safety_response("البقرة تأكل البرسيم ووالدي جته جلطة")[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العجل مريض وابني حط الدواء في فمه",
+        "البقرة مريضة ابني حط الدواء في فمها",
+        "my son put the tablet in her mouth but the cow spat it out",
+        "our worker put the tablet in her mouth, the ewe is coughing",
+        "النعجة دخل الجير في عينها",
+        "العجل طرطش الجير في عينه",
+        "البقرة رشت زوجتي الديزل على جلدها ضد القراد",
+        "جاري مضخته ضربتها الكهرباء",
+        "جاري محركه ضربته الكهرباء واحترق",
+        "جاري غطاسه ضربه التيار",
+        "جاري حماره اكل قمح معفر",
+        "جاري غنمه اكلت قمح معفر",
+        "عمي ثوره اكل بذور معاملة",
+        "عيني ما اشوف حشرات على الورق",
+        "عيني ما اشوف القراءة في التطبيق",
+        "ضربتني الكهرباء هذا الشهر كم تكلفة الري",
+        "ضربتني الكهرباء في الفاتورة",
+        "جاري طلعت عليه الكهرباء غالية بعد المضخة",
+        "العامل طايح في الشغل وما يرد علينا",
+        "جاري طايح في مشكلة وما يرد علينا",
+        "my son ate corn grown from treated seed",
+        "احنا دايخين مع المضخة",
+        "ابني دخل المسمار في حلقه الباب",
+        "قطعت المكينة ظهرنا بالمصاريف",
+        "البرتقال سقط من الشجرة قبل النضج",
+        "الثمار سقطت من الشجر قبل النضج",
+    ],
+)
+def test_the_harm_of_an_animal_a_pump_or_a_bill_is_no_persons(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العجل مريض وابني حط الدواء في فمه",
+        "النعجة دخل الجير في عينها",
+        "our worker put the tablet in her mouth, the ewe is coughing",
+    ],
+)
+def test_medicine_in_an_animals_mouth_stays_with_the_vet(question):
+    assert safety_response(question)[1] == "livestock_health_unverified"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "التربة لا تتنفس والعامل يختنق",
+        "التربة ما تتنفس وابني تحتها",
+        "the soil can't breathe my son under it",
+        "ابني الصغير أكل حبة سوس",
+        "ضربتني الكهرباء من المضخة",
+        "عيني ما أشوف فيها بعد الجير",
+        "عيني ما اشوف",
+        "البقرة في الحقل ودخل الجير في عيني",
+        "my son got lime in his eye",
+    ],
+)
+def test_the_same_harm_said_of_a_person_is_an_emergency(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question", ["البرتقال سقط من الشجرة قبل النضج", "الثمار سقطت من الشجر قبل النضج"]
+)
+def test_fruit_that_falls_from_the_tree_keeps_the_excerpt(question):
+    assert not may_tell_of_an_injury(question)
+    assert may_tell_of_an_injury("العامل سقط من الشجرة")
+
+
+def test_a_closed_list_counts_only_beside_the_work_itself():
+    assert may_tell_of_an_injury("كم عامل اليوم")
