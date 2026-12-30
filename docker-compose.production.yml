@@ -53,7 +53,7 @@ services:
       case "$$(lower "$$DECISION_SERVICE_SOR_ENABLED"):$$DECISION_SERVICE_DATABASE_SET" in
         1:yes|true:yes|yes:yes|on:yes)
           key="$$(trim "$$DECISION_CLAIM_AUTHORITY_KEY")"
-          case "$$(lower "$$DECISION_CLAIM_PLATFORM_URL")" in http://?*|https://?*) url=ok ;; *) url= ;; esac
+          case "$$(lower "$$DECISION_CLAIM_PLATFORM_URL")" in http://[!/:?#]*|https://[!/:?#]*) url=ok ;; *) url= ;; esac
           if [ -z "$$url" ] || [ "$${#key}" -lt 32 ] || [ -z "$$DECISION_CLAIM_AUTH_DATABASE_SET" ]; then
             echo "DECISION_CLAIM_PLATFORM_URL, DECISION_CLAIM_AUTHORITY_KEY (32+ characters) and DECISION_CLAIM_AUTH_DATABASE_URL are required: every valve opening would be refused" >&2
             exit 1

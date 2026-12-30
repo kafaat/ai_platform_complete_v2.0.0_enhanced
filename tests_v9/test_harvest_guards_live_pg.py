@@ -285,10 +285,17 @@ class World:
         return error.value.sqlstate, str(error.value)
 
 
+def _no_database():
+    """A certifying runner without a database is a failure, never a silent pass."""
+    if os.getenv("HARVEST_GUARDS_CERTIFICATION_REQUIRED") == "1":
+        pytest.fail("TEST_DATABASE_URL is required on a certifying runner")
+    pytest.skip("needs migrated disposable PostgreSQL")
+
+
 @pytest.fixture
 async def world(monkeypatch):
     if not os.getenv("TEST_DATABASE_URL"):
-        pytest.skip("needs migrated disposable PostgreSQL")
+        _no_database()
     pytest.importorskip("asyncpg")
     from api import harvest_models, platform_runtime
     from api.routers import fields, harvest_traceability, recommendations
@@ -1072,7 +1079,7 @@ async def saved(monkeypatch):
     Custody rows cannot be deleted, so the rows stay; each run has a tenant of its own.
     """
     if not os.getenv("TEST_DATABASE_URL"):
-        pytest.skip("needs migrated disposable PostgreSQL")
+        _no_database()
     pytest.importorskip("asyncpg")
     from api import harvest_models, platform_runtime
     from api.routers import harvest_traceability
