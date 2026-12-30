@@ -347,6 +347,16 @@ async def test_starter_is_revalidated_on_every_opening_and_replay(world, live_au
     assert len(live_authority.checks) == 6
 
 
+async def test_a_later_opening_is_asked_by_the_starter_or_the_scheduler_only(world, live_authority):
+    run = await world.plan(reviewer="11", authorizer="22")
+    await world.delivered(await world.ask(run, 1, requester="33"))
+    asked = len(live_authority.checks)
+    second = await world.ask(run, 2, requester="44")
+    assert await world.claim(second) == refused("claim_authority_denied")
+    # Refused before the platform is asked: the grant of the starter does not cover someone else.
+    assert len(live_authority.checks) == asked
+
+
 async def test_scheduler_cannot_start_a_run_or_extend_a_deadline(world, live_authority):
     unstarted = await world.plan(reviewer="11", authorizer="22", device="other", field="other")
     opening = await world.ask(unstarted, 1, requester="system-scheduler")

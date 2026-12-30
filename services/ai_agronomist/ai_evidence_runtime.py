@@ -1255,6 +1255,7 @@ def _evidence_sources(
     *,
     rag_retrieval: dict[str, Any] | None = None,
     held_reference_count: int = 0,
+    references_withheld: bool = False,
     knowledge_graph_available: bool | None = None,
     knowledge_graph_queried: bool | None = None,
 ) -> list[dict[str, Any]]:
@@ -1268,7 +1269,10 @@ def _evidence_sources(
     rag_count = len(rag_payload.get("annotations", []) or [])
     kg_count = len(kg_payload.get("edges", []) or [])
     rag_result_status = "has_results" if rag_count > 0 else "unknown"
-    if not rag_count and held_reference_count:
+    if not rag_count and references_withheld:
+        # Something was found and is not shown: «no results» would be untrue.
+        rag_result_status = "unknown"
+    elif not rag_count and held_reference_count:
         rag_result_status = "held_for_review"
     elif not rag_count and isinstance(rag_retrieval, dict):
         if (
@@ -1752,7 +1756,12 @@ async def build_evidence_response(
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
         # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import EXPOSURE, safe_end, safety_response
+        from .evidence_answer import (
+            EXPOSURE,
+            may_tell_of_an_injury,
+            safe_end,
+            safety_response,
+        )
 
         safety = safety_response(req.question)
         emergency = safety is not None and safety[1] == EXPOSURE
@@ -1887,8 +1896,10 @@ async def build_evidence_response(
         jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
     )
-    # Do not publish even an approved application excerpt beside a refusal.
-    rag_payload = {**rag_payload, "annotations": [] if safety else usable}
+    # Do not publish even an approved application excerpt beside a refusal, nor beside a question
+    # that may tell of somebody hurt.
+    withheld = safety or (endpoint_mode == "chat" and may_tell_of_an_injury(req.question))
+    rag_payload = {**rag_payload, "annotations": [] if withheld else usable}
     if safety:
         # Keep trace identifiers, not instructions or product names from graph metadata.
         kg_payload = {
@@ -1992,6 +2003,7 @@ async def build_evidence_response(
         field_state,
         rag_retrieval=rag_retrieval,
         held_reference_count=len(unreviewed),
+        references_withheld=bool(withheld and usable),
         knowledge_graph_available=kg_available,
         knowledge_graph_queried=bool(retrieval_crop),
     )

@@ -12496,10 +12496,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_advisor_reading_boundaries.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_advisor_reference_readiness.py",
     "kind": "tests"
   },
