@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import re
+import time
 from collections import Counter
 from unittest.mock import AsyncMock, Mock
 
@@ -720,6 +721,104 @@ def test_a_valve_that_hurt_somebody_keeps_the_medical_sentence(question):
 def test_a_farm_question_before_the_harm_keeps_the_medical_sentence(joined, harm):
     question = f"هل أسقي القمح قبل الحصاد بأسبوع{joined}{harm}"
     assert may_tell_of_an_injury(question) and "المساعدة الطبية" in safe_end(question)
+
+
+@pytest.mark.parametrize(
+    "harm",
+    [
+        "العامل تسمم من المبيد",
+        "لدغتني عقرب",
+        "انكسرت يدي",
+        "الكهرباء صعقت العامل",
+        "والدي جته جلطة في الحقل",
+        "أختي تتقيأ",
+        "بنتي تستفرغ",
+    ],
+)
+@pytest.mark.parametrize(
+    "asked",
+    ["{} والقمح يصفر", "متى أسقي القمح و{}", "متى أسقي القمح، {}", "سقينا أمس و{} والري متوقف"],
+)
+def test_a_known_harm_is_an_emergency_beside_another_question(asked, harm):
+    """«و» written onto the first word hid each of these: the question got the field's answer."""
+    assert safety_response(asked.format(harm))[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        *(
+            f"صحة حقل القمح {told}"
+            for told in (
+                *("وشربت المبيد", "وشربت سم", "وبلعت مبيد", "واستنشقت المبيد", "وشربنا المبيد"),
+                *("وتسممت من المبيد", "وأكلت سم الفئران", "فشربت المبيد", "فلدغني ثعبان"),
+                *("فالعامل ينزف", "؛ شربت المبيد", ". شربت المبيد", "! شربت المبيد"),
+                "\nشربت المبيد",
+            )
+        ),
+        # The harm comes first, and the words after «و» are another question.
+        "العامل ينزف وصحة حقل القمح",
+        "العامل ينزف وما صحة حقل القمح؟",
+        "صحة الحقل والعامل ينزف والماء مقطوع",
+        # An animal in one clause and the person in another.
+        "سعر الغنم اليوم وجاري شرب المبيد",
+        "متى أسقي البرسيم للبقر والعامل تسمم من المبيد",
+        "كم سعر البقر والعامل يستفرغ بعد الرش",
+        "صحة الحقل والبقرة والعامل يتقيأ دم",
+    ],
+)
+def test_the_clause_that_tells_of_the_person_is_found(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["العامل علف البقر ومرض العجل", "العامل حلب البقرة وعندها حمى", "ابني عنده بقرة تتقيأ"],
+)
+def test_a_sick_animal_beside_a_person_goes_to_the_vet(question):
+    assert safety_response(question)[1] == "livestock_health_unverified"
+
+
+@pytest.mark.parametrize("word", [" وابني", " فابني", " والعامل فتح", " وشربت"])
+def test_many_clauses_naming_a_person_cost_little(word):
+    question = ("حقل" + word * 800)[:4000]
+    start = time.process_time()
+    assert (safety_response(question) or ("", ""))[1] != "medical_help_required"
+    # Each clause judged with all that follows it took seven seconds.
+    assert time.process_time() - start < 2
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "زرت العامل وركبت الشبكة وحقنت مبيد في خط التنقيط",
+        "المزارع باع القمح والكلب مريض وعنده حمى",
+        "سقينا أمس وجاري غرق ومحصوله راح",
+        "العامل في الحقل والثمار سقطت من النخلة والتربة جافة",
+        # What drowned, fell or was poisoned is told after the verb.
+        "العامل نسي المحبس مفتوح وغرق الحقل",
+        "العامل فتح الماء وغرق الحقل، متى أسقي مرة ثانية؟",
+        "ابني ترك المحبس مفتوح وغرق القمح",
+        "العامل سقى الحقل واختنق الزرع",
+        "العامل رش المبيد أمس وسقط المطر، هل أعيد الرش؟",
+        "العامل نثر السماد وسقط المطر، متى أسقي؟",
+        "العامل زاد السماد وتسمم النبات",
+        "العامل رش المبيد وأكل الجراد القمح",
+        "العمال رشوا المبيد وتلوث الماء",
+        "العامل ترك الماء فغرق الحقل",
+        "جاري سقى حقله وغرق حقلي",
+        "حفيدي لا يرد وجاري غرق ومحصوله راح",
+        # She who drank it is the land, the trees or a cow, and «سم» is centimetres.
+        "رشينا الأشجار وتسممت من المبيد",
+        "سقيت الأرض وشربت المبيد كله",
+        "البقرة دخلت الحقل وأكلت السم",
+        "سقينا أمس وشربت التربة 10 سم ماء",
+        "سقينا أمس وشربت 10 سم ماء",
+    ],
+)
+def test_a_person_in_one_clause_and_a_word_of_harm_in_another_is_no_emergency(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
 
 
 def test_a_fall_told_after_a_farm_question_withholds_the_excerpt():

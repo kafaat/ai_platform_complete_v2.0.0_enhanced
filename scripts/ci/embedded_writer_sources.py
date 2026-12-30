@@ -35,13 +35,15 @@ def _files_copied_by_name(root: Path, runtime: str, package: Path) -> set[Path] 
     text = re.sub(r"^\s*#.*\n?", "", raw, flags=re.MULTILINE)
     # Docker skips blank lines inside a continued instruction, and two backslashes continue nothing.
     text = re.sub(r"(?<!\\)\\[ \t]*\n(?:[ \t]*\n)*", "", text)
-    # A mount without a type is a bind of the build context.
-    mounts = re.findall(r"--mount=(\S*)", text, re.IGNORECASE)
-    if any(not re.search(r"\btype=(?:cache|secret|ssh|tmpfs)\b", mount) for mount in mounts):
-        return None
+    for mount in re.findall(r"--mount=(\S*)", text, re.IGNORECASE):
+        options = [option.partition("=")[::2] for option in mount.lower().split(",")]
+        # Without a type it is a bind of the build context; ``from`` names another source of files.
+        kinds = [value for key, value in options if key == "type"]
+        if kinds not in (["cache"], ["secret"], ["ssh"], ["tmpfs"]) or "from" in dict(options):
+            return None
     named = set()
     for line in re.findall(r"^\s*(?:COPY|ADD)\s+(.+)$", text, re.MULTILINE | re.IGNORECASE):
-        if re.search(r"--from=|[][*?$\"'<]", line, re.IGNORECASE):
+        if re.search(r"--from=|[][*?$\"'<\\]", line, re.IGNORECASE):
             return None
         words = [word for word in line.split() if not word.startswith("--")]
         for source in words[:-1]:

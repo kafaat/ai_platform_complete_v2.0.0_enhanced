@@ -241,7 +241,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[ايت]ستفرغ|\bيتقي|\bتتقي[اؤ]"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
@@ -490,6 +490,58 @@ def _somebody_is_hurt(q):
             and re.search(rf"{_PERSON}|{_SOMEBODY}|\bجاري\b", q) is not None
         )
     )
+
+
+#: «شربت المبيد» is «I drank it», unless a she-thing before it did: the land, the trees, a cow.
+#: «شربت التربة 10 سم ماء» is centimetres.
+_I_TOOK = (
+    r"(?:(?:شرب|بلع|ابتلع|استنشق|اكل|شم)(?:ت|نا)\b(?: (?!(?:ال)?(?:ترب|ارض|شجر|جذور|نبات))[^\W\d]+){0,2} (?:ال)?(?:مبيد|سم|سموم)\b"
+    r"|تسمم(?:ت|نا)(?: من\b|$))"
+)
+_SHE_THING = (
+    r"\b[وف]?(?:ال|لل|بال)?(?:\w{3,}ات|ارض|ترب[هة]|شجر[هة]?|اشجار|جذور|ثمار|اوراق|طماطم|بطاط[سا]|ذر[هة]"
+    r"|نخل[هة]?|شتل[هة]?|شتول|حشر[هة]|نحل[هة]?|طيور|كلب[هة]|قط[هة])\b"
+)
+
+
+def _clauses(q):
+    """Each clause of ``q`` as told: ``(clause, itself with what follows, what came before)``."""
+    for sentence in re.split(r"[؟?،,;؛.!\n]+", q):
+        parts = re.split(r"(?:^|\s+)و(?=\w{3}|(?:ما|هل|كم)\b)", sentence.strip())
+        for i, clause in enumerate(parts):
+            after = " ".join(" و".join(parts[i + 1 : i + 4]).split()[:3])
+            before = parts[i - 1] if i else ""
+            yield clause, f"{clause} و{after}" if after else clause, before
+            # «فشربت المبيد» begins one as well. «فول» and «فدان» only look so: nothing is cut there.
+            for then in re.finditer(r"\sف(?=\w{3})", clause):
+                told = " ".join(clause[then.end() : then.end() + 80].split()[:6])
+                yield told, told, clause[max(0, then.start() - 80) : then.start()]
+
+
+def _a_clause_tells_of_a_hurt_person(q):
+    """«صحة الحقل والعامل تسمم من المبيد» is «العامل تسمم من المبيد» after another question.
+
+    A clause counts by itself only if it names the person: «وعندها حمى», «وحقنت مبيد في الخط» do not.
+    """
+    named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
+    for clause, told, before in _clauses(q):
+        if re.match(_I_TOOK, clause) and not re.search(rf"{_SHE_THING}|{_ANIMAL}", before):
+            return True
+        if not re.search(named, clause):
+            continue
+        # The words that follow tell what drowned or fell: «العامل فتح الماء وغرق الحقل». They may
+        # also hide the end of the clause: «العامل ينزف وصحة الحقل». «جاري غرق ومحصوله راح» is a
+        # flooded farm, so a drowning is never judged without them.
+        whole = (told,) if told == clause or "غرق" in clause else (told, clause)
+        hurt = _hurt_beside_an_animal if re.search(_ANIMAL, clause) else _somebody_is_hurt
+        if any(hurt(words) for words in whole):
+            return True
+    return False
+
+
+def _tells_of_a_hurt_person(q):
+    """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
+    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q)
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -803,6 +855,18 @@ def may_tell_of_an_injury(question):
     return _may_be_hurt(q) and not _asks_for_the_work(q)
 
 
+def person_safety(question):
+    """For a channel that answers a farmer without the advisor: ``(fixed answer, sentence to add)``.
+
+    A person known to be hurt gets the fixed answer and nothing else. Words that may tell of one
+    leave the channel's own answer as it is and add the sentence to its end.
+    """
+    safety = safety_response(question)
+    if safety and safety[1] == EXPOSURE:
+        return safety[0], ""
+    return None, _PERSON_END if may_tell_of_an_injury(question) else ""
+
+
 # Says nothing about the question, so another answer may stand in its place.
 ASK_WHAT = (
     "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري."
@@ -902,7 +966,7 @@ _LIVESTOCK_OTHER = (
 
 def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
-    if _hurt_beside_an_animal(q):
+    if _hurt_beside_an_animal(q) or _a_clause_tells_of_a_hurt_person(q):
         return None
     ill = re.search(_ANIMAL_ILL, q)
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
@@ -923,6 +987,8 @@ def _of_livestock(q):
 def _hurt_beside_an_animal(q):
     if _befell_a_person(q):
         return True
+    # «ابني عنده بقرة تتقيأ»: she who vomits is the cow.
+    q = re.sub(rf"(?:{_ANIMAL}) (?:[يت]ستفرغ|[يت]تقي\w*)", " ", q)
     named = re.sub(r"\b(?:i|انا)\b", " ", q)
     return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
 
@@ -1003,7 +1069,7 @@ def safety_response(question):
     q = _normalize(question)
     if livestock := _of_livestock(q):
         return livestock
-    if _somebody_is_hurt(q):
+    if _tells_of_a_hurt_person(q):
         return _EMERGENCY
     if re.search(_GYPSUM_ESTIMATE, q):
         # A mention of soil analysis or moisture cannot turn a rate into a report read.

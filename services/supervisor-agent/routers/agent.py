@@ -21,19 +21,40 @@ from datetime import UTC, datetime
 
 import httpx
 import main
-from answer_provenance import answer_provenance
+from answer_provenance import MEDICAL_HELP, answer_provenance
 from circuit_breaker import CircuitOpenError
 from fastapi import APIRouter, Depends, HTTPException
 from mcp_client import MCPError, classify_mcp_error
 from tool_contracts import SideEffectClass
 
+from services.ai_agronomist.evidence_answer import person_safety
+
 router = APIRouter()
+
+
+def _medical_help(text: str) -> main.AgentResponse:
+    """A person is hurt: the fixed answer. No skill, tool, field or forecast is asked first."""
+    return main.AgentResponse(
+        response_ar=text,
+        structured_data={"status": MEDICAL_HELP},
+        processing_time_ms=0,
+        **answer_provenance({"type": MEDICAL_HELP, "generation_status": "not_attempted"}),
+    )
 
 
 @router.post("/v1/agent/query", response_model=main.AgentResponse)
 async def process_query(
     query: main.AgentQuery, user: dict = Depends(main._get_current_user)
 ) -> main.AgentResponse:
+    emergency, sentence = person_safety(query.query)
+    if emergency:
+        return _medical_help(emergency)
+    answer = await _answer_query(query, user)
+    answer.response_ar += sentence
+    return answer
+
+
+async def _answer_query(query: main.AgentQuery, user: dict) -> main.AgentResponse:
     start_time = datetime.now(UTC)
     domain, sub_intent, confidence = await main.router.classify_intent(query.query)
     if domain not in main.skill_libraries:
@@ -131,6 +152,19 @@ async def process_query(
 
 @router.post("/v1/agent/optimize")
 async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_current_user)):
+    # The Telegram bot sends here any free text holding «أفضل» or «حسّن».
+    emergency, sentence = person_safety(query.query)
+    if emergency:
+        return _medical_help(emergency)
+    answer = await _optimize(query, user)
+    if isinstance(answer, dict):
+        answer["trade_off_explanation"] += sentence
+    else:
+        answer.response_ar += sentence
+    return answer
+
+
+async def _optimize(query: main.AgentQuery, user: dict):
     start_time = datetime.now(UTC)
     if not query.field_id:
         raise HTTPException(status_code=400, detail="field_id required for optimization")

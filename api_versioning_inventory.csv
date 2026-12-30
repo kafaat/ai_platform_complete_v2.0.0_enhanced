@@ -1120,11 +1120,11 @@ soil-service,services/soil-service/routers/readings.py,29,GET,/v1/soil/readings/
 soil-service,services/soil-service/routers/readings.py,44,POST,/v1/soil/ingest,ingest_reading,versioned
 soil-service,services/soil-service/routers/soil_profile.py,67,POST,/v1/soil/suitability,soil_suitability,versioned
 soil-service,services/soil-service/routers/soil_profile.py,78,GET,/v1/soil/soilgrids,soil_from_soilgrids,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,34,POST,/v1/agent/query,process_query,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,133,POST,/v1/agent/optimize,optimize_farm,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,263,GET,/v1/agent/tools,list_tools,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,292,GET,/v1/agent/journal/{invocation_id},get_journal_replay,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,319,GET,/v1/agent/actuator-audit,get_actuator_audit,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,46,POST,/v1/agent/query,process_query,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,154,POST,/v1/agent/optimize,optimize_farm,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,297,GET,/v1/agent/tools,list_tools,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,326,GET,/v1/agent/journal/{invocation_id},get_journal_replay,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,353,GET,/v1/agent/actuator-audit,get_actuator_audit,versioned
 supervisor-agent,services/supervisor-agent/routers/agriai.py,99,POST,/v1/agriai/{operation},evaluate_agriai_scenario,versioned
 supervisor-agent,services/supervisor-agent/routers/health.py,22,GET,/healthz,healthz,infra
 supervisor-agent,services/supervisor-agent/routers/health.py,22,GET,/health,healthz,infra
