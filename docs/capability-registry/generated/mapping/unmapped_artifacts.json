@@ -16836,6 +16836,18 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_vis_masks.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_vis_models.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_vis_training.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_visual_fixme_baseline_guard.py",
     "kind": "tests"
   },
