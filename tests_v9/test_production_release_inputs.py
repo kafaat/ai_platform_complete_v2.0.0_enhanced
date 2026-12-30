@@ -487,3 +487,33 @@ def test_build_id_comes_from_the_signed_weather_record(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
     monkeypatch.setattr(release.evidence, "check_files", lambda: None)
     assert release.verify_pack(pack, SHA) == WEATHER_BUILD
+
+
+@pytest.mark.parametrize("missing", [None, "PLATFORM", "AUTHORITY", "DATABASE"])
+def test_claim_configuration_warning_never_requires_credentials_in_preflight(missing):
+    import os
+
+    preflight = yaml.safe_load(
+        (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
+    )["services"]["production-preflight"]
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SAHOOL_ENV": "production",
+        "FIELD_SERVICE_TENANT_ASSERTION_KEY": "x" * 32,
+        "ZLMEDIAKIT_IMAGE": "media@sha256:" + DIGEST,
+        "OPEN_METEO_FORECAST_URL": "https://forecast.example.test/weather",
+        "OPEN_METEO_ARCHIVE_URL": "https://forecast.example.test/archive",
+    }
+    for name, variable in (
+        ("PLATFORM", "DECISION_CLAIM_PLATFORM_URL"),
+        ("AUTHORITY", "DECISION_CLAIM_AUTHORITY_KEY"),
+        ("DATABASE", "DECISION_CLAIM_AUTH_DATABASE_URL"),
+    ):
+        marker = f"CLAIM_{name}_SET"
+        assert preflight["environment"][marker] == "${" + variable + ":+yes}"
+        assert variable not in preflight["environment"]
+        env[marker] = "" if name == missing else "yes"
+    command = [item.replace("$$", "$") for item in preflight["command"]]
+    result = subprocess.run(command, env=env, encoding="utf-8", capture_output=True, timeout=10)
+    assert result.returncode == 0 and "production-preflight-ok" in result.stdout
+    assert ("live irrigation claim settings incomplete" in result.stderr) == (missing is not None)
