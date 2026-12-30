@@ -23,6 +23,8 @@ def tile(day=1):
         "season": "2026",
         "day": f"2026-01-0{day}",
         "scene": str(day),
+        "field_bits": ev.pack_bits(np.ones((4, 5), bool)),
+        "valid_bits": ev.pack_bits(np.ones((4, 5), bool)),
         "source": "drone",
         "accepted": True,
         "sha256": ev.digest(raw),
@@ -51,7 +53,12 @@ def test_gain_loss_and_hole():
     a, b = packet(), packet(2)
     assert a[0]["foreground_px"] == 19
     assert len(a[2]["features"][0]["geometry"]["coordinates"]) == 2
-    assert ev.change(a, b) == {"status": "REVIEW_ONLY", "gain_px": 1, "loss_px": 1}
+    assert ev.change(a, b) == {
+        "status": "REVIEW_ONLY",
+        "common_valid_px": 20,
+        "gain_px": 1,
+        "loss_px": 1,
+    }
     with pytest.raises(ValueError):
         ev.change(b, a)
     b[0]["scope"][0] = "another"
@@ -238,7 +245,11 @@ def test_owner_context():
             "water": None,
             "soil": None,
         }
-        return {**state, "state_digest": digest(state)}
+        return {
+            **state,
+            "state_digest": digest(state),
+            "ai_context_pack": {"tenant_id": "lab", "field_id": "A"},
+        }
 
     def review():
         return ev.review_context(p, scope=scope, load_owner=owner, today=date(2026, 1, 2))
@@ -248,10 +259,13 @@ def test_owner_context():
         ("tenant_id", "B"),
         ("season_id", "2025"),
         ("acquisition_date", "2026-01-02"),
+        ("quality_gate_passed", False),
+        ("real_data", False),
+        ("quality_status", "verified"),
         ("estimated", True),
         ("operational_eligible", False),
     ):
-        old = product.get(key, False)
+        old = product.get(key, key in ("quality_gate_passed", "real_data"))
         product[key] = bad
         assert review()["status"] == "UNKNOWN"
         product[key] = old
@@ -269,3 +283,87 @@ def test_reject_modified_geometry_or_date(tmp_path):
     p[0]["day"] = "2025-12-01"
     with pytest.raises(ValueError):
         ev.change(p, packet(2))
+
+
+def coverage_packet(day, valid, *, field=None, black=0, predicted=400):
+    _, meta = tile(day)
+    rgb = np.full((20, 20, 3), day + 30, dtype=np.uint8)
+    rgb.reshape(-1, 3)[:black] = 0
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format="PNG")
+    raw = buf.getvalue()
+    meta.update(
+        sha256=ev.digest(raw),
+        field_bits=ev.pack_bits(np.ones(400, bool) if field is None else field),
+        valid_bits=ev.pack_bits(valid),
+    )
+    return ev.observe(
+        raw,
+        meta,
+        scope,
+        [np.arange(400).reshape(20, 20) < predicted],
+        model="student",
+        revision="r",
+        prompt="field",
+    )
+
+
+@pytest.mark.parametrize("black", [161, 340, 400])
+def test_black_cannot_report_340_lost(black):
+    with pytest.raises(ValueError, match="coverage"):
+        coverage_packet(2, np.ones(400, bool), black=black, predicted=60)
+
+
+def test_field_and_common_coverage():
+    i = np.arange(400)
+    a = coverage_packet(1, i < 320)
+    b = coverage_packet(2, i >= 80)
+    assert ev.change(a, b) == {
+        "status": "REVIEW_ONLY",
+        "common_valid_px": 240,
+        "gain_px": 0,
+        "loss_px": 0,
+    }
+    assert ev.change(a, coverage_packet(2, i >= 81)) == {"status": "UNKNOWN"}
+    assert coverage_packet(1, i < 240)[0]["foreground_px"] == 240
+    assert coverage_packet(1, i < 60, field=i < 100)[0]["valid_field_fraction"] == 0.6
+    with pytest.raises(ValueError):
+        coverage_packet(1, i < 239)
+    with pytest.raises(ValueError):
+        coverage_packet(1, i >= 41, field=i < 100)
+    with pytest.raises(ValueError):
+        coverage_packet(1, i >= 0, field=i < 0)
+    with pytest.raises(ValueError):
+        ev.change(a, coverage_packet(2, i >= 0, field=i < 399))
+    with Image.open(io.BytesIO(ev._geotiff(a[0], a[1]))) as im:
+        assert im.tag_v2[42113] == "127" and im.getpixel((19, 19)) == 127
+
+
+@pytest.mark.parametrize("key", ["valid_bits", "field_bits"])
+def test_missing_or_invalid_plane(key):
+    raw, meta = tile()
+    del meta[key]
+    with pytest.raises(ValueError):
+        ev.validate(raw, meta, scope)
+    for value in ("!!!!", "AAAAAA==", "////"):
+        with pytest.raises(ValueError):
+            ev.validate(raw, {**meta, key: value}, scope)
+
+
+def test_prevent_owner_read_before_date_or_from_synthetic():
+    from datetime import date
+
+    def forbidden(*args):
+        pytest.fail("unexpected owner read")
+
+    p = packet()
+    assert (
+        ev.review_context(p, scope=scope, load_owner=forbidden, today=date(2025, 12, 31))["status"]
+        == "UNKNOWN"
+    )
+    p[0]["training_source"] = "synthetic"
+    p[0]["observation_sha256"] = ev._binding(p[0])
+    assert (
+        ev.review_context(p, scope=scope, load_owner=forbidden, today=date(2026, 1, 2))["status"]
+        == "UNKNOWN"
+    )

@@ -105,6 +105,8 @@ def _examples(root, rows, split, seen):
         if row["split"] != split:
             continue
         image = _read(root, row, "image")
+        if not np.any(np.asarray(image), axis=2).all():
+            raise ValueError("binary labels require a fully observed crop without black fill")
         fingerprint = (image.size, hashlib.sha256(image.tobytes()).digest())
         if fingerprint in seen:
             raise ValueError("duplicate image pixels")

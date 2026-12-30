@@ -36,11 +36,11 @@ CPU requires Python 3.11+, NumPy and Pillow. Use training.py's manifest schema.
 The human reviewer, registration, QC and tenant identity must come from trusted exports.
 No signatures are verified by the CLI. Never accept these files from an HTTP caller.
 Prepare opaque, north-up, cloud-screened, aligned RGB PNG tiles of at most 2048 × 2048.
-Example metadata for a synthetic tile (substitute the actual file digest):
+Example metadata for a synthetic 5 × 4 tile with full coverage (substitute actual file digest):
 
 ```json
 {"tenant":"lab","field":"A","season":"2026","day":"2026-01-01","scene":"s1",
- "source":"drone","drone_quality":{"accepted":true,"record_id":"qc1"},
+ "field_bits":"///w","valid_bits":"///w","source":"drone","drone_quality":{"accepted":true,"record_id":"qc1"},
  "accepted":true,"sha256":"REPLACE","crs":"EPSG:4326","bbox":[44,14,44.01,14.01]}
 ```
 
@@ -74,7 +74,7 @@ peak memory, instance metrics and boundary F1 separately before any switch.
 - [Molmo 3 4B](https://huggingface.co/allenai/Molmo3-4B) and [8B](https://huggingface.co/allenai/Molmo3-8B) model cards list Apache-2.0.
 - [WeVisOne 4B](https://huggingface.co/tencent/WeVisOne-VL-4B/blob/main/LICENSE) lists Apache-2.0 with third-party exceptions. No weights or SDK vendored.
 
-Selected checkout only. 68 tests passed (46 new, 22 existing) plus 87 subtests.
+Historical selected checkout only. 68 tests passed (46 new, 22 existing) plus 87 subtests.
 Ruff clean. Local Uvicorn with ephemeral service token on loopback:
 GET /healthz 200, POST /v1/segment manual 200, auto 503 model_not_configured.
 The live SAM 2 GPU gate stopped on missing approved checkpoint digest.
@@ -83,7 +83,7 @@ No CUDA device, weights or Torch runtime available. A9 independently checked
 rejections for mixed tenants, invalid boxes, blank/replayed QC, re-encoded
 pixels, transparency and orientation. CI status is tracked separately on the PR.
 
-Supersedes #2266 after #2269 changed shared inventories. #2267 and #2094
+Parent #2270 superseded #2266 after #2269 changed shared inventories. #2267 and #2094
 were reviewed for imagery compatibility. #2251 and #2252 share generated
 inventories. No other branch was merged.
 
@@ -116,14 +116,42 @@ Four explicit UTF-8 writes fixed all three files. Under LC_ALL=C PYTHONUTF8=0,
 69 selected tests passed including the unchanged no-new-locale-debt check.
 No change to the debt baseline. The first Carrier 20 governance run passed all four jobs.
 
+
+## Follow-up to #2270 at 647d3e0d
+
+Separate qualification branch for carrier 23. No service imports these tools.
+For each trusted export supply field_bits (registered parcel footprint) and
+valid_bits (owner QC excluding clouds, shadows, missing samples and invalid
+sensor pixels). Use evidence.pack_bits on aligned boolean arrays, row-major,
+MSB first with zero padding. Absent or malformed planes fail closed. Black fill
+is removed even if marked valid. Require 60% of the field before inference and
+60% common support before reporting gain or loss. Unknown pixels are excluded
+from IoU, polygons and change. Read GeoTIFF 127 as NoData, 0 as observed
+background and 255 as foreground. Binary training and manual correction require
+fully observed crops. Never use PNG alone to infer loss.
+
+Reproduced false loss of 340/400 before repair. Checked 239 versus 240 valid
+pixels, disjoint validity, field denominators and five independent abstention
+conditions. GDAL reported 60% valid at the boundary. Local run yielded 80 passes
+and 87 subtests, with PostGIS and GPU deferred. The real advisor measurement
+reader, canonical composer and Arabic evidence selection ran with synthetic
+owner data and a scoped ai_context_pack. No deployed chat endpoint was used.
+
+Run the PostGIS test in the disposable integration job with TEST_DATABASE_URL
+and FIELD_GEOMETRY_CERTIFICATION_REQUIRED=1. It compares all pixel centres,
+NoData, hole and CRS inside a rolled-back transaction. Run the GPU smoke test
+separately per adapter with VIS_GPU_MODEL and VIS_GPU_CASE, as documented in
+test_vis_models.py. No device or approved snapshots were available locally.
+Hospital review and an external lab receipt are separate from CI. HOLD.
+
 ## SHA-256
 
 ```
-f29cb023ba4d340757b0f0bf398922e6ef84179e5f99875209614d1e22671f74  tools/vis_qualification/evidence.py
+0aa27b3dcfc67cf3e71c154c959626175f92618ac46b11ffda9bb0f2f6fdd4dd  tools/vis_qualification/evidence.py
 e1bc9b4d9d556fdd67ec95b9ee07d2e6dd5aedcdadfbcf5c5d2e5ae9916872c0  tools/vis_qualification/models.py
 dc8040dea353100193b7540dcc206c0fa57585703c311af005f71277028c5817  tools/vis_qualification/run.py
-afbb9454538feaebadf34233950ec329d01088b0ec2caedfb4ae41e8f25162bb  tools/vis_qualification/training.py
-9aeb655faf211c64f8df152624220383d06a2357eccd0151f12a44601a94f2ab  tests_v9/test_vis_masks.py
-f752f4d87a73f1b7444a4e894b6aa164f7ea3dfcf04199eabfb3c61cd46ec1a2  tests_v9/test_vis_models.py
-8999564010f6f3dc87d4289a17fdef427c283d88fdbd1deb7dded5a011cba110  tests_v9/test_vis_training.py
+e6d166bd61ff7563a88ba1fdfb3986736f9ef0064a3463c378d4769b8500a556  tools/vis_qualification/training.py
+2ec89f4e50207f5ea69ee1c40b9a45fcb2b44443f39099da4c34b0e6d15e518f  tests_v9/test_vis_masks.py
+e5ba92fd67f9cb241299fe5693a64e46fb803021db77e611278d06a60a6bd198  tests_v9/test_vis_models.py
+ab3649ff55e6913cf16483814b6fd652703cba5dbd0919d11007ba580db799d2  tests_v9/test_vis_training.py
 ```

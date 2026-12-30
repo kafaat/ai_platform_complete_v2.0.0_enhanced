@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -32,6 +33,27 @@ def overlap(actual, reference):
     binary(reference, actual.shape)
     union = np.count_nonzero(actual | reference)
     return np.count_nonzero(actual & reference) / union if union else None
+
+
+def pack_bits(mask):
+    return base64.b64encode(np.packbits(mask).tobytes()).decode("ascii")
+
+
+def _plane(data, key, shape):
+    count = math.prod(shape)
+    value = data.get(key)
+    if not isinstance(value, str) or len(value) != 4 * ((count + 23) // 24):
+        raise ValueError("missing or misaligned " + key)
+    raw = base64.b64decode(value, validate=True)
+    mask = np.unpackbits(np.frombuffer(raw, dtype=np.uint8))[:count].reshape(shape).astype(bool)
+    if pack_bits(mask) != value:
+        raise ValueError("noncanonical " + key)
+    return mask
+
+
+def _enough(valid, field):
+    # Same common-valid threshold as shared.field_change_summary, exact at 60%.
+    return bool(field.any() and 5 * int(valid.sum()) >= 3 * int(field.sum()))
 
 
 def validate(image, metadata, scope):
@@ -74,12 +96,18 @@ def validate(image, metadata, scope):
             raise ValueError("expected single RGB tile")
         im.load()
         pixels = digest(im.tobytes())
+        field = _plane(metadata, "field_bits", shape)
+        valid = field & _plane(metadata, "valid_bits", shape) & np.any(np.asarray(im) != 0, axis=2)
+        if not _enough(valid, field):
+            raise ValueError("field coverage below 60%")
     return (
         shape,
         source,
         day,
         bbox,
         pixels,
+        field,
+        valid,
         qc["record_id"].strip() if source == "drone" else None,
     )
 
@@ -97,11 +125,12 @@ def observe(
 ):
     if not all(isinstance(x, str) and x.strip() for x in (model, revision, prompt)):
         raise ValueError("incomplete model provenance")
-    shape, source, day, bbox, pixels, qc_id = validate(image, metadata, scope)
+    shape, source, day, bbox, pixels, field, valid, qc_id = validate(image, metadata, scope)
     mask = np.zeros(shape, dtype=bool)
     for item in masks:
         mask |= binary(item, shape)
-    iou = overlap(mask, reference) if reference is not None else None
+    mask &= valid
+    iou = overlap(mask, binary(reference, shape) & valid) if reference is not None else None
     status = "REVIEW_ONLY" if mask.any() else "UNKNOWN"
     if iou is not None and iou < 0.85:
         status = "CONFLICT"
@@ -125,6 +154,12 @@ def observe(
         "input_masks": len(masks),
         "geometry_mode": "foreground_union",
         "rgb_sha256": pixels,
+        "field_bits": pack_bits(field),
+        "valid_bits": pack_bits(valid),
+        "field_px": int(field.sum()),
+        "valid_px": int(valid.sum()),
+        "valid_field_fraction": float(valid.sum() / field.sum()),
+        "foreground_fraction_of_valid": float(mask.sum() / valid.sum()),
         "foreground_px": int(mask.sum()),
         "tile_fraction": float(mask.mean()),
         "iou": iou,
@@ -181,7 +216,7 @@ def change(before, after):
     _check(before)
     _check(after)
     a, b = before[0], after[0]
-    for key in ("scope", "source", "shape", "bbox", "model", "revision", "prompt"):
+    for key in ("field_bits", "scope", "source", "shape", "bbox", "model", "revision", "prompt"):
         if a[key] != b[key]:
             raise ValueError("incompatible " + key)
     if (
@@ -201,9 +236,14 @@ def change(before, after):
         with Image.open(io.BytesIO(packet[1])) as im:
             return binary(np.array(im), tuple(packet[0]["shape"]))
 
-    old, new = read(before), read(after)
+    field = _plane(a, "field_bits", a["shape"])
+    common = _plane(a, "valid_bits", a["shape"]) & _plane(b, "valid_bits", b["shape"]) & field
+    if not _enough(common, field):
+        return {"status": "UNKNOWN"}
+    old, new = read(before) & common, read(after) & common
     return {
         "status": "REVIEW_ONLY",
+        "common_valid_px": int(common.sum()),
         "gain_px": int((new & ~old).sum()),
         "loss_px": int((old & ~new).sum()),
     }
@@ -240,6 +280,9 @@ def correct(image, packet, *, scope, include, exclude):
     shape = tuple(report["shape"])
     if (binary(include, shape) & binary(exclude, shape)).any():
         raise ValueError("conflicting edits")
+    valid = _plane(report, "valid_bits", shape)
+    if not valid.all():
+        raise ValueError("binary training labels require a fully observed crop")
     with Image.open(io.BytesIO(png)) as original:
         corrected = (binary(np.array(original), shape) | include) & ~exclude
     with Image.open(io.BytesIO(image)) as tile:
@@ -264,7 +307,11 @@ def _geotiff(report, png):
     with Image.open(io.BytesIO(png)) as im:
         if im.size != (width, height) or im.mode != "1":
             raise ValueError("unexpected grid")
-        im.convert("L").save(buf, format="TIFF", tiffinfo=tags)
+        valid = _plane(report, "valid_bits", (height, width))
+        values = np.array(im.convert("L"))
+        values[~valid] = 127
+        tags[42113] = "127"
+        Image.fromarray(values).save(buf, format="TIFF", tiffinfo=tags)
     return buf.getvalue()
 
 
@@ -297,6 +344,10 @@ def review_context(packet, *, scope, load_owner, today):
         stamp.tzinfo is None
         or not date.fromisoformat(report["day"]) <= stamp.astimezone(UTC).date() <= today
     ):
+        return result
+    from services.ai_agronomist.evidence_answer import _measurements
+
+    if not _measurements(state, field, tenant):
         return result
     facts = fact_catalog(state, field_id=field)
     source = state.get("spectral") or {}

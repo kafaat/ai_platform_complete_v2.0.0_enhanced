@@ -11,7 +11,6 @@ import pytest
 np = pytest.importorskip("numpy")
 Image = pytest.importorskip("PIL.Image")
 training = importlib.import_module("tools.vis_qualification.training")
-pytestmark = pytest.mark.unit
 
 
 def _save(root, row, key, values):
@@ -64,6 +63,7 @@ def _write(root, data):
 
 
 @pytest.mark.parametrize("dataset", training.TASKS, indirect=True)
+@pytest.mark.unit
 def test_student_smoke(dataset, tmp_path):
     path = _write(tmp_path, dataset)
     student = training.train(path)
@@ -76,6 +76,7 @@ def test_student_smoke(dataset, tmp_path):
         assert result[16, 16] and not result[0, 0]
 
 
+@pytest.mark.unit
 def test_distillation_changes_weights_and_cli_replays(dataset, tmp_path):
     path = _write(tmp_path, dataset)
     model = tmp_path / "student.json"
@@ -119,12 +120,14 @@ def test_distillation_changes_weights_and_cli_replays(dataset, tmp_path):
         ({"split": "validation"}, "test required"),
     ],
 )
+@pytest.mark.unit
 def test_review_and_split_guards(dataset, tmp_path, changes, match):
     dataset["samples"][-1].update(changes)
     with pytest.raises(ValueError, match=match):
         training.train(_write(tmp_path, dataset))
 
 
+@pytest.mark.unit
 def test_duplicate_pixels_across_sites(dataset, tmp_path):
     first, _, last = dataset["samples"]
     for key in ("image", "image_sha256"):
@@ -134,12 +137,14 @@ def test_duplicate_pixels_across_sites(dataset, tmp_path):
 
 
 @pytest.mark.parametrize("key", ["mask", "teacher"])
+@pytest.mark.unit
 def test_misaligned_labels(dataset, tmp_path, key):
     _save(tmp_path, dataset["samples"][0], key, np.zeros((16, 16)))
     with pytest.raises(ValueError, match="aligned|dimensions"):
         training.train(_write(tmp_path, dataset))
 
 
+@pytest.mark.unit
 def test_validation_and_test_never_fit_weights(dataset, tmp_path):
     model = training.train(_write(tmp_path, dataset))
     row = dataset["samples"][-1]
@@ -149,3 +154,99 @@ def test_validation_and_test_never_fit_weights(dataset, tmp_path):
     assert changed["weights"] == model["weights"]
     assert changed["threshold"] == model["threshold"]
     assert changed["test_foreground_iou"] < model["test_foreground_iou"]
+
+
+@pytest.mark.integration
+def test_vis_postgis_mask_raster_and_vector():
+    """Compare every pixel centre with a polygon containing an off-centre hole."""
+    import io
+    import os
+
+    from tools.vis_qualification import evidence
+
+    dsn = os.getenv("TEST_DATABASE_URL")
+    if not dsn:
+        if os.getenv("FIELD_GEOMETRY_CERTIFICATION_REQUIRED") == "1":
+            pytest.fail("missing TEST_DATABASE_URL in integration-general")
+        pytest.skip("requires local sahool_test with PostGIS and raster extension files")
+
+    import psycopg
+
+    params = psycopg.conninfo.conninfo_to_dict(dsn)
+    if (
+        params.get("hostaddr") not in (None, "127.0.0.1", "::1")
+        or params.get("dbname") != "sahool_test"
+        or params.get("host")
+        not in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }
+    ):
+        if os.getenv("FIELD_GEOMETRY_CERTIFICATION_REQUIRED") == "1":
+            pytest.fail("unexpected database target")
+        pytest.skip("only the local disposable sahool_test database is supported")
+
+    mask = np.ones((4, 5), dtype=bool)
+    mask[1, 1] = False
+    bbox = [44, 14, 44.01, 14.01]
+    buf = io.BytesIO()
+    Image.new("RGB", (5, 4), (30, 70, 20)).save(buf, format="PNG")
+    raw = buf.getvalue()
+    valid = np.ones_like(mask)
+    valid[3, 4] = False
+    bits = evidence.pack_bits
+    meta = {
+        "field": "A",
+        "season": "2026",
+        "tenant": "lab",
+        "source": "sentinel2",
+        "sha256": evidence.digest(raw),
+        "accepted": True,
+        "crs": "EPSG:4326",
+        "scene": "s1",
+        "day": "2026-01-01",
+        "bbox": bbox,
+        "field_bits": bits(np.ones_like(mask)),
+        "valid_bits": bits(valid),
+    }
+    report, png, geo = evidence.observe(
+        raw, meta, ("lab", "A", "2026"), [mask], model="student", revision="fixture", prompt="field"
+    )
+    tiff = evidence._geotiff(report, png)
+    (polygon,) = geo["features"]
+    geometry = json.dumps(polygon["geometry"])
+
+    with psycopg.connect(dsn, connect_timeout=5) as conn, conn.transaction(force_rollback=True):
+        conn.execute("SET LOCAL statement_timeout = '30s'")
+        conn.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+        conn.execute("CREATE EXTENSION IF NOT EXISTS postgis_raster")
+        conn.execute("SELECT postgis_raster_lib_version()")
+        conn.execute("SET LOCAL postgis.gdal_enabled_drivers = 'GTiff'")
+        result = conn.execute(
+            """
+            WITH exports AS (
+                SELECT ST_FromGDALRaster(%s::bytea) AS rast,
+                       ST_GeomFromGeoJSON(%s::text) AS geom
+            )
+            SELECT ST_SRID(rast), ST_Width(rast), ST_Height(rast),
+                   ST_IsValid(geom), ST_NumInteriorRings(geom),
+                   ST_BandNoDataValue(rast, 1),
+                   ARRAY(SELECT p.val FROM ST_PixelAsCentroids(rast, 1, false) p
+                         ORDER BY p.y, p.x),
+                   ARRAY(SELECT ST_Covers(exports.geom, p.geom)
+                         FROM ST_PixelAsCentroids(rast, 1, false) p ORDER BY p.y, p.x)
+            FROM exports
+            """,
+            (tiff, geometry),
+        ).fetchone()
+        assert result[:6] == (4326, 5, 4, True, 1, 127)
+        assert result[6] == np.where(valid, mask * 255, 127).ravel().tolist()
+        assert result[7] == (mask & valid).ravel().tolist()
+
+
+@pytest.mark.unit
+def test_black_fill_cannot_train_student(tmp_path, dataset):
+    _save(tmp_path, dataset["samples"][0], "image", np.zeros((32, 32, 3)))
+    with pytest.raises(ValueError, match="black fill"):
+        training.train(_write(tmp_path, dataset))

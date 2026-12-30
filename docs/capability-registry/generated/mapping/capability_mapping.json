@@ -32,7 +32,7 @@
       "raw": 4046
     },
     "test_dependency_files": 2616,
-    "test_dependency_edges": 9634,
+    "test_dependency_edges": 9636,
     "test_dependency_bounded_files": 1453,
     "test_dependency_unresolved_relations": 47
   },
@@ -134823,7 +134823,7 @@
         {
           "source": "shared/ai/structured_advisory.py",
           "kind": "import",
-          "line": 202
+          "line": 209
         },
         {
           "source": "tools/vis_qualification/evidence.py",
@@ -134846,7 +134846,12 @@
         {
           "source": "tools/vis_qualification/models.py",
           "kind": "import",
-          "line": 14
+          "line": 17
+        },
+        {
+          "source": "tools/vis_qualification/run.py",
+          "kind": "import",
+          "line": 151
         }
       ],
       "unresolved": []
@@ -134855,9 +134860,15 @@
       "test": "tests_v9/test_vis_training.py",
       "bounded": false,
       "unbounded_reasons": [
+        "shared_test_helper",
         "subprocess"
       ],
       "edges": [
+        {
+          "source": "tools/vis_qualification/evidence.py",
+          "kind": "import",
+          "line": 165
+        },
         {
           "source": "tools/vis_qualification/training.py",
           "kind": "import",

@@ -1,19 +1,20 @@
-"""VIS-03..06/18 protocol tests with tiny doubles. No model quality claims."""
+"""VIS-03..06/18 protocol tests and isolated, opt-in GPU smoke test. No model quality claims."""
 
 import importlib
 import json
+import os
 import sys
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-np = pytest.importorskip("numpy")
-Image = pytest.importorskip("PIL.Image")
+gpu_model = os.getenv("VIS_GPU_MODEL")
+np = importlib.import_module("numpy") if gpu_model else pytest.importorskip("numpy")
+Image = importlib.import_module("PIL.Image") if gpu_model else pytest.importorskip("PIL.Image")
 models = importlib.import_module("tools.vis_qualification.models")
-
-pytestmark = pytest.mark.unit
 
 
 def snapshot(path, family="sam3"):
@@ -22,6 +23,7 @@ def snapshot(path, family="sam3"):
     return path
 
 
+@pytest.mark.unit
 def test_rejects_remote_or_unconfigured(monkeypatch, tmp_path):
     with pytest.raises(FileNotFoundError):
         models.Segmenter("sam3", tmp_path / "facebook/sam3")
@@ -32,6 +34,7 @@ def test_rejects_remote_or_unconfigured(monkeypatch, tmp_path):
         models.Segmenter("sam3", snapshot(tmp_path))
 
 
+@pytest.mark.unit
 def test_snapshot_identity_and_family(tmp_path):
     first = models._checkpoint_digest("sam3", snapshot(tmp_path))
     (tmp_path / "model.safetensors").write_bytes(b"new")
@@ -42,6 +45,7 @@ def test_snapshot_identity_and_family(tmp_path):
         models._checkpoint_digest("wevisone-4b", snapshot(tmp_path, "qwen3_vl"))
 
 
+@pytest.mark.unit
 def test_disallow_custom_code(tmp_path):
     snapshot(tmp_path)
     (tmp_path / "tokenizer_config.json").write_text('{"auto_map":{}}', encoding="utf-8")
@@ -54,6 +58,7 @@ def test_disallow_custom_code(tmp_path):
 
 
 @pytest.mark.parametrize("mask", [[[1]], [[float("nan"), 1]], [[2, 0]], [[0, -1]]])
+@pytest.mark.unit
 def test_bad_mask(mask):
     with pytest.raises(ValueError):
         models._binary(mask, (1, 2))
@@ -66,6 +71,7 @@ class Batch(dict):
 
 
 @pytest.mark.parametrize("name", models.MODELS)
+@pytest.mark.unit
 def test_inference_protocol(monkeypatch, tmp_path, name):
     gpu = Mock()
     gpu.current_device.return_value = 0
@@ -131,3 +137,44 @@ def test_inference_protocol(monkeypatch, tmp_path, name):
         processor.post_process_grounding.return_value = [[]]
         with pytest.raises(RuntimeError, match="grounding"):
             models.infer(name, tmp_path, Image.new("L", (2, 1)), "farm plot")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(gpu_model is None, reason="opt in per adapter with VIS_GPU_MODEL")
+def test_vis_gpu_smoke(tmp_path, record_property):
+    """Run separately per model in an offline worker. Use a known-positive tile.
+
+    VIS_GPU_CASE is a trusted JSON export with scope [tenant, field, season],
+    image and metadata paths, prompt, and checkpoints keyed by VIS_GPU_MODEL.
+    Each entry contains an immutable path and independently approved sha256.
+    """
+    from tools.vis_qualification.run import run
+
+    if gpu_model not in models.MODELS:
+        pytest.fail("unknown VIS_GPU_MODEL")
+    case = json.loads(Path(os.environ["VIS_GPU_CASE"]).read_bytes())
+    entry = case["checkpoints"][gpu_model]
+    expected = entry["sha256"]
+    if (
+        not isinstance(expected, str)
+        or len(expected) != 64
+        or set(expected) - set("0123456789abcdef")
+    ):
+        pytest.fail("missing approved snapshot digest")
+    # run verifies both image and snapshot against the trusted export before loading.
+    report, _, _ = run(
+        tuple(case["scope"]),
+        Path(case["image"]),
+        Path(case["metadata"]),
+        gpu_model,
+        Path(entry["path"]),
+        expected,
+        case["prompt"],
+        tmp_path / "gpu-review.zip",
+    )
+    assert report["model"] == gpu_model and report["checkpoint_sha256"] == expected
+    assert report["elapsed_ms"] > 0 and report["peak_bytes"] > 0 and report["device"]
+    assert report["status"] == "REVIEW_ONLY" and report["foreground_px"] > 0
+    assert report["decision"] == "HOLD" and report["field_acceptance"] == "BLOCKED_INPUT"
+    for key in ("model", "checkpoint_sha256", "elapsed_ms", "peak_bytes", "device", "mask_sha256"):
+        record_property(key, report[key])
