@@ -14,8 +14,15 @@ MAX_ROUTED_QUERY_CHARS = 4096
 
 # «كيف حال حقلي» and nothing else but courtesy or «today». Any other word may be a second
 # question that this router doesn't know, and the field report would leave it unanswered.
+# A crop may name the field («حقل القمح»); the report says that the crop was not checked.
+_FIELD_CROPS = (
+    "قمح شعير ذرة دخن سمسم قطن طماطم بطاطس بصل ثوم فول فاصوليا فاصولياء لوبيا عدس حلبة"
+    " بازلاء برسيم بطيخ شمام خيار فلفل باذنجان بامية"
+).split()
+_FIELDS = ["حقل", "حقلي", "حقلنا", "الحقل"]
+_FIELDS += [f"حقل {article}{crop}" for article in ("", "ال") for crop in _FIELD_CROPS]
 _FIELD_OVERVIEW = {
-    f"كيف {verb}حال {field}" for verb in ("", "هو ") for field in ("حقل", "حقلي", "حقلنا", "الحقل")
+    f"كيف {verb}حال {field}".replace("ة", "ه") for verb in ("", "هو ") for field in _FIELDS
 }
 _COURTESY = frozenset(
     "السلام عليكم ورحمة الله وبركاته مرحبا اهلا صباح مساء الخير يا من فضلك لو سمحت"
@@ -25,7 +32,7 @@ _COURTESY = frozenset(
 
 def _asks_only_after_the_field(query: str) -> bool:
     words = [w for w in re.findall(r"\w+", query) if w not in _COURTESY]
-    return " ".join(words) in _FIELD_OVERVIEW
+    return " ".join(words).replace("ة", "ه") in _FIELD_OVERVIEW
 
 
 def _normalize(query: str) -> str:

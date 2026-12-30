@@ -210,7 +210,7 @@ def envelope(data):
     return {"content": [{"type": "text", "text": json.dumps(data)}]}
 
 
-@pytest.mark.parametrize("question", ["كيف حال حقلي اليوم؟", "ما هو NDVI لحقلي اليوم؟"])
+@pytest.mark.parametrize("question", ["كيف حال حقل القمح؟", "ما هو NDVI لحقلي اليوم؟"])
 def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     client, _ = session
     monkeypatch.delenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", raising=False)
@@ -258,6 +258,7 @@ def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     assert response.status_code == 200 and body["intent_confidence"] > 0
     assert body["sources"] == ["raster-service / NDVI"]
     assert "2026-05-18" in body["response_ar"] and body["structured_data"]["mean"] == 0.71
+    assert ("لم يُتحقّق من محصوله" in body["response_ar"]) is ("NDVI" not in question)
     assert body["structured_data"]["requires_field_verification"] and not body["actions_triggered"]
     assert "private-credential" not in response.text
     observation["tenant_id"] = "farm-b"
@@ -854,6 +855,12 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **
     if answer["type"] == "ndvi_report":
         # The day of the image itself, never the word or the day that was asked for.
         assert answer["structured"]["acquisition_date"] == data.get("date")
+        # A question after «the wheat field» gets the chosen field, and the answer says so.
+        note = answer["observation_note"]
+        assert "قبل أيّ قرار." in note
+        assert ("وقد لا يكون الحقل الذي سمّيته: لم يُتحقّق من محصوله" in note) is (
+            intent == "full_analysis"
+        )
     return answer["type"], [call[2]["date"] for call in calls]
 
 
