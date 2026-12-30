@@ -4988,7 +4988,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_impact.py",
-    "line": 104,
+    "line": 105,
     "method": "GET",
     "path": "/api/v1/decision/impact",
     "handler": "get_impact",
@@ -4997,7 +4997,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_impact.py",
-    "line": 120,
+    "line": 124,
     "method": "GET",
     "path": "/api/v1/decision/learning",
     "handler": "get_learning",
@@ -5006,7 +5006,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/decision_impact.py",
-    "line": 186,
+    "line": 190,
     "method": "GET",
     "path": "/api/v1/decision/economics",
     "handler": "get_decision_economics",
@@ -7499,7 +7499,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/observations.py",
-    "line": 59,
+    "line": 64,
     "method": "POST",
     "path": "/api/v1/observations",
     "handler": "observations",

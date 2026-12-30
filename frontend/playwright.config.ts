@@ -132,6 +132,6 @@ export default defineConfig({
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
-    env: { VITE_MAP_ENGINE: mapEngine, VITE_E2E_HOOKS: '1' },
+    env: { VITE_MAP_ENGINE: mapEngine, VITE_E2E_HOOKS: '1', VITE_EXTENSION_EVIDENCE: 'true' },
   },
 });

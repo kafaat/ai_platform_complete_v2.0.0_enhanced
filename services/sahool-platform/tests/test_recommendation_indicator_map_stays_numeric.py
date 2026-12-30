@@ -76,6 +76,18 @@ def test_the_canonical_context_is_recorded_in_the_persisted_input_snapshot():
     assert 'input_snapshot["canonical_agronomic_context"] = canonical_context' in source
 
 
+@pytest.mark.parametrize("switch", ["0", "1"])
+def test_the_extension_season_is_attested_only_while_the_journal_is_on(monkeypatch, switch):
+    from api.routers.recommendations import _record_canonical_context
+
+    monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", switch)
+    enriched: dict = {}
+    _record_canonical_context(enriched, {"season_id": "s-1"})
+    attested = {"extension_issued_season_id": "s-1"} if switch == "1" else {}
+    snapshot = {"canonical_agronomic_context": {"season_id": "s-1"}}
+    assert enriched["provenance"] == {"input_snapshot": snapshot} | attested
+
+
 def test_an_unavailable_canonical_read_still_records_an_explicit_limitation():
     """Silence and emptiness must not be the same signal.
 

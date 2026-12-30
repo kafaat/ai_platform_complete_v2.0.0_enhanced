@@ -525,6 +525,13 @@
       "owner": "sahool-platform",
       "reason": "Owner decision of 2026-12-30, answering the question on the nursery ledger with its own table: this table alone, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v351 records the batch revision in the same tenant transaction as the platform-owned inventory_batches deduction and commands receipt. Close by an owner decision on whether the batches move together with the seed stock to an owning service; an identity exception, not a count waiver.",
       "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_table_ownership",
+      "identity": "extension_events",
+      "owner": "sahool-platform",
+      "reason": "Owner decision of 2026-12-30, answering the question on the field extension journal: this table alone, until 2027-02-28, as with nursery_events; no new platform module (the count stays 689) and no new route (domain ceiling 623). v350 is an append-only journal of trials, consent and visits that refers to the platform's seasons, activities and recommendations and is written beside them in one tenant transaction; the feature stays off and the migration is applied nowhere. Close by an owner decision on whether the journal moves with those records to an owning service; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
     }
   ],
   "exception_contract": {

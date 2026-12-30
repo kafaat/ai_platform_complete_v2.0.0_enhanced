@@ -2329,6 +2329,11 @@ def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch
             taken_down = unmigrated.transaction()
             await taken_down.start()
             try:
+                # v350 also references both field-scope functions. The journal
+                # stays FORCE RLS and denies all access without its only policy.
+                # Roll back this dependency change along with v287 below.
+                if await unmigrated.fetchval("SELECT to_regclass('public.extension_events')"):
+                    await unmigrated.execute("DROP POLICY extension_tenant ON extension_events")
                 # v320's tables carry v287's policy too. Its own down file, which goes first in
                 # earnest, refuses while they hold a row, so only their policies are dropped here.
                 for table in V320_TABLES:

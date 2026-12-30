@@ -1,6 +1,7 @@
 import { useFieldReport } from '../hooks/useApi';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { TASK_STATUS_AR } from '../components/ds/status';
+import ExtensionImpactPanel from './ExtensionImpactPanel';
 
 // تسميات عربيّة لمفاتيح الحالة الخام القادمة من الخادم؛ المفتاح المجهول يُعرَض كما هو
 // (لا يُخترَع له معنى) كي لا تختفي حالة جديدة من العدّ.
@@ -20,7 +21,16 @@ function alertStatusLabel(status?: string | null): string {
 
 export type FieldWorkspaceReportsPanelProps = { fieldId: string; seasonId?: string | null };
 
-export default function FieldWorkspaceReportsPanel({ fieldId }: FieldWorkspaceReportsPanelProps) {
+export default function FieldWorkspaceReportsPanel({ fieldId, seasonId }: FieldWorkspaceReportsPanelProps) {
+  return (
+    <div className="space-y-4">
+      <FieldSummary fieldId={fieldId} />
+      <ExtensionImpactPanel fieldId={fieldId} seasonId={seasonId} />
+    </div>
+  );
+}
+
+function FieldSummary({ fieldId }: FieldWorkspaceReportsPanelProps) {
   const query = useFieldReport(fieldId || undefined);
   if (!fieldId) return <EmptyState title="اختر حقلاً لعرض تقريره" />;
   if (query.isLoading) return <LoadingState message="جارٍ تحميل ملخص الحقل…" />;

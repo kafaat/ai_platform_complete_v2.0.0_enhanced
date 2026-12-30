@@ -174,6 +174,7 @@ def template():
         try:
             await _apply(conn, _before_v287())
             assert await conn.fetchval("SELECT to_regclass('public.farm_access_grants')") is None
+            assert await conn.fetchval("SELECT to_regclass('public.extension_events')") is None
         finally:
             await conn.close()
 
@@ -303,6 +304,10 @@ class Live:
         """The migrator's run from v287, then its broad re-grant to the application role
         (migrations/apply_in_compose.sh: GRANT ... ON ALL TABLES after the manifest)."""
         await _apply(self.owner, _tail_from_v287())
+        assert await self.owner.fetchval(
+            """SELECT EXISTS (SELECT FROM pg_policies WHERE schemaname='public'
+               AND tablename='extension_events' AND policyname='extension_tenant')"""
+        )
         await self.owner.execute(
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{self.role}"'
         )
