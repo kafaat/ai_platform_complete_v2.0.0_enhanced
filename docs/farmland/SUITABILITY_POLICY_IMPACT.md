@@ -1,4 +1,6 @@
-# Suitability policy impact — current policies vs the Maas–Hoffman reference
+# Suitability policy impact — legacy comparison with the Maas–Hoffman reference
+
+**Legacy salinity-only benchmark.** The 146 comparison rows use explicit, ideal climate inputs for reproducibility. Live requests with missing climate have no weighted score. The live platform holds a zero salinity component for review unless a governing limit is exceeded. A PROVISIONAL rating is a screen for comparison only.
 
 <!-- Rendered by scripts/farmland/suitability_policy_impact.py; do not edit by hand. tests_v9/test_crop_suitability_contract.py fails when this file is stale. -->
 
@@ -24,7 +26,7 @@ A **zero-score limit** is where a current policy's salinity component reaches 0 
 
 ## Comparison convention
 
-- Inputs are identical for every policy: soil ECe (dS/m) from each crop's breakpoints (0, each zero-score limit and its half, a, ECe at Yr = 50 % and at Yr = 0 %); pH at the midpoint of the crop's optimum range (the same in every source that has the crop); no texture; irrigated, no rain or temperature input. pH is optimal, so the score differences come from salinity alone.
+- Inputs are identical for every policy: soil ECe (dS/m) from each crop's breakpoints (0, each zero-score limit and its half, a, ECe at Yr = 50 % and at Yr = 0 %); pH at the midpoint of the crop's optimum range (the same in every source that has the crop); no texture, irrigated, no rainfall input, temperature at the midpoint of the crop's declared range. These synthetic controls reproduce the original full climate points. pH is optimal, so the score differences come from salinity alone.
 - `unsuitable` verdicts: soil-service rating `غير ملائم` (score 0); platform rating `غير مناسب` (the 0.35 hard-fail cap). Reference verdict: expected relative yield below 50 % (the FAO-29 Table 4 50 % column). This pairing is a comparison convention for this page, not an approved class mapping.
 - `current≠current`: two current policies disagree on `unsuitable`. `<source>≠ref`: that current policy's `unsuitable` verdict differs from the reference's `Yr < 50 %`.
 - Crops shown: present in two or more of soil-service, platform crop-suitability, platform crop-introduction and a crop card with a yield-decline curve.

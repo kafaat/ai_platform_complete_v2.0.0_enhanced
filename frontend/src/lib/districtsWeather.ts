@@ -86,7 +86,7 @@ export interface GeoRecommendResponse extends MaybeDisabled {
   recommendation_ar?: {
     suited_crops_ar?: string[] | null;
     avoid_ar?: string[] | null;
-    rainfed_possible?: boolean;
+    rainfed_possible?: boolean | null;
     water_note_ar?: string;
     global_analogs_ar?: unknown;
     next_step_ar?: string;

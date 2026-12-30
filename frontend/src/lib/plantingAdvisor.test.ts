@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupRanked, monthOfIso, ratingColor, type RotationSuggestResponse } from './plantingAdvisor';
+import { farmDateIso, groupRanked, monthOfIso, ratingColor, type RotationSuggestResponse } from './plantingAdvisor';
 
 const cand = (candidate: string, rating: string): RotationSuggestResponse['ranked'] extends (infer T)[] | undefined ? T : never => ({
   previous_crop: 'القمح',
@@ -36,5 +36,23 @@ describe('ratingColor + monthOfIso', () => {
     expect(monthOfIso('2026-13-04')).toBeNull();
     expect(monthOfIso(null)).toBeNull();
     expect(monthOfIso('garbage')).toBeNull();
+  });
+});
+
+describe('farm calendar context', () => {
+  it('uses the farm date at the UTC month boundary', () => {
+    const instant = new Date('2026-10-31T21:15:00Z');
+    expect(farmDateIso('Asia/Aden', instant)).toBe('2026-11-01');
+    expect(farmDateIso('America/Chicago', instant)).toBe('2026-10-31');
+    for (const zone of [null, '', 'not/a-place', 'UTC', 'Etc/GMT-3']) {
+      expect(farmDateIso(zone, instant)).toBeNull();
+    }
+  });
+
+  it('rejects invalid dates even if the month substring looks legal', () => {
+    for (const input of ['2026-02-29', '2026-00-05', '2026-06-31', 'oops-11-02', '2026-05', '2026-02-01Z']) {
+      expect(monthOfIso(input)).toBeNull();
+    }
+    expect(monthOfIso('2028-02-29')).toBe(2);
   });
 });

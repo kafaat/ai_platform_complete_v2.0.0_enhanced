@@ -1466,7 +1466,7 @@
       "function": "variety_disease_watch_endpoint",
       "method": "GET",
       "path": "/api/v1/crop-cards/variety/{variety_id}/disease-watch",
-      "line": 114,
+      "line": 113,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/crop_cards.py::GET /api/v1/crop-cards/variety/{variety_id}/disease-watch::variety_disease_watch_endpoint"
@@ -1476,7 +1476,7 @@
       "function": "variety_expected_harvest",
       "method": "GET",
       "path": "/api/v1/crop-cards/variety/{variety_id}/expected-harvest",
-      "line": 97,
+      "line": 96,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/crop_cards.py::GET /api/v1/crop-cards/variety/{variety_id}/expected-harvest::variety_expected_harvest"
@@ -1526,7 +1526,7 @@
       "function": "crop_suitability",
       "method": "POST",
       "path": "/api/v1/crop-suitability",
-      "line": 28,
+      "line": 24,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/crop_suitability.py::POST /api/v1/crop-suitability::crop_suitability"
@@ -2643,7 +2643,7 @@
       "function": "allocate_portfolio_endpoint",
       "method": "POST",
       "path": "/api/v1/field-portfolio/allocate",
-      "line": 76,
+      "line": 80,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_portfolio.py::POST /api/v1/field-portfolio/allocate::allocate_portfolio_endpoint"
@@ -2653,7 +2653,7 @@
       "function": "optimize_portfolio",
       "method": "POST",
       "path": "/api/v1/field-portfolio/optimize",
-      "line": 35,
+      "line": 36,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/field_portfolio.py::POST /api/v1/field-portfolio/optimize::optimize_portfolio"
@@ -2753,7 +2753,7 @@
       "function": "field_disease_risk_facade",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/disease-risk",
-      "line": 483,
+      "line": 490,
       "target_owner": "weather-service",
       "owner_type": "bff-facade-to-weather",
       "route_key": "api/routers/field_workspace_weather.py::GET /api/v1/fields/{field_id}/weather/disease-risk::field_disease_risk_facade"
@@ -2763,7 +2763,7 @@
       "function": "field_irrigation_advice_facade",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/irrigation-advice",
-      "line": 408,
+      "line": 415,
       "target_owner": "weather-service",
       "owner_type": "bff-facade-to-weather",
       "route_key": "api/routers/field_workspace_weather.py::GET /api/v1/fields/{field_id}/weather/irrigation-advice::field_irrigation_advice_facade"
@@ -2773,7 +2773,7 @@
       "function": "field_weather_operation_windows",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/weather/operation-windows",
-      "line": 281,
+      "line": 288,
       "target_owner": "weather-service",
       "owner_type": "bff-facade-to-weather",
       "route_key": "api/routers/field_workspace_weather.py::GET /api/v1/fields/{field_id}/weather/operation-windows::field_weather_operation_windows"
@@ -3823,7 +3823,7 @@
       "function": "introduction_card_endpoint",
       "method": "GET",
       "path": "/api/v1/introduction/card",
-      "line": 32,
+      "line": 35,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/introduction.py::GET /api/v1/introduction/card::introduction_card_endpoint"
@@ -3833,7 +3833,7 @@
       "function": "introduction_field_fit_endpoint",
       "method": "POST",
       "path": "/api/v1/introduction/field-fit",
-      "line": 38,
+      "line": 41,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/introduction.py::POST /api/v1/introduction/field-fit::introduction_field_fit_endpoint"
@@ -4445,7 +4445,7 @@
       "function": "orchard_economics_endpoint",
       "method": "GET",
       "path": "/api/v1/orchard/economics",
-      "line": 29,
+      "line": 18,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/orchard.py::GET /api/v1/orchard/economics::orchard_economics_endpoint"
@@ -4455,7 +4455,7 @@
       "function": "orchard_plan_endpoint",
       "method": "GET",
       "path": "/api/v1/orchard/plan",
-      "line": 23,
+      "line": 12,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/orchard.py::GET /api/v1/orchard/plan::orchard_plan_endpoint"
@@ -4575,7 +4575,7 @@
       "function": "portfolio_command_endpoint",
       "method": "POST",
       "path": "/api/v1/portfolio/command",
-      "line": 70,
+      "line": 71,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/portfolio_command.py::POST /api/v1/portfolio/command::portfolio_command_endpoint"
@@ -4805,7 +4805,7 @@
       "function": "get_recommendation",
       "method": "GET",
       "path": "/api/v1/recommendations/{rec_id}",
-      "line": 753,
+      "line": 759,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::GET /api/v1/recommendations/{rec_id}::get_recommendation"
@@ -4845,7 +4845,7 @@
       "function": "record_recommendation_outcome",
       "method": "POST",
       "path": "/api/v1/recommendations/outcomes",
-      "line": 552,
+      "line": 558,
       "target_owner": "decision-service",
       "owner_type": "decision-compute",
       "route_key": "api/routers/recommendations.py::POST /api/v1/recommendations/outcomes::record_recommendation_outcome"
@@ -5045,7 +5045,7 @@
       "function": "scenario_economics",
       "method": "POST",
       "path": "/api/v1/scenario/economics",
-      "line": 143,
+      "line": 144,
       "target_owner": "sahool-platform",
       "owner_type": "decision-compute",
       "route_key": "api/routers/scenario.py::POST /api/v1/scenario/economics::scenario_economics"
@@ -5055,7 +5055,7 @@
       "function": "scenario_planting_date",
       "method": "POST",
       "path": "/api/v1/scenario/planting-date",
-      "line": 246,
+      "line": 247,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/scenario.py::POST /api/v1/scenario/planting-date::scenario_planting_date"
@@ -5065,7 +5065,7 @@
       "function": "scenario_rainfall",
       "method": "POST",
       "path": "/api/v1/scenario/rainfall",
-      "line": 305,
+      "line": 307,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/scenario.py::POST /api/v1/scenario/rainfall::scenario_rainfall"
@@ -5075,7 +5075,7 @@
       "function": "scenario_temperature",
       "method": "POST",
       "path": "/api/v1/scenario/temperature",
-      "line": 195,
+      "line": 196,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/scenario.py::POST /api/v1/scenario/temperature::scenario_temperature"
@@ -5085,7 +5085,7 @@
       "function": "scenario_water_twin",
       "method": "POST",
       "path": "/api/v1/scenario/water-twin",
-      "line": 164,
+      "line": 165,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/scenario.py::POST /api/v1/scenario/water-twin::scenario_water_twin"
@@ -5155,7 +5155,7 @@
       "function": "field_season_state_endpoint",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
-      "line": 592,
+      "line": 593,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/seasons.py::GET /api/v1/fields/{field_id}/seasons/{season_id}/state::field_season_state_endpoint"
@@ -5165,7 +5165,7 @@
       "function": "simulate_season_endpoint",
       "method": "POST",
       "path": "/api/v1/seasons/{season_id}/simulate",
-      "line": 142,
+      "line": 143,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/seasons.py::POST /api/v1/seasons/{season_id}/simulate::simulate_season_endpoint"

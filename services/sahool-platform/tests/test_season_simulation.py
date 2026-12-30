@@ -154,11 +154,10 @@ class TestWaterStress:
         assert r.water_stress_factor is None
         assert r.yield_kg_ha is None
 
-    def test_stress_factor_floor(self):
-        r = simulate_season(
-            SimContext(crop="wheat", weather=_warm_days(120), irrigation_mm_total=0.0)
-        )
-        assert r.water_stress_factor >= 0.4
+    def test_deficit_does_not_invent_minimum_water(self):
+        r = _sim("wheat", _warm_days(120), irrigation_mm_total=10.0)
+        assert 0 < r.water_stress_factor < 0.4
+        assert r.water_stress_factor == round(10.0 / r.water_need_mm, 3)
 
 
 class TestEstimationAssumptions:
@@ -242,10 +241,10 @@ class TestUnknownIrrigation:
 
     def test_observed_zero_irrigation_is_a_known_supply_not_unknown(self):
         r = _sim("wheat", _warm_days(120), irrigation_type="pivot", irrigation_mm_total=0.0)
-        assert r.yield_status == "estimated"
+        assert r.yield_status == "unavailable_zero_water_supply"
         assert r.water_supply_mm == 0.0
-        assert r.water_stress_factor is not None and r.water_stress_factor < 1.0
-        assert r.yield_kg_ha is not None and r.confidence > 0.0
+        assert r.water_stress_factor == 0.0
+        assert r.yield_kg_ha is None and r.confidence == 0.0
         assert "IRRIGATION_SUPPLY_UNKNOWN" not in r.limitations
         assert r.scenario_yield_kg_ha is None
 
@@ -271,8 +270,12 @@ class TestUnknownIrrigation:
         known = _sim("wheat", _warm_days(120), irrigation_mm_total=_ADEQUATE_IRRIGATION_MM)
         assert f"الثقة {known.confidence:.0%}" in known.rationale_ar
 
-    def test_rainfed_season_is_unaffected(self):
-        r = _sim("wheat", _warm_days(90), irrigation_type="rainfed")
+    def test_rainfed_mature_season_with_rain_keeps_screening_estimate(self):
+        weather = _warm_days(120)
+        for day in weather:
+            day.rain_mm = 3.0
+        r = _sim("wheat", weather, irrigation_type="rainfed")
+        assert r.yield_kg_ha > 0
         assert r.yield_status == "estimated_water_unverified"
         assert "IRRIGATION_SUPPLY_UNKNOWN" not in r.limitations
         assert r.scenario_yield_kg_ha is None
@@ -351,7 +354,7 @@ class TestObservedFapar:
         assert r.biomass_kg_ha == round(expected_kg_ha, 1)
 
     def test_higher_observed_fapar_more_biomass(self):
-        weather = _warm_days(80)
+        weather = _warm_days(120)
         low = _sim(
             "wheat", weather, observed_fapar=0.2, irrigation_mm_total=_ADEQUATE_IRRIGATION_MM
         )
@@ -485,6 +488,6 @@ class TestIncompleteWeatherTruth:
         out = _sim("wheat", weather, irrigation_type="rainfed")
         assert out.water_supply_mm == 0.0
         assert out.water_stress_factor < 1.0
-        assert out.yield_status == "estimated_water_unverified"
-        assert out.confidence <= 0.45
+        assert out.yield_status == "unavailable_zero_water_supply"
+        assert out.confidence == 0 and out.yield_kg_ha is None
         assert "RAINFED_INITIAL_SOIL_WATER_UNMODELED" in out.limitations

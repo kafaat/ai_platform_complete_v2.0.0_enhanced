@@ -112,7 +112,9 @@ REASON_NUMERIC_OVERFLOW = "numeric_overflow"
 REASON_CA_MG_ZERO = "calcium_plus_magnesium_zero"
 
 
-def sar_with_reason(na, ca, mg) -> tuple[float | None, str | None]:
+def sar_with_reason(
+    na, ca, mg, *, round_for_display: bool = True
+) -> tuple[float | None, str | None]:
     """Stable SAR, including finite inputs whose naive Ca+Mg intermediate overflows."""
     if na is None or ca is None or mg is None:
         return None, None
@@ -132,7 +134,7 @@ def sar_with_reason(na, ca, mg) -> tuple[float | None, str | None]:
     sar = na / root
     if not math.isfinite(sar):
         return None, REASON_NUMERIC_OVERFLOW
-    return round(sar, 2), None
+    return (round(sar, 2) if round_for_display else sar), None
 
 
 def rsc_with_reason(co3, hco3, ca, mg) -> tuple[float | None, str | None]:
@@ -504,7 +506,7 @@ def _blend_fractions(components: list[dict]) -> tuple[list[float] | None, str | 
     return [float(r) / total for r in ratios], None
 
 
-def compute_blend_water_quality(components: list[dict]) -> dict:
+def compute_blend_water_quality(components: list[dict], *, round_for_display: bool = True) -> dict:
     """EC وSAR لخليط مصادر ريّ من نسب المزج الحجميّة.
 
     ``components``: عنصرٌ لكلّ مصدر — ``source_id`` · ``mixing_ratio`` (0..1 أو None) ·
@@ -520,6 +522,8 @@ def compute_blend_water_quality(components: list[dict]) -> dict:
             "status": BLEND_NOT_COMPUTABLE,
             "reason": ratio_reason,
             "fractions": [],
+            "boron_mg_l": None,
+            "chloride_mg_l": None,
             "ec_ds_m": _not_computable(ratio_reason),
             "sar": _not_computable(ratio_reason),
             "ions_meq_l": None,
@@ -539,7 +543,9 @@ def compute_blend_water_quality(components: list[dict]) -> dict:
     elif ec_missing:
         ec = _not_computable("source_ec_missing", source_ids=ec_missing)
     else:
-        ec_value = round(sum(f * float(c["ec_ds_m"]) for c, f in parts), 3)
+        ec_value = sum(f * float(c["ec_ds_m"]) for c, f in parts)
+        if round_for_display:
+            ec_value = round(ec_value, 3)
         ec = (
             {
                 "status": BLEND_COMPUTED,
@@ -572,7 +578,10 @@ def compute_blend_water_quality(components: list[dict]) -> dict:
             value, reason = None, REASON_NUMERIC_OVERFLOW
         else:
             value, reason = sar_with_reason(
-                blended["sodium_meq_l"], blended["calcium_meq_l"], blended["magnesium_meq_l"]
+                blended["sodium_meq_l"],
+                blended["calcium_meq_l"],
+                blended["magnesium_meq_l"],
+                round_for_display=round_for_display,
             )
         if value is None:
             # صدق: لا SAR = 0 ولا inf، وسببُ الفيض غيرُ سبب Ca+Mg = 0.
@@ -584,6 +593,14 @@ def compute_blend_water_quality(components: list[dict]) -> dict:
         else:
             sar = {"status": BLEND_COMPUTED, "value": value, "method": "sar_from_blended_ions"}
             ions = {k: round(v, 4) for k, v in blended.items()}
+
+    # Trace constituents are reported separately from the EC/SAR status.
+    # No interpolation across missing samples, and no meq/L to mg/L guess.
+    def trace_mg_l(name: str) -> float | None:
+        if not all(_finite_non_negative(c.get(name)) for c, _ in parts):
+            return None
+        value = sum(f * float(c[name]) for c, f in parts)
+        return value if math.isfinite(value) else None
 
     computed = [m["status"] == BLEND_COMPUTED for m in (ec, sar)]
     status = (
@@ -603,4 +620,6 @@ def compute_blend_water_quality(components: list[dict]) -> dict:
         "ec_ds_m": ec,
         "sar": sar,
         "ions_meq_l": ions,
+        "boron_mg_l": trace_mg_l("boron_mg_l"),
+        "chloride_mg_l": trace_mg_l("chloride_mg_l"),
     }

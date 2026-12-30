@@ -508,3 +508,10 @@ def test_a_missing_planting_date_is_refused_not_today(route, monkeypatch):
     assert getattr(exc.value, "status_code", None) == 422
     assert "planting_date" in str(exc.value.detail)
     assert called == []
+
+
+def test_the_new_picker_name_for_wheat_is_a_known_crop(engine):
+    """The pickers and the request default changed from «قمح صلب» to «قمح»: not a substitute."""
+    new, old = _simulate(engine, crop="قمح"), _simulate(engine, crop="قمح صلب")
+    assert new["parameter_resolution"]["degraded"] is False
+    assert new["simulation"] == old["simulation"]

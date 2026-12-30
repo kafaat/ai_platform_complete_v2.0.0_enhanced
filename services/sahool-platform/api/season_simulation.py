@@ -26,10 +26,11 @@ api/season_simulation.py — محاكاة موسم محصوليّة صرفة (RU
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from core.gdd_phenology import card_thermal_parameters
 from core.historical_season_context import fapar_from_ndvi  # noqa: F401 — ARCH-04: owned by core
 
 from api.water_balance import kc_map_for_crop
@@ -38,18 +39,27 @@ ENGINE_NAME = "rue-fao56"
 #: /2: an irrigated (non-rainfed) season whose seasonal irrigation is unknown no longer
 #: publishes an operational yield under an assumed-adequate supply; see
 #: ``unavailable_unknown_irrigation`` below. Rows written under /1 keep their version.
-ENGINE_VERSION = "rue-fao56/2"
+#: /3: withhold harvest estimates for immaturity, conflicting supply or zero water totals.
+ENGINE_VERSION = "rue-fao56/3"
 #: Version of the crop parameters below, stored on every ``season_simulation_runs`` row.
 #: Bump it whenever a value that changes a simulation result changes, and record what
 #: changed in ``PARAMETER_VERSION_HISTORY`` so rows written under an older version stay
 #: interpretable (the run table is append-only; old rows keep their old version).
-PARAMETER_VERSION = "sahool-season-defaults/2"
+PARAMETER_VERSION = "sahool-season-defaults/3"
 PARAMETER_VERSION_HISTORY: dict[str, dict] = {
     "sahool-season-defaults/1": {
         "wheat": {"t_base_c": 0.0, "gdd_to_maturity": 1800.0},
         "note": "module literals; wheat maturity disagreed with the crop card (2000)",
     },
+    "sahool-season-defaults/3": {
+        "wheat": {"t_base_c": 0.0, "gdd_to_maturity": 2000.0},
+        "barley": {"t_base_c": 0.0, "gdd_to_maturity": 1700.0},
+        "sorghum": {"t_base_c": 10.0, "gdd_to_maturity": 1800.0},
+        "note": "Crop card base and maturity, modified GDD, unchanged caps (30/30/34 °C).",
+    },
     "sahool-season-defaults/2": {
+        "barley": {"t_base_c": 0.0, "gdd_to_maturity": 1600.0},
+        "sorghum": {"t_base_c": 8.0, "gdd_to_maturity": 1700.0},
         "wheat": {"t_base_c": 0.0, "gdd_to_maturity": 2000.0},
         "note": (
             "crop-4: wheat t_base_c and gdd_to_maturity read from the crop card "
@@ -77,37 +87,16 @@ class CropParams:
 
 # ملاحظة: الأسماء بالعربيّة والإنجليزيّة معاً (الواجهة قد ترسل أيّاً منهما).
 _CROP_PARAMS: dict[str, CropParams] = {
-    # wheat: t_base_c/gdd_to_maturity are replaced from the crop card at load (crop-4).
-    "wheat": CropParams(0.0, 30.0, 1800.0, 1.40, 0.42, 5.5, 0.55),
-    "barley": CropParams(0.0, 30.0, 1600.0, 1.35, 0.45, 5.0, 0.55),
+    "wheat": CropParams(*card_thermal_parameters("wheat"), 1.40, 0.42, 5.5, 0.55),
+    "barley": CropParams(*card_thermal_parameters("barley"), 1.35, 0.45, 5.0, 0.55),
     "maize": CropParams(8.0, 34.0, 1500.0, 1.70, 0.50, 5.0, 0.55),
-    "sorghum": CropParams(8.0, 34.0, 1700.0, 1.55, 0.40, 4.5, 0.55),
+    "sorghum": CropParams(*card_thermal_parameters("sorghum"), 1.55, 0.40, 4.5, 0.55),
     "millet": CropParams(10.0, 34.0, 1400.0, 1.45, 0.35, 4.0, 0.55),
     "potato": CropParams(2.0, 30.0, 1600.0, 1.30, 0.75, 4.5, 0.55),
     "tomato": CropParams(7.0, 32.0, 1800.0, 1.30, 0.55, 4.0, 0.60),
     "onion": CropParams(4.0, 30.0, 1700.0, 1.20, 0.55, 3.0, 0.50),
     "alfalfa": CropParams(5.0, 32.0, 900.0, 1.50, 0.50, 5.0, 0.60),
 }
-
-#: crop-4: المحاصيل التي يُقرأ أساسُ GDD وGDD نضجها من بطاقة المحصول — المصدر الواحد الذي
-#: تقرؤه ``core.gdd_phenology`` (عتبات المراحل) و``api.gdd_tracker``. كان نضج القمح 1800 هنا
-#: و1600 في المتتبّع و2000 في البطاقة. السقف (t_cap_c) يبقى من هذا النموذج: البطاقة لا تحمله.
-CARD_THERMAL_CROPS = frozenset({"wheat"})
-
-
-def _apply_card_thermal() -> None:
-    from core.gdd_phenology import gdd_base_c, gdd_to_maturity
-
-    for crop in CARD_THERMAL_CROPS:
-        base, maturity = gdd_base_c(crop), gdd_to_maturity(crop)
-        if base is None or maturity is None:
-            raise RuntimeError(f"crop card for {crop} lacks thermal.gdd_base_c/gdd_to_maturity")
-        _CROP_PARAMS[crop] = replace(
-            _CROP_PARAMS[crop], t_base_c=float(base), gdd_to_maturity=maturity
-        )
-
-
-_apply_card_thermal()
 
 # مرادفات عربيّة → مفتاح إنجليزي (احتياط محلّيّ؛ المحلِّل المشترك resolve_crop_id أوّلاً).
 # «ذرة» مفردةً = sorghum (القرار الموحَّد في core/season_phenology.py) — كانت هنا maize.
@@ -219,9 +208,7 @@ class SimContext:
     # يوميّة (list بطول أيّام الموسم). حين يتوفّر ويكون صالحاً يحلّ محلّ fAPAR
     # المُنمذَج من LAI (نموذج كفاءة الإنتاج RS). غيابه/بطلانه ⇒ السلوك الحالي.
     observed_fapar: float | list[float] | None = None
-    # WS-C.1c: سلسلة GDD يوميّة محقونة من **محرّك الطقس** (المصدر الكنسيّ). حين تتوفّر
-    # تُستخدم بدل نواة gdd_day المحلّيّة (المصفوفة يوماً بيوم). قيمة None ليوم ⇒ عودة
-    # لـgdd_day لذلك اليوم. غياب السلسلة كلّها ⇒ السلوك المحلّيّ الحاليّ تماماً.
+    # غياب يوم من سلسلة المحرّك يجعل النضج مجهولاً. لا نواة GDD بديلة في المحاكاة.
     gdd_daily_override: list[float | None] | None = None
     # WS-C.1b: سلسلة ET0 يوميّة محقونة من محرّك الطقس (المصدر الكنسيّ). None لكامل
     # السلسلة ⇒ يُستعمَل et0 المُمرَّر مع اليوم؛ لا Hargreaves محلّيّ في أيّ حال.
@@ -578,6 +565,19 @@ def simulate_season(ctx: SimContext) -> SimResult:
         limitations.append("IRRIGATION_TOTAL_INVALID")
     water_supply: float | None = None
     rainfed = (ctx.irrigation_type or "").strip().lower() == "rainfed"
+    irrigation_conflict = rainfed and irrigation_total is not None and irrigation_total > 0
+    if irrigation_conflict:
+        limitations.append("RAINFED_IRRIGATION_CONFLICT")
+        warnings.append(
+            "تصنيف الموسم مطريًّا يتعارض مع كمية الريّ الموجبة المسجّلة. "
+            "راجع نوع الريّ والكمية قبل تقدير الغلّة."
+        )
+    if water_need == 0:
+        limitations.append("ZERO_SEASONAL_WATER_NEED")
+        warnings.append(
+            "مجموع الاحتياج المائي المحسوب صفر. راجع سلسلة ET₀ ومعاملات المحصول "
+            "قبل تقدير الإجهاد المائي والغلّة."
+        )
     # Irrigated (or undeclared) season with no seasonal irrigation record: the supply is
     # unknown, not zero and not adequate. Rain alone is not this season's supply either —
     # a little rain is no evidence that supplemental irrigation was sufficient.
@@ -588,6 +588,7 @@ def simulate_season(ctx: SimContext) -> SimResult:
     if (
         missing_rain_days == 0
         and not irrigation_unknown
+        and not irrigation_conflict
         and "IRRIGATION_TOTAL_INVALID" not in limitations
         and (irrigation_total is not None or rain_total > 0 or rainfed)
     ):
@@ -598,23 +599,22 @@ def simulate_season(ctx: SimContext) -> SimResult:
     # Do not invent a stress factor when weather coverage is incomplete, or when the
     # supply of an irrigated season is unknown (the adequate-water what-if is computed
     # separately as ``scenario_yield_kg_ha`` and never stands in for this factor).
-    if (
-        water_need is None
-        or missing_rain_days
-        or "IRRIGATION_TOTAL_INVALID" in limitations
-        or irrigation_unknown
-    ):
+    if water_need is None or water_need == 0 or water_supply is None:
         water_stress: float | None = None
-    elif water_supply is not None and water_need > 0:
+    elif water_supply == 0:
+        water_stress = 0.0
+        warnings.append(
+            "عجز مائي: لا مطر أو ريّ مسجّل خلال النافذة. مخزون التربة الأولي غير ممثّل، "
+            "لذلك لا يمكن تقدير غلّة الحصاد."
+        )
+    else:
         ratio = water_supply / water_need
-        water_stress = max(0.4, min(1.0, ratio))
+        water_stress = min(1.0, ratio)
         if ratio < 0.7:
             warnings.append(
                 f"عجز مائي: العرض ({water_supply:.0f} مم) أقلّ من الاحتياج ({water_need:.0f} مم) — "
-                "الإنتاج المُقدَّر مخفوض بعامل إجهاد."
+                "عامل الإجهاد يعبّر عن نسبة العرض إلى الاحتياج."
             )
-    else:
-        water_stress = 1.0
 
     # No quantitative yield from an incomplete canonical weather series.
     # Rule (a): with modeled LAI, one missing GDD day distorts the canopy curve, so no
@@ -629,6 +629,11 @@ def simulate_season(ctx: SimContext) -> SimResult:
         limitations.append("ET0_SERIES_INCOMPLETE")
     if missing_rain_days:
         limitations.append("PRECIPITATION_SERIES_INCOMPLETE")
+    immature = missing_gdd_days == 0 and not maturity_reached
+    if immature:
+        limitations.append("MATURITY_NOT_REACHED")
+    if water_supply == 0:
+        limitations.append("ZERO_WATER_SUPPLY")
     if recognized and gdd_blocks_yield:
         yield_status = "unavailable_missing_gdd"
     elif recognized and missing_et0_days:
@@ -637,6 +642,14 @@ def simulate_season(ctx: SimContext) -> SimResult:
         yield_status = "unavailable_missing_precipitation"
     elif recognized and "IRRIGATION_TOTAL_INVALID" in limitations:
         yield_status = "unavailable_invalid_irrigation"
+    elif recognized and irrigation_conflict:
+        yield_status = "unavailable_irrigation_conflict"
+    elif recognized and water_need == 0:
+        yield_status = "unavailable_zero_water_need"
+    elif recognized and water_supply == 0:
+        yield_status = "unavailable_zero_water_supply"
+    elif recognized and immature:
+        yield_status = "unavailable_immature"
     elif recognized and irrigation_unknown and yield_status == "estimated":
         yield_status = "unavailable_unknown_irrigation"
     elif recognized and rainfed and yield_status == "estimated":
@@ -686,16 +699,16 @@ def simulate_season(ctx: SimContext) -> SimResult:
             f"بيانات المطر مفقودة أو غير صالحة لـ{missing_rain_days} يوم — "
             "لم تُحسب كصفر، وتعذّر إثبات العرض المائي."
         )
-    if rainfed:
+    if rainfed and water_supply is not None:
         assumptions.append(
             "الموسم مطريّ — استُخدم المطر الموثّق فقط في العرض المائي؛ "
             "الماء المخزون مبدئيّاً في التربة غير ممثّل في هذا النموذج."
         )
         limitations.append("RAINFED_INITIAL_SOIL_WATER_UNMODELED")
-    if missing_gdd_days == 0 and not maturity_reached:
+    if immature:
         warnings.append(
             f"لم يبلغ GDD التراكمي ({gdd_cum:.0f}) عتبة النضج ({p.gdd_to_maturity:.0f}) — "
-            "التقدير لموسم غير مكتمل أو نافذة طقس أقصر من الدورة."
+            "قد تكون النافذة أقصر من الدورة، لذلك لا تتوفر غلّة حصاد."
         )
     if use_observed:
         assumptions.append(

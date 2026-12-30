@@ -12,12 +12,14 @@ from __future__ import annotations
 
 from core.canonical_schemas import UserSchema
 from core.gdd_phenology import complete_gdd_total, valid_temperature_pair
+from core.season_phenology import resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import GDDRequest
 from api.gdd_tracker import (
     GDD_CROP_PARAMS,
     stage_result_from_cumulative,
+    tracking_method,
 )
 from api.platform_runtime import get_current_user
 from api.weather_service_client import get_gdd_product
@@ -25,8 +27,6 @@ from api.weather_service_client import get_gdd_product
 router = APIRouter()
 
 _ENGINE_DOWN_CODES = (502, 503, 504)
-# gdd_tracker يستخدم طريقة المتوسّط بقصّ tmax فقط = الطريقة الكنسيّة "simple".
-_TRACKER_METHOD = "simple"
 
 
 async def _engine_gdd(*, daily_t_min, daily_t_max, base_c, upper_cutoff_c, method):
@@ -46,7 +46,8 @@ async def gdd_track(
     user: UserSchema = Depends(get_current_user),
 ):
     """يتراكم GDD (نواة المحرّك) ويحدّد مرحلة المحصول + المتبقّي للتالية (سياسة محلّيّة)."""
-    params = GDD_CROP_PARAMS.get(req.crop)
+    crop = resolve_crop_id(req.crop) or req.crop
+    params = GDD_CROP_PARAMS.get(crop)
     if params is None:
         raise HTTPException(
             status_code=422,
@@ -66,7 +67,7 @@ async def gdd_track(
             daily_t_max=daily_t_max,
             base_c=t_base,
             upper_cutoff_c=t_upper,
-            method=_TRACKER_METHOD,
+            method=tracking_method(crop),
         )
     except HTTPException as exc:
         if exc.status_code in _ENGINE_DOWN_CODES:
@@ -84,7 +85,7 @@ async def gdd_track(
         )
 
     # سياسة المراحل تُطبَّق على تراكميّ المحرّك (العتبات تبقى في المنصّة/الموسم).
-    result = stage_result_from_cumulative(req.crop, float(engine_cum), len(req.temps)).to_dict()
+    result = stage_result_from_cumulative(crop, float(engine_cum), len(req.temps)).to_dict()
 
     # WS-C.1c Zero-Legacy: أُزيلت المقارنة الظلّيّة (المحرّك هو مصدر GDD الوحيد الآن — لا
     # ``track_gdd``/``daily_gdd`` محلّيّ يُقارَن به). النَّسَب من المحرّك مباشرة.

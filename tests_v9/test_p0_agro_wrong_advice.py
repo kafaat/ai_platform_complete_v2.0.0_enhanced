@@ -161,7 +161,7 @@ def _warm(n):
 def test_unrecognized_crop_gets_no_yield():
     from api.season_simulation import SimContext, simulate_season
 
-    gdd = [12.0] * 120  # GDD comes only from the weather engine (injected series)
+    gdd = [20.0] * 120  # from the weather engine only; 2400 passes the wheat card's maturity
     r = simulate_season(SimContext(crop="dragonfruit", weather=_warm(120), gdd_daily_override=gdd))
     assert r.crop_recognized is False
     assert r.yield_kg_ha is None and r.yield_low_kg_ha is None and r.yield_high_kg_ha is None
@@ -277,7 +277,7 @@ def _ui_crop_labels(rel: str) -> list[str]:
 
 
 _EXPECTED_UI = {
-    "قمح صلب": "wheat",
+    "قمح": "wheat",
     "شعير": "barley",
     "ذرة صفراء": "maize",
     "سورغم": "sorghum",

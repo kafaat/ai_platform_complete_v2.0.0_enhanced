@@ -20,9 +20,8 @@ pytestmark = pytest.mark.unit
 
 
 # ── 1) عتبة الملوحة للصنف ─────────────────────────────────────
-def test_threshold_yemen_1_inherits_crop_with_zero_modifier():
-    # 1.0 (المحصول) + 0.0 (تعديل الصنف) = 1.0
-    assert variety_salinity_threshold("common_bean_yemen_1") == 1.0
+def test_zero_modifier_does_not_establish_a_variety_threshold():
+    assert variety_salinity_threshold("common_bean_yemen_1") is None
 
 
 def test_threshold_unknown_variety_is_none():
@@ -31,7 +30,7 @@ def test_threshold_unknown_variety_is_none():
 
 # ── 2) تصنيف الملاءمة الملحيّة ────────────────────────────────
 def test_salinity_at_threshold_is_suitable_zero_loss():
-    r = salinity_suitability("common_bean_yemen_1", 1.0)
+    r = salinity_suitability("common_bean_yemen_1", 1.0)["parent_reference"]
     assert r["class"] == "suitable"
     assert r["expected_yield_loss_pct"] == 0
     assert r["threshold_ece_ds_m"] == 1.0
@@ -40,21 +39,21 @@ def test_salinity_at_threshold_is_suitable_zero_loss():
 
 def test_salinity_marginal_19pct_loss():
     # فوق العتبة بـ 1 dS/m ⇒ 19 × (2−1) = 19% ⇒ ≤ 25 ⇒ marginal
-    r = salinity_suitability("common_bean_yemen_1", 2.0)
+    r = salinity_suitability("common_bean_yemen_1", 2.0)["parent_reference"]
     assert r["expected_yield_loss_pct"] == 19
     assert r["class"] == "marginal"
 
 
 def test_salinity_unsuitable_high_loss():
     # 19 × (5−1) = 76% ⇒ > 25 ⇒ unsuitable
-    r = salinity_suitability("common_bean_yemen_1", 5.0)
+    r = salinity_suitability("common_bean_yemen_1", 5.0)["parent_reference"]
     assert r["expected_yield_loss_pct"] == 76
     assert r["class"] == "unsuitable"
 
 
 def test_salinity_loss_clamped_to_100():
     # 19 × (10−1) = 171 ⇒ مثبَّت عند 100
-    r = salinity_suitability("common_bean_yemen_1", 10.0)
+    r = salinity_suitability("common_bean_yemen_1", 10.0)["parent_reference"]
     assert r["expected_yield_loss_pct"] == 100
     assert r["class"] == "unsuitable"
 
@@ -105,3 +104,29 @@ def test_disease_watch_unknown_variety_is_honest():
     r = variety_disease_watch("no_such_variety")
     assert r["resistant_ar"] == []
     assert r["note_ar"]  # ملاحظة صادقة، بلا استثناء
+
+
+def test_zero_modifier_is_no_evidence_for_a_cultivar_curve():
+    row = salinity_suitability("wheat_aziz", 6.0)
+    assert row["class"] is None
+    assert row["expected_yield_loss_pct"] is None
+    assert row["decision"] == "HOLD"
+    assert row["parent_reference"]["source_id"] == "crop_card:wheat"
+    assert row["parent_reference"]["expected_yield_loss_pct"] == 0
+    assert salinity_suitability("wheat_durum", 6.0)["parent_reference"] is None
+
+
+def test_only_a_sourced_direct_curve_qualifies_as_variety_evidence(monkeypatch):
+    from core import variety_suitability
+
+    card = {
+        "variety_id": "test_only",
+        "parent_crop_id": "wheat",
+        "salinity": {"threshold_ece_ds_m": 2, "slope_pct_per_ds_m": 10},
+    }
+    monkeypatch.setattr(variety_suitability, "load_variety_card", lambda _: card)
+    assert salinity_suitability("test_only", 3)["class"] is None
+    card["salinity"]["source"] = "synthetic test fixture"
+    result = salinity_suitability("test_only", 3)
+    assert result["expected_yield_loss_pct"] == 10
+    assert result["parent_reference"]["expected_yield_loss_pct"] == 0

@@ -4772,7 +4772,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_cards.py",
-    "line": 98,
+    "line": 97,
     "method": "GET",
     "path": "/api/v1/crop-cards/variety/{variety_id}/expected-harvest",
     "handler": "variety_expected_harvest",
@@ -4781,7 +4781,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_cards.py",
-    "line": 115,
+    "line": 114,
     "method": "GET",
     "path": "/api/v1/crop-cards/variety/{variety_id}/disease-watch",
     "handler": "variety_disease_watch_endpoint",
@@ -4799,7 +4799,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/crop_suitability.py",
-    "line": 29,
+    "line": 25,
     "method": "POST",
     "path": "/api/v1/crop-suitability",
     "handler": "crop_suitability",
@@ -5789,7 +5789,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_portfolio.py",
-    "line": 36,
+    "line": 37,
     "method": "POST",
     "path": "/api/v1/field-portfolio/optimize",
     "handler": "optimize_portfolio",
@@ -5798,7 +5798,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_portfolio.py",
-    "line": 77,
+    "line": 81,
     "method": "POST",
     "path": "/api/v1/field-portfolio/allocate",
     "handler": "allocate_portfolio_endpoint",
@@ -5897,7 +5897,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_workspace_weather.py",
-    "line": 282,
+    "line": 289,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/weather/operation-windows",
     "handler": "field_weather_operation_windows",
@@ -5906,7 +5906,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_workspace_weather.py",
-    "line": 409,
+    "line": 416,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/weather/irrigation-advice",
     "handler": "field_irrigation_advice_facade",
@@ -5915,7 +5915,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_workspace_weather.py",
-    "line": 484,
+    "line": 491,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/weather/disease-risk",
     "handler": "field_disease_risk_facade",
@@ -6860,7 +6860,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/introduction.py",
-    "line": 33,
+    "line": 36,
     "method": "GET",
     "path": "/api/v1/introduction/card",
     "handler": "introduction_card_endpoint",
@@ -6869,7 +6869,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/introduction.py",
-    "line": 39,
+    "line": 42,
     "method": "POST",
     "path": "/api/v1/introduction/field-fit",
     "handler": "introduction_field_fit_endpoint",
@@ -7589,7 +7589,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/orchard.py",
-    "line": 24,
+    "line": 13,
     "method": "GET",
     "path": "/api/v1/orchard/plan",
     "handler": "orchard_plan_endpoint",
@@ -7598,7 +7598,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/orchard.py",
-    "line": 30,
+    "line": 19,
     "method": "GET",
     "path": "/api/v1/orchard/economics",
     "handler": "orchard_economics_endpoint",
@@ -7715,7 +7715,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/portfolio_command.py",
-    "line": 71,
+    "line": 72,
     "method": "POST",
     "path": "/api/v1/portfolio/command",
     "handler": "portfolio_command_endpoint",
@@ -7958,7 +7958,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 553,
+    "line": 559,
     "method": "POST",
     "path": "/api/v1/recommendations/outcomes",
     "handler": "record_recommendation_outcome",
@@ -7967,7 +7967,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 754,
+    "line": 760,
     "method": "GET",
     "path": "/api/v1/recommendations/{rec_id}",
     "handler": "get_recommendation",
@@ -8138,7 +8138,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/scenario.py",
-    "line": 144,
+    "line": 145,
     "method": "POST",
     "path": "/api/v1/scenario/economics",
     "handler": "scenario_economics",
@@ -8147,7 +8147,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/scenario.py",
-    "line": 165,
+    "line": 166,
     "method": "POST",
     "path": "/api/v1/scenario/water-twin",
     "handler": "scenario_water_twin",
@@ -8156,7 +8156,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/scenario.py",
-    "line": 196,
+    "line": 197,
     "method": "POST",
     "path": "/api/v1/scenario/temperature",
     "handler": "scenario_temperature",
@@ -8165,7 +8165,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/scenario.py",
-    "line": 247,
+    "line": 248,
     "method": "POST",
     "path": "/api/v1/scenario/planting-date",
     "handler": "scenario_planting_date",
@@ -8174,7 +8174,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/scenario.py",
-    "line": 306,
+    "line": 308,
     "method": "POST",
     "path": "/api/v1/scenario/rainfall",
     "handler": "scenario_rainfall",
@@ -8237,7 +8237,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/seasons.py",
-    "line": 143,
+    "line": 144,
     "method": "POST",
     "path": "/api/v1/seasons/{season_id}/simulate",
     "handler": "simulate_season_endpoint",
@@ -8246,7 +8246,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/seasons.py",
-    "line": 593,
+    "line": 594,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
     "handler": "field_season_state_endpoint",

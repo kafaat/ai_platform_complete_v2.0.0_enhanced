@@ -25,7 +25,7 @@ export interface CropOption {
 }
 
 export const CROP_OPTIONS: readonly CropOption[] = [
-  { id: 'wheat', label: 'قمح صلب', emoji: '🌾' },
+  { id: 'wheat', label: 'قمح', emoji: '🌾' },
   { id: 'barley', label: 'شعير', emoji: '🌾' },
   { id: 'maize', label: 'ذرة صفراء', emoji: '🌽' },
   { id: 'sorghum', label: 'سورغم', emoji: '🌾' },

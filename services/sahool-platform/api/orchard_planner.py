@@ -1,99 +1,80 @@
-"""
-api/orchard_planner.py — مخطّط البستان المختلط الاستثماري (لوز/زيتون/فستق)
+"""Illustrative orchard geometry and timing, independent of site suitability.
 
-جانب جديد: للمناطق الصحراويّة (الجوف/الحزم)، أفضل نموذج استثماري ليس محصولاً
-واحداً بل **بستان مختلط** يوازن: عائد سريع (لوز) + استقرار (زيتون) + ربح عالٍ
-طويل الأمد (فستق). يقلّل المخاطرة ويوزّع التدفّق النقدي عبر الزمن.
-
-يحسب: توزيع الأشجار + الكثافة + المسافات + جدول العائد الزمني + ملاحظات الريّ.
-
-المصادر (موثّقة بالبحث):
-  • الفستق: 6×6م ≈ 272 شجرة/هكتار، ذكر لكلّ 8-10 إناث، إنتاج 6-10 كجم/شجرة
-    عند النضج (7-10 سنوات)، عمر اقتصادي 30-50 سنة (Wikifarmer + American Pistachios)
-  • الزيتون: كثافة عالية ممكنة، يبدأ 3-5 سنوات (Olive Oil Source + Frontiers)
-  • اللوز: 200-400 شجرة/هكتار، يبدأ 3-4 سنوات (أسرع عائد)
-
-⚠ تحذير جوهري للمناطق الجافّة (مؤكّد بحثيّاً): الكثافة العالية تسبّب تنافساً
-شديداً على الماء وتخفض الإنتاج — لا تكثّف في الصحراء. الأرقام الاقتصاديّة
-تقديريّة جدّاً وتتذبذب بشدّة مع السوق/الإدارة/الملوحة — ليست وعداً بل سيناريو.
-القرار النهائي يحتاج دراسة جدوى ميدانيّة + خبير زراعي + تحليل بئر فعلي.
+Gross square-grid counts exclude no paths or headlands. Production years and
+financial ranges are scenario assumptions, never cultivar or market evidence.
 """
 
 from __future__ import annotations
 
-# نماذج الأشجار الصحراويّة (أرقام موثّقة — تقديريّة محافظة)
+import math
+
 _TREE_PROFILES = {
     "اللوز": {
-        "role_ar": "محرّك التدفّق النقدي المبكّر",
-        "spacing_m": "5×5",
-        "trees_per_ha": 200,
+        "role_ar": "إنتاج مبكر في المثال",
+        "spacing_m": 5,
         "first_yield_year": 4,
         "full_yield_year": 7,
         "water_ar": "متوسّط",
         "risk_ar": "متوسّطة",
-        "note_ar": "أسرع عائداً (3-4 سنوات)؛ توازن السرعة والربح",
+        "note_ar": "تحقّق من ساعات البرودة وتوافق الملقّحات.",
     },
     "الزيتون": {
-        "role_ar": "الاستقرار طويل الأمد",
-        "spacing_m": "6×6",
-        "trees_per_ha": 280,
+        "role_ar": "إنتاج متوسط الأجل في المثال",
+        "spacing_m": 6,
         "first_yield_year": 4,
         "full_yield_year": 8,
-        "water_ar": "منخفض (الأكثر تحمّلاً)",
+        "water_ar": "منخفض في المثال",
         "risk_ar": "منخفضة",
-        "note_ar": "الأكثر أماناً وتحمّلاً للجفاف والملوحة؛ سوق أسهل",
+        "note_ar": "يتغيّر الإنتاج بحسب الصنف والماء والإدارة.",
     },
     "الفستق": {
-        "role_ar": "الربح العالي طويل الأمد",
-        "spacing_m": "6×6",
-        "trees_per_ha": 270,
+        "role_ar": "إنتاج متأخر في المثال",
+        "spacing_m": 6,
         "first_yield_year": 7,
         "full_yield_year": 13,
-        "water_ar": "متوسّط (حسّاس للملوحة والتشبّع)",
+        "water_ar": "متوسّط في المثال",
         "risk_ar": "عالية",
-        "note_ar": "أعلى ربح لكن عائد بطيء (7-10 سنوات) + ذكر لكلّ 8-10 إناث",
+        "note_ar": "تحقّق من توقيت إزهار الذكور والإناث معاً.",
     },
 }
 
-# المزيج الموصى به للمناطق الصحراويّة (نسب موثّقة من نماذج استثماريّة)
-_RECOMMENDED_MIX = {"اللوز": 0.50, "الزيتون": 0.30, "الفستق": 0.20}
+_EXAMPLE_MIX = {"اللوز": 0.50, "الزيتون": 0.30, "الفستق": 0.20}
+_EXAMPLE_SCOPE = {"evidence_role": "illustrative_only", "is_recommendation": False}
 
 
-def mixed_orchard_plan(area_ha: float = 1.0, mix: dict[str, float] | None = None) -> dict:
-    """يخطّط بستاناً مختلطاً صحراويّاً: توزيع + كثافة + جدول عائد زمني.
-
-    area_ha: المساحة بالهكتار. mix: نسب المحاصيل (افتراضي 50 لوز/30 زيتون/20 فستق).
-    """
-    if area_ha <= 0:
+def mixed_orchard_plan(area_ha: float | None = None, mix: dict[str, float] | None = None) -> dict:
+    """Calculate an illustrative layout for user-supplied hectares."""
+    if area_ha is None or area_ha <= 0 or not math.isfinite(area_ha * 15000):
         return {"supported": False, "message_ar": "أدخل مساحة موجبة بالهكتار."}
-    ratios = mix or _RECOMMENDED_MIX
-    total_ratio = sum(ratios.values())
-    if abs(total_ratio - 1.0) > 0.01:
-        return {
-            "supported": False,
-            "message_ar": f"مجموع النسب يجب أن يساوي 1.0 (الحالي {total_ratio}).",
-        }
+    ratios = _EXAMPLE_MIX if mix is None else mix
+    if (
+        not ratios
+        or any(c not in _TREE_PROFILES or not 0 < r <= 1 for c, r in ratios.items())
+        or not math.isclose(sum(ratios.values()), 1.0)
+    ):
+        return {"supported": False, "message_ar": "اختر أنواعاً معروفة بنسب موجبة مجموعها واحد."}
 
     blocks = []
     cash_flow_timeline: dict[int, list[str]] = {}
     for crop, ratio in ratios.items():
-        prof = _TREE_PROFILES.get(crop)
-        if not prof:
-            continue
+        prof = _TREE_PROFILES[crop]
         crop_area = area_ha * ratio
-        n_trees = int(crop_area * prof["trees_per_ha"])
+        spacing = prof["spacing_m"]
+        n_trees = math.floor(crop_area * 10_000 / spacing**2)
+        if n_trees < (2 if crop == "الفستق" else 1):
+            return {"supported": False, "message_ar": "مساحة الكتلة صغيرة جداً لهذا المثال."}
         males_note = ""
         if crop == "الفستق":
-            males = max(1, n_trees // 9)  # ذكر لكلّ 8-10 إناث
+            males = math.ceil(n_trees / 11)  # illustrative, at most ten females per male
             males_note = f" (منها ~{males} ذكر للتلقيح)"
         blocks.append(
             {
                 "crop_ar": crop,
                 "role_ar": prof["role_ar"],
-                "area_ha": round(crop_area, 2),
+                "area_ha": crop_area,
                 "trees": n_trees,
                 "males_note_ar": males_note,
-                "spacing_m": prof["spacing_m"],
+                "spacing_m": f"{spacing}×{spacing}",
                 "first_yield_year": prof["first_yield_year"],
                 "full_yield_year": prof["full_yield_year"],
                 "water_ar": prof["water_ar"],
@@ -111,48 +92,33 @@ def mixed_orchard_plan(area_ha: float = 1.0, mix: dict[str, float] | None = None
     return {
         "supported": True,
         "area_ha": area_ha,
-        "model_ar": "بستان مختلط صحراوي (Agroforestry Investment Mix)",
-        "philosophy_ar": (
-            "ليس محصولاً واحداً بل مزيج يوازن: عائد سريع (لوز) + استقرار "
-            "(زيتون) + ربح عالٍ طويل الأمد (فستق). يقلّل المخاطرة ويوزّع التدفّق "
-            "النقدي عبر الزمن."
-        ),
+        **_EXAMPLE_SCOPE,
+        "model_ar": "مثال حسابي لبستان مختلط، لا توصية بالزراعة",
+        "philosophy_ar": "تقسيم افتراضي للمساحة دون تقييم ملاءمة الموقع أو ربحية الأنواع.",
         "blocks": blocks,
         "total_trees": sum(b["trees"] for b in blocks),
         "cash_flow_timeline_ar": timeline_sorted,
-        "layout_advice_ar": (
-            "قسّم الأرض إلى بلوكات ريّ منفصلة، كلّ بلوك نوع واحد (يسهّل إدارة "
-            "الريّ المختلف لكلّ محصول). ممرّات خدمة 3-4م."
-        ),
+        "layout_advice_ar": "الأعداد نظرية على شبكة مربعة قبل خصم الممرات والحواف.",
         "irrigation_ar": (
-            "ريّ بالتنقيط ضروري (تنقيط مزدوج الخطّ). الفستق حسّاس جدّاً للتشبّع "
-            "(الريّ الزائد يقتل جذوره) والملوحة (راقب EC<2000ppm). الزيتون "
-            "الأكثر تحمّلاً. افصل جدولة الريّ لكلّ بلوك."
+            "يلزم تقدير ميزانية مياه الري وتحليل ملوحتها (ECw بوحدة dS/m) "
+            "وملوحة مستخلص عجينة التربة المشبعة (ECe بوحدة dS/m) كلّ على حدة."
         ),
-        "arid_warning_ar": (
-            "⚠ لا تكثّف الأشجار في الصحراء: الكثافة العالية تسبّب تنافساً شديداً "
-            "على الماء وتخفض الإنتاج (مؤكّد بحثيّاً للمناطق الجافّة). الكثافات "
-            "هنا محافظة ومناسبة لشحّ الماء."
-        ),
-        "strategy_ar": (
-            "ابدأ باللوز (عائد سريع) + الزيتون (استقرار)، وأدخل الفستق تدريجيّاً "
-            "(لا تبدأ بالفستق وحده — مخاطرة عالية وعائد بطيء 7-10 سنوات)."
-        ),
-        "disclaimer_ar": (
-            "تخطيط إرشادي بأرقام موثّقة عامّة. الأرقام الفعليّة (عائد/تكلفة) تتذبذب "
-            "بشدّة مع السوق والإدارة والملوحة والصنف — ليست وعداً. تحتاج دراسة "
-            "جدوى ميدانيّة + خبير زراعي + تحليل بئرك الفعلي قبل الاستثمار."
-        ),
+        "arid_warning_ar": "لا يعتمد اختيار الكثافة الفعلية على المسافات وحدها. تحقّق من توفر الماء.",
+        "strategy_ar": "تحقّق من ساعات البرودة واحتياج الصنف والتلقيح والصرف قبل التخطيط.",
+        "disclaimer_ar": "السنوات افتراضية. مواعيد الإنتاج لا تثبت عائداً مالياً.",
     }
 
 
-def orchard_economics_note(area_ha: float = 1.0) -> dict:
-    """ملاحظات اقتصاديّة تقديريّة للبستان المختلط (تقريبيّة جدّاً — سيناريو لا وعد)."""
-    if area_ha <= 0:
-        return {"supported": False, "message_ar": "أدخل مساحة موجبة."}
+def orchard_economics_note(area_ha: float | None = None) -> dict:
+    """Economic illustration for the default example, with the same area checks."""
+    plan = mixed_orchard_plan(area_ha)
+    if not plan["supported"]:
+        return plan
+    area_ha = plan["area_ha"]
     # نطاقات تقديريّة واسعة (دولار) — تتناسب خطّيّاً مع المساحة
     return {
         "supported": True,
+        **_EXAMPLE_SCOPE,
         "area_ha": area_ha,
         "establishment_usd_range": [round(4000 * area_ha), round(8000 * area_ha)],
         "establishment_breakdown_ar": {
@@ -164,23 +130,28 @@ def orchard_economics_note(area_ha: float = 1.0) -> dict:
         "annual_income_stages_ar": [
             {
                 "years": "1-3",
-                "usd_range": [0, round(500 * area_ha)],
-                "note_ar": "تأسيس — إنتاج محدود من اللوز",
+                "usd_range": [0, 0],
+                "note_ar": "تأسيس قبل أول إنتاج مفترض",
             },
             {
-                "years": "3-5",
+                "years": "4-5",
                 "usd_range": [round(800 * area_ha), round(2500 * area_ha)],
                 "note_ar": "اللوز يبدأ + بعض الزيتون",
             },
             {
-                "years": "5-7",
+                "years": "6-7",
                 "usd_range": [round(2000 * area_ha), round(6000 * area_ha)],
-                "note_ar": "زيتون + لوز قويّ + بداية الفستق",
+                "note_ar": "بداية الفستق في السنة السابعة",
             },
             {
-                "years": "8-15",
+                "years": "8-12",
                 "usd_range": [round(5000 * area_ha), round(15000 * area_ha)],
-                "note_ar": "إنتاج كامل مستقرّ",
+                "note_ar": "تدرّج إنتاج الفستق مع اكتمال اللوز والزيتون في المثال",
+            },
+            {
+                "years": "13-15",
+                "usd_range": [round(5000 * area_ha), round(15000 * area_ha)],
+                "note_ar": "اكتمال إنتاج الفستق المفترض من السنة 13",
             },
         ],
         "high_risks_ar": ["نقص المياه", "ملوحة التربة", "بطء عائد الفستق", "تقلّبات السوق"],

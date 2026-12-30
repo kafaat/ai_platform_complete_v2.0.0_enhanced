@@ -594,7 +594,12 @@ async def _domain_changed_since_snapshot(
 
 
 async def _current_salinity_proof(
-    conn, *, field_id: str, now: datetime, raise_on_read_error: bool = False
+    conn,
+    *,
+    field_id: str,
+    now: datetime,
+    raise_on_read_error: bool = False,
+    round_for_display: bool = True,
 ) -> dict[str, Any] | None:
     """Apply the existing H5 gate to the current tenant-scoped owner bindings.
 
@@ -638,7 +643,9 @@ async def _current_salinity_proof(
             "mode": "server_bound_sources",
             "enforced": True,
             "source_verdicts": verdicts,
-            "blend_water_quality": summarize_blend_water_quality(bindings),
+            "blend_water_quality": summarize_blend_water_quality(
+                bindings, round_for_display=round_for_display
+            ),
         }
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
         if raise_on_read_error:

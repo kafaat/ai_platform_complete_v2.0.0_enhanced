@@ -124,7 +124,7 @@ export function useIntroductionFieldFit(
       input?.ec_dsm ?? 'none',
       input?.season_rain_mm ?? 'none',
       input?.temp_mean_c ?? 'none',
-      input?.irrigated ?? true,
+      input?.irrigated ?? null,
     ],
     queryFn: () => kongApi
       .post('/api/v1/introduction/field-fit', input)

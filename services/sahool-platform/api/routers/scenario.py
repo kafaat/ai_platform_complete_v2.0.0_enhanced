@@ -21,11 +21,12 @@ from typing import Literal
 from core.canonical_schemas import UserSchema
 from core.economic_scenarios import compare_economic_scenarios
 from core.gdd_phenology import complete_gdd_total, valid_temperature_pair
+from core.season_phenology import resolve_crop_id
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
 from api.api_models import WhatIfPlantingRequest, WhatIfRainRequest, WhatIfTempRequest
-from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative
+from api.gdd_tracker import GDD_CROP_PARAMS, stage_result_from_cumulative, tracking_method
 from api.irrigation_models import resolve_day_of_year, resolve_latitude
 from api.platform_runtime import get_current_user
 from api.scenario_whatif import (
@@ -250,10 +251,11 @@ async def scenario_planting_date(
 ):
     """ماذا لو غيّرتُ تاريخ الزراعة؟ أثر على تراكم GDD وبلوغ المراحل.
 
-    WS-C.1c Zero-Legacy: نواة GDD تُحسب في محرّك الطقس (method=simple، نفس الإرث)؛ لا
+    WS-C.1c Zero-Legacy: نواة GDD تُحسب في محرّك الطقس وفق سياسة المحصول؛ لا
     ``track_gdd`` محلّيّ. تعذّر المحرّك ⇒ 503 fail-closed. سياسة المراحل تبقى في المنصّة.
     """
-    params = GDD_CROP_PARAMS.get(req.crop)
+    crop = resolve_crop_id(req.crop) or req.crop
+    params = GDD_CROP_PARAMS.get(crop)
     if params is None:
         raise HTTPException(
             status_code=422,
@@ -275,7 +277,7 @@ async def scenario_planting_date(
                 daily_t_max=[t["t_max_c"] for t in temps],
                 base_c=t_base,
                 upper_cutoff_c=t_upper,
-                method="simple",
+                method=tracking_method(crop),
             )
         except HTTPException as exc:
             if exc.status_code in (502, 503, 504):
@@ -294,10 +296,10 @@ async def scenario_planting_date(
 
     base_cum = await _cumulative(req.temps_baseline)
     scen_cum = await _cumulative(req.temps_scenario)
-    base = stage_result_from_cumulative(req.crop, base_cum, len(req.temps_baseline))
-    scen = stage_result_from_cumulative(req.crop, scen_cum, len(req.temps_scenario))
+    base = stage_result_from_cumulative(crop, base_cum, len(req.temps_baseline))
+    scen = stage_result_from_cumulative(crop, scen_cum, len(req.temps_scenario))
     return {
-        **whatif_planting_date(req.crop, base, scen),
+        **whatif_planting_date(crop, base, scen),
         "stage_kind": "thermal_landmark",
     }
 
