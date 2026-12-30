@@ -516,6 +516,7 @@ async def test_extension_http_live(monkeypatch):
         await db.execute(
             f"GRANT SELECT ON fields,farms,seasons,work_orders,recommendations,field_tasks,farm_access_grants,extension_events,as_applied_irrigation_runs,irrigation_manual_executions TO {role}"
         )
+        await db.execute(f"GRANT SELECT ON harvest_lots TO {role}")
         await db.execute(f"GRANT INSERT ON extension_events TO {role}")
         await db.execute(
             f"GRANT SELECT ON iot_devices,device_telemetry,scouting_pins,inspection_handoffs,"

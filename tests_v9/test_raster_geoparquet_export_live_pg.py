@@ -160,3 +160,120 @@ def test_export_query_failure_raises_instead_of_an_empty_success(monkeypatch):
     # Without a configured database the export stays an empty, intended no-database mode.
     monkeypatch.setattr(db_persist, "DATABASE_URL", "")
     assert asyncio.run(db_persist.fetch_field_analytics_for_export(tenant_id=None)) == []
+
+
+@_SKIP_WITHOUT_DB
+def test_export_route_preserves_null_geometry_and_tenant_assets(monkeypatch, tmp_path):
+    """Witness the actual route -> PostgreSQL/PostGIS reader -> GeoParquet serializer."""
+    import geopandas as gpd
+    import pyarrow.parquet as pq
+    from fastapi import HTTPException
+    from shapely.geometry import shape
+
+    from tests_v9 import service_module
+
+    service_module.purge_generic_modules()
+    sys.modules.pop("db_persist", None)
+    raster = _ROOT / "services" / "raster-service"
+    monkeypatch.syspath_prepend(str(_ROOT))
+    monkeypatch.syspath_prepend(str(raster))
+    db_persist = _db_persist(monkeypatch)
+    import raster_security_context
+    import raster_settings
+    import routers.fields as route
+
+    assert Path(route.__file__).resolve().is_relative_to(raster)
+    assert Path(db_persist.__file__).resolve().is_relative_to(raster)
+    tenant, other_tenant = (str(uuid.uuid4()) for _ in range(2))
+    with_geom, missing_geom, foreign_field = (f"fld_geo_{uuid.uuid4().hex[:10]}" for _ in range(3))
+    synthetic_token = "isolated-geoparquet-test"
+    monkeypatch.setattr(raster_settings, "AGENT_TOKEN", synthetic_token)
+    monkeypatch.setattr(raster_settings, "UPLOAD_DIR", str(tmp_path))
+
+    async def scenario():
+        admin = await asyncpg.connect(_DSN)
+        context = raster_security_context.REQ_TENANT.set(tenant)
+        try:
+            await admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, geometry) VALUES "
+                "($1, 'export with geometry', $4::uuid, $6::jsonb),"
+                "($2, 'export without geometry', $4::uuid, NULL),"
+                "($3, 'foreign field', $5::uuid, $6::jsonb)",
+                with_geom,
+                missing_geom,
+                foreign_field,
+                tenant,
+                other_tenant,
+                json.dumps(_POLYGON),
+            )
+            assert await admin.fetchval(
+                "SELECT geometry IS NULL AND geom IS NULL FROM fields WHERE field_id = $1",
+                missing_geom,
+            )
+            await admin.execute(
+                "INSERT INTO raster_assets (field_id, tenant_id, index_name, cog_uri) VALUES "
+                "($1, $3::uuid, 'ndvi', 's3://probe/own.tif'),"
+                "($1, $4::uuid, 'ndvi', 's3://probe/other-tenant.tif'),"
+                "($2, $3::uuid, 'ndvi', 's3://probe/null-geometry-own.tif')",
+                with_geom,
+                missing_geom,
+                tenant,
+                other_tenant,
+            )
+            for include in (True, False):
+                request = route.GeoParquetExportRequest(
+                    tenant_id=tenant,
+                    field_ids=[with_geom, missing_geom, foreign_field],
+                    include_raster_assets=include,
+                    output_name=f"live_geom_{include}",
+                )
+                result = await route.export_field_analytics_geoparquet(
+                    request, x_agent_token=synthetic_token
+                )
+                assert result["format"] == "GeoParquet"
+                assert result["rows"] == 2
+                assert result["crs"] == "EPSG:4326"
+                table = pq.read_table(result["path"])
+                assert table.num_rows == 2
+                metadata = json.loads(table.schema.metadata[b"geo"])
+                assert metadata["columns"]["geometry"]["encoding"] == "WKB"
+                frame = gpd.read_parquet(result["path"]).set_index("field_id")
+                assert frame.crs.to_epsg() == 4326
+                assert set(frame.index) == {with_geom, missing_geom}
+                assert set(frame.tenant_id) == {tenant}
+                assert frame.loc[with_geom, "geometry"].equals(shape(_POLYGON))
+                assert frame.loc[missing_geom, "geometry"] is None
+                assert ("cog_uri" in frame.columns) is include
+                if include:
+                    assert frame.loc[with_geom, "cog_uri"] == "s3://probe/own.tif"
+                    assert frame.loc[missing_geom, "cog_uri"] == "s3://probe/null-geometry-own.tif"
+            only_null = await route.export_field_analytics_geoparquet(
+                route.GeoParquetExportRequest(
+                    field_ids=[missing_geom], output_name="live_null_only"
+                ),
+                x_agent_token=synthetic_token,
+            )
+            assert only_null["format"] == "GeoParquet"
+            assert only_null["rows"] == 1
+            assert gpd.read_parquet(only_null["path"]).geometry.isna().all()
+            # Exercise the actual tenant guard, not a substituted authentication function.
+            with pytest.raises(HTTPException) as denied:
+                await route.export_field_analytics_geoparquet(
+                    route.GeoParquetExportRequest(tenant_id=other_tenant),
+                    x_agent_token=synthetic_token,
+                )
+            assert denied.value.status_code == 403
+        finally:
+            raster_security_context.REQ_TENANT.reset(context)
+            ids = [with_geom, missing_geom, foreign_field]
+            await admin.execute(
+                "DELETE FROM raster_assets WHERE field_id = ANY($1::varchar[])", ids
+            )
+            await admin.execute("DELETE FROM fields WHERE field_id = ANY($1::varchar[])", ids)
+            await admin.close()
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        service_module.purge_generic_modules()
+        sys.modules.pop("db_persist", None)

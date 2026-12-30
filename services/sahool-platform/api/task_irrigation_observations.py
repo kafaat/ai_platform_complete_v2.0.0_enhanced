@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -21,7 +21,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StringConstraint
 from shapely.geometry import LineString, Point
 
 from api import lab_store
-from api.canonical_as_applied_irrigation import VOLUME_QUALITY_MEASURED
+from api.canonical_as_applied_irrigation import (
+    METER_BRACKET_TOLERANCE_MINUTES,
+    VOLUME_QUALITY_MEASURED,
+)
 from api.idempotency import request_digest
 from api.irrigation_observations import IrrigationObservationInput
 from api.irrigation_state_guard import _as_recorded
@@ -312,13 +315,27 @@ async def _meter(conn, obs: FlowMeter, tenant_id, field_id, season_id, now):
     meter = truth["measurement"]["meter"]
     volume = truth["actual_volume_m3"]
     start, end = meter["start_reading"], meter["end_reading"]
+    # A digest authenticates the recorded snapshot, not whether its readings bracket
+    # the actual execution. Reuse the canonical owner's timing boundary.
+    try:
+        first, last, started, ended = (
+            datetime.fromisoformat(value)
+            for value in (start["at"], end["at"], truth["actual_start_at"], truth["actual_end_at"])
+        )
+        if any(at.utcoffset() is None for at in (first, last, started, ended)):
+            raise ValueError("aware_meter_clock_required")
+        tolerance = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
+        bracketed = started - tolerance <= first <= started < ended <= last <= ended + tolerance
+    except (ValueError, TypeError, OverflowError, KeyError) as exc:
+        raise ValueError("inconsistent_meter_evidence") from exc
     if (
         meter["reliable"] is not True
         or meter["volume_m3"] != volume
         or volume != row["applied_volume_m3"]
         or not 0 <= volume < math.inf
         or not math.isclose(end["m3"] - start["m3"], volume)
-        or datetime.fromisoformat(end["at"]) > now
+        or not bracketed
+        or last > now
         or truth["tenant_id"] != tenant_id
         or truth["field_id"] != field_id
         or truth["season_id"] != season_id
@@ -593,3 +610,21 @@ async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: date
             raise ValueError("invalid_meter_total") from exc
         if not math.isclose(total, row.metered_m3, rel_tol=1e-12):
             raise ValueError("meter_total_mismatch")
+
+
+async def validate_yield_reports(conn, user, rows: Iterable[ImpactObservation]) -> None:
+    """Compare reported mass with the existing season-owner seal where available.
+
+    Missing owner evidence leaves the observation a report; neither a match nor
+    its absence makes the study's outcome a measured or independently verified one.
+    """
+    from api.harvest_models import read_sealed_season_harvest
+
+    for row in rows:
+        if row.yield_kg is None:
+            continue
+        harvest = await read_sealed_season_harvest(conn, user, row.field_id, row.season_id)
+        if harvest is not None and (
+            row.yield_kg != harvest["quantity_kg"] or row.area_ha != harvest["field_area_ha"]
+        ):
+            raise ValueError("reported_yield_conflicts_with_harvest")

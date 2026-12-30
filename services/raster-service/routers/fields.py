@@ -787,9 +787,10 @@ async def export_field_analytics_geoparquet(
         gdf = gpd.GeoDataFrame(
             [
                 {k: v for k, v in row.items() if k != "geometry"}
-                | {"geometry": shape(row["geometry"])}
+                # The field schema permits NULL geometry. Keep the analytics row
+                # rather than silently dropping its attributes and raster references.
+                | {"geometry": shape(row["geometry"]) if row.get("geometry") is not None else None}
                 for row in rows
-                if row.get("geometry")
             ],
             crs="EPSG:4326",
         )
