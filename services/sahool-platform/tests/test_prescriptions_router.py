@@ -343,3 +343,109 @@ def test_prescription_endpoints_wired():
     routes = {(r.path, m) for r in api.main.app.routes for m in getattr(r, "methods", set())}
     assert ("/api/v1/fields/{field_id}/prescriptions", "POST") in routes
     assert ("/api/v1/fields/{field_id}/prescriptions", "GET") in routes
+
+
+async def test_profile_choices_scope_and_revision(monkeypatch):
+    import json
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    row = dict(
+        profile_id="one",
+        vendor="TC",
+        controller_model="M",
+        task_controller_version="4",
+        supported_units='["kg/ha"]',
+        updated_at=datetime.now(UTC),
+        tenant_id="T",
+    )
+
+    class Choices(_FakeConn):
+        async def fetch(self, query, tenant):
+            assert tenant == "T" and "active AND supports_isoxml" in query
+            assert "tenant_id = $1" in query
+            return [row, {**row, "vendor": ""}, {**row, "supported_units": "null"}]
+
+        async def fetchval(self, query, *args):
+            assert query.startswith("SELECT")
+            if "FROM prescriptions" in query:
+                assert args == ("F", "R")
+            return 1
+
+    def connect(user, *, read_only):
+        assert read_only and user.tenant_id == "T"
+        return _FakeCtx(Choices([]))
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda u, p: p == rx.Permission.EQUIPMENT_MANAGE)
+    monkeypatch.setattr(rx, "tenant_connection", connect)
+    response = await rx.export_prescription(
+        field_id="F",
+        prescription_id="R",
+        fmt="isoxml",
+        machine_profile_id=None,
+        artifact_id=None,
+        profiles_only=True,
+        user=SimpleNamespace(tenant_id="T"),
+    )
+    assert "no-store" in response.headers["cache-control"]
+    body = json.loads(response.body)
+    assert body["field_id"] == "F" and body["prescription_id"] == "R"
+    assert len(body["profiles"]) == 1
+    choice = body["profiles"][0]
+    assert choice["revision"] == row["updated_at"].isoformat()
+    assert "tenant_id" not in choice and choice["supported_units"] == ["kg/ha"]
+
+
+@pytest.mark.parametrize(
+    ("profile", "artifact", "status"), [(None, None, 403), ("P", None, 422), (None, "A", 422)]
+)
+async def test_profile_choices_refuse_mixed_actions_and_unauthorized_read(
+    monkeypatch, profile, artifact, status
+):
+    monkeypatch.setattr(rx, "has_permission", lambda *_: False)
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="F",
+            prescription_id="R",
+            fmt="isoxml",
+            machine_profile_id=profile,
+            artifact_id=artifact,
+            profiles_only=True,
+            user=object(),
+        )
+    assert caught.value.status_code == status
+
+
+async def test_profile_revision_change_requires_new_review(monkeypatch):
+    from datetime import UTC, datetime
+
+    class Changed(_FakeConn):
+        async def fetchrow(self, sql, *args):
+            if "FROM prescriptions" in sql:
+                return dict(
+                    prescription_id="R",
+                    field_id="F",
+                    name="seed",
+                    product_type="seed",
+                    zones=[],
+                    created_by="actor",
+                    created_at="",
+                    season_resolution_status="resolved",
+                )
+            return {"updated_at": datetime.now(UTC)}
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda _: _FakeCtx(Changed([])))
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="F",
+            prescription_id="R",
+            fmt="isoxml",
+            machine_profile_id="P",
+            profile_revision="previous",
+            artifact_id=None,
+            user=object(),
+        )
+    assert caught.value.status_code == 409
