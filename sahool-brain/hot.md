@@ -1,3 +1,5 @@
+> 2026-12-30 — **[#2275](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2275) (صور الأقمار، بديل [#2094](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2094)) دخل `main` بـ`bd7042647`، وقبله [#2274](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2274) (الحامل الثالث والعشرون) بـ`114e30eb0`.** إيصالا المختبر `2275-v1` و`2274-v1` ناجحان على رأسيهما. الحامل الرابع والعشرون يجمع: رقعتي المالك للتصدير الجغرافيّ وبرنامج الإرشاد، و[#2276](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2276) لمواصفات التربة، وجمل الطوارئ في المستشار، واختبارات فجوات الإيصالين. [#2273](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2273) و[#2277](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2277) على HOLD. النشر والهجرات والريّ الآليّ على HOLD.
+
 > 2026-12-30 — مرشح إعادة تأهيل DOK بعد الحامل #2271 (base 114e30eb): النطاق المحلي يرفض المعالجة في فترتي الضابط، ويفصل طاقة الشبكة المبلّغ عنها عن إجمالي الضخ، ويعيد إسناد الموسم من القراءة القانونية وحدها. الميزة تبقى مطفأة، القبول الميداني BLOCKED_INPUT. راجع السجل ودليل DOK.
 
 
