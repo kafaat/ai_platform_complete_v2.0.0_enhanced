@@ -26,6 +26,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -1609,3 +1610,62 @@ async def read_workspace_overview(conn, field_id: str, timeline_limit: int):
         for r in rows
     ]
     return field, events
+
+
+async def field_integrations(conn, user, field, season=None, device=None):
+    """Describe the links available for this field without granting any new permissions."""
+    from core.authorization import Permission
+    from fastapi.responses import JSONResponse
+
+    from api.farm_scope import (
+        GIS_PERMISSIONS,
+        allowed_on_server_farm,
+        gis_allowed,
+        visible_workspace_farm,
+    )
+    from shared.agronomy.agronomic_settings import enabled_links
+
+    tenant = str(user.tenant_id)
+    farm = await visible_workspace_farm(conn, user, field)
+    links = await enabled_links(conn, tenant, field)
+    links["salinity"] &= os.getenv("SAHOOL_WATER_QUALITY_PROJECTIONS") == "1"
+    links["leases"] = bool(
+        links["leases"]
+        and device
+        and allowed_on_server_farm(user, Permission.DEVICE_MANAGE, farm)
+        and await conn.fetchval(
+            "SELECT 1 FROM iot_devices WHERE tenant_id=$1::uuid AND field_id=$2 AND device_id=$3 "
+            "AND status NOT IN ('retired','disabled','revoked')",
+            tenant,
+            field,
+            device,
+        )
+    )
+    for link in GIS_PERMISSIONS:
+        links[link] &= gis_allowed(user, farm, link)
+    links["graph"] &= allowed_on_server_farm(user, Permission.IRRIGATION_MANAGE, farm)
+    can_confirm = links["manual"] and allowed_on_server_farm(
+        user, Permission.IRRIGATION_MANAGE, farm
+    )
+    memory = None
+    if links["stress"] and season:
+        from api.crop_stress_memory_service import reviewed_memory
+
+        try:
+            async with conn.transaction():
+                memory = await reviewed_memory(conn, tenant, field, season)
+        except (OSError, ValueError, AttributeError, TypeError):
+            memory = None
+    return JSONResponse(
+        {
+            "tenant_id": tenant,
+            "field_id": field,
+            "farm_id": farm,
+            "season_id": season,
+            "device_id": device,
+            "links": links,
+            "memory": memory,
+            "can_confirm_manual": can_confirm,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )

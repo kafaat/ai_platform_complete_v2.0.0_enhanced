@@ -16,6 +16,8 @@ from typing import Any
 from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
 from core.authorization import Permission
 from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
+from core.field_completeness import _freshness_score
+from core.field_completeness import _parse_dt as _parse_dt
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -130,39 +132,6 @@ def _budget_list(
 def _stored_total(rows: list) -> int:
     """How many the field has; the read itself stops at its limit."""
     return int(rows[0]["total"]) if rows else 0
-
-
-def _parse_dt(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
-    if hasattr(value, "isoformat"):
-        value = value.isoformat()
-    if isinstance(value, str):
-        try:
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-        except ValueError:
-            return None
-    return None
-
-
-def _freshness_score(items: list[dict[str, Any]], date_keys: tuple[str, ...]) -> float | None:
-    latest: datetime | None = None
-    for item in items:
-        for key in date_keys:
-            dt = _parse_dt(item.get(key))
-            if dt and (latest is None or dt > latest):
-                latest = dt
-    if latest is None:
-        return None
-    age_days = max(0.0, (datetime.now(UTC) - latest.astimezone(UTC)).total_seconds() / 86400.0)
-    if age_days <= 7:
-        return 1.0
-    if age_days >= 730:
-        return 0.0
-    return round(max(0.0, 1.0 - (age_days / 730.0)), 3)
 
 
 async def _fetch_field_profile(

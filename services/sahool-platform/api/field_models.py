@@ -101,6 +101,17 @@ def _significant_overlaps(overlaps, min_m2: float = _MIN_FIELD_OVERLAP_M2) -> li
     return [o for o in overlaps if (o["overlap_m2"] or 0.0) > min_m2]
 
 
+class FieldIntegrations(BaseModel):
+    tenant_id: str
+    field_id: str
+    farm_id: str
+    season_id: str | None
+    device_id: str | None
+    links: dict[str, bool]
+    can_confirm_manual: bool = False
+    memory: dict | None
+
+
 class FieldDetail(FieldSummary):
     """تفاصيل حقل كاملة (لوحة التفاصيل) — يرث الملخّص ويضيف الأعمدة المتقدّمة.
 
@@ -473,7 +484,30 @@ class FieldSplitRequest(BaseModel):
     children: list[ChildField] = Field(min_length=2, max_length=10)
 
 
-# طلبا تحليل صور الحقل — نُقِلا من routers/fields.py (راتشِت حجم الراوترات) كبقيّة نماذجه.
+# طلبات تحليل صور الحقل — نُقِلا من routers/fields.py (راتشِت حجم الراوترات) كبقيّة نماذجه.
+class FieldImageryBackfillProxyRequest(BaseModel):
+    """Tenant-scoped platform proxy contract for raster historical imagery backfill.
+
+    The browser must not receive ``X-Agent-Token``. The platform verifies field
+    ownership, injects service credentials, and forwards this bounded payload to
+    raster-service.
+    """
+
+    preset: str | None = None
+    from_date: str | None = None
+    to_date: str | None = None
+    months: int | None = Field(default=None, ge=1, le=60)
+    indices: list[str] | None = None
+    max_cloud_pct: float | None = Field(default=None, ge=0, le=100)
+    limit_per_month: int | None = Field(default=None, ge=1, le=10)
+    apply_cloud_mask: bool | None = None
+    clip_polygon_geojson: dict | None = None
+    dry_run: bool | None = False
+    # v9-F7: النَّسَب — إن مرّرته الواجهة يُحترَم؛ وإلّا يستنتجه الخادم من
+    # field_geometry_history كي لا تبقى أصول backfill بـgeometry_revision=NULL.
+    geometry_revision: int | None = None
+
+
 class FieldImageryRefreshRequest(BaseModel):
     date: str | None = None
     # UI hotfix: قد تكون صفحة الأقمار تعرض حقلاً محمّلاً/مخزّناً محليّاً أو من

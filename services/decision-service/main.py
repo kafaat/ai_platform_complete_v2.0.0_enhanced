@@ -46,6 +46,7 @@ from persistence import (
     LearningUpdateIncomplete,
     LearningUpdateReviewInvalid,
     LearningUpdateReviewUnavailable,
+    LearningUpdateSourceTypeInvalid,
     SnapshotIdConflict,
     acquire_connection,
     authorize_dispatch,
@@ -1457,6 +1458,10 @@ async def record_learning_update(
             raise HTTPException(
                 status_code=422, detail=f"learning_update_field_required: {exc}"
             ) from None
+        except LearningUpdateSourceTypeInvalid:
+            raise HTTPException(
+                status_code=422, detail="learning_update_source_type_invalid"
+            ) from None
         except LearningUpdateReviewUnavailable:
             raise HTTPException(
                 status_code=503, detail="agronomic review storage waits for migration 039"
@@ -1913,8 +1918,17 @@ async def execute_authorized_dispatch(
             status_code=503,
             detail="decision-service is not the system-of-record — execution unavailable",
         )
+    from shared.ai.advice_farm_age import FARM_DEADLINE_KEY, request_binding
+
+    deadline = _vouched(request, tenant, FARM_DEADLINE_KEY, "advice_field_check")
+    if deadline is not None and (
+        request.query_params.get("advice_request_binding") != request_binding(payload.model_dump())
+    ):
+        raise HTTPException(status_code=409, detail="advice_request_mismatch")
     result = await create_execution_request(
         tenant_id=tenant,
+        farm_deadline=deadline,
+        farm_mode=request.query_params.get("advice_claim_mode") if deadline is not None else None,
         dispatch_authorization_id=dispatch_authorization_id,
         requested_by=requested_by,
         payload=payload,
@@ -2729,6 +2743,7 @@ async def get_calibration_dataset(
         )
     result = await build_calibration_dataset(
         tenant_id=tenant,
+        include_workflow=True,
         model_id=model_id.strip(),
         feature_set_id=feature_set_id,
         field_id=field_id,

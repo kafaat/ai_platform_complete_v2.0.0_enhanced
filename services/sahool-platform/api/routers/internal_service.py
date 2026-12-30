@@ -21,6 +21,7 @@ from api.farm_scope import (
     enforcement_requested,
     require_server_farm_scope,
 )
+from api.lab_store import advice_field_dependencies
 from api.persisted_canonical_repositories import (
     field_material_digest,
     log_contradicting_schedules,
@@ -30,6 +31,7 @@ from api.service_token_auth import (
     verify_actuator_water_preopen,
     verify_platform_internal_tenant,
 )
+from api.soil_hydraulic_client import hand_plans_to_soil_service as _hand_plans_to_soil_service
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY, advice_fingerprint
 
@@ -92,12 +94,16 @@ async def _check_field_access(conn, actor: UserSchema, field_id: str) -> None:
 # here duplicated ownership and exceeded the platform route budget.
 
 
-def _require_field_state_service(
+async def _require_field_state_service(
     request: Request,
     tenant_id: str = Query(...),
     water_preopen: bool = Query(False),
     x_agent_token: str | None = Header(None, alias="X-Agent-Token"),
-) -> None:
+) -> dict | None:
+    if "x-claim-check" in request.headers:
+        from api.service_token_auth import check_decision_claim
+
+        return await check_decision_claim(request, tenant_id)
     if water_preopen:
         verify_actuator_water_preopen(request, tenant_id)
     else:
@@ -130,7 +136,7 @@ async def internal_field_state(
         description="F8: stored owner-engine proposals only, for specialist review (read-only).",
     ),
     request: Request = None,
-    _: None = Depends(_require_field_state_service),
+    _: dict | None = Depends(_require_field_state_service),
     water_preopen: bool = False,
     device_id: str | None = Query(None, min_length=1, max_length=128),
     duration_ms: int | None = Query(None, gt=0, le=1_800_000),
@@ -161,6 +167,9 @@ async def internal_field_state(
     المنصّة لا تعيد حساب أي حقيقة طقس: تقبل فقط view يحمل ``canonical_state_id`` ونسخة الحالة
     و``source_snapshot_id``؛ غياب أيٍّ منها يُعامل كغياب صريح ويُبقي الحالة fail-closed.
     """
+    if isinstance(_, dict):
+        response.headers["Cache-Control"] = "no-store"
+        return _
     if water_preopen:
         if not (field_id and device_id and duration_ms) or len(field_id) > 128:
             raise HTTPException(422, "invalid_water_preopen_parameters")
@@ -331,6 +340,8 @@ async def internal_ai_advice_event(
     """Record evidence-only AI advice as a domain event through the platform outbox."""
     # W0-05 (routes-5): the body's tenant_id must be the tenant the caller signed for.
     await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    from shared.ai.advice_audit_receipt import r36_profile_enabled
+
     service_actor = _service_user(req.tenant_id, "service:ai_agronomist")
     actor = await asyncio.to_thread(
         _internal_actor,
@@ -378,6 +389,14 @@ async def internal_ai_advice_event(
                 validation=validation,
                 field_digest=payload.get(FIELD_DIGEST_KEY),
             )
+            if req.field_id and r36_profile_enabled():
+                from shared.ai.structured_advisory import digest
+
+                dependencies = await advice_field_dependencies(conn, req.tenant_id, req.field_id)
+                payload["advice_dependencies"] = dependencies
+                payload["advice_fingerprint"] = digest(
+                    [payload["advice_fingerprint"], dependencies]
+                )
             receipt = await _existing_advice_receipt(
                 conn, req.tenant_id, entity_type, entity_id, payload["advice_fingerprint"]
             )
@@ -476,7 +495,11 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
     contract.require_validated(row["validation_status"])
     if refusal := await advice_field_refusal(
-        conn, tenant_id=tenant_id, field_id=field_id, digest=row["field_digest"]
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        digest=row["field_digest"],
+        dependencies=row.get("advice_dependencies"),
     ):
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, refusal)
     return contract.signed_stamp(
@@ -647,28 +670,6 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
         raise platform_runtime._db_unavailable("قراءة مقترحات المحرّكات المخزَّنة (خدمة)", e) from e
-
-
-async def _hand_plans_to_soil_service(req, *, persisted: bool) -> dict | None:
-    """soil-service stores the plan copies (it owns them); the platform only forwards them.
-
-    A stored plan is what a later lab sample is accepted against, so it enters a governed record:
-    without the persisted advice event it is withheld (ADR-0055), and nothing was written.
-    Non-critical for the advice event. A plan that did not reach soil-service is not resolvable,
-    so a lab sample naming one of its points is refused later rather than stored unverified."""
-    if not (req.field_id and req.soil_sampling_plans):
-        return None
-    if not persisted:
-        return {"stored": 0, "withheld": "advice_receipt_not_persisted"}
-    try:
-        return await soil_hydraulic_client.store_sampling_plan_copies(
-            tenant_id=req.tenant_id,
-            field_id=req.field_id,
-            plans=req.soil_sampling_plans,
-            source="ai_agronomist.plan_soil_sampling",
-        )
-    except soil_hydraulic_client.SamplingPlanVerificationUnavailable as exc:
-        return {"stored": 0, "error": str(exc)[:200]}
 
 
 async def _preview_advice_facts(conn, req) -> dict:

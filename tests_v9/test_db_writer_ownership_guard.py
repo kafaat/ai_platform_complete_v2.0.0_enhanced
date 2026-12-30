@@ -1085,3 +1085,22 @@ def test_an_import_from_a_driver_names_its_backend(tmp_path, monkeypatch, import
     )
     sites, _, excluded, _ = MOD._scan_snapshot(root, MOD.load_contract())
     assert (bool(sites), bool(excluded)) == (seen, not seen)
+
+
+def test_p0_exclusive_writers_cover_water_and_execution():
+    assert MOD._EXCLUSIVE_WRITERS.keys() <= MOD.load_contract().keys()
+
+
+def test_p0_even_a_declared_second_water_writer_is_rejected(tmp_path, monkeypatch):
+    _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_contract(
+            irrigation_water_sources=(
+                "owner: sahool-platform\nwriters: [sahool-platform, probe-service]\nreaders: []"
+            )
+        ),
+        source='SQL = "DELETE FROM irrigation_water_sources"\n',
+    )
+    with pytest.raises(SystemExit, match="EXCLUSIVE_WRITER_REQUIRED: irrigation_water_sources"):
+        MOD.load_contract()

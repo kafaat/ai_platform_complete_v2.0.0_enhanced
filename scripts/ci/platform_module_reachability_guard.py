@@ -115,9 +115,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/chat_proxy_reference.py",
         "api/command_dispatcher.py",
         "api/controller_edge_adapter.py",
-        "api/crop_stress_ingestion.py",
-        "api/crop_stress_memory_service.py",
-        "api/crop_stress_store.py",
         "api/field_aggregate_ports.py",
         "api/field_boundary_contracts.py",
         "api/field_boundary_pipeline.py",
@@ -133,10 +130,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/irrigation_execution_request_port.py",
         "api/trial_randomization.py",
         "core/activity_log.py",
-        "core/agri_tools/tools/index_explorer.py",
-        "core/agri_tools/tools/irrigation_volume.py",
-        "core/agri_tools/tools/pivot_coverage.py",
-        "core/agri_tools/tools/polygon_area.py",
         "core/ai_artifacts.py",
         "core/conversation_tree.py",
         "core/crop_inference.py",
@@ -269,6 +262,19 @@ def import_graph(files: dict[str, Path]) -> dict[str, set[str]]:
             tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"))
         except SyntaxError:
             continue
+        # discover() imports public modules immediately under tools/ via pkgutil.
+        # They are edges, never roots. Require the real discovery calls to exist.
+        if rel == "core/agri_tools/registry.py":
+            for fn in tree.body:
+                if not isinstance(fn, ast.FunctionDef) or fn.name != "discover":
+                    continue
+                calls = {ast.unparse(n.func) for n in ast.walk(fn) if isinstance(n, ast.Call)}
+                if {"pkgutil.iter_modules", "importlib.import_module"} <= calls:
+                    edges[rel].update(
+                        name
+                        for name in files
+                        if re.fullmatch(r"core/agri_tools/tools/[^_/][^/]*\.py", name)
+                    )
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:

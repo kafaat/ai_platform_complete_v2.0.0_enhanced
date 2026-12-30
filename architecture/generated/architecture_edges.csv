@@ -36,11 +36,13 @@ mcp-servers,raster-service,code-reference,services/mcp_servers/sentinel_hub_serv
 mcp-servers,weather-service,code-reference,services/mcp_servers/weather_server.py
 model-registry-adapter,decision-service,code-reference,services/model-registry-adapter/runtime.py
 model-registry-adapter,decision-service,code-reference,services/model-registry-adapter/worker.py
+platform,auth,code-reference,services/sahool-platform/api/routers/settings.py
 platform,decision-service,code-reference,services/sahool-platform/api/decision_service_client.py
 platform,decision-service,code-reference,services/sahool-platform/api/irrigation_activation_gate.py
 platform,decision-service,code-reference,services/sahool-platform/core/capabilities.py
 platform,edge-inference,code-reference,services/sahool-platform/api/routers/service_proxy.py
 platform,indicators-service,code-reference,services/sahool-platform/api/routers/indicators.py
+platform,indicators-service,code-reference,services/sahool-platform/api/routers/settings.py
 platform,production-preflight,compose-depends-on,docker-compose.production.yml
 platform,raster-service,code-reference,services/sahool-platform/api/raster_service_client.py
 platform,raster-tiler-service,compose-depends-on,docker-compose.v9.yml
@@ -54,6 +56,7 @@ platform,sahool-redis-state,compose-depends-on,docker-compose.v9.yml
 platform,scout-ingest-service,code-reference,services/sahool-platform/api/routers/service_proxy.py
 platform,soil-service,code-reference,services/sahool-platform/api/canonical_soil_state.py
 platform,soil-service,code-reference,services/sahool-platform/api/routers/service_proxy.py
+platform,soil-service,code-reference,services/sahool-platform/api/routers/settings.py
 platform,soil-service,code-reference,services/sahool-platform/api/soil_evidence_bridge.py
 platform,soil-service,code-reference,services/sahool-platform/api/soil_hydraulic_client.py
 platform,soil-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
@@ -72,12 +75,14 @@ platform,soil-service,shared-contract,services/sahool-platform/api/water_twin_se
 platform,soil-service,shared-contract,services/sahool-platform/core/measurement_catalog.py
 platform,soil-service,shared-contract,services/sahool-platform/core/salinity_policy.py
 platform,soil-service,shared-contract,services/sahool-platform/core/thresholds.py
+platform,weather-service,code-reference,services/sahool-platform/api/routers/settings.py
 platform,weather-service,code-reference,services/sahool-platform/api/weather_service_client.py
 platform,weather-service,code-reference,services/sahool-platform/core/capabilities.py
 platform,weather-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
 raster-service,decision-service,code-reference,services/raster-service/follow_up_runtime.py
 raster-service,decision-service,code-reference,services/raster-service/imagery_source_gate.py
 raster-tiler-service,production-preflight,compose-depends-on,docker-compose.production.yml
+realtime-session,platform,code-reference,services/realtime-session/realtime_session/provisioning.py
 realtime-session,platform,code-reference,services/realtime-session/realtime_session/session_runtime.py
 realtime-session,platform,code-reference,services/realtime-session/realtime_session/xiaozhi_gateway.py
 realtime-session,realtime-agent,code-reference,services/realtime-session/realtime_session/xiaozhi_gateway.py

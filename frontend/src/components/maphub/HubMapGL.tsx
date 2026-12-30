@@ -92,6 +92,7 @@ export interface HubMapGLProps {
   fields: FieldOption[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onUnavailable?: () => void;
   basemapId: string;
   indicatorId: string | null;
   indicatorOpacity: number;
@@ -284,7 +285,7 @@ interface MeasureState { polys: number; lines: number; areaM2: number; lengthM: 
 const EMPTY_MEASURE: MeasureState = { polys: 0, lines: 0, areaM2: 0, lengthM: 0 };
 
 export default function HubMapGL({
-  fields, selectedId, onSelect, basemapId, indicatorId, indicatorOpacity, height = 520,
+  fields, selectedId, onSelect, onUnavailable, basemapId, indicatorId, indicatorOpacity, height = 520,
   drawTools = false, pinMode = false, pins = [], onAddPin,
   pivotDesignerEnabled = false, onAddPivotDraft, pivotDrafts,
   alertMarkers = [], deviceMarkers = [], weatherMarker = null, operationalMarkers = [],
@@ -380,6 +381,7 @@ export default function HubMapGL({
         attributionControl: { compact: true },
       });
     } catch {
+      onUnavailable?.();
       setFailed(true);
       return;
     }

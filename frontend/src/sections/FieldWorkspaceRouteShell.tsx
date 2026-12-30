@@ -10,6 +10,7 @@ import FieldWorkspacePriorityPanel from './FieldWorkspacePriorityPanel';
 import FieldWorkspaceOperationsPanel from './FieldWorkspaceOperationsPanel';
 import FieldWorkspaceRecommendationsPanel from './FieldWorkspaceRecommendationsPanel';
 import FieldWorkspaceReportsPanel from './FieldWorkspaceReportsPanel';
+import ImagerySeasonPicker from '../components/ImagerySeasonPicker';
 import FieldWorkspaceImageryPanel from './FieldWorkspaceImageryPanel';
 import FieldWorkspaceWeatherPanel from './FieldWorkspaceWeatherPanel';
 import FieldWorkspaceIrrigationPanel from './FieldWorkspaceIrrigationPanel';
@@ -90,7 +91,10 @@ export default function FieldWorkspaceRouteShell() {
       {activeTab === 'map' && <FieldWorkspaceMapCard fieldId={fieldId} showPicker={false} />}
       {activeTab === 'season' && <FieldWorkspaceTimelinePanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'measurements' && <FieldMeasurementsPanel fieldId={fieldId} seasonId={seasonId} />}
-      {activeTab === 'imagery' && <FieldWorkspaceImageryPanel fieldId={fieldId} seasonId={seasonId} />}
+      {activeTab === 'imagery' && <>
+        <ImagerySeasonPicker fieldId={fieldId} />
+        <FieldWorkspaceImageryPanel fieldId={fieldId} seasonId={seasonId} />
+      </>}
       {activeTab === 'weather' && <FieldWorkspaceWeatherPanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'irrigation' && <FieldWorkspaceIrrigationPanel fieldId={fieldId} seasonId={seasonId} />}
       {activeTab === 'operations' && <FieldWorkspaceOperationsPanel fieldId={fieldId} seasonId={seasonId} />}

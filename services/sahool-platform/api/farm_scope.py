@@ -57,6 +57,8 @@ from uuid import NAMESPACE_URL, uuid5
 from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
 
+from shared.agronomy.agronomic_settings import enabled_links
+
 logger = logging.getLogger(__name__)
 
 FLAG = "SAHOOL_FARM_SCOPE_ENFORCE"
@@ -988,3 +990,81 @@ def visible_queue(user, call):
         return {**result, "items": items, "count": len(items), **cut}
 
     return scoped
+
+
+GIS_PERMISSIONS = {
+    "gis_catalog": Permission.RECOMMENDATION_VIEW,
+    "gis_analysis": Permission.RECOMMENDATION_VIEW,
+    "gis_export": Permission.FIELD_EDIT,
+    "gis_edit": Permission.FIELD_EDIT,
+    "gis_cog": Permission.FIELD_EDIT,
+}
+
+
+def gis_allowed(user, farm, link):
+    permissions = {Permission.FIELD_VIEW, Permission.RECOMMENDATION_VIEW, GIS_PERMISSIONS[link]}
+    return all(allowed_on_server_farm(user, permission, farm) for permission in permissions)
+
+
+async def visible_workspace_farm(conn, user, field):
+    """A farm-specific choice needs an accessible field with an assigned farm."""
+    await require_server_farm_scope(conn, user)
+    farm = await conn.fetchval(
+        "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2",
+        str(user.tenant_id),
+        field,
+    )
+    if not farm or not allowed_on_server_farm(user, Permission.FIELD_VIEW, farm):
+        raise HTTPException(404, "field unavailable")
+    return farm
+
+
+async def require_gis_link(conn, user, field, link):
+    farm = await visible_workspace_farm(conn, user, field)
+    if (
+        not gis_allowed(user, farm, link)
+        or not (await enabled_links(conn, str(user.tenant_id), field, [link]))[link]
+    ):
+        raise HTTPException(403, "GIS operation unavailable")
+
+
+async def require_workspace_link(user, field, link):
+    """Authorize a field before passing a command to its external owner."""
+    from api import platform_runtime
+
+    async with platform_runtime.tenant_connection(user) as conn:
+        await require_gis_link(conn, user, field, link)
+
+
+def match_workspace_field(workspace_field, field):
+    if workspace_field is not None and (not workspace_field.strip() or workspace_field != field):
+        raise HTTPException(422, "GIS field mismatch")
+
+
+async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=False):
+    match_workspace_field(workspace_field, field)
+    await refuse_ungranted_field(conn, user, field)
+    # Retain personal drafts on farms with no workspace decision (ADR-0064).
+    # Once configured, omitting the web parameter must never bypass a decision or lock.
+    if workspace_field is None:
+        from shared.agronomy.agronomic_settings import read_settings
+
+        bad = set()
+        configured = await read_settings(
+            conn,
+            user.tenant_id,
+            field,
+            ["links.gis_edit"],
+            broken=bad,
+        )
+        if not configured and not bad:
+            return
+    await require_gis_link(conn, user, field, "gis_edit")
+    if not acquiring and not await conn.fetchval(
+        "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
+        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
+        str(user.tenant_id),
+        field,
+        person_uuid(user.tenant_id, user.user_id),
+    ):
+        raise HTTPException(409, "An active lock is required")

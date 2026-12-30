@@ -551,6 +551,10 @@ def _jsonish_text(value: object) -> object:
     return value
 
 
+class RasterRegistrationConflict(Exception):
+    """The same registry key already has different evidence."""
+
+
 async def upsert_raster_registry_entry(
     *,
     tenant_id: str | None,
@@ -565,6 +569,7 @@ async def upsert_raster_registry_entry(
     bbox: list | dict | None = None,
     bands: dict | list | None = None,
     metadata: dict | None = None,
+    registration_only: bool = False,
 ) -> dict | None:
     """يُدرج/يحدّث صفّاً في ``raster_registry`` ويُعيده — الكتابةُ الوحيدة للكتالوج (D1).
 
@@ -573,7 +578,8 @@ async def upsert_raster_registry_entry(
     ``POST /v1/registry/cogs`` وهذه الدالّةُ تنفّذه. idempotent على مفتاح v114 الفريد
     ``(tenant_id, field_id, product_date, index_type, cog_url)``. RLS: ``app.current_tenant``
     يُضبط قبل الكتابة (FORCE + WITH CHECK) **و**``tenant_id`` يُمرَّر صراحةً في القيم.
-    يُعيد ``None`` عند مُدخَلٍ غير صالح أو قاعدةٍ متعذّرة — لا يرمي."""
+    يُعيد ``None`` عند مُدخَل غير صالح أو قاعدة متعذرة. إذا تغيّرت بيانات أصل مسجل
+    يرفض طلب التسجيل اليدوي باستثناء ``RasterRegistrationConflict``."""
     if not _valid_field_id_text(field_id) or not (tenant_id and _valid_uuid_text(tenant_id)):
         return None
     if not product_date or not cog_url:
@@ -606,6 +612,17 @@ async def upsert_raster_registry_entry(
             bbox = EXCLUDED.bbox,
             bands = EXCLUDED.bands,
             metadata = raster_registry.metadata || EXCLUDED.metadata
+        -- Manual registration may only replay an identical row. The producer
+        -- retains its ability to update the catalogue after reprocessing.
+        WHERE NOT $13::boolean OR (
+            raster_registry.scene_id IS NOT DISTINCT FROM EXCLUDED.scene_id
+            AND raster_registry.cloud_pct IS NOT DISTINCT FROM EXCLUDED.cloud_pct
+            AND raster_registry.quality_score IS NOT DISTINCT FROM EXCLUDED.quality_score
+            AND raster_registry.resolution_m IS NOT DISTINCT FROM EXCLUDED.resolution_m
+            AND raster_registry.bbox IS NOT DISTINCT FROM EXCLUDED.bbox
+            AND raster_registry.bands = EXCLUDED.bands
+            AND raster_registry.metadata = EXCLUDED.metadata
+        )
         RETURNING id::text AS id, tenant_id::text AS tenant_id, field_id, scene_id,
                   product_date::text AS product_date, index_type, cog_url,
                   cloud_pct::float8 AS cloud_pct, quality_score,
@@ -629,13 +646,18 @@ async def upsert_raster_registry_entry(
             bbox_json,
             bands_json,
             meta_json,
+            registration_only,
         )
         if row is None:
+            if registration_only:
+                raise RasterRegistrationConflict
             return None
         out = dict(row)
         for key in ("bbox", "bands", "metadata"):
             out[key] = _jsonish_text(out.get(key))
         return out
+    except RasterRegistrationConflict:
+        raise
     except Exception as e:  # noqa: BLE001 — الكتالوج best-effort لا يُفشل المعالجة
         logger.warning("raster_registry bridge skipped: %s", e)
         return None

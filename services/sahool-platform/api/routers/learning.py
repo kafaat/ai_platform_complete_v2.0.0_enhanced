@@ -28,6 +28,7 @@ from api.harvest_models import yield_prediction_scope
 from api.learning_feedback import (
     ON_VISIBLE_RECOMMENDATION_OUTCOME,
     list_pending_learning_proposals,
+    read_learning_proposal,
     record_learning_proposal_review,
 )
 from api.platform_runtime import (
@@ -290,6 +291,7 @@ class LearningProposalReview(BaseModel):
     # مرشَّحٌ مجمَّع يحمل ``pool_digest`` في دليله: الاعتمادُ يُسمّي البصمةَ التي رآها المراجِع.
     reviewed_proposal_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     reviewed_pool_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    expected_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("reason")
     @classmethod
@@ -302,13 +304,22 @@ class LearningProposalReview(BaseModel):
 @router.get("/api/v1/learning/governed-proposals")
 async def list_governed_learning_proposals(
     kind: LearningProposalKind | None = None,
+    proposal_id: str | None = None,
     limit: int = Query(default=100, ge=1, le=200),
     user: UserSchema = Depends(require_permission(Permission.DECISION_MODEL_ACTIVATION_APPROVE)),
 ):
     """المرشَّحات المعلَّقة (غير ``approved``/``rejected``) للمستأجِر — قراءةٌ فقط تحت RLS."""
     try:
         async with tenant_connection(user) as conn:
-            items = await list_pending_learning_proposals(conn, kind=kind, limit=limit)
+            if proposal_id is not None:
+                if not kind or not proposal_id.strip():
+                    raise HTTPException(422, "proposal kind and id required")
+                try:
+                    items = [await read_learning_proposal(conn, kind, proposal_id)]
+                except LookupError as exc:
+                    raise HTTPException(404, "learning proposal not found") from exc
+            else:
+                items = await list_pending_learning_proposals(conn, kind=kind, limit=limit)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -345,6 +356,7 @@ async def review_governed_learning_proposal(
                 tenant_id=str(user.tenant_id),
                 reviewed_pool_digest=req.reviewed_pool_digest,
                 reviewed_proposal_digest=req.reviewed_proposal_digest,
+                expected_digest=req.expected_digest,
             )
     except LookupError as e:
         raise HTTPException(status_code=404, detail="learning proposal not found") from e

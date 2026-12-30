@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 from contextlib import asynccontextmanager
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -27,11 +28,18 @@ from .contracts import SessionError
 from .xiaozhi_leases import DeviceLeases
 
 
-class EnrollDevice(BaseModel):
+class DeviceBinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field_id: str = Field(min_length=1, max_length=128)
     device_id: str = Field(min_length=17, max_length=17)
     client_id: str = Field(min_length=36, max_length=36)
+
+
+class LeaseLookup(DeviceBinding):
+    action: Literal["status"]
+
+
+class EnrollDevice(DeviceBinding):
     consent: StrictBool
     voice_consent: StrictBool
 
@@ -408,7 +416,12 @@ def create_gateway(
         )
 
     @app.post("/api/v1/realtime/xiaozhi/leases", status_code=201)
-    async def enroll(body: EnrollDevice, token: str = Depends(bearer)):
+    async def enroll(body: EnrollDevice | LeaseLookup, token: str = Depends(bearer)):
+        if isinstance(body, LeaseLookup):
+            status = await active().current_owned(
+                token, body.field_id, body.device_id, body.client_id
+            )
+            return JSONResponse(status, status_code=200)
         result = await active().create(token, **body.model_dump())
         return {
             **result,

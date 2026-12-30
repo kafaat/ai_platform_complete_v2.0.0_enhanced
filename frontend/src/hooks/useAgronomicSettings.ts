@@ -93,6 +93,11 @@ export function useSaveAgronomicSetting(farmId: string, onRefused?: (reason: str
       client.setQueryData(key(farmId), refused);
     },
     // بعد الرفض أيضًا: قد يكون غيره قد غيّرها.
-    onSettled: () => client.invalidateQueries({ queryKey: key(farmId) }),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key(farmId) }),
+        client.invalidateQueries({ queryKey: ['field-integrations'] }),
+      ]);
+    },
   });
 }

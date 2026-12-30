@@ -10,6 +10,8 @@
 // غياب البيانات/النقطة ⇒ حالة فارغة صادقة لا تلفيق.
 // (يطابق أنماط LineagePage/CalibrationPage بصريّاً ولونيّاً.)
 // ═══════════════════════════════════════════════════════════════
+import { useState } from 'react';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import {
   Activity, BarChart3, GitBranch, AlertTriangle, CheckCircle2,
   FlaskConical, MapPin,
@@ -19,6 +21,8 @@ import {
 } from '../hooks/useApi';
 import GovernedLearningPanel from './GovernedLearningPanel';
 import ModelReleasePanel from './ModelReleasePanel';
+import ModelGovernancePanel from './ModelGovernancePanel';
+import LearningProposalReviewPanel from './LearningProposalReviewPanel';
 import { ErrorState, LoadingState, EmptyState } from '../components/StateViews';
 import type { LearningOutcomeReconciliation, LearningSourceSuccess } from '../services/api';
 
@@ -276,7 +280,27 @@ function RegionEvidenceCard({ region, regionAr }: { region: string; regionAr: st
   );
 }
 
+function LearningActions() {
+  const [registry, showRegistry] = useState(false);
+  return <section className="space-y-3" aria-label="إدارة التعلّم">
+    <div className="flex flex-wrap gap-2">
+      <button className="rounded border px-3 py-2" type="button" aria-pressed={!registry}
+        onClick={() => showRegistry(false)}>المقترحات وتسجيل التقييم</button>
+      <button className="rounded border px-3 py-2" type="button" aria-pressed={registry}
+        onClick={() => showRegistry(true)}>سجل النماذج ومراجعة الأدلة</button>
+    </div>
+    {registry ? <>
+      <LearningProposalReviewPanel />
+      <ModelGovernancePanel />
+    </> : <>
+      <GovernedLearningPanel />
+      <ModelReleasePanel />
+    </>}
+  </section>;
+}
+
 export default function LearningDashboardPage() {
+  const session = useAuthSessionQueryIdentity();
   const records = useDecisionRecords();
   const learning = useLearningSummary();
 
@@ -320,9 +344,8 @@ export default function LearningDashboardPage() {
         اكتمال العيّنة يختلف عن الاعتماد الزراعي والمعايرة؛ عدد السجلات وحده لا يثبت فعالية الممارسة.
       </p>
 
-      <GovernedLearningPanel />
-      <ModelReleasePanel />
-
+      {session && (session[2] === 'manager' || session[2] === 'owner') &&
+        <LearningActions key={JSON.stringify(session)} />}
       {isLoading && <LoadingState message="جارٍ جلب لقطة التعلّم…" />}
       {isError && (
         <ErrorState title="تعذّر جلب سجلّ القرارات المُدامة"

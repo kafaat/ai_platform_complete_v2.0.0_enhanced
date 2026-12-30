@@ -84,6 +84,22 @@ def layer(**values):
     )
 
 
+@pytest.mark.parametrize(
+    ("timestamp", "expected"),
+    [("2026-01-04T01:00:00+03:00", "2026-01-03"), ("2026-01-04T23:30:00-03:00", "2026-01-05")],
+)
+def test_timeseries_uses_the_same_utc_day_as_the_capture(timestamp, expected):
+    grid = {"date": timestamp, "stats": {"mean": 0.0}}
+    assert runtime._timeseries_point(grid, expected)["datetime"] == expected
+    grid["date"] = "2026-01-04"
+    grid["indicator_product"] = {"provenance": {"acquisition_datetime": timestamp}}
+    assert runtime._timeseries_point(grid, expected)["datetime"] == expected
+    grid["indicator_product"]["provenance"]["acquisition_datetime"] = "invalid"
+    with pytest.raises(HTTPException) as exc:
+        runtime._timeseries_point(grid, expected)
+    assert exc.value.status_code == 424
+
+
 @pytest.mark.asyncio
 async def test_discovery_uses_utc_day_not_the_local_date(local, monkeypatch):
     async def render(field_id, index, day, size, **kwargs):

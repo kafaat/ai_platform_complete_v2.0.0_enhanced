@@ -50,7 +50,7 @@ def checked_setting(scope: str, key: str, value: dict | None) -> str:
         raise SettingRefused("setting_unknown", "في اسم الإعداد مسافة أو محرف لا يُرى.")
     if (scope, key) in _SYSTEM_KEYS or key.startswith(STORED):
         raise SettingRefused("setting_is_written_by_the_system", "هذا الإعداد يكتبه النظام وحده.")
-    if (name := key.casefold()).startswith((ADVICE_AGE, MINIMUM_EFFICIENCY)) or (
+    if (name := key.casefold()).startswith((ADVICE_AGE, MINIMUM_EFFICIENCY, "links.")) or (
         name in AGRONOMIC_SETTINGS
     ):
         # Under another scope, or with a spelling nobody reads: it would be saved and never used.

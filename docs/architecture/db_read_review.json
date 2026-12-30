@@ -1,4 +1,6 @@
 {
+  "schema": "db.read-review.v1",
+  "version": 1,
   "adjudicated_on": "2026-12-29",
   "base": "6b093ef",
   "grants": false,

@@ -248,22 +248,6 @@
       "expiry": "2027-03-31"
     },
     {
-      "endpoint": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
-      "method": "POST",
-      "reason_category": "operational",
-      "reason": "WX-10.11 platform facade for an authenticated, permission-checked dispatch execution request. Source audit 2026-12-06 found no repository caller of this exact POST facade. The execution worker consumes decision-service directly; that does not prove a caller creates work through this platform path. Permanent UI exemption recorded by owner decision on 2026-11-23 is retained; exemption is not consumer evidence. Owner must identify the authorized initiator or retire the facade after dependency measurement. PERMANENT 2026-11-23 (owner decision; reason text corrected 2026-12-06 by the service-contract review, f39aa8c6).",
-      "permanent": true,
-      "priority": "none",
-      "ui_effort": "none",
-      "ui_surface_hint": "no-ui-required",
-      "criticality": "none",
-      "importance": 0,
-      "importance_tier": "none",
-      "intended_consumer": "machine",
-      "owner": "decision-service",
-      "tracking": "WX-10.11"
-    },
-    {
       "endpoint": "/api/v1/fields/{field_id}/irrigation/mpc/recommendation",
       "audience": "farmer",
       "methods": [

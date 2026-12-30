@@ -73,6 +73,7 @@ import SowingDepthZonesCard from '../components/fieldview/SowingDepthZonesCard';
 import DiagnosticsCard from '../components/fieldview/DiagnosticsCard';
 import SoilGovernanceCard from '../components/fieldview/SoilGovernanceCard';
 import MpcGovernanceCard from '../components/fieldview/MpcGovernanceCard';
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
 import WhatIfScenariosCard from '../components/fieldview/WhatIfScenariosCard';
 import WaterHarvestingCard from '../components/fieldview/WaterHarvestingCard';
 import IrrigationDecisionAidsCard from '../components/fieldview/IrrigationDecisionAidsCard';
@@ -151,7 +152,7 @@ const HubMapGL = lazy(() => import('../components/maphub/HubMapGL'));
 
 // هل محرّك MapLibre مُفعَّل؟ (الافتراض leaflet). المرحلة 2ب: الرسم/القياس (Terra
 // Draw) والدبابيس والتراكبات متاحة في كِلا المحرّكين (تكافؤ المزايا).
-const GL_ENGINE = MAP_ENGINE === 'maplibre';
+
 const EMPTY_DRAWINGS: PersistedDrawFeature[] = [];
 
 
@@ -333,6 +334,8 @@ const NO_DAYS: DaysRead = { asked: 0, days: [] };
 const NO_DATES: ShownDates = { refused: 0, read: false, prepared: NO_DAYS, strip: NO_DAYS };
 
 function MapHubCore() {
+  const [glUnavailable, setGlUnavailable] = useState(false);
+  const showGL = MAP_ENGINE === 'maplibre' && !glUnavailable;
   const location = useLocation();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const routeState = (location.state ?? {}) as MapHubLocationState;
@@ -361,6 +364,7 @@ function MapHubCore() {
   const pinAllowed = !!user;
 
   const detailQ = useFieldDetail(fieldId || undefined);
+  const integrationsQ = useFieldIntegrations(fieldId);
 
   // ── حالة العرض (تُستعاد تلقائيّاً من localStorage — «العودة لنفس البيئة») ──────
   const savedWorkspace = useMemo(() => loadWorkspace(), []);
@@ -2721,7 +2725,7 @@ function MapHubCore() {
 
             {/* الخريطة */}
             <MapCanvasBoundary
-              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : GL_ENGINE ? 'maplibre' : 'leaflet'}
+              mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : showGL ? 'maplibre' : 'leaflet'}
               fieldId={fieldId}
               indicatorId={indicatorActive}
               hasGeometry={Boolean(selected?.geometry)}
@@ -2798,11 +2802,12 @@ function MapHubCore() {
               </Card>
             ) : (
               <div style={{ position: 'relative' }}>
-                {GL_ENGINE ? (
+                {showGL ? (
                   // محرّك MapLibre GL (WebGL) — المرحلة 2ب: تكافؤ مزايا Leaflet
                   // (رسم/قياس Terra Draw + دبابيس + تراكبات). مقسوم بالكود (lazy).
                   <Suspense fallback={<LoadingState message="جارٍ تحميل محرّك MapLibre GL…" />}>
                     <HubMapGL
+                      onUnavailable={() => setGlUnavailable(true)}
                       key={`gl-${restoreKey}`}
                       fields={fields}
                       selectedId={fieldId}
@@ -2891,7 +2896,7 @@ function MapHubCore() {
                   <div className="text-[11px] mt-0.5" style={{ color: T.faint }}>{mapDataStatus.hint}</div>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]" style={{ color: T.muted }}>
-                  <span>المحرك: {GL_ENGINE ? 'MapLibre GL' : 'Leaflet'}</span>
+                  <span>المحرك: {showGL ? 'MapLibre GL' : 'Leaflet'}</span>
                   {selected && <span>· الحقل: {selected.name}</span>}
                   {indicatorActive && <span>· الطبقة: {LAYER_LEGEND[indicatorActive]?.short ?? indicatorActive}</span>}
                 </div>
@@ -3190,6 +3195,7 @@ function MapHubCore() {
           المستخدم، الخادم يعلن أنّها ليست تنبّؤاً معايَراً والإخلاء يُعرَض بارزاً. */}
       {selected && fieldMode === 'expert' && (
         <WhatIfScenariosCard
+          economicsEnabled={integrationsQ.data?.links.economics === true}
           fieldId={fieldId ?? null}
           cropLabel={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
@@ -3411,13 +3417,7 @@ function MapHubCore() {
           activeLayerId={indicatorActive}
         />
 
-        <PriorityQueuePanel
-          fieldId={fieldId}
-          activeSeasonId={activeSeasonId}
-          hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
-          hasWeatherWindow={Boolean(weatherMarker)}
-        />
+        <PriorityQueuePanel fieldId={fieldId} />
 
         <MapActionPalette
           fieldId={fieldId}
@@ -3426,7 +3426,6 @@ function MapHubCore() {
           hasGeometry={Boolean(selected?.geometry)}
           hasActiveSeason={Boolean(strictlyActiveSeason)}
           hasAlerts={alertMarkers.length > 0}
-          hasTasks={operationalMarkers.length > 0}
           // UI-G2: CompareMap و3D لا يقبلان الدبابيس؛ الدخول من اللوحة يعود إلى الخريطة
           // التفاعليّة ثنائيّة الأبعاد ويُطفئ الأوضاع المتنافسة — كزرّ «دبابيس» في الشريط.
           onPinScouting={() => { setMode('2d'); setCompare(false); setPinMode(true); setDrawTools(false); setPivotDesigner(false); setZoneDesigner(false); }}

@@ -30,7 +30,7 @@ def test_field_operating_contract_uses_stable_routes():
     assert "/api/v1/fields/${fieldId}/data-completeness" in module
     assert "/api/v1/fields/${fieldId}/unified-timeline" in module
     assert "/api/v1/farms/${farmId}/priority-queue" in module
-    assert "/api/v1/fields/${fieldId}/priority-queue" in module
+    assert "/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue" in module
 
 
 def test_backend_field_readiness_facade_is_registered_by_autoreg_and_honest():

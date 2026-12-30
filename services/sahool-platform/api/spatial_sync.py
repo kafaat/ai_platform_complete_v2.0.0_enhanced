@@ -1,4 +1,4 @@
-"""Spatial synchronization helpers for geometry history and raster invalidation."""
+"""Geometry history, scoped spatial reads and raster invalidation."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import os
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from api.field_owner import boundaries
@@ -551,3 +553,107 @@ async def recover_cdse_admission(tenant_id, *, field_id=None, revision=None):
         raise RuntimeError("admission_lease_lost")
     if status != "completed":
         logger.warning("Field CDSE admission %s: %s (%d attempts)", status, reason, attempts)
+
+
+def decode_gis_row(row):
+    data = dict(row)
+    for key in ("geometry", "undo_stack", "redo_stack", "viewport", "enabled_layers"):
+        if key in data and isinstance(data[key], str):
+            data[key] = json.loads(data[key])
+    return data
+
+
+async def export_field(conn, user, field, workspace_field):
+    """Preserve legacy single-field exports without allowing a farm opt-out bypass."""
+    from fastapi import HTTPException
+
+    from api.farm_scope import (
+        gis_allowed,
+        match_workspace_field,
+        require_gis_link,
+        require_server_farm_scope,
+    )
+
+    match_workspace_field(workspace_field, field)
+    if not field.strip():
+        raise HTTPException(422, "field_id required for export")
+    await require_server_farm_scope(conn, user)
+    row = await conn.fetchrow(
+        """SELECT field_id, farm_id, name, crop, area_ha, ST_AsGeoJSON(geom)::json AS geometry
+             FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE""",
+        str(user.tenant_id),
+        field,
+    )
+    if row is None:
+        raise HTTPException(404, "field unavailable")
+    if row["farm_id"] is None:
+        # A legacy field has no farm whose grant or opt-in could authorize the
+        # workspace. Only a tenant-wide owner may use the original direct API.
+        if (
+            workspace_field is not None
+            or not user.farm_access_all
+            or not gis_allowed(user, None, "gis_export")
+        ):
+            raise HTTPException(404, "field unavailable")
+    else:
+        await require_gis_link(conn, user, field, "gis_export")
+    data = decode_gis_row(row)
+    data.pop("farm_id")
+    return data
+
+
+def download_geometry(payload):
+    from fastapi.responses import Response
+
+    from shared.gis.cloud_native_runtime import export_records_to_geoparquet
+
+    with TemporaryDirectory(prefix="sahool-field-") as directory:
+        result = export_records_to_geoparquet(payload, Path(directory) / "field.geoparquet")
+        fallback = result["fallback"]
+        suffix = "jsonl" if fallback else "geoparquet"
+        return Response(
+            Path(result["path"]).read_bytes(),
+            media_type="application/x-ndjson" if fallback else "application/vnd.apache.parquet",
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f'attachment; filename="field.{suffix}"',
+            },
+        )
+
+
+def visible_rasters_sql() -> str:
+    """Share the visibility predicate between the catalogue and single-asset reads."""
+    from api.farm_scope import ON_VISIBLE_RASTER
+
+    return f"""SELECT id, tenant_id, field_id, scene_id, product_date, index_type, cog_url,
+                     cloud_pct, quality_score, resolution_m, bbox, bands, metadata
+                FROM raster_registry
+               WHERE {ON_VISIBLE_RASTER}"""
+
+
+def scene_preview(result):
+    # A ranking needs identifiers and scores, never the asset URL or private provider metadata.
+    for scene in result["ranked"]:
+        scene["record"] = {
+            key: scene["record"][key]
+            for key in ("id", "tenant_id", "field_id", "index_type", "product_date")
+        }
+    return result
+
+
+async def raster_records(conn, *, field_id: str | None, index_type: str | None, limit: int):
+    from shared.gis.cloud_native_runtime import record_from_db_row
+
+    rows = await conn.fetch(
+        f"""
+        {visible_rasters_sql()}
+           AND ($1::text IS NULL OR field_id = $1)
+           AND ($2::text IS NULL OR index_type = $2)
+         ORDER BY product_date DESC, quality_score DESC NULLS LAST
+         LIMIT $3
+        """,
+        field_id,
+        index_type,
+        limit,
+    )
+    return [record_from_db_row(r) for r in rows]

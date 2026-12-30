@@ -616,6 +616,8 @@ def irrigation_water_analysis(
 async def record_water_quality_sample(
     source_id: str,
     req: WaterQualitySampleRequest | ReviewedWaterMeasurement,
+    field_id: str | None = None,
+    assignment_revision: str | None = None,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ):
@@ -636,6 +638,10 @@ async def record_water_quality_sample(
         raise HTTPException(status_code=404, detail="water source not found") from None
     review = req if isinstance(req, ReviewedWaterMeasurement) else None
     if review:
+        # A preliminary measurement binds its own reviewed field, source and affected farms.
+        # Assignment revisions belong to the separate laboratory/approval contract.
+        if field_id is not None or assignment_revision is not None:
+            raise HTTPException(422, "ambiguous_water_source_scope")
         req = review.sample
         if not idem or req.quality != "measured" or req.approves_sample_id or req.rejects_sample_id:
             raise HTTPException(422, "water_source_keyed_measurement_required")
@@ -656,6 +662,12 @@ async def record_water_quality_sample(
 
     try:
         async with tenant_connection(user) as conn:
+            from api.irrigation_source_binding import require_sample_scope
+
+            if not review:
+                await require_sample_scope(
+                    conn, user, source_id, field_id, assignment_revision, idem
+                )
 
             async def check_access(result=None):
                 if review:
@@ -687,6 +699,13 @@ async def record_water_quality_sample(
                             scope_digest=review.expected_scope_digest,
                             above_limit=review.above_limit,
                         )
+                        return result
+                    if req.rejects_sample_id is None:
+                        from api.persisted_canonical_repositories import enqueue_water_projection
+
+                        return await enqueue_water_projection(
+                            conn, str(user.tenant_id), field_id, result
+                        )
                     return result
                 except WaterQualityRefused as refused:
                     if refused.status == 404 and refused.error == "water source not found":
@@ -706,7 +725,10 @@ async def record_water_quality_sample(
                     payload={"water_source_id": source_id},
                     # The source is part of the request: one key reused on another source is
                     # a 409 payload mismatch, never A's sample returned for B.
-                    request_digest=model_digest(review or req, source_id),
+                    request_digest=model_digest(
+                        review or req,
+                        [source_id, field_id, assignment_revision] if field_id else source_id,
+                    ),
                     present_replay=check_access,
                 )
             return await _work()

@@ -1032,11 +1032,6 @@
       "evidence": "/api/v1/decision/dispatch/evaluate"
     },
     {
-      "endpoint": "/api/v1/decision/dispatch/execute",
-      "audience": "agronomist",
-      "evidence": "/api/v1/decision/dispatch/execute"
-    },
-    {
       "endpoint": "/api/v1/decision/dispatch/queue",
       "audience": "agronomist",
       "evidence": "/api/v1/decision/dispatch/queue"
@@ -2946,6 +2941,11 @@
       "endpoint": "/v1/auth/verify/status",
       "audience": "farmer",
       "evidence": "/auth/verify/status"
+    },
+    {
+      "endpoint": "/api/v1/realtime/device-provisioning",
+      "audience": "farmer",
+      "evidence": "/api/v1/realtime/device-provisioning"
     },
     {
       "endpoint": "/api/v1/realtime/sessions",

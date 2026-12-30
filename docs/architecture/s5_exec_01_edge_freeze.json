@@ -24,12 +24,12 @@
     "hash": "sha256(bytes)"
   },
   "counts": {
-    "graph_total": 56,
+    "graph_total": 55,
     "graph_reads": 28,
-    "graph_writes": 28,
-    "runtime_total": 29,
+    "graph_writes": 27,
+    "runtime_total": 28,
     "runtime_reads": 23,
-    "runtime_writes": 6,
+    "runtime_writes": 5,
     "test_witness_total": 27,
     "test_witness_reads": 5,
     "test_witness_writes": 22,
@@ -37,20 +37,20 @@
   },
   "edge_fingerprint_sha256": "34f240e7e3ca33dcdcc3b54dd88e3ce6c9052b4bb540ee3901ad2f3801088c1a",
   "edge_fingerprint_scope": "historical full selected graph at the original S5-EXEC-01 freeze; compatibility receipt only",
-  "observed_edge_fingerprint_sha256": "c11176016d56a5051b9b3862cd02d8505c01c5046d8046cab28c7a78cfd96b68",
-  "runtime_migration_surface_frozen_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
-  "runtime_migration_surface_fingerprint_sha256": "1f66c7a63207809c51324ab299f73a342ee9bcc374d17574eaf5356a25a6b7ec",
-  "runtime_writer_surface_frozen_sha256": "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a",
-  "runtime_writer_surface_fingerprint_sha256": "c6820171e88b4f785d49f88023828bc59fd32a5b260a42d52a1f0d952376786a",
+  "observed_edge_fingerprint_sha256": "aac69ffdd2ec0419cd681aef85adee16d83a70313e16da9613e97c721e7e2105",
+  "runtime_migration_surface_frozen_sha256": "3c9d3d18b108f2a68d5eb6e0232ed59964d178052147acaf74162a7df3c75a03",
+  "runtime_migration_surface_fingerprint_sha256": "3c9d3d18b108f2a68d5eb6e0232ed59964d178052147acaf74162a7df3c75a03",
+  "runtime_writer_surface_frozen_sha256": "df377b77f7a854d48fc984d4bf4699bc3cb287df3a6b0ea22885a487163151a5",
+  "runtime_writer_surface_fingerprint_sha256": "df377b77f7a854d48fc984d4bf4699bc3cb287df3a6b0ea22885a487163151a5",
   "runtime_migration_surface_counts": {
-    "total": 29,
+    "total": 28,
     "reads": 23,
-    "writes": 6
+    "writes": 5
   },
   "frozen_runtime_migration_surface_counts": {
-    "total": 29,
+    "total": 28,
     "reads": 23,
-    "writes": 6
+    "writes": 5
   },
   "non_migration_witness_floor": {
     "test_witness_total": 19,
@@ -78,9 +78,7 @@
     },
     {
       "table": "dispatch_decisions",
-      "writers": [
-        "services/sahool-platform/api/routers/decision_dispatch.py"
-      ]
+      "writers": []
     },
     {
       "table": "online_learning_updates",
@@ -474,15 +472,7 @@
             "edge_class": "runtime"
           }
         ],
-        "writes": [
-          {
-            "resource": "db://dispatch_decisions",
-            "evidence": "services/sahool-platform/api/routers/decision_dispatch.py",
-            "protocol": "postgres",
-            "to": "db://dispatch_decisions",
-            "edge_class": "runtime"
-          }
-        ]
+        "writes": []
       },
       "test_witness": {
         "reads": [

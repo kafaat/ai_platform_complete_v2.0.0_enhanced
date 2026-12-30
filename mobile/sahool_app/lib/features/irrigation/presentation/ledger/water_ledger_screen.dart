@@ -11,7 +11,9 @@ import 'package:sahool_app/features/irrigation/data/irrigation_api.dart';
 import 'package:sahool_app/features/irrigation/data/irrigation_models.dart';
 import 'package:sahool_app/features/irrigation/presentation/irrigation_format.dart';
 import 'package:sahool_app/features/irrigation/presentation/ledger/log_water_sheet.dart';
+import 'package:sahool_app/features/irrigation/presentation/ledger/manual_acknowledgements.dart';
 import 'package:sahool_app/features/irrigation/presentation/ledger/water_ledger_cubit.dart';
+import 'package:sahool_app/features/offline_sync/data/operation_ledger.dart';
 
 class WaterLedgerScreen extends StatelessWidget {
   const WaterLedgerScreen({
@@ -45,6 +47,7 @@ class WaterLedgerScreen extends StatelessWidget {
       fieldName: fieldName,
       areaHa: areaHa,
       canWrite: canWriteWaterLedger(role ?? currentRole()),
+      manualApi: canManageIrrigation(role ?? currentRole()) ? (api ?? IrrigationApi.instance) : null,
     ),
   );
 }
@@ -54,11 +57,13 @@ class _WaterLedgerView extends StatelessWidget {
     required this.fieldName,
     required this.areaHa,
     required this.canWrite,
+    required this.manualApi,
   });
 
   final String? fieldName;
   final num? areaHa;
   final bool canWrite;
+  final IrrigationApi? manualApi;
 
   Future<void> _log(BuildContext context) async {
     final cubit = context.read<WaterLedgerCubit>();
@@ -74,6 +79,16 @@ class _WaterLedgerView extends StatelessWidget {
     return AppScaffold(
       title: fieldName == null ? 'دفتر المياه' : 'دفتر المياه — $fieldName',
       actions: [
+        if (manualApi != null)
+          AppIconButton(
+            icon: Icons.fact_check_outlined,
+            tooltip: 'إقرارات الري اليدوي',
+            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+              builder: (_) => ManualAcknowledgements(
+                field: cubit.fieldId, api: manualApi!, ledger: OperationLedger.shared,
+              ),
+            )),
+          ),
         AppIconButton(
           icon: Icons.refresh_rounded,
           tooltip: 'تحديث',

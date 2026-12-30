@@ -1,4 +1,6 @@
 // SAHOOL v9.0 — src/hooks/useApi.ts — React Query hooks شاملة
+import { fetchServiceHealth, type ServiceHealth } from '../services/api/serviceHealth';
+export type { ServiceHealth } from '../services/api/serviceHealth';
 import { withoutRefusedZones } from '../lib/imageApproval';
 import {
   useQuery, useMutation, useQueryClient,
@@ -7,8 +9,8 @@ import {
 } from '@tanstack/react-query';
 import type { WaterLedgerPeriod } from '../lib/seasonWaterEvidence';
 import {
-  accessDenied, kongApi, indicatorsApi, vegetationApi,
-  weatherApi, soilApi, authApi, rasterApi,
+  accessDenied, kongApi, vegetationApi,
+  soilApi, rasterApi,
   fetchSoilProfileSnapshot, fetchSoilClosedLoop, fetchSoilProfileHistory,
   fetchMpcCapabilities, type MpcCapabilities,
   analyzeWaterSample, runPestEscalation, getFieldRecommendation,
@@ -175,12 +177,6 @@ export const QK = {
 } as const;
 
 // ── Types ──────────────────────────────────────────────────────
-export interface ServiceHealth {
-  name:    string;
-  status:  'ok' | 'error' | 'unknown';
-  latency: number;
-}
-
 export interface TimeseriesPoint {
   date: string; ndvi: number; evi?: number;
   savi?: number; ndwi?: number; lai?: number; cwsi?: number;
@@ -241,45 +237,12 @@ export interface IndicatorGridResponse {
 }
 
 // ── Service Health ─────────────────────────────────────────────
-const SERVICES = [
-  { name:'auth-service',       api: authApi,        path:'/readyz'       },
-  { name:'indicators-service', api: indicatorsApi,  path:'/readyz'       },
-  { name:'vegetation-service', api: vegetationApi,  path:'/readyz'       },
-  { name:'weather-service',    api: weatherApi,     path:'/readyz'       },
-  { name:'soil-service',       api: soilApi,        path:'/readyz'       },
-  { name:'supervisor-agent',   api: kongApi,        path:'/api/agent/health'      },
-  { name:'notification-agent', api: kongApi,        path:'/health'       },
-];
-
-// FE-02 (تدقيق تتبّع المسارات 2026-12-05): على بوّابة الواجهة (frontend/nginx.conf) يُجاب
-// `= /readyz` محلّيّاً بـ{"component":"frontend-gateway"} — جاهزيّةُ البوّابة نفسها لا الخدمة
-// المسمّاة (بطاقة auth-service كانت تخضرّ بلا أن تُسأل خدمة auth). ردٌّ ينسب نفسه إلى البوّابة
-// لا يُعَدّ إثباتاً لجاهزيّة خدمةٍ أخرى ⇒ 'unknown' لا 'ok'. التوجيه الصحيح لجاهزيّة auth
-// والإشعارات قرارُ بوّابة منفصل (يمسّ nginx) — لا يُحسَم هنا.
-export function probeVerdict(body: unknown): ServiceHealth['status'] {
-  const component = body && typeof body === 'object' ? (body as { component?: unknown }).component : undefined;
-  return component === 'frontend-gateway' ? 'unknown' : 'ok';
-}
-
-async function checkAll(): Promise<ServiceHealth[]> {
-  return Promise.all(
-    SERVICES.map(async s => {
-      const t0 = Date.now();
-      try {
-        const res = await s.api.get(s.path, { timeout: 4000 });
-        return { name: s.name, status: probeVerdict(res?.data), latency: Date.now() - t0 };
-      } catch {
-        return { name: s.name, status: 'error' as const, latency: Date.now() - t0 };
-      }
-    })
-  );
-}
-
-// ── Health ─────────────────────────────────────────────────────
 export function useAllServicesHealth(): UseQueryResult<ServiceHealth[]> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery({
-    queryKey:        QK.health,
-    queryFn:         checkAll,
+    queryKey:        [...QK.health, identity],
+    queryFn:         () => fetchServiceHealth(),
+    enabled:         Boolean(identity),
     staleTime:       30_000,
     refetchInterval: 60_000,
     retry:           false,
@@ -1704,9 +1667,10 @@ export function useGisStacLanding(enabled = true): UseQueryResult<StacLandingPag
 
 /** مجموعات STAC من سجلّ الرستر (DB-backed — 503 صادقة عند غياب القاعدة). */
 export function useGisStacCollections(enabled = true): UseQueryResult<StacCollectionsResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacCollectionsResponse>({
-    queryKey: ['gis-stac-collections'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/collections').then(r => r.data),
+    queryKey: ['gis-stac-collections', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/collections', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1715,9 +1679,10 @@ export function useGisStacCollections(enabled = true): UseQueryResult<StacCollec
 
 /** بحث عناصر STAC (أحدث المشاهد أوّلاً بترتيب الخادم). */
 export function useGisStacItems(enabled = true, limit = 50): UseQueryResult<StacSearchResponse> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<StacSearchResponse>({
-    queryKey: ['gis-stac-items', limit],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/stac/search', { params: { limit } }).then(r => r.data),
+    queryKey: ['gis-stac-items', limit, identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/stac/search', { signal, params: { limit } }).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,
@@ -1748,9 +1713,10 @@ export function useGisOgcCollections(enabled = true): UseQueryResult<OgcCollecti
 
 /** خطّة كاش البلاطات (DB-backed من سجلّ الرستر). */
 export function useGisTileCachePlan(enabled = true): UseQueryResult<TileCachePlan> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<TileCachePlan>({
-    queryKey: ['gis-tile-cache-plan'],
-    queryFn:  () => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan').then(r => r.data),
+    queryKey: ['gis-tile-cache-plan', identity],
+    queryFn:  ({signal}) => kongApi.get('/api/v1/gis/cloud-native/tile-cache-plan', {signal}).then(r => r.data),
     staleTime: 5 * 60_000,
     enabled,
     retry:    false,

@@ -72,7 +72,7 @@ it('reviews a shared source, warns before a preventive stop, preserves zero and 
     .mockResolvedValueOnce({status:201, data:receipt});
   await prepare();
   expect(get).toHaveBeenCalledWith('/api/v1/fields/f1/water-ledger', expect.objectContaining({
-    params:{view:'sources'}, expectedAuthScope:auth, signal:expect.any(AbortSignal),
+    params:{view:'measurement_sources'}, expectedAuthScope:auth, signal:expect.any(AbortSignal),
   }));
   expect(screen.getByText('farm-B')).toBeVisible();
   review();

@@ -28,7 +28,7 @@ async def readyz():
     # بلا تبعيّة صلبة قصداً: مُنسِّق بلا قاعدة؛ خدمات MCP الخلفيّة تُعالَج بتدهور
     # لطيف عبر قواطع الدائرة (لا تُعطِّل الجاهزيّة). صحّة تلك التبعيّات تُكشَف في
     # /health (يردّ 503 عند فتح قاطع). لا شيء صلب ننتظره هنا ⇒ جاهز بصدق.
-    return {"status": "ready", "version": "9.1.0"}
+    return {"status": "ready", "service": "supervisor-agent", "version": "9.1.0"}
 
 
 @router.get("/metrics")

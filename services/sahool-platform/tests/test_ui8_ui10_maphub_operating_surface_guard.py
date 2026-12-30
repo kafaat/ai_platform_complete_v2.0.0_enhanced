@@ -25,8 +25,9 @@ def test_maphub_delegates_map_runtime_to_canvas_boundary_without_moving_hubmap_y
     src = read("sections/MapHub.tsx")
     assert "import { MapCanvasBoundary } from './maphub/MapCanvasBoundary';" in src
     assert "<MapCanvasBoundary" in src
+    assert "const showGL = MAP_ENGINE === 'maplibre' && !glUnavailable" in src
     assert (
-        "mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : GL_ENGINE ? 'maplibre' : 'leaflet'}"
+        "mode={mode === '3d' ? 'terrain3d' : compare ? 'compare' : showGL ? 'maplibre' : 'leaflet'}"
         in src
     )
     assert "hasGeometry={Boolean(selected?.geometry)}" in src
@@ -49,17 +50,16 @@ def test_ui9_field_context_strip_exposes_field_and_season_context():
     assert "activeSeasonId={activeSeasonId}" in maphub
 
 
-def test_ui10_priority_queue_panel_is_truthful_scaffold_not_fake_data():
+def test_ui10_priority_queue_panel_uses_the_real_field_queue_independent_of_map_layers():
     panel = read("sections/maphub/PriorityQueuePanel.tsx")
     assert "export function PriorityQueuePanel" in panel
     assert 'data-testid="maphub-priority-queue-panel"' in panel
     assert 'data-sahool-region="operational-priority-queue"' in panel
-    assert "hasAlerts" in panel and "hasTasks" in panel and "hasWeatherWindow" in panel
-    assert "لا تُبنى أولوية تشغيلية كاملة بدون موسم نشط" in panel
+    assert "if (!fieldId) return null" in panel
+    assert "<FieldWorkspacePriorityPanel fieldId={fieldId} />" in panel
     assert "fake" not in panel.lower()
+    for layer_flag in ("hasAlerts", "hasTasks", "hasWeatherWindow"):
+        assert layer_flag not in panel  # Visible map markers never imply persisted tasks.
     maphub = read("sections/MapHub.tsx")
     assert "import { PriorityQueuePanel } from './maphub/PriorityQueuePanel';" in maphub
-    assert "<PriorityQueuePanel" in maphub
-    assert "hasAlerts={alertMarkers.length > 0}" in maphub
-    assert "hasTasks={operationalMarkers.length > 0}" in maphub
-    assert "hasWeatherWindow={Boolean(weatherMarker)}" in maphub
+    assert "<PriorityQueuePanel fieldId={fieldId} />" in maphub

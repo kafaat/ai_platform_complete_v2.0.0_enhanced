@@ -677,11 +677,34 @@ async def test_advice_older_than_the_farm_allows_is_not_claimed(world, valve):
     assert await world.rows() == before
 
 
-async def test_a_claim_within_the_farms_limit_is_answered(world):
+async def test_earliest_policy_refuses_unchecked_farm_deadline_on_cited_opening(world):
+    world.env.setenv("ADVICE_FARM_CLAIM_POLICY", "earliest-v1")
+    await world.start(valve="open_valve")
+    await world.until("claim")
+    before = await world.rows()
+    assert await world.step("claim") == {
+        "status": "conflict",
+        "reason": "farm_advice_deadline_unchecked",
+    }
+    assert await world.rows() == before
+
+
+@pytest.mark.parametrize("policy", ["", "earliest-v1"])
+async def test_a_claim_within_the_farms_limit_is_answered(world, policy):
+    world.env.setenv("ADVICE_FARM_CLAIM_POLICY", policy)
     await world.start(valve="open_valve")
     world.farm_until = datetime.now(UTC) + timedelta(minutes=5)
     await world.until("claim")
-    assert (await world.step("claim"))["status"] == "ok"
+    # A 042 row has a signed expiry, without the 043 policy marker.
+    assert (
+        await world.admin.fetchval(
+            "SELECT advice_age_policy FROM decision_execution_requests WHERE execution_request_id=$1",
+            world.request,
+        )
+        is None
+    )
+    answer = await world.step("claim")
+    assert answer["status"] == "ok" and 0 < answer["plan_window_remaining_s"] <= 300
 
 
 async def test_a_claim_repeated_after_the_farms_limit_has_no_time_left(world):

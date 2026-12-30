@@ -949,6 +949,9 @@ services:
       SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
       # ADR-0060: one switch for the platform and decision-service; off by default.
       AUTOMATIC_IRRIGATION_RUN_ENABLED: ${AUTOMATIC_IRRIGATION_RUN_ENABLED:-0}
+      # Signed live claim lookup. No fallback to the platform's writer role.
+      DECISION_CLAIM_AUTH_DATABASE_URL: ${DECISION_CLAIM_AUTH_DATABASE_URL:-}
+      DECISION_CLAIM_AUTHORITY_KEY: ${DECISION_CLAIM_AUTHORITY_KEY:-}
       # Only a request carrying nginx's edge token may name the client; other callers on
       # sahool-internal are keyed on their own connection address.
       PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
@@ -2224,6 +2227,12 @@ services:
     environment:
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /etc/sahool/postgres-ca/ca.pem
+      # Match the platform environment. An absent live authority blocks new effects in production.
+      SAHOOL_ENV: ${SAHOOL_ENV:-production}
+      SAHOOL_FARM_SCOPE_ENFORCE: ${SAHOOL_FARM_SCOPE_ENFORCE:-0}
+      DECISION_CLAIM_PLATFORM_URL: ${DECISION_CLAIM_PLATFORM_URL:-}
+      DECISION_CLAIM_AUTHORITY_KEY: ${DECISION_CLAIM_AUTHORITY_KEY:-}
+      ADVICE_FARM_CLAIM_POLICY: ${ADVICE_FARM_CLAIM_POLICY:-}
       # Default empty ⇒ mirror mode (no accidental authoritative write). Set both at cutover.
       DATABASE_URL: ${DECISION_SERVICE_DATABASE_URL:-}
       DECISION_SERVICE_SOR_ENABLED: ${DECISION_SERVICE_SOR_ENABLED:-false}

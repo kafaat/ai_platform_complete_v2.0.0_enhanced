@@ -83,13 +83,18 @@ async def test_the_end_of_the_farms_limit_goes_with_the_word(owner, monkeypatch)
     end = datetime(2026, 12, 29, 10, 30, tzinfo=timezone(timedelta(hours=3)))
 
     async def allowed(_question, _tenant):
-        return end
+        return {
+            advice_farm_age.VALID_UNTIL_KEY: end.isoformat(),
+            advice_farm_age.FARM_DEADLINE_KEY: end.isoformat(),
+        }
 
     monkeypatch.setattr(client, "_require_unchanged_field", allowed)
     assert await _request() == {"accepted": True}
     assert calls[1] == {
         advice.FIELD_UNCHANGED_KEY: QUESTION["receipt_id"],
         advice_farm_age.VALID_UNTIL_KEY: "2026-12-29T10:30:00+03:00",
+        advice_farm_age.FARM_DEADLINE_KEY: "2026-12-29T10:30:00+03:00",
+        "advice_request_binding": advice_farm_age.request_binding({}),
     }
 
 

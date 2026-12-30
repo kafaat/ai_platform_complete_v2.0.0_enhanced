@@ -151,6 +151,13 @@
         "docs/runbooks/ALIBABA_PYPI_MIRROR.md"
       ],
       "purpose": "مكدّسُ أدوات تطوير محلّيّ مستقلّ (devpi وapt-cacher-ng) يخزّن اعتماديّات البناء مؤقّتاً على جهاز المطوّر؛ مستقلٌّ لا يُعيد اسم خدمةٍ من الأساس، ومنافذه على 127.0.0.1 فقط، ولا يقرؤه الإنتاج ولا CI ولا Railway. سُجّل بدور test_stack لأنّه أقرب الأدوار الثلاثة (مستقلّ، زائل، لا ينضمّ إلى شبكة الأساس)."
+    },
+    "docker-compose.farm-links.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/FARM_LINKS_AR.md"
+      ],
+      "purpose": "إعداد ربط أدلة الإجهاد وتسجيل الأجهزة فوق v9 بملفات أسرار خاصة."
     }
   }
 }

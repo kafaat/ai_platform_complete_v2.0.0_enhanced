@@ -12,7 +12,7 @@ export function IrrigationEngineeringWorkspace({ summary, onCalculate, calculate
     <section aria-label="Vendor-neutral irrigation engineering workspace" className="space-y-4">
       <header>
         <h2 className="text-xl font-semibold">هندسة نظام الري</h2>
-        <p className="text-sm text-muted-foreground">مواصفات وحسابات محايدة عن الشركة المصنعة، للتشغيل اليدوي أو المراقب أو الآلي.</p>
+        <p className="text-sm text-muted-foreground">معاينة حسابية مؤقتة. لا تحفظ تصميماً ولا تُصدر شهادة أو تفويض تشغيل.</p>
       </header>
       <nav aria-label="Irrigation engineering sections" className="flex flex-wrap gap-2">
         {IRRIGATION_ENGINEERING_SECTIONS.map((section) => <span key={section} className="rounded-sm border px-2 py-1 text-xs">{section}</span>)}

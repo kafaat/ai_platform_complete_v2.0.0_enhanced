@@ -16,6 +16,8 @@ OPERATIONS_KEY = "operations"
 #: Until when the farm's own limit lets this advice be acted on: the platform signs it beside its
 #: word on the field, and decision-service keeps it with the request and asks it at the claim.
 VALID_UNTIL_KEY = "advice_valid_until"
+FARM_DEADLINE_KEY = "advice_farm_deadline"
+FARM_POLICY = "farm-at-request-v1"
 _NAMING_KEYS = ("decision_type", "action_type", "operation_type", "category")
 
 
@@ -71,3 +73,19 @@ def farm_age_refusal(
         return None
     age = (datetime.now(UTC) - occurred_at).total_seconds()
     return f"{FARM_AGE_REFUSED}:{limit / 3600:.4g}" if age > limit or age < -CLOCK_SKEW_S else None
+
+
+def farm_deadline(limits_hours: Mapping[str, float], operations: Any, occurred_at: datetime) -> str:
+    """Signed query value. Distinguish an explicit lack of a limit from a missing check."""
+    end = farm_age_end(limits_hours, operations, occurred_at)
+    return "unlimited" if end is None else end.astimezone(UTC).isoformat()
+
+
+def request_binding(payload: Mapping[str, Any]) -> str:
+    """Bind the signed age answer to the operation and target that prompted it."""
+    import hashlib
+    import json
+
+    keys = ("target_type", "target_id", "operation_type", "command_payload", "idempotency_key")
+    values = [payload.get(k, {} if k == "command_payload" else None) for k in keys]
+    return hashlib.sha256(json.dumps(values, sort_keys=True, allow_nan=False).encode()).hexdigest()

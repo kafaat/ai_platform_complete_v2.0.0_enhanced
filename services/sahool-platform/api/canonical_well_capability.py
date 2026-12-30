@@ -614,7 +614,9 @@ def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) 
         return "water_quality_sampled_in_future"
     if req.sampled_at < WQ_EARLIEST_SAMPLED_AT:
         return "water_quality_sampled_at_implausible"
-    if req.quality in WQ_DECISION_GRADE_QUALITIES and not (req.laboratory and req.report_ref):
+    if req.quality in WQ_DECISION_GRADE_QUALITIES and not (
+        (req.laboratory or "").strip() and (req.report_ref or "").strip()
+    ):
         return "water_quality_decision_grade_needs_laboratory_report"
     if req.corrects_sample_id is not None and req.quality not in WQ_DECISION_GRADE_QUALITIES:
         return "water_quality_correction_must_be_decision_grade"

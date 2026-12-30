@@ -51,7 +51,7 @@ export async function measurementSources(scope: SourceScope, signal: AbortSignal
   try {
     const {data, status} = await kongApi.get(
       `/api/v1/fields/${encodeURIComponent(scope.field)}/water-ledger`,
-      {params: {view: 'sources'}, signal, expectedAuthScope},
+      {params: {view: 'measurement_sources'}, signal, expectedAuthScope},
     );
     if (!current() || status !== 200 || data?.field_id !== scope.field || data.actor_id !== scope.actor ||
         data.tenant_id !== scope.tenant || !Array.isArray(data.sources) ||

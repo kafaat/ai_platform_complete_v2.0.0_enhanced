@@ -15,6 +15,7 @@ const queue = vi.hoisted(() => ({
     approvals_collected: 1, required_approvals: 1, reason_ar: 'متابعة', risk_level: 'LOW', command: 'private-value',
   }] }, isSuccess: true, refetch: vi.fn(),
 }));
+vi.mock('../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fieldId: 'f1' }) }));
 vi.mock('../hooks/useApi', () => ({
   useDispatchQueue: () => queue, useDispatchDecisions: () => ({refetch:vi.fn()}),
   usePendingAgentApprovals: () => ({}), useDecideAgentApproval: () => ({}), useDecisionReviewQueue: () => ({}),

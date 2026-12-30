@@ -28,8 +28,8 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 SOR_CAPABILITY_CONTRACT = "decision-sor-capability/v1"
 
 # F-D01: what DECISION_SERVICE_OUTBOX_VERIFIED proves. The operator sets it after one persisted
-# write left its ``pending`` row in ``decision_outbox_events`` (staging runbook step 4c). No relay
-# reads that table or sets ``published_at``, so the gate never means the event was delivered.
+# write left its ``pending`` row in ``decision_outbox_events`` (staging runbook step 4c). A task
+# notifier can record a broker ACK for a subset. There is no general outbox delivery relay.
 OUTBOX_GATE_PROVES = "pending row recorded, not delivered"
 OUTBOX_RELAY_IMPLEMENTED = False
 
@@ -69,7 +69,7 @@ def readiness_from_env() -> CutoverReadiness:
     Gates are split deliberately:
     - `can_enable_sor` is allowed only after DB, migrations, backfill, tenant isolation,
       outbox, and staging approval are all verified. The outbox gate proves only that a
-      pending row was recorded, not that it was delivered: there is no relay (F-D01).
+      pending row was recorded. A broker ACK for a task does not prove delivery (F-D01).
     - `can_demote_platform` additionally requires production approval. This prevents
       accidental removal of sahool-platform writes during staging experiments.
     """
