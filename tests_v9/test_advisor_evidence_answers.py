@@ -267,3 +267,37 @@ async def test_valid_weather_selection_cannot_answer_a_command(monkeypatch, ques
         assert f"gap:{gap}" in answer["advisory"]["evidence_missing"]
         assert answer["advisory"]["requires_human_review"]
         assert not answer["generation_surfaced"]
+
+
+async def test_no_model_is_asked_which_crop_to_plant(monkeypatch):
+    """The choice of crop is answered from the owner cards, though generation is switched on."""
+    s = snapshot()
+    s["ai_context_pack"]["readiness"] = {"complete": True, "warnings": []}
+    monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=s))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(runtime.ai_generation, "resolve_generation", lambda _: None)
+    monkeypatch.setattr(
+        runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
+    )
+    generate = AsyncMock(
+        return_value=GenResult(text=json.dumps(document(s)), model="fixture", provider="local")
+    )
+    monkeypatch.setattr(runtime.ai_generation, "generate", generate)
+    monkeypatch.setattr(
+        runtime,
+        "_record_ai_advice_event",
+        AsyncMock(return_value={"persisted": True, "status": "recorded"}),
+    )
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"annotations": []}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    for question in ("ماذا أزرع في هذا الحقل؟", "ما القياسات؟"):
+        await runtime.build_evidence_response(
+            AdvisorQuery(question=question, field_id=FIELD),
+            endpoint_mode="chat",
+            x_tenant_id=TENANT,
+            save_agent_tool_audit=lambda _: None,
+            save_pending_approval=lambda _: None,
+        )
+        # Asked once, by the second question alone: the switch is on and works.
+        assert generate.await_count == (question == "ما القياسات؟")
