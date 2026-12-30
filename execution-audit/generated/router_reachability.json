@@ -910,7 +910,7 @@
     },
     {
       "kind": "router",
-      "line": 25,
+      "line": 21,
       "module": "services.sahool-platform.api.routers.crop_suitability",
       "node_id": "services.sahool-platform.api.routers.crop_suitability:router",
       "route_count": 1,
@@ -1234,7 +1234,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 21,
       "module": "services.sahool-platform.api.routers.field_portfolio",
       "node_id": "services.sahool-platform.api.routers.field_portfolio:router",
       "route_count": 2,
@@ -1324,7 +1324,7 @@
     },
     {
       "kind": "router",
-      "line": 25,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.gdd",
       "node_id": "services.sahool-platform.api.routers.gdd:router",
       "route_count": 1,
@@ -1666,7 +1666,7 @@
     },
     {
       "kind": "router",
-      "line": 20,
+      "line": 9,
       "module": "services.sahool-platform.api.routers.orchard",
       "node_id": "services.sahool-platform.api.routers.orchard:router",
       "route_count": 2,
@@ -1729,7 +1729,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.portfolio_command",
       "node_id": "services.sahool-platform.api.routers.portfolio_command:router",
       "route_count": 1,
@@ -1891,7 +1891,7 @@
     },
     {
       "kind": "router",
-      "line": 50,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.scenario",
       "node_id": "services.sahool-platform.api.routers.scenario:router",
       "route_count": 5,
@@ -1927,7 +1927,7 @@
     },
     {
       "kind": "router",
-      "line": 31,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.seasons",
       "node_id": "services.sahool-platform.api.routers.seasons:router",
       "route_count": 2,
@@ -2574,7 +2574,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 115,
+  "include_edge_count": 116,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2919,6 +2919,15 @@
       "target": null
     },
     {
+      "expression": "router",
+      "line": 171,
+      "module": "services/sahool-platform/tests/test_candidate_generator.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_candidate_generator:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "crop_twin.router",
       "line": 119,
       "module": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
@@ -2929,7 +2938,7 @@
     },
     {
       "expression": "route.router",
-      "line": 177,
+      "line": 182,
       "module": "services/sahool-platform/tests/test_crop_suitability.py",
       "prefix": null,
       "resolved": false,
@@ -3612,7 +3621,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "fa6db6d49b615e6ce31182d248d596f6d148809e3eb113119205d507e22dfb64",
+  "inventory_sha256": "64a52e2af1ada7593fc6922f6d46e0a3196d69cc68ddef278872e1875ee826db",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4298,7 +4307,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 25,
+      "line": 21,
       "module": "services.sahool-platform.api.routers.crop_suitability",
       "node_id": "services.sahool-platform.api.routers.crop_suitability:router",
       "route_count": 1,
@@ -4658,7 +4667,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 21,
       "module": "services.sahool-platform.api.routers.field_portfolio",
       "node_id": "services.sahool-platform.api.routers.field_portfolio:router",
       "route_count": 2,
@@ -4758,7 +4767,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 25,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.gdd",
       "node_id": "services.sahool-platform.api.routers.gdd:router",
       "route_count": 1,
@@ -5138,7 +5147,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 20,
+      "line": 9,
       "module": "services.sahool-platform.api.routers.orchard",
       "node_id": "services.sahool-platform.api.routers.orchard:router",
       "route_count": 2,
@@ -5208,7 +5217,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.portfolio_command",
       "node_id": "services.sahool-platform.api.routers.portfolio_command:router",
       "route_count": 1,
@@ -5388,7 +5397,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 50,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.scenario",
       "node_id": "services.sahool-platform.api.routers.scenario:router",
       "route_count": 5,
@@ -5428,7 +5437,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 31,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.seasons",
       "node_id": "services.sahool-platform.api.routers.seasons:router",
       "route_count": 2,
@@ -6033,7 +6042,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 104,
+  "unresolved_include_count": 105,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6277,6 +6286,14 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_candidate_generator.py",
+      "line": 171,
+      "module": "services.sahool-platform.tests.test_candidate_generator",
+      "source": null,
+      "target_expression": "router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_crop_georag_point_pg.py",
       "line": 119,
       "module": "services.sahool-platform.tests.test_crop_georag_point_pg",
@@ -6286,7 +6303,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_crop_suitability.py",
-      "line": 177,
+      "line": 182,
       "module": "services.sahool-platform.tests.test_crop_suitability",
       "source": null,
       "target_expression": "route.router"
