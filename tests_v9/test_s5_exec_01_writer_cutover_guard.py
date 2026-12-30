@@ -203,6 +203,35 @@ def test_dispatch_cannot_resume_consumption_while_keeping_the_refusal_marker(tmp
     assert "RETIRED_DISPATCH_COMMAND consume_dispatch_queue" in mod.findings()
 
 
+_CONSUME = '@router.post("/api/v1/decision/dispatch/consume")\n'
+_REFUSAL = '    raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})'
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (_CONSUME, _CONSUME * 2),
+        (_REFUSAL, _REFUSAL.replace("410", "503")),
+        (
+            _REFUSAL,
+            "    # legacy_consumer_retired\n"
+            + _REFUSAL.replace("legacy_consumer_retired", "other"),
+        ),
+        (_REFUSAL, _REFUSAL.replace("HTTPException", "ConsumerRetired")),
+    ],
+    ids=["route bound twice", "another failure", "another code", "another exception"],
+)
+def test_a_retired_command_ends_in_its_own_410_and_nothing_else(
+    before, after, tmp_path, monkeypatch
+):
+    _runtime_sandbox(tmp_path, monkeypatch)
+    path = tmp_path / mod.RETIRED_ROUTER
+    source = path.read_text(encoding="utf-8")
+    assert source.count(before) == 1
+    path.write_text(source.replace(before, after), encoding="utf-8")
+    assert mod.findings() == ["RETIRED_DISPATCH_COMMAND consume_dispatch_queue"]
+
+
 # ── التأجيل ببوّابة: مقبولٌ ما دامت تمنع، وينقضي بنفسه لحظةَ توقّفها ──────────────
 # العطل الذي تمنعه هذه الحالات: أن يصير «مؤجَّل ببوّابة» عذراً دائماً يبقى بعد زوال
 # سببه، فيُقرأ الأخضر «قُطِع كلّ الكتّاب» وقد بقي أحدهم غير مقطوع بلا مانع.

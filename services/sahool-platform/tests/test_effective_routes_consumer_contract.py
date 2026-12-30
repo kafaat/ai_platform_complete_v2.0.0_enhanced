@@ -151,3 +151,70 @@ def test_dispatch_retirement_needs_an_actual_refusal(before, after, monkeypatch,
     monkeypatch.setattr(cutover, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="retired writer contract violated"):
         gate.platform_inventory()
+
+
+def _with_review(change, tmp_path, monkeypatch):
+    doc = json.loads(gate.PLATFORM_OPERATIONS.read_text(encoding="utf-8"))
+    change(doc["review"])
+    path = tmp_path / "operations.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(gate, "PLATFORM_OPERATIONS", path)
+
+
+def test_no_other_operation_can_be_declared_retired(tmp_path, monkeypatch):
+    _, review = gate.platform_inventory()
+    other = next(
+        key
+        for key, row in review.items()
+        if row["consumer"] != "retired" and key not in gate.DECISION_WEB_OPERATIONS
+    )
+    retired = review["POST /api/v1/decision/ledger"].copy()
+    _with_review(lambda rows: rows.update({other: retired}), tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="retired operations must match"):
+        gate.platform_inventory()
+
+
+@pytest.mark.parametrize(
+    "chain,accepted",
+    [
+        (["a", "b", "c"], True),
+        (["a", "b", "c", "d", "c", "e", "f"], True),
+        (["a", "b", "c", "d", "x", "e", "f"], False),
+        (["a", "b", "c", "d"], False),
+        (["a", " ", "c"], False),
+        ([], False),
+    ],
+)
+def test_a_client_is_named_by_a_whole_call_chain(chain, accepted, tmp_path, monkeypatch):
+    key = "GET /api/v1/decision/ledger"
+    _with_review(lambda rows: rows[key].update(call_chain=chain), tmp_path, monkeypatch)
+    if accepted:
+        assert gate.platform_inventory()[1][key]["call_chain"] == chain
+    else:
+        with pytest.raises(ValueError, match="invalid consumer evidence: " + key):
+            gate.platform_inventory()
+
+
+def test_a_path_with_only_retired_operations_is_not_counted_as_covered(tmp_path, monkeypatch):
+    retired, read = "/api/v1/decision/dispatch/consume", "/api/v1/decision/ledger"
+    report = tmp_path / "report.md"
+    monkeypatch.setattr(gate, "collect_frontend_corpus", lambda: retired + read)
+    monkeypatch.setattr(gate, "classify", lambda path, _rows: path)
+    monkeypatch.setattr(gate, "collect_backend_routes", lambda: {retired: {"POST"}, read: {"GET"}})
+    # The inventory needs the real classification of every route; the report needs only its result.
+    inventory = (
+        {},
+        {
+            "POST " + retired: {"consumer": "retired"},
+            "POST " + read: {"consumer": "retired"},
+            "GET " + read: {"consumer": "web"},
+        },
+    )
+    monkeypatch.setattr(gate, "platform_inventory", lambda: inventory)
+    monkeypatch.setattr(gate, "REPORT", report)
+    monkeypatch.setattr(gate, "REPO", tmp_path)
+    monkeypatch.setattr(gate, "load_config", lambda: {"core_endpoints": [], "classifications": []})
+    gate.write_report()
+    text = report.read_text(encoding="utf-8")
+    assert f"| {retired} | 1 | 0 |" in text
+    assert f"| {read} | 1 | 1 |" in text
