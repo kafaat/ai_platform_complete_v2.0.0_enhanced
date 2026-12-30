@@ -1170,6 +1170,7 @@ async def _queue_live(field, actors, refs=None):
         "specialty",
         "farm",
         "farm_switch_off",
+        "granted_switch_off",
         "role",
         "executor",
         "inactive",
@@ -1192,8 +1193,12 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
                 await specialty("revoke")
             elif change == "expired":
                 await specialty("grant", expired=True)
+            elif change == "granted_switch_off":
+                # The grant is read whatever the tenant-wide switch says: here it is there.
+                monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
+                assert (await claim_execution_request(**delivery))["status"] == "ok"
+                return
             elif change in {"farm", "farm_switch_off"}:
-                # The claim asks for the grant whatever the tenant-wide switch says.
                 if change == "farm_switch_off":
                     monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
                 await admin.execute(
