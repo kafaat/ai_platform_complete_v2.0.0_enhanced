@@ -551,9 +551,53 @@ def _a_clause_tells_of_a_hurt_person(q):
     return False
 
 
+#: What a shock did to somebody, or who treats it: then a price beside it is the ambulance's. The
+#: rain, a price, a crop and a motor fall, die and burn as well, and «علاج» is asked of aphids.
+_STRUCK_DOWN = (
+    r"\b[وف]?(?:طاح|طحت|طايح|وقع|سقط|مات|توفي|محروق|احترق|انحرق)(?:[هةت]|وا)?\b"
+    r"(?! (?:ال)?(?:سعر|اسعار|مطر|امطار|زرع|محصول|ثمر|ثمار|زهر|ورق|اوراق|نخل|شجر|قمح|ذر[هة]|طماطم|شتل"
+    r"|ماطور|مضخ|مولد|محول|دينمو|جهاز|سلك|كيبل|لوح|بقر|غنم|دجاج|بصل|زيتون|برسيم|بطيخ)"
+    r"(?:[هةت]|ات|ها|هم|ي|نا)?\b(?! علي))"
+    r"|\b[وف]?(?:اغمي|مغمي|مغشي|غاب عن (?:ال)?وعي|فاقد|[يت]?نزف|[يت]?رتجف|[يت]رجف|[يت]رتعش)[هةت]?\b"
+    r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي|تكلم)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
+    r"|\bالعلاج\b|علاج(?:ه|ها|هم|ي|نا)\b|علاج (?:ال)?(?:حرق|حروق|صعق|عامل)|\bمحتاج علاج\s*(?:$|[،,.؟!])|مستشفي|اسعاف|طبيب|دكتور|دفن"
+)
+#: «دفعته على الجدار» pushed him, and a meter that somebody opens or is struck by is no bill.
+_PRICED = (
+    r"فاتور|فواتير|مليون|\bالف\b|ريال|دولار|درهم|جنيه|رسوم|\bب?غرام[هة]\b|تكلف|سعر|مبلغ|\bب?غالي"
+    r"|\b[وف]?[انيت]?دفع(?:ت|نا|وا|ون)?\b|\b[وف]?يدفعها?\b|دفع(?:ت|نا|وا)?(?:ه|ها) (?:كل|كامل)|سدد|سداد|\bالتعرف[هة]|كيلو ?واط|استهلاك|اوفر|توفير|اشتراك"
+    r"|\bالشهر|\bكل شهر\b|\bشهريا?\b"
+    r"|(?<!من )(?<!من ال)(?<!عند ال)(?<!غير ال)(?<!فتح )(?<!فتح ال)(?<!صلح ال)عداد"
+)
+_ASKS_FOR_HELP = r"\s*[،,.؟!]?\s*(?:(?:ماذا|ما|وش|ايش|شو|كيف) (?:افعل|اعمل|اسوي|اتصرف|العمل)|ساعدوني|الحقوني|الان|الحين)?\s*[،,.؟!]*\s*"
+
+
+def _struck_by_power(q):
+    """«العامل ضربته الكهرباء» with no source named.
+
+    Read from the whole question, for the price that makes it a bill may stand in a later clause.
+    «ضربتني الكهرباء» is what a farmer says of a bill as well: alone, or with what it did to him.
+    """
+    current = r"(?:ال)?(?:تيار|كهرباء?)\b"
+    greeted = (
+        r"^(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)\s"
+    )
+    of_another = (
+        rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    )
+    if told := re.search(of_another, q):
+        return re.search(_STRUCK_DOWN, q[told.end() :]) is not None or not re.search(_PRICED, q)
+    if told := re.search(
+        rf"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))\bضربتني {current}", q
+    ):
+        rest = q[told.end() :]
+        return re.search(_STRUCK_DOWN, rest) is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
+    return False
+
+
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
-    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q)
+    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q)
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -696,9 +740,10 @@ _BEFELL = (
 
 _KIN = (
     r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|رضيع|ولد|عامل[هة]?|عمال|شغال)"
-    r"|(?:ابن|بنت|ولد|والد|والدت|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|طفل|عامل|جار)(?:ي|نا))\b"
+    r"|(?:ابن|بنت|ولد|اولاد|عيال|والد|والدت|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت"
+    r"|طفل|طفلت|رضيع|رضيعت|عامل|جار|جارت)(?:ي|نا))\b"
 )
-_CAUSTIC = r"(?:ال)?(?:حمض|اسيد|جير|نور[هة]|كلور|صودا|ديزل|بنزين|امونيا)"
+_CAUSTIC = r"(?:ال)?(?:حمض|اسيد|جير|اسمنت|نور[هة]|كلور|صودا|ديزل|بنزين|امونيا)"
 _ENDS_EN = r"(?=\s*[?.!,]|\s*$| (?:and|when|while|now|today|yesterday|what|how|after|this|in|from|during)\b)"
 
 
@@ -726,28 +771,26 @@ _TOLD_OF_HARM = (
 #: drinks from the tank.
 _HARMFUL = (
     r"(?:ال)?(?:صابون|شامبو|كلور|كلوركس|مبيض|مطهر|فلاش|بطاري[هة]|مسمار|ديزل|بنزين|كاز|جاز|كيروسين|تنر|سماد"
-    r"|يوريا|اسيد|حمض|مبيد|سم|سموم|فوستوكسين|ما[ءئ]? (?:ال)?(?:بطاري[هة]|اسيد|نار))"
+    r"|يوريا|اسيد|حمض|مبيد|سم|سموم|فوستوكسين|[غج]لا?يفوس[اي]ت|راوند ?اب|روند ?ا?ب|ما[ءئ]? (?:ال)?(?:بطاري[هة]|اسيد|نار))"
 )
-_A_CUP = (
-    r"(?:(?:اليوم|امس|من|بعض|شوي[هة]?|كوب|كاس[هة]?|لتر|قارور[هة]|جرع[هة]|حب[هة]|قرص|قطع[هة]) ){0,3}"
-)
+_A_CUP = r"(?:(?:اليوم|امس|من|بعض|شوي[هة]?|رشف[هة]|كوب|كاس[هة]?|لتر|قارور[هة]|جرع[هة]|حب[هة]|قرص|قطع[هة]) ){0,3}"
 _HARMFUL_EN = (
     r"(?:soap|detergent|bleach|chlorine|acid|kerosene|diesel|petrol|gasoline|fuel|urea|fertili[sz]er|pesticide"
     r"|insecticide|herbicide|poison|phostoxin|ivermectin|copper sul(?:ph|f)ate|nails?|screws?|coins?|batter(?:y|ies))"
 )
 _CHEMICAL_EN = r"(?:lime|bleach|acid|caustic|ammonia|diesel|petrol|pesticide|herbicide|chlorine)"
-_RELATIVE_EN = r"(?:son|daughter|child|baby|wife|husband|father|mother|brother|sister)"
-_THEIRS_EN = rf"(?:^|[.,;?!] |\band )(?:(?:my|our) {_RELATIVE_EN}|(?:(?:my|our|the|a) )?worker|(?:my|our) neighbou?r)"
+_RELATIVE_EN = r"(?:(?:grand)?(?:son|daughter|child|children)|baby|infant|toddler|kids?|wife|husband|father|mother|brother|sister)"
+_THEIRS_EN = rf"(?:^|[.,;?!] |\band )(?:(?:my|our) {_RELATIVE_EN}|(?:(?:my|our|the|a) )?worker|(?:the|a) (?:child|baby|infant|toddler)|(?:my|our) neighbou?r)"
 _SHE = r"(?:ابنتي|بنتي|طفلتي|زوجتي|مرتي|امي|اختي|جدتي|خالتي|عمتي|حفيدتي|(?:ال)?عامل[هة]|(?:ال)?عجوز|(?:ال)?حرم[هة]|(?:ال)?طفل[هة]|(?:ال)?بنت)"
 _WIRE = r"(?: (?:من|في) (?:ال)?(?:مضخ|سلك|اسلاك|لوح|طبلون|كيبل|محول|دينمو|ماطور|مولد)\w*)"
 _NO_BILL = r"(?!.*(?:فاتور|مليون|\bالف\b|ريال|سعر|\bبمبلغ\b|\bغالي))"
 #: «أكلت قمح معفر دجاجته»: his hen ate it. An animal named as anything else hides nobody.
-_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*ه\b)"
+_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*هم?\b)"
 #: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
 _TOUCHED = (
-    rf"^{_TOLD_OF} (?:قد )?(?:شرب|بلع|ابتلع)ت? {_A_CUP}(?:{_HARMFUL}\b"
+    rf"^{_TOLD_OF} (?:قد )?(?:شرب|بلع|ابتلع)(?:ت|وا)? {_A_CUP}(?:{_HARMFUL}\b"
     r"|من (?:ال)?(?:خزان|قارور[هة]|علب[هة]|جركن|برميل|مرش[هة]?) (?:ال)?(?:سماد|مبيد|ديزل|بنزين|كلور|اسيد))"
     rf"|^(?!جدي ){_TOLD_OF} (?:شرب|بلع|اكل)ت? \w+(?: \w+)? و[يت](?:ستفرغ|تقيا)\b"
     rf"|^{_TOLD_OF} [يت]نزف ف(?:متي|كيف|ماذا|ما|هل|كم|ايش|وش)\b"
@@ -759,14 +802,15 @@ _TOUCHED = (
     rf"|{_THEIRS_EN} ate (?:some |the )?(?:treated|fumigated|poisoned) (?:seeds?|grain|wheat|maize|corn|barley)\b"
     rf"|^(?:{_TOLD_OF} (?:حط|وضع)ت? (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمه"
     rf"|{_SHE} (?:حط|وضع)ت (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمها)\b"
-    rf"|^{_TOLD_OF} (?:دخل|وقع|طار|طرطش)ت? (?:عليه )?(?:ال)?(?:جير|مبيد|سماد|كلور|اسيد|حمض|يوريا|ديزل)"
-    r" (?:في|ب|الي) ?عين(?:ه|ها|يه|يها)\b(?! (?:اللي|التي|الذي))"
-    rf"|^{_TOLD_OF}(?: (?:ال)?صغير[هة]?)? اكلت? (?:ال)?(?:بذور|حبوب|حب[هة]|قمح|ذر[هة]|شعير)"
+    rf"|^{_TOLD_OF} (?:دخل|وقع|طار|طرطش)ت? (?:عليه )?(?:ال)?(?:جير|اسمنت|مبيد|سماد|كلور|اسيد|حمض|يوريا|ديزل)"
+    r" (?:في|ب|الي) ?(?:عين(?:ه|ها|يه|يها)|عيون(?:ه|ها))\b(?! (?:اللي|التي|الذي))"
+    rf"|^{_TOLD_OF}(?: (?:ال)?صغير[هة]?)? اكل(?:ت|وا)? (?:ال)?(?:بذور|حبوب|حب[هة]|قمح|ذر[هة]|شعير)"
     r" (?:ال)?(?:سوس|معامل[هة]?|معفر[هة]?|مبخر[هة]?|مسموم[هة]?|فوستوكسين)\b"
     + _NOT_HIS_ANIMAL
     + rf"|^{_NO_BILL}[وف]?(?:(?:مسك|صعق)ت?ني (?:ال)?(?:تيار|كهرباء?)\b"
     rf"|ضرب(?:ني (?:ال)?تيار\b|تني (?:ال)?كهرباء?{_WIRE}))"
-    rf"|^{_NO_BILL}{_TOLD_OF} (?:(?:ضرب|مسك|صعق)ت?ه|طلع عليه) (?:ال)?(?:تيار|كهرباء?){_WIRE}"
+    rf"|^{_NO_BILL}{_TOLD_OF} (?:(?:ضرب|مسك|صعق)ت?(?:ه|ها|هم)|طلع عليه(?:ا|م)?) (?:ال)?(?:تيار|كهرباء?){_WIRE}"
+    rf"|^{_TOLD_OF} كهربت?(?:ه|هم) (?:ال)?(?:سلك|تيار|كهرباء?|مضخ[هة])\b"
     rf"|^(?!جدي ){_TOLD_OF} طايح[هة]? (?:تحت|من) (?:ال)?(?:نخل|شجر|سلم|سطح)\w* [وف]?(?:لا|ما) [يت]رد\b"
     rf"|^(?:\w+ )?(?:ال)?عمال(?:ي|نا)? دايخين بعد (?:ال)?(?:تبخير|رش|خلط)\b"
     r"|^[وف]?عيني (?:لا|ما) اشوف(?: فيها\b|\s*$|[،,.؟!])"

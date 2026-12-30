@@ -146,7 +146,8 @@ async def test_a_page_does_not_wait_for_a_silent_raster_longer_than_the_browser(
     assert etc_dual._NDVI_TIMEOUT_S <= 10
     monkeypatch.setattr(etc_dual, "_NDVI_TIMEOUT_S", 0.01)
     with pytest.raises(HTTPException) as refused:
-        await _ask(monkeypatch, asyncio.Event().wait)
+        # Without its own limit the route would hang here, and so would the suite.
+        await asyncio.wait_for(_ask(monkeypatch, asyncio.Event().wait), 5)
     assert refused.value.status_code == 503
 
 

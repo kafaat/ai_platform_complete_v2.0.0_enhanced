@@ -10,6 +10,7 @@ plain recorder, so both weakenings turn a test red. The reader's SQL is not exer
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -76,7 +77,7 @@ def test_the_route_forwards_include_raster_assets(route, monkeypatch, include_ra
             "include_raster_assets": include_raster_assets,
         }
     ]
-    assert result["rows"] in (0, 1)
+    assert result["rows"] == 1
 
 
 def test_a_failed_export_read_is_503_not_an_empty_export(route, monkeypatch):
@@ -92,3 +93,107 @@ def test_a_failed_export_read_is_503_not_an_empty_export(route, monkeypatch):
     assert exc.value.status_code == 503
     # The detail is generic: nothing from the database error reaches the client.
     assert "query failed" not in str(exc.value.detail)
+
+
+def _geoparquet_dependencies():
+    # These are declared test dependencies, not optional on a CI test runner.
+    # A missing writer/reader must not turn a certification into a skip.
+    import geopandas
+    import pyarrow.parquet
+    import shapely
+
+    return geopandas, pyarrow.parquet, shapely
+
+
+@pytest.mark.parametrize("include_assets", [False, True])
+@pytest.mark.parametrize("missing_geometry", [False, True])
+def test_route_serializes_every_row(route, monkeypatch, include_assets, missing_geometry):
+    gpd, pq, shapely = _geoparquet_dependencies()
+    fields, db_persist = route
+    polygons = [
+        {"type": "Polygon", "coordinates": [[[44, 15], [44.01, 15], [44.01, 15.01], [44, 15]]]},
+        {"type": "Polygon", "coordinates": [[[45, 16], [45.02, 16], [45.02, 16.02], [45, 16]]]},
+    ]
+    rows = [
+        {"field_id": f"fld-{i}", "tenant_id": _TENANT, "geometry": polygon}
+        for i, polygon in enumerate(polygons)
+    ]
+    if missing_geometry:
+        rows[1]["geometry"] = None
+    if include_assets:
+        rows[0]["cog_uri"] = "s3://probe/own.tif"
+        rows[1]["cog_uri"] = None
+
+    async def reader(**kwargs):
+        return rows
+
+    monkeypatch.setattr(db_persist, "fetch_field_analytics_for_export", reader)
+    request = _request(fields, field_ids=["fld-0", "fld-1"], include_raster_assets=include_assets)
+    result = asyncio.run(fields.export_field_analytics_geoparquet(request, x_agent_token="t"))
+    assert result["format"] == "GeoParquet"
+    assert result["rows"] == 2
+    assert result["crs"] == "EPSG:4326"
+    path = Path(result["path"])
+    assert path.suffix == ".parquet"
+    table = pq.read_table(path)
+    geo = json.loads(table.schema.metadata[b"geo"])
+    assert geo["primary_column"] == "geometry"
+    assert geo["columns"]["geometry"]["encoding"] == "WKB"
+    assert table.num_rows == 2
+    frame = gpd.read_parquet(path).set_index("field_id")
+    assert frame.crs.to_epsg() == 4326
+    assert set(frame.index) == {"fld-0", "fld-1"}
+    assert set(frame.tenant_id) == {_TENANT}
+    assert frame.geometry["fld-0"].equals(shapely.geometry.shape(polygons[0]))
+    if missing_geometry:
+        assert frame.geometry["fld-1"] is None
+    else:
+        assert frame.geometry["fld-1"].equals(shapely.geometry.shape(polygons[1]))
+    assert ("cog_uri" in frame.columns) is include_assets
+    if include_assets:
+        assert frame.loc["fld-0", "cog_uri"] == "s3://probe/own.tif"
+
+
+def test_route_reports_actual_writer_failure_as_ndjson(route, monkeypatch):
+    gpd, _, _ = _geoparquet_dependencies()
+    fields, db_persist = route
+    rows = [{"field_id": "fld-a", "tenant_id": _TENANT, "geometry": None}]
+
+    async def reader(**kwargs):
+        return rows
+
+    def failed_writer(*args, **kwargs):
+        raise OSError("simulated serialization failure")
+
+    monkeypatch.setattr(db_persist, "fetch_field_analytics_for_export", reader)
+    monkeypatch.setattr(gpd.GeoDataFrame, "to_parquet", failed_writer)
+    result = asyncio.run(
+        fields.export_field_analytics_geoparquet(_request(fields), x_agent_token="t")
+    )
+    assert result["format"] == "NDJSON"
+    assert result["geo_parquet_ready"] is False
+    assert result["rows"] == 1
+    assert result["reason"] == "OSError"
+    assert [
+        json.loads(line) for line in Path(result["path"]).read_text(encoding="utf-8").splitlines()
+    ] == rows
+
+
+def test_route_serializes_all_null_geometry_as_null(route, monkeypatch):
+    gpd, _, _ = _geoparquet_dependencies()
+    fields, db_persist = route
+    rows = [{"field_id": "fld-a", "tenant_id": _TENANT, "geometry": None}]
+
+    async def reader(**kwargs):
+        return rows
+
+    monkeypatch.setattr(db_persist, "fetch_field_analytics_for_export", reader)
+    result = asyncio.run(
+        fields.export_field_analytics_geoparquet(_request(fields), x_agent_token="t")
+    )
+    assert result["format"] == "GeoParquet"
+    assert result["rows"] == 1
+    frame = gpd.read_parquet(result["path"])
+    assert frame.crs.to_epsg() == 4326
+    assert frame.field_id.tolist() == ["fld-a"]
+    assert frame.geometry.isna().all()

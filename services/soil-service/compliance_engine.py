@@ -82,7 +82,7 @@ class ComplianceReport:
         """صحيح فقط إن كان كلّ معيارٍ قُيِّم بندٌ منه (غير not_applicable):
 
         - معتمَداً `adopted` (لا `provisional`) بتاريخ اعتمادٍ مسجَّل لا يتجاوز تاريخ التقييم، و
-        - ساريَ المفعول في تاريخ التقييم (إصدارٌ مُستبدَل أو مُثبَّتٌ خارج نافذته ليس ملزماً).
+        - ساريَ المفعول في تاريخ التقييم (إصدارٌ خارج نافذته أو مُستبدَل بلا تاريخ انتهاءٍ مثبت ليس ملزماً).
         """
         # A catalogue entry without executable clauses is not an evaluated standard.
         used = {r.standard_ref for r in self.results if r.status != "not_applicable"}
@@ -287,7 +287,7 @@ def standard_in_force(standard: Standard, on: date) -> bool:
     """هل الإصدار نافذ في `on`؟ حالته تسمح، وله تاريخ نفاذ بدأ، ولم تنتهِ نافذته."""
     return (
         standard.status not in NEVER_IN_FORCE
-        and standard.status != "superseded"
+        and (standard.status != "superseded" or standard.effective_to is not None)
         and standard.effective_from is not None
         and standard.effective_from <= on
         and (standard.effective_to is None or on < standard.effective_to)
@@ -316,8 +316,8 @@ def evaluate_standards(
         for c in s.clauses:
             r = evaluate_clause(s, c, by_param.get(c.parameter), on=on, contexts=contexts)
             if not in_force and r.status in ("pass", "fail"):
-                # A standard that is not in force on `on` (withdrawn, draft, unresolved, superseded
-                # or outside its window) never yields a pass or fail — the measurement is kept as
+                # A standard not in force on `on` (withdrawn, draft, unresolved, superseded without
+                # a proven end, or outside its window) never yields a pass or fail. The measurement is kept as
                 # evidence but the clause is not evaluated against a limit that is not in force.
                 r = ClauseResult(
                     standard_ref=r.standard_ref,

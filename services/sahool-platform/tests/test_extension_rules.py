@@ -36,7 +36,7 @@ ROLES = {
     "worker": "worker",
 }
 READS = (
-    "fields,farms,seasons,work_orders,recommendations,field_tasks,farm_access_grants,"
+    "fields,farms,seasons,work_orders,recommendations,field_tasks,farm_access_grants,harvest_lots,"
     "extension_events,as_applied_irrigation_runs,irrigation_manual_executions,"
     "canonical_as_applied_irrigation_truths,irrigation_water_ledger_reconciliations"
 )
@@ -596,6 +596,151 @@ async def test_a_refused_intervention_leaves_the_comparison_field_as_it_was(jour
     await journal.close()
     await journal.send("engineer", "impact", **journal.results())
     assert (await journal.read("engineer"))["impact"]["status"]
+
+
+async def _historical_control_response(journal, season_id, moment):
+    """Fixture for an accepted response on an older, possibly differently named season."""
+    async with journal.db.transaction():
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute(
+            """UPDATE extension_events SET season_id=$2, recorded_at=$3
+                 WHERE field_id=$1 AND kind='response'""",
+            journal.control,
+            season_id,
+            moment,
+        )
+
+
+@pytest.mark.parametrize("stage", ["baseline", "impact", "review"])
+@pytest.mark.parametrize(
+    ("season_name", "days_ago", "clock"),
+    [
+        ("old", 500, (12, 0)),  # a known accepted response for the prior season
+        ("new", 415, (0, 30)),  # first local day of the prior control's season
+        ("new", 335, (23, 30)),  # last local day
+    ],
+)
+async def test_a_control_treated_in_the_prior_period_invalidates_the_comparison(
+    journal, stage, season_name, days_ago, clock
+):
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    # At first the accepted response is between the two observation periods.
+    compared = await _second_season(journal, sown=30)
+    await _historical_control_response(journal, control + "new", _aden(150, 12, 0))
+    await journal.register()
+    await journal.consent()
+    pair = journal.pair(control_season_id=compared)
+    if stage != "baseline":
+        await journal.send("engineer", "baseline", **pair)
+        for step in ("recommend", "answer", "finish", "verify"):
+            await getattr(journal, step)()
+        await journal.close()
+        await journal.season(compared, status="closed")
+        results = journal.results()
+        results["control"] = dict(results["control"], season_id=compared)
+        if stage == "review":
+            await journal.send("engineer", "impact", **results)
+            assert (await journal.read("reviewer"))["can_review"]
+    await _historical_control_response(journal, control + season_name, _aden(days_ago, *clock))
+    if stage == "baseline":
+        refused = await journal.refused("engineer", "baseline", **pair)
+        assert refused == (422, "control_received_intervention")
+    elif stage == "impact":
+        refused = await journal.refused("engineer", "impact", **results)
+        assert refused == (422, "control_received_intervention")
+    else:
+        report = await journal.read("reviewer")
+        assert report["impact"] is not None  # audit history remains readable
+        assert report["impact_evidence_current"] is False
+        assert report["can_review"] is False
+        refused = await journal.refused("reviewer", "review", verdict="reviewed", reason="checked")
+        assert refused == (409, "stale_impact")
+
+
+@pytest.mark.parametrize("days_ago", [416, 334, 150])
+async def test_another_season_intervention_outside_both_periods_does_not_invalidate_the_control(
+    journal, days_ago
+):
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    compared = await _second_season(journal, sown=30)
+    await _historical_control_response(journal, control + "new", _aden(days_ago, 12, 0))
+    await journal.register()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=compared))
+
+
+@pytest.mark.parametrize(
+    ("stage", "side"),
+    [("baseline", "trial"), ("baseline", "control"), ("impact", "trial"), ("impact", "control")],
+)
+async def test_a_yield_that_contradicts_a_sealed_harvest_is_refused_in_every_season(
+    journal, stage, side
+):
+    """Each of the four seasons is held to its own seal, and a matching seal is accepted."""
+    field = getattr(journal, side)
+    if stage == "baseline":
+        await journal.register()
+        season, reported, sent = field + "old", 2000, journal.pair()
+    else:
+        await journal.through("verify")
+        await journal.close()
+        season, sent = field + "new", journal.results()
+        reported = 3000 if side == "trial" else 2200
+    await _seal(journal, field, season, reported + 1)
+    refused = await journal.refused("engineer", stage, **sent)
+    assert refused == (422, "invalid_extension_evidence")
+    await _seal(journal, field, season, reported)
+    await journal.send("engineer", stage, **sent)
+
+
+@pytest.mark.parametrize("side", ["trial", "control"])
+async def test_a_baseline_season_sealed_after_its_report_is_held_to_the_seal_at_impact(
+    journal, side
+):
+    """A harvest sealed between the baseline and the impact is compared too, not only a later one."""
+    await journal.through("verify")
+    await journal.close()
+    field, sent = getattr(journal, side), journal.results()
+    await _seal(journal, field, field + "old", 2001)
+    refused = await journal.refused("engineer", "impact", **sent)
+    assert refused == (422, "invalid_extension_evidence")
+    await _seal(journal, field, field + "old", 2000)
+    await journal.send("engineer", "impact", **sent)
+
+
+async def _seal(journal, field, season, kg):
+    """A season its owner sealed with ``kg`` over the whole field of 2 ha."""
+    async with journal.db.transaction():
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute("DELETE FROM harvest_lots WHERE season_id=$1", season)
+        await journal.db.execute(
+            """INSERT INTO harvest_lots(tenant_id,field_id,season_id,harvest_lot_id,crop,quantity_kg,
+                                        harvest_date)
+               VALUES($1,$2,$3,$4,'wheat',$5,CURRENT_DATE)""",
+            journal.tenant,
+            field,
+            season,
+            "lot" + uuid4().hex[:8],
+            kg,
+        )
+        await journal.season(
+            season,
+            harvest_digest="a" * 64,
+            harvested_area_ha=2,
+            harvest_field_area_ha=2,
+            actual_yield_kg_ha=kg / 2,
+            harvest_farm_id=journal.farm,
+            harvest_reconciled_at=datetime.now(UTC),
+            harvest_snapshot_at=datetime.now(UTC),
+            harvest_reconciled_by="reviewer",
+        )
 
 
 # People and consent

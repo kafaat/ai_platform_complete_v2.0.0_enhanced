@@ -173,6 +173,9 @@ class ImpactObservation(BaseModel):
     meter_ref: _Key | None = None
     energy_kwh: _Count | None = None  # pumping electricity for this withdrawal only
     energy_ref: _Key | None = None
+    # Explicit grid share of the reported pumping electricity; never assume all
+    # pumping is grid-supplied (mixed solar/battery/grid farms are possible).
+    grid_pumping_kwh: _Count | None = None
     revenue: _Count | None = None
     total_cost: _Count | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
@@ -199,6 +202,10 @@ class ImpactObservation(BaseModel):
         ):
             if (value is None) != (reference is None):
                 raise ValueError("measurement_reference_mismatch")
+        if self.grid_pumping_kwh is not None and (
+            self.energy_kwh is None or self.grid_pumping_kwh > self.energy_kwh
+        ):
+            raise ValueError("grid_pumping_share_exceeds_or_lacks_total")
         return self
 
 
@@ -296,8 +303,8 @@ def _metrics(row: ImpactObservation) -> _Metrics:
             row.season_id, revenue=row.revenue, cost_lines=[cost], currency=row.currency
         ).gross_margin
     emissions = None
-    if row.energy_kwh is not None and row.grid_kg_co2e_per_kwh is not None:
-        emissions = _checked(row.energy_kwh * row.grid_kg_co2e_per_kwh)
+    if row.grid_pumping_kwh is not None and row.grid_kg_co2e_per_kwh is not None:
+        emissions = _checked(row.grid_pumping_kwh * row.grid_kg_co2e_per_kwh)
     return {
         "yield_kg_ha": _ratio(row.yield_kg, row.area_ha),
         "withdrawal_m3_ha": _ratio(row.metered_m3, row.area_ha),

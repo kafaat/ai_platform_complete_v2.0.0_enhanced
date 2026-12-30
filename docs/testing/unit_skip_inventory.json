@@ -24,14 +24,6 @@
     },
     {
       "stage": "parallel",
-      "nodeid": "tests_v9/test_farm_memory.py::test_export_to_parquet_round_trip",
-      "reason": "pyarrow not installed — skipping parquet test",
-      "classification": "optional-profile",
-      "required_gate": "Platform Unit Tests runs the Parquet round trip with the platform NumPy pin and the raster PyArrow requirement",
-      "status": "open"
-    },
-    {
-      "stage": "parallel",
       "nodeid": "tests_v9/test_frontend_lint_debt_guard.py::test_the_repository_itself_sits_at_its_baseline",
       "reason": "eslint غير مثبَّت ولم يُجهَّز مجلّد أدوات npm للاختبار",
       "classification": "optional-profile",

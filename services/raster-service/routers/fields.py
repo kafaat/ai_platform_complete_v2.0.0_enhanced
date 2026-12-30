@@ -787,9 +787,9 @@ async def export_field_analytics_geoparquet(
         gdf = gpd.GeoDataFrame(
             [
                 {k: v for k, v in row.items() if k != "geometry"}
-                | {"geometry": shape(row["geometry"])}
+                # A field without a boundary keeps its row, with a null geometry.
+                | {"geometry": shape(row["geometry"]) if row.get("geometry") is not None else None}
                 for row in rows
-                if row.get("geometry")
             ],
             crs="EPSG:4326",
         )

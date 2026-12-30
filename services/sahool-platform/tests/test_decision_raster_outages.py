@@ -209,6 +209,13 @@ async def _season_images():
         ({"points": [], "field_id": "other"}, "raster_service_unavailable"),
         ({"points": [{"mean": 0.6}]}, "raster_service_unavailable"),
         ({"points": None, "available": False}, "raster_service_unavailable"),
+        *(
+            (
+                {"points": [{"datetime": "2025-03-01", "mean": 0.6}], "unreadable_dates": gaps},
+                "raster_service_unavailable",
+            )
+            for gaps in ("2025-02-05", [5], {"2025-02-05": 1}, None)
+        ),
     ],
 )
 async def test_window_rejects_a_malformed_or_out_of_scope_answer(monkeypatch, payload, reason):

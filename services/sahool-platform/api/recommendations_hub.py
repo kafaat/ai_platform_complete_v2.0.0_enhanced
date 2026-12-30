@@ -642,13 +642,17 @@ def record_canonical_context(enriched: dict, canonical_context: dict) -> None:
     provenance = enriched.setdefault("provenance", {})
     if not isinstance(provenance, dict):
         return
+    # An upstream/replayed result cannot retain a prior attestation. A fresh
+    # canonical read on this request is the sole authority for the season.
+    provenance.pop("extension_issued_season_id", None)
     input_snapshot = provenance.setdefault("input_snapshot", {})
     if isinstance(input_snapshot, dict):
         input_snapshot["canonical_agronomic_context"] = canonical_context
         # A caller's indicators can populate input_snapshot on the legacy route.
         # Only the field reader may attest a season outside that input map.
-        if canonical_context.get("season_id") and extension_enabled():
-            provenance["extension_issued_season_id"] = canonical_context["season_id"]
+        season_id = canonical_context.get("season_id")
+        if isinstance(season_id, str) and season_id.strip() and extension_enabled():
+            provenance["extension_issued_season_id"] = season_id
 
 
 # ────────────────────────────────────────────────────────────────────────────

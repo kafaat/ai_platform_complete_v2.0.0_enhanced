@@ -1273,6 +1273,19 @@ async def test_the_owner_is_asked_with_service_credentials_for_that_method(
     )
 
 
+@pytest.mark.asyncio
+async def test_two_tasks_for_one_anomaly_are_not_answered_with_the_first(monkeypatch, service_env):
+    scope = {name: ANOMALY[name] for name in ("field_id", "season_id", "anomaly_ref")}
+    held = [{"task_ref": "t-1", **scope}]
+    _route_to(monkeypatch, lambda _: httpx.Response(200, json={"items": held}))
+    bridge = GroundVerificationBridge("http://fm")
+    found = await bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT)
+    assert found == "urn:sahool:task:t-1"
+    held.append({"task_ref": "t-2", **scope})
+    with pytest.raises(RuntimeError, match="task_service_status_unreadable"):
+        await bridge.find_scouting_task(anomaly=ANOMALY, tenant_id=TENANT)
+
+
 async def test_a_reservation_older_than_this_rule_is_retried_as_it_was_first_sent(scouting):
     """Its key may already have reached the owner with the terms of the stored anomaly."""
     scouting.measure("previous_valid", -10)
