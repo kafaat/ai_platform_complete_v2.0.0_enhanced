@@ -25,8 +25,14 @@ def _copied_alone(root: Path, runtime: str, name: str) -> bool:
     dockerfile = root / "services" / runtime / "Dockerfile"
     if not dockerfile.is_file():
         return False
-    copies = re.findall(r"^COPY\s+(.+)$", dockerfile.read_text(encoding="utf-8"), re.MULTILINE)
-    return any(name in line.split()[:-1] for line in copies)
+    text = re.sub(r"\\\n", " ", dockerfile.read_text(encoding="utf-8"))
+    sources = {
+        source.rstrip("/")
+        for line in re.findall(r"^COPY\s+(.+)$", text, re.MULTILINE)
+        for source in line.split()[:-1]
+    }
+    around = {parent.as_posix() for parent in Path(name).parents}
+    return name in sources and not sources & around
 
 
 def manifests(root: Path = ROOT) -> dict[Path, str]:

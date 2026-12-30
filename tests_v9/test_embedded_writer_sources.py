@@ -59,20 +59,20 @@ def test_a_file_the_image_copies_by_name_does_not_bring_its_package(tmp_path):
     for name in ("__init__.py", "identity.py", "unrelated.py"):
         (package / name).touch()
     records = []
-    for runtime, copy in (
-        ("auth", "core/identity.py /app/core/identity.py"),
-        ("web", "core/ /app/"),
-    ):
+    one = "COPY services/source/core/identity.py /app/core/\n"
+    whole = "COPY services/source/core/ /app/core/\n"
+    split = "COPY services/source/core/identity.py \\\n  services/source/core/ /app/core/\n"
+    images = {"auth": one, "both": one + whole, "split": split, "web": whole}
+    for runtime, copies in images.items():
         (tmp_path / "services" / runtime).mkdir()
-        (tmp_path / "services" / runtime / "Dockerfile").write_text(
-            f"FROM python\nCOPY services/source/{copy}\n", encoding="utf-8"
-        )
+        (tmp_path / "services" / runtime / "Dockerfile").write_text(copies, encoding="utf-8")
         records.append({"runtime": runtime, "commands": ["services/source/core/identity.py"]})
     contract = tmp_path / CONTRACT
     contract.parent.mkdir(parents=True)
     contract.write_text(json.dumps({"records": records}), encoding="utf-8")
     assert stale(tmp_path, write=True) == []
     (package / "unrelated.py").write_text("VERSION = 2\n", encoding="utf-8")
-    assert stale(tmp_path) == [f"services/web/{FILENAME}"]
+    package_users = [f"services/{name}/{FILENAME}" for name in ("both", "split", "web")]
+    assert stale(tmp_path) == package_users
     (package / "identity.py").write_text("VERSION = 2\n", encoding="utf-8")
-    assert stale(tmp_path) == [f"services/auth/{FILENAME}", f"services/web/{FILENAME}"]
+    assert stale(tmp_path) == [f"services/auth/{FILENAME}", *package_users]
