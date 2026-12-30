@@ -17,6 +17,7 @@ interface ImportMetaEnv {
   readonly VITE_WS_BASE_URL: string;
   readonly VITE_MOCK_MODE: string;
   // أعلام الميزات: إخفاء الشاشات بلا خلفيّة جاهزة (الافتراضيّ مُخفاة).
+  readonly VITE_EXTENSION_EVIDENCE?: string;
   readonly VITE_SCI_WHEAT_FIELD_ID: string;
   readonly VITE_ENABLE_WEATHER: string;
   readonly VITE_ENABLE_SOIL: string;

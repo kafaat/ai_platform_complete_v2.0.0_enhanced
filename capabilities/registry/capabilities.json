@@ -759,7 +759,7 @@
       ],
       "services": [],
       "apis": [
-        "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:186",
+        "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:190",
         "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:461",
         "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:329",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:500",

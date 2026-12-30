@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "bef117546b7506dc586ba56771ab290d36cfcf1d0f113960d04c59547b9308dc",
+  "inventory_sha256": "e1b22d474d516df538f65bf54673cae9ec33e52697dd16820b327475b7587d00",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "60a02388f0a23980aa76596e3f2571ff6662dec901913e1deceafbcb1a47bc47"
+    "policy_sha256": "9cb8c12ccc130076b9e5d2e2fe7fd56fd87324b6ff87bbc0e31c9c771e151d97"
   },
   "routes": [
     {
@@ -626,7 +626,7 @@
     {
       "classification": "domain",
       "function": "get_decision_economics",
-      "line": 185,
+      "line": 189,
       "method": "GET",
       "path": "/api/v1/decision/economics",
       "source": "api/routers/decision_impact.py"
@@ -650,7 +650,7 @@
     {
       "classification": "domain",
       "function": "get_impact",
-      "line": 103,
+      "line": 104,
       "method": "GET",
       "path": "/api/v1/decision/impact",
       "source": "api/routers/decision_impact.py"
@@ -658,7 +658,7 @@
     {
       "classification": "domain",
       "function": "get_learning",
-      "line": 119,
+      "line": 123,
       "method": "GET",
       "path": "/api/v1/decision/learning",
       "source": "api/routers/decision_impact.py"
@@ -4122,7 +4122,7 @@
     {
       "classification": "domain",
       "function": "observations",
-      "line": 58,
+      "line": 63,
       "method": "POST",
       "path": "/api/v1/observations",
       "source": "api/routers/observations.py"

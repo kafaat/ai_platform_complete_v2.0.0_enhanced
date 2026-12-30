@@ -10,7 +10,7 @@ DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
 DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,6,95,60,14,0,0,10,0
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,14,1,0,51,0
-FM-002,farm_management,Farm registry,True,7,52,62,100,79,34,36,100,0
+FM-002,farm_management,Farm registry,True,7,54,62,100,80,36,36,100,0
 FM-003,farm_management,Field registry and boundaries,True,7,18,57,5,64,3,2,21,1
 FM-004,farm_management,Season lifecycle,True,7,36,82,86,53,24,21,84,0
 FM-005,farm_management,Crop and cultivar catalog,True,6,16,6,0,18,6,1,10,0
@@ -32,12 +32,12 @@ IRR-004,irrigation,Water balance,True,3,3,1,0,0,0,0,2,0
 IRR-005,irrigation,Irrigation recommendation,True,4,2,2,0,12,0,0,9,0
 IRR-006,irrigation,Irrigation scheduling,True,2,0,0,0,4,0,0,5,0
 IRR-007,irrigation,Pump and valve control,True,2,0,0,1,0,0,0,1,0
-IRR-008,irrigation,Execution verification,True,5,4,1,2,14,0,0,5,0
+IRR-008,irrigation,Execution verification,True,5,5,1,2,15,0,0,6,0
 IRR-009,irrigation,Water suitability multi-hazard,True,6,10,1,7,4,4,0,16,0
 IRR-010,irrigation,Leaching and drainage safety,True,3,3,0,0,1,0,0,2,0
 OPS-001,operations,Task management,True,4,0,0,24,12,0,1,5,0
-OPS-002,operations,Work orders,True,6,4,9,6,10,1,0,9,0
-OPS-003,operations,Scouting,True,7,19,62,63,19,8,18,29,0
+OPS-002,operations,Work orders,True,6,5,9,6,10,1,0,11,0
+OPS-003,operations,Scouting,True,7,21,62,63,20,8,18,30,0
 OPS-004,operations,Field forms,True,6,3,12,14,10,0,21,29,1
 OPS-005,operations,Offline mobile,True,7,2,2,9,14,1,13,12,0
 OPS-006,operations,Equipment registry,True,1,1,0,0,0,0,0,0,0

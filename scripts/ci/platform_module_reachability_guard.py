@@ -156,7 +156,6 @@ INHERITED_UNREACHABLE = frozenset(
         "core/field_event_sourcing.py",
         "core/field_lifecycle.py",
         "core/field_state_replay_bridge.py",
-        "core/field_trial_design.py",
         "core/harvest_feedback.py",
         "core/historical_loader.py",
         "core/historical_onboarding.py",

@@ -24,6 +24,7 @@ from core.economic_intelligence import summarize_economics
 from core.impact_measurement import ImpactRecord, measure_impact
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.execution_feedback import read_extension
 from api.farm_scope import on_visible_field, visible_dataset
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
@@ -105,8 +106,11 @@ async def get_impact(
     field_id: str | None = None,
     limit: int = Query(200, ge=1, le=1000),
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    extension_season_id: str | None = None,
 ) -> dict:
     """الأثر المُحقَّق من سجلّ التنفيذ (نُفِّذ/فشل، نسبة نجاح، فرق المطلوب عن المُنفَّذ — لا وفر). الشريحة 8."""
+    if extension_season_id is not None:
+        return await read_extension(user, field_id, extension_season_id)
     _require_enabled()
     try:
         async with tenant_connection(user) as conn:

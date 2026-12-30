@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -246,6 +247,20 @@ class Nursery:
                 "SELECT quantity FROM inventory_batches WHERE batch_id=$1", lot or self.lot
             )
         )
+
+    async def aged(self, *path, to):
+        """Put a day or an hour of the batch's last snapshot where waiting would have put it."""
+        async with self.db.transaction():
+            await self.db.execute("SET LOCAL session_replication_role = replica")
+            changed = await self.db.execute(
+                """UPDATE nursery_events SET snapshot=jsonb_set(snapshot,$2::text[],to_jsonb($3::text),false)
+                   WHERE event_id=(SELECT max(event_id) FROM nursery_events
+                                   WHERE tenant_id=$1 AND batch_id='B1') AND snapshot #> $2 IS NOT NULL""",
+                self.tenant,
+                list(path),
+                to.isoformat(),
+            )
+        assert changed == "UPDATE 1", path
 
     async def events(self):
         return await self.db.fetchval(
@@ -799,3 +814,361 @@ async def test_with_the_ledger_off_the_route_does_not_know_a_nursery(nursery, mo
     command = await n.raw(n.body("loss", {"quantity": 1, "reason": "damage", "evidence_ref": "l"}))
     assert command.status_code == 422 and "operation_date" in command.text
     assert await n.events() == 2
+
+
+@asynccontextmanager
+async def _rolled_back(conn):
+    """A transaction that leaves nothing behind, even when the database allowed what it must not."""
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        yield conn
+    finally:
+        await transaction.rollback()
+
+
+async def _written(n, conn, kind, revision=None, *, tenant=None, batch="X", snapshot=None, **facts):
+    """Write one event past the API. ``facts`` is its payload; a sowing is revision 1 as a rule."""
+    tenant = tenant or n.tenant
+    scope = {"tenant_id": tenant, "farm_id": n.farm, "batch_id": batch, **(snapshot or {})}
+    await conn.execute(
+        """INSERT INTO nursery_events(tenant_id,farm_id,batch_id,revision,request_id,actor_id,
+                                      recorded_at,kind,payload,snapshot)
+           VALUES($1,$2,$3,$4,$5,'someone',now(),$6,$7::jsonb,$8::jsonb)""",
+        tenant,
+        n.farm,
+        batch,
+        revision or (1 if kind == "sow" else 2),
+        facts.pop("request_id", None) or uuid4(),
+        kind,
+        json.dumps(facts),
+        json.dumps(scope),
+    )
+
+
+async def _refused_by(constraint, n, conn, *event, **facts):
+    import asyncpg
+
+    with pytest.raises(asyncpg.IntegrityConstraintViolationError) as refusal:
+        async with conn.transaction():
+            await _written(n, conn, *event, **facts)
+    assert refusal.value.constraint_name == constraint
+
+
+@pytest.mark.parametrize("kind,names_it", [("cost", "source_ref"), ("loss", "evidence_ref")])
+async def test_a_document_already_used_is_refused_and_not_answered_as_saved(
+    nursery, kind, names_it
+):
+    n = nursery
+    facts = {
+        "cost": {"category": "seed", "amount": "9", "currency": "YER"},
+        "loss": {"quantity": 1, "reason": "damage"},
+    }[kind]
+    for batch in ("B1", "B2"):
+        await n.sown(batch)
+    await n.send(kind, {**facts, names_it: "paper"})
+    key, before = uuid4(), await n.read("B2")
+    taken = (409, "nursery_duplicate_reference")
+    await n.send(kind, {**facts, names_it: "paper"}, "B2", key=key, refused=taken)
+    after = await n.read("B2")
+    assert (await n.events(), after["revision"], after["state"]) == (5, 2, before["state"])
+    # Nothing was kept of it, so its key is free for the corrected command.
+    assert (await n.send(kind, {**facts, names_it: "paper-2"}, "B2", key=key))["revision"] == 3
+
+
+@pytest.mark.parametrize("event", [("loss", 1), ("sow", 2)])
+async def test_the_table_opens_a_batch_with_a_sowing_and_with_nothing_else(nursery, event):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _refused_by("nursery_events_check", n, conn, *event)
+        await _written(n, conn, "sow")
+        await _written(n, conn, "loss")
+
+
+async def test_the_table_takes_one_request_once_in_a_tenant(nursery):
+    n = nursery
+    once = {"request_id": uuid4()}
+    async with _rolled_back(n.db) as conn:
+        await _written(n, conn, "sow", **once)
+        await _refused_by(
+            "nursery_events_tenant_id_request_id_key", n, conn, "sow", batch="Y", **once
+        )
+        await _written(n, conn, "sow", tenant=str(uuid4()), **once)
+
+
+async def test_the_table_takes_each_revision_of_a_batch_once(nursery):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _written(n, conn, "sow")
+        await _refused_by(
+            "nursery_events_tenant_id_farm_id_batch_id_revision_key", n, conn, "sow", evidence="2"
+        )
+        await _written(n, conn, "sow", batch="Y")
+
+
+@pytest.mark.parametrize("field", ["tenant_id", "farm_id", "batch_id"])
+@pytest.mark.parametrize("other", ["somebody-else", None])
+async def test_the_table_takes_no_snapshot_of_another_batch(nursery, field, other):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _refused_by("nursery_events_check1", n, conn, "sow", snapshot={field: other})
+        await _written(n, conn, "sow")
+
+
+async def test_the_table_posts_one_line_once_whatever_it_is_called(nursery):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _written(n, conn, "cost", source_ref="line")
+        for kind in ("cost", "sale"):
+            await _refused_by("uq_nursery_line", n, conn, kind, batch="Y", source_ref="line")
+        await _written(n, conn, "cost", tenant=str(uuid4()), source_ref="line")
+        await _written(n, conn, "cost", batch="Y", source_ref="another line")
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "transplant",
+        "release",
+        "census",
+        "receive",
+        "resolve_rejection",
+        "loss",
+        "clear_hold",
+        "dispatch",
+    ],
+)
+async def test_the_table_takes_one_document_once_for_the_same_kind_of_event(nursery, kind):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _written(n, conn, kind, evidence_ref="paper")
+        await _refused_by("uq_nursery_document", n, conn, kind, batch="Y", evidence_ref="paper")
+        await _written(n, conn, kind, tenant=str(uuid4()), evidence_ref="paper")
+        # One paper may report a check and a count: it is another kind of event.
+        await _written(n, conn, "maintenance", batch="Y", evidence_ref="paper")
+
+
+async def test_the_table_takes_a_line_back_once(nursery):
+    n = nursery
+    async with _rolled_back(n.db) as conn:
+        await _written(n, conn, "void_line", line_ref="line")
+        await _refused_by("uq_nursery_voided", n, conn, "void_line", batch="Y", line_ref="line")
+        await _written(n, conn, "void_line", tenant=str(uuid4()), line_ref="line")
+
+
+async def test_the_table_binds_its_owner_and_every_writer_to_one_tenant(nursery):
+    import asyncpg
+
+    n = nursery
+    forced = "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='nursery_events'::regclass"
+    async with _rolled_back(n.db) as conn:
+        assert await conn.fetchval(forced)
+    async with n.pool.acquire() as conn, _rolled_back(conn):
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", n.tenant)
+        await _written(n, conn, "sow")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
+            await _written(n, conn, "sow", tenant=str(uuid4()))
+
+
+async def test_the_table_is_not_emptied(nursery):
+    import asyncpg
+
+    n = nursery
+    await n.sown()
+    async with _rolled_back(n.db) as conn:
+        with pytest.raises(asyncpg.RaiseError, match="nursery_events_append_only"):
+            await conn.execute("TRUNCATE nursery_events")
+    assert await n.events() == 2
+
+
+@pytest.mark.parametrize(
+    "table,column,wrong",
+    [
+        ("inventory_batches", "expiry_date", _today() - timedelta(days=1)),
+        ("inventory_items", "category", "fertilizer"),
+        ("inventory_batches", "unit", "kg"),
+    ],
+    ids=["expired", "not-seed", "by-weight"],
+)
+async def test_only_a_counted_seed_lot_that_has_not_expired_is_sown(nursery, table, column, wrong):
+    n = nursery
+    right = await n.db.fetchval(f"SELECT {column} FROM {table} WHERE tenant_id=$1", n.tenant)
+    change = f"UPDATE {table} SET {column}=$2 WHERE tenant_id=$1"
+    await n.db.execute(change, n.tenant, wrong)
+    await n.send("sow", n.seeds(), refused=(409, "verified_counted_seed_lot_required"))
+    assert await n.stock() == 2000 and await n.events() == 0
+    await n.db.execute(change, n.tenant, right)
+    await n.send("sow", n.seeds())
+
+
+_COUNT = {"unit": "seedlings", "quantity": 440, "nursery_batch_id": "B1"}
+
+
+@pytest.mark.parametrize(
+    "column,wrong",
+    [
+        ("activity_type", "harvest"),
+        ("details", json.dumps({**_COUNT, "unit": "kg"})),
+        ("details", json.dumps({**_COUNT, "nursery_batch_id": "B2"})),
+        ("details", json.dumps({**_COUNT, "inventory_batch_id": "lot"})),
+        ("input_journal", json.dumps([{"inventory_batch_id": "lot"}])),
+    ],
+    ids=["not-a-planting", "by-weight", "another-batch", "names-a-lot", "consumed-a-lot"],
+)
+async def test_only_a_planting_that_counts_this_batch_proves_a_transplant(nursery, column, wrong):
+    n = nursery
+    await n.delivered()
+
+    async def recorded(value):
+        async with n.db.transaction():
+            await n.db.execute("SET LOCAL session_replication_role = replica")
+            await n.db.execute(
+                f"UPDATE activities SET {column}=$2 WHERE activity_id=$1", n.of("act1"), value
+            )
+
+    right = await n.db.fetchval(
+        f"SELECT {column} FROM activities WHERE activity_id=$1", n.of("act1")
+    )
+    await recorded(wrong)
+    await n.transplant(1, 440, refused=(409, "planting_evidence_mismatch"))
+    await recorded(right)
+    await n.transplant(1, 440)
+
+
+async def test_a_command_without_its_own_key_is_refused(nursery):
+    n = nursery
+    sow = n.body("sow", n.seeds())
+    for headers in ({}, {"Idempotency-Key": " "}):
+        answer = await n.client.post(ROUTE, json=sow, headers=headers)
+        assert (answer.status_code, answer.json()["detail"]) == (
+            428,
+            "nursery_idempotency_key_required",
+        )
+    assert await n.stock() == 2000 and await n.events() == 0
+
+
+@pytest.mark.parametrize("forgotten", [False, True], ids=["key-kept", "key-record-gone"])
+async def test_one_key_names_one_command_even_after_its_own_record_is_gone(nursery, forgotten):
+    n = nursery
+    key, body = uuid4(), {"quantity": 1, "reason": "damage", "evidence_ref": "l"}
+    await n.sown()
+    first = n.body("loss", body)
+    assert (await n.raw(first, key=key)).status_code == 201
+    if forgotten:
+        await n.db.execute("DELETE FROM commands WHERE tenant_id::text=$1", n.tenant)
+    changed = [
+        ({**first, "body": {**body, "quantity": 2}}, "operator"),
+        ({**first, "expected_revision": 3}, "operator"),
+        ({**first, "kind": "hold", "body": {"reason": "damage", "evidence_ref": "l"}}, "operator"),
+        (first, "another"),
+    ]
+    for command, actor in changed:
+        answer = await n.raw(command, actor, key)
+        detail = answer.json()["detail"]
+        assert answer.status_code == 409, answer.text
+        if forgotten:
+            assert detail == "nursery_idempotency_conflict"
+        else:
+            assert detail["reason"] == "payload_mismatch"
+    replay = await n.raw(first, key=key)
+    assert (replay.status_code, replay.json()["revision"]) == (201, 3)
+    assert await n.events() == 3
+
+
+async def _recalled_elsewhere(n, certificate):
+    """Another batch used the same instrument; the recall of its certificate is filed there."""
+    await n.sown("B2", 10)
+    calibration = {
+        "certificate_id": certificate,
+        "device_id": "serial-ec",
+        "parameter": "ec",
+        "valid_until": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+        "evidence_ref": "same certificate",
+    }
+    await n.send("calibrate", calibration, "B2")
+    recall = {"certificate_id": certificate, "evidence_ref": "recall"}
+    await n.send("revoke_calibration", recall, "B2", actor="reviewer")
+
+
+async def test_a_calibration_recalled_in_another_batch_stops_the_release_here(nursery):
+    n = nursery
+    await n.sown()
+    await n.checked()
+    assert (await n.read())["gaps"] == []
+    await _recalled_elsewhere(n, "cert-ec-B1")
+    assert (await n.read())["gaps"] == ["ec_certificate_invalid"]
+    detail = await n.send(
+        "release",
+        {"quantity": 100, "evidence_ref": "qc"},
+        actor="reviewer",
+        refused=(409, "nursery_inspection_incomplete"),
+    )
+    assert detail["gaps"] == ["ec_certificate_invalid"]
+
+
+@pytest.mark.parametrize("kind", ["sale", "free"])
+async def test_seedlings_whose_readings_were_recalled_are_not_handed_to_others(nursery, kind):
+    n = nursery
+    await n.delivered()
+    await _recalled_elsewhere(n, "cert-ec-B1")
+    price = {"unit_price": "1", "currency": "YER"} if kind == "sale" else {}
+    body = {"source_ref": "s", "quantity": 5, **price}
+    await n.send(kind, body, refused=(409, "withdrawn_evidence"))
+    await n.send("transfer", {"source_ref": "own", "quantity": 780})
+
+
+async def test_a_seed_certificate_that_expired_is_named_and_stops_the_release(nursery):
+    n = nursery
+    await n.sown()
+    await n.checked()
+    release = {"quantity": 100, "evidence_ref": "qc"}
+    await n.aged("certificate_expiry", to=_today() - timedelta(days=1))
+    assert (await n.read())["gaps"] == ["seed_certificate_expired"]
+    held = (409, "nursery_inspection_incomplete")
+    detail = await n.send("release", release, actor="reviewer", refused=held)
+    assert detail["gaps"] == ["seed_certificate_expired"]
+    await n.aged("certificate_expiry", to=_today())  # its last day counts
+    await n.send("release", release, actor="reviewer")
+
+
+async def test_a_release_that_expired_is_named_and_ships_nothing(nursery):
+    n = nursery
+    await n.sown()
+    await n.checked()
+    await n.send("release", {"quantity": 100, "evidence_ref": "qc"}, actor="reviewer")
+    pack = {"quantity": 60, "shipment_id": "S", "vehicle_ref": "v", "evidence_ref": "pack"}
+    now = datetime.now(UTC)
+    await n.aged("review", "valid_until", to=now - timedelta(seconds=1))
+    seen = await n.read()
+    assert (seen["gaps"], seen["state"]["released"]) == (["inspection_required"], 0)
+    held = (409, "nursery_inspection_incomplete")
+    detail = await n.send("dispatch", pack, refused=held)
+    assert detail["gaps"] == ["inspection_required"]
+    await n.aged("review", "valid_until", to=now + timedelta(hours=1))
+    await n.send("dispatch", pack)
+
+
+async def test_a_farm_nobody_has_is_not_found(nursery):
+    n = nursery
+    nowhere = n.of("nowhere")
+    assert (await n.read(farm=nowhere, status=404))["detail"] == "nursery_farm_not_found"
+    await n.send("sow", n.seeds(), farm=nowhere, refused=(404, "nursery_farm_not_found"))
+    assert await n.stock() == 2000
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"field_id": "f"},
+        {"season_id": "s"},
+        {"task_id": "00000000-0000-4000-8000-000000000001"},
+        {"from": "2026-12-01"},
+        {"to": "2026-12-01"},
+    ],
+    ids=lambda other: next(iter(other)),
+)
+async def test_a_batch_is_not_read_through_the_filters_of_operations(nursery, other):
+    n = nursery
+    await n.sown()
+    refused = await n.read(status=422, **other)
+    assert refused["detail"] == "mixed_nursery_and_operation_filters"
