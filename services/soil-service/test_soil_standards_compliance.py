@@ -947,9 +947,7 @@ def test_profile_ref_identity_preserves_distinct_explicit_editions():
     "value, verdict, clause_status",
     [(1.0, "compliant", "pass"), (5.0, "non_compliant", "fail")],
 )
-def test_dated_supersession_preserves_only_the_proven_historical_window(
-    value, verdict, clause_status
-):
+def test_dated_supersession_preserves_only_the_proven_historical_window(value, verdict, clause_status):
     # Synthetic standard and adoption, not a local approval of an actual standard.
     reg = StandardsRegistry()
     cutoff = date(2026, 1, 1)
