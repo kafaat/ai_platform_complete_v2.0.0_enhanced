@@ -32,7 +32,19 @@ it.each(['another stored tenant', 'no connection'])('never calls an unread list 
   show();
   expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(4);
   for (const text of EMPTY) expect(screen.queryByText(text)).toBeNull();
+  for (const what of ['القرارات', 'سجلات الطابور', 'نتائج التنفيذ', 'سياسات القرار']) {
+    expect(screen.getByText(new RegExp(`^لم تُقرأ ${what}\\. تحقّق من الاتصال`))).toBeInTheDocument();
+  }
+  expect(document.body.textContent).not.toMatch(/· 0/);
   expect(read).not.toHaveBeenCalled();
+});
+
+it('shows the first read as loading, not as unread', async () => {
+  const read = vi.spyOn(kongApi, 'get').mockReturnValue(new Promise(() => {}));
+  show();
+  expect(await screen.findAllByText('جارٍ القراءة…')).toHaveLength(2);
+  expect(read).toHaveBeenCalled();
+  expect(screen.queryByText(/^لم تُقرأ/)).toBeNull();
 });
 
 it('calls a list empty once it was read', async () => {

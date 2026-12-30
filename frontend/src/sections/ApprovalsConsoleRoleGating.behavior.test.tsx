@@ -3,7 +3,7 @@
 // C2 management decisions read for every role, C3 review queue read and shown for every
 // role, C4 dispatch section shown for every role, C5 no remount on an identity change,
 // Q3 the approvals query enabled without an authenticated identity.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +52,20 @@ describe('approvals console role gating', () => {
     expect(screen.getByText('قرارات التوزيع المنتظِرة موافقة', { exact: false })).toBeInTheDocument();
     await screen.findByLabelText('سبب مراجعة cand-1');
     expect(paths(read)).toEqual(expect.arrayContaining([dispatchPath, reviewPath, pendingPath]));
+  });
+
+  it('says that nothing was read without a connection, never that nothing is pending', async () => {
+    const read = network(); session('owner');
+    onlineManager.setOnline(false);
+    try {
+      show();
+      expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(3);
+      for (const empty of [/لا توجد مرشّحات/, /لا طلبات معلّقة/, /لا قرارات منتظِرة/]) expect(screen.queryByText(empty)).toBeNull();
+      expect(screen.getByText('قرارات التوزيع المنتظِرة موافقة').textContent).toContain('· —');
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('neither reads nor shows management queues for an agent-tool reviewer without management rights', async () => {

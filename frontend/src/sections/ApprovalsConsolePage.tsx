@@ -124,6 +124,8 @@ function ApprovalsConsole() {
         </div>
         {reviewQueueQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ قراءة الطابور الآمر…</div>
+        ) : reviewQueueQ.isPending ? (
+          <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ مرشّحات القرار. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>
         ) : reviewQueueQ.isError ? (
           <div className="text-[11px]" role="alert" style={{ color: '#fdba74' }}>
             طابور المراجعة غير متاح. في وضع mirror يفشل المسار مغلقاً ولا يعرض قائمة فارغة مضللة.
@@ -203,6 +205,8 @@ function ApprovalsConsole() {
         )}
         {approvalsQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
+        ) : approvalsQ.isPending ? (
+          <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ طلبات الوكيل. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>
         ) : approvalsQ.isError && pending.length === 0 ? null : approvalsQ.data?.disabled ? (
           <div className="text-[11px]" style={{ color: T.muted }}>خدمة الوكيل غير متاحة في هذه البيئة.</div>
         ) : pending.length === 0 ? (
