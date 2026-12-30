@@ -857,7 +857,7 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **
     return answer["type"], [call[2]["date"] for call in calls]
 
 
-@pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow"])
+@pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow", 0, False, []])
 def test_an_impossible_day_is_refused_before_the_image_is_asked_for(monkeypatch, asked):
     if asked == "tomorrow":
         asked = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
