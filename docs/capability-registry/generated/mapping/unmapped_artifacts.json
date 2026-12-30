@@ -1572,6 +1572,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/lib/decisionRefusal.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/decisionRuntime.test.ts",
     "kind": "tests"
   },
@@ -2393,6 +2397,10 @@
   },
   {
     "path": "frontend/src/sections/DecisionRuntimePage.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/DecisionRuntimePage.unread.test.tsx",
     "kind": "web"
   },
   {
@@ -12061,10 +12069,6 @@
   },
   {
     "path": "services/supervisor-agent/test_remote_sensing_skill_observation.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/supervisor-agent/test_router.py",
     "kind": "tests"
   },
   {
