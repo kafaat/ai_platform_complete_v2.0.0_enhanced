@@ -81,6 +81,8 @@ bash scripts/deploy/decision_service_migrate.sh
 يطبع فحص ما‑قبل ثمّ `--apply` ثمّ فحص ما‑بعد، ويشغّل مدقّق المراجعة (WX‑10.7) لكشف المرشّحين
 الغامضين قبل قلب الملكيّة.
 
+وتحتاج هذه النسخة من الخدمة الهجرةَ 043: لا تشغّلها قبل أن يصل التطبيق إليها.
+
 **✓ المتوقّع:** `decision_service_migrate_ok` · فحص ما‑بعد نظيف · لا صفوف مُحجَّرة (quarantine).
 
 > **ملاحظة:** السكربت **لا** يُفعّل `SOR_ENABLED` ولا يقلب الملكيّة — يبقى ذلك إجراء مالك صريحاً بعد
@@ -117,7 +119,7 @@ python services/decision-service/staging_probe.py --live --sample-write \
 
 ### 5) قرار التحويل البشريّ + preflight الإنتاج
 
-**قبل الراية: إعدادات التحقّق عند الاستلام.** اضبط `DECISION_CLAIM_PLATFORM_URL` في خدمة القرار، و`DECISION_CLAIM_AUTH_DATABASE_URL` في المنصّة، والسرَّ نفسه `DECISION_CLAIM_AUTHORITY_KEY` (٣٢ محرفاً فأكثر) في الاثنتين. بغيرها يُرفَض في الإنتاج كلُّ أمر فتحٍ للريّ بالسبب `claim_authority_unavailable`، ويبقى الإغلاق عاملاً. ولا يفحصها عند الإقلاع إلّا `docker-compose.production.yml`. التفصيل: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05). وقيم Helm (`helm/sahool/values*.yaml`) لا تذكر هذه الإعدادات الثلاثة: أضفها بيدك قبل الراية. وطبّق هجرة خدمة القرار 043 قبل تشغيل هذه النسخة منها.
+**قبل الراية: إعدادات التحقّق عند الاستلام.** اضبط `DECISION_CLAIM_PLATFORM_URL` في خدمة القرار، و`DECISION_CLAIM_AUTH_DATABASE_URL` في المنصّة، والسرَّ نفسه `DECISION_CLAIM_AUTHORITY_KEY` (٣٢ محرفاً فأكثر) في الاثنتين. بغيرها يُرفَض في الإنتاج كلُّ أمر فتحٍ للريّ بالسبب `claim_authority_unavailable`، ويبقى الإغلاق عاملاً. ولا يفحصها عند الإقلاع إلّا `docker-compose.production.yml`. التفصيل: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05). وقيم Helm (`helm/sahool/values*.yaml`) لا تذكر هذه الإعدادات الثلاثة: أضفها بيدك قبل الراية.
 
 ارفع الرايات السبع (كلٌّ بعد تحقّقها فعلاً)، ثمّ افحص جاهزيّة الإنتاج.
 
