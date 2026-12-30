@@ -460,6 +460,12 @@ def apply(
     state["lifecycle_at"] = at.isoformat()
 
 
+def _said_in_holds(state: dict, key: str) -> list[str]:
+    """``by`` or ``ref`` of every hold not lifted yet, not of the latest alone."""
+    hold = state["hold"] or {}
+    return [row[key] for row in (*hold.get("earlier", []), hold) if row]
+
+
 def _one_of(actor: str, *people: str | None) -> bool:
     """One person under two spellings of the same name is still one person."""
     return actor.casefold() in {person.casefold() for person in people if person}
@@ -500,18 +506,24 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
             actor,
             state["sown_by"],
             state["germinated_by"],
-            hold["by"],
-            state.get("last_loss_by"),
+            *_said_in_holds(state, "by"),
+            *state.get("losses_by", []),
         ):
             raise ValueError("independent_review_required")
-        if body.evidence_ref in (hold["ref"], state.get("release_ref")):
+        if body.evidence_ref in (*_said_in_holds(state, "ref"), state.get("release_ref")):
             raise ValueError("new_inspection_required")
         state.update(
             hold=None, released=0, hold_review={"at": stamp, "by": actor, "ref": body.evidence_ref}
         )
         return
     if isinstance(body, Hold):
-        state["hold"] = {"reason": body.reason, "at": stamp, "by": actor, "ref": body.evidence_ref}
+        hold = {"reason": body.reason, "at": stamp, "by": actor, "ref": body.evidence_ref}
+        if earlier := state["hold"]:  # a second hold does not lift the first
+            hold["earlier"] = [
+                *earlier.get("earlier", []),
+                {key: earlier[key] for key in ("reason", "at", "by", "ref")},
+            ]
+        state["hold"] = hold
         state["released"] = 0
         return
     if isinstance(body, Germinate):
@@ -520,8 +532,7 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
         if body.supersedes_ref != state.get("germination_ref"):
             raise ValueError("germination_supersession_mismatch")
         if body.supersedes_ref and any(
-            state.get(key)
-            for key in ("shipped", "last_loss_by", "hold", "hold_review", "release_ref")
+            state.get(key) for key in ("shipped", "losses_by", "hold", "hold_review", "release_ref")
         ):
             raise ValueError("germination_disposition_exists")
         if body.evidence_ref in state.get("germination_history", {}):
@@ -569,7 +580,8 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
         state["lost"] += body.quantity
         state["losses"][body.reason] = state["losses"].get(body.reason, 0) + body.quantity
         state["released"] = 0
-        state["last_loss_by"] = actor
+        others = [p for p in state.get("losses_by", []) if not _one_of(actor, p)]
+        state["losses_by"] = [*others, actor]
     elif isinstance(body, (Release, Dispatch)):
         if state["seed_certificate_withdrawal"]:
             raise ValueError("seed_certificate_withdrawn")
@@ -584,13 +596,13 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
                 actor,
                 state["sown_by"],
                 state["germinated_by"],
-                state.get("last_loss_by"),
-                (state["hold"] or {}).get("by"),
+                *state.get("losses_by", []),
+                *_said_in_holds(state, "by"),
             ):
                 raise ValueError("independent_review_required")
             if body.evidence_ref in (
                 state.get("release_ref"),
-                (state["hold"] or {}).get("ref"),
+                *_said_in_holds(state, "ref"),
                 state.get("hold_review", {}).get("ref"),
             ):
                 raise ValueError("new_inspection_required")
@@ -600,6 +612,8 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
                 released_by=actor,
                 release_ref=body.evidence_ref,
                 hold=None,
+                # Earlier losses were reviewed by this release; the latest stays with who said it.
+                losses_by=state.get("losses_by", [])[-1:],
             )
         else:
             if state["hold"] or body.quantity > state["released"]:

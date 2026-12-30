@@ -313,8 +313,43 @@ def test_the_same_name_in_capitals_reviews_neither_a_release_nor_a_hold():
     event(state, "hold", actor="guard", reason="review")
     for actor in ("OPERATOR", "Grower", "COUNTER", "Guard"):
         refused(state, review, "clear_hold", actor=actor)
+    refused(state, review, "release", actor="Guard", quantity=90)
     event(state, "clear_hold", actor="reviewer")
     event(state, "release", actor="reviewer", quantity=90)
+
+
+def test_who_set_a_hold_does_not_lift_it_because_somebody_set_another():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for actor, reason in (("guard", "disease"), ("second", "net torn"), ("third", "heat")):
+        event(state, "hold", actor=actor, reason=reason, evidence_ref=f"seen-{actor}")
+    assert [row["reason"] for row in state["hold"]["earlier"]] == ["disease", "net torn"]
+    for actor in ("guard", "second", "third"):
+        refused(state, "independent_review", "clear_hold", 1, actor=actor)
+        refused(state, "independent_review", "release", 1, actor=actor, quantity=100)
+        for kind, more in (("clear_hold", {}), ("release", {"quantity": 100})):
+            old = {**more, "evidence_ref": f"seen-{actor}"}
+            refused(state, "new_inspection_required", kind, 1, actor="reviewer", **old)
+    event(state, "clear_hold", 1, actor="reviewer")
+    event(state, "hold", 2, actor="third", reason="heat")
+    assert "earlier" not in state["hold"]
+    event(state, "release", 3, actor="guard", quantity=100)  # their hold was lifted by another
+
+
+def test_who_counted_a_loss_does_not_release_because_somebody_counted_another():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for actor in ("first", "second", "First", "second"):
+        event(state, "loss", actor=actor, quantity=1, reason="damage")
+    for actor in ("first", "second"):
+        refused(state, "independent_review", "release", 1, actor=actor, quantity=90)
+        event(state, "hold", 1, actor="guard", reason="review")
+        refused(state, "independent_review", "clear_hold", 1, actor=actor)
+    event(state, "release", 1, actor="reviewer", quantity=90)
+    # That release reviewed what the first had counted. The latest count is still the second's.
+    refused(state, "independent_review", "release", 2, actor="second", quantity=90)
+    event(state, "loss", 2, actor="reviewer", quantity=1, reason="damage")
+    event(state, "release", 3, actor="first", quantity=90)
 
 
 def test_late_planting_report_must_not_consume_tomorrows_receipt():
