@@ -664,7 +664,8 @@ async def test_a_detail_that_cannot_be_made_leaves_the_refusal_and_its_reason(mo
 
     route, refused = _denials(monkeypatch)
     monkeypatch.setattr(route, "_preview_decision", broken)
-    answer, detail = await refused(route.execute_dispatch_endpoint, req=_req())
+    req = route.DispatchExecuteRequest(**_req().model_dump())
+    answer, detail = await refused(route.execute_dispatch_endpoint, req=req)
     assert detail["status_code"] == answer.status_code and detail["reason_code"]
     assert "private" not in json.dumps(detail)
 
