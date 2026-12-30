@@ -22,7 +22,7 @@ from tests_v9.test_nursery_measurements import ready_commands
 
 ROOT = Path(__file__).resolve().parents[1]
 ROUTE = "/api/v1/farm-ledger/operations"
-DSN = (os.getenv("TEST_DATABASE_ADMIN_URL") or os.getenv("TEST_DATABASE_URL") or "").strip()
+DSN = os.getenv("TEST_DATABASE_URL", "").strip()
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
@@ -256,7 +256,7 @@ class Nursery:
 @pytest.fixture
 async def nursery(monkeypatch):
     if not DSN:
-        _no_database("no TEST_DATABASE_ADMIN_URL / TEST_DATABASE_URL")
+        _no_database("no TEST_DATABASE_URL")
     asyncpg = pytest.importorskip("asyncpg")
     httpx = pytest.importorskip("httpx")
     monkeypatch.syspath_prepend(str(ROOT / "services" / "sahool-platform"))

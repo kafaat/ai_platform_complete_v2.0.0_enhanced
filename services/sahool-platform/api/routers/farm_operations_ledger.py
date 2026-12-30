@@ -55,7 +55,6 @@ from api.farm_ledger_amounts import (
     assert_scope_consistent,
     finance_request_errors,
     nursery_command,
-    nursery_enabled,
     read_nursery,
     report_income,
 )
@@ -287,7 +286,7 @@ async def list_operation_ledger_records(
 ):
     _require_enabled()
     if nursery_batch_id is not None or compare_nursery_batch_id is not None:
-        if not nursery_enabled():
+        if not is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", "")):
             raise HTTPException(404, "nursery_disabled")
         if any(v is not None for v in (field_id, season_id, task_id, date_from, date_to)):
             raise HTTPException(422, "mixed_nursery_and_operation_filters")
