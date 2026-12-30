@@ -32,7 +32,7 @@
       "raw": 3927
     },
     "test_dependency_files": 2542,
-    "test_dependency_edges": 9104,
+    "test_dependency_edges": 9103,
     "test_dependency_bounded_files": 1435,
     "test_dependency_unresolved_relations": 47
   },
@@ -30963,11 +30963,11 @@
           "score": 13
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:918",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
           "score": 13
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:917",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
           "score": 13
         },
         {
@@ -37406,11 +37406,11 @@
           "score": 12
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:918",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:893",
           "score": 12
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:917",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:892",
           "score": 12
         },
         {
@@ -119399,17 +119399,17 @@
         {
           "source": "scripts/ci/collect_runtime_evidence.py",
           "kind": "import",
-          "line": 12
+          "line": 11
         },
         {
           "source": "scripts/ci/prepare_attested_runtime_images.py",
           "kind": "import",
-          "line": 206
+          "line": 205
         },
         {
           "source": "scripts/deploy/production_release.py",
           "kind": "import",
-          "line": 13
+          "line": 12
         }
       ],
       "unresolved": []
@@ -119714,37 +119714,32 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 42
+          "line": 41
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 167
+          "line": 150
         },
         {
           "source": "services/sahool-platform/api/event_bus.py",
           "kind": "import",
-          "line": 42
+          "line": 41
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 167
+          "line": 150
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 80
-        },
-        {
-          "source": "tests_v9/test_nats_outbox_staging_enablement_live.py",
-          "kind": "import",
-          "line": 60
+          "line": 63
         },
         {
           "source": "tests_v9/test_water_source_assignment_journey_live_pg.py",
           "kind": "import",
-          "line": 10
+          "line": 9
         }
       ],
       "unresolved": []
@@ -131769,34 +131764,33 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "dynamic_loader",
-        "reads_repository_data_file"
+        "dynamic_loader"
       ],
       "edges": [
         {
           "source": "services/weather-service/grid_import.py",
           "kind": "import",
-          "line": 160
+          "line": 159
         },
         {
           "source": "services/weather-service/overlay_worker.py",
           "kind": "import",
-          "line": 89
+          "line": 88
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "import",
-          "line": 160
+          "line": 159
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "loader",
-          "line": 20
+          "line": 19
         },
         {
           "source": "services/weather-service/overlay_writer.py",
           "kind": "source_read",
-          "line": 21
+          "line": 20
         }
       ],
       "unresolved": []

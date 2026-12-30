@@ -69,32 +69,6 @@ continues to use the existing `restore_postgres.sh <archive.dump>` flow and its
 confirmation. `pg_restore --exit-on-error` prevents SQL errors from being
 silently treated as a successful restore.
 
-### Weather roles on a fresh PostgreSQL cluster
-
-A dump from a database provisioned with
-[`weather_roles.psql`](../../scripts/deploy/weather_roles.psql) can include
-row security policies that name three roles. A logical database dump does
-not create those cluster roles. Skipping ownership and privileges still
-restores the policies.
-
-1. For an [isolated restore drill](RAILWAY_POSTGRES_RESTORE_DRILL.md),
-   inventory all role names referenced by the source policies. Provision
-   missing targets as unprivileged `NOLOGIN` roles before schema restore.
-   The weather policies name `sahool_weather_reader`, `sahool_weather_writer`
-   and `sahool_weather_overlay`. Keep workers disconnected and leave forced
-   row security enabled.
-2. Keep errors fatal. If a policy references a missing role, stop and correct
-   the prerequisite. Retry on an empty isolated target. Verify the policy
-   targets and tenant isolation. A same-cluster restore already has the source
-   roles and does not exercise this prerequisite.
-3. Stop there during a drill. Only for a separately authorized service
-   recovery, have the database administrator provision dedicated restricted
-   logins under the [rollout procedure](PRODUCTION_ROLLOUT.md). The logical
-   restore script skips grants. After schema restore, reapply the approved
-   grants and policies using the target's approved `weather_tenants` UUIDs.
-   Verify access for an allowed tenant and refusal for an unlisted tenant
-   before reconnecting workers.
-
 ## Retention and evidence
 
 Local age-based cleanup applies only to completed logical `full/sahool_*.dump`

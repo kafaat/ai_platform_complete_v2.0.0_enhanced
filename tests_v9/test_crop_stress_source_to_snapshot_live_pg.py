@@ -28,13 +28,11 @@ def _journey(monkeypatch, tmp_path, scenario):
         seasons = (uuid4().hex, uuid4().hex)
         for season in seasons:
             await db.execute(
-                "INSERT INTO seasons(tenant_id,field_id,season_id,sowing_date,status,season_end) "
-                "VALUES ($1,$2,$3,current_date-8,CASE WHEN $4 THEN 'active' ELSE 'closed' END,"
-                "CASE WHEN $4 THEN NULL ELSE current_date END)",
+                "INSERT INTO seasons(tenant_id,field_id,season_id,sowing_date) "
+                "VALUES ($1,$2,$3,current_date-8)",
                 tenant,
                 field,
                 season,
-                season == seasons[0],
             )
         stamp = datetime.now(UTC) - timedelta(days=1)
 

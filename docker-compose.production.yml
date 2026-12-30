@@ -12,10 +12,6 @@ services:
       OPEN_METEO_FORECAST_URL: ${OPEN_METEO_FORECAST_URL:-}
       OPEN_METEO_ARCHIVE_URL: ${OPEN_METEO_ARCHIVE_URL:-}
       OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}
-      # Expose only presence to preflight. The runtime validates the actual values.
-      CLAIM_PLATFORM_SET: "${DECISION_CLAIM_PLATFORM_URL:+yes}"
-      CLAIM_AUTHORITY_SET: "${DECISION_CLAIM_AUTHORITY_KEY:+yes}"
-      CLAIM_DATABASE_SET: "${DECISION_CLAIM_AUTH_DATABASE_URL:+yes}"
       SAHOOL_ENV: ${SAHOOL_ENV:?SAHOOL_ENV required}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
@@ -74,9 +70,6 @@ services:
           exit 1
         fi
       done
-      if [ "$$CLAIM_PLATFORM_SET" != yes ] || [ "$$CLAIM_AUTHORITY_SET" != yes ] || [ "$$CLAIM_DATABASE_SET" != yes ]; then
-        echo "WARNING: live irrigation claim settings incomplete. New openings wait for authorization. See docs/plans/P1_LIVE_OPERATIONS_AR.md" >&2
-      fi
       echo production-preflight-ok
 
   # W2-02 (routes-3/decision-9): AC-1 is always required in production; the composer is pinned
@@ -171,8 +164,6 @@ services:
     environment:
       WEATHER_REDIS_REQUIRED: "1"
       OPEN_METEO_COMMERCIAL_MODE: "true"
-    # The gateway waits for this service. Only its own missing Redis holds it back: an
-    # Open-Meteo outage must not keep the whole platform from starting.
     healthcheck:
       test:
       - CMD
@@ -181,8 +172,7 @@ services:
       - |
         import json, sys, urllib.request
         with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=7) as response:
-            cache = json.load(response)["cache"]
-        sys.exit(cache["backend"] != "redis" or bool(cache.get("redis_error")))
+            sys.exit(json.load(response).get("status") != "ready")
       timeout: 9s
   sahool-wofost-mcp:
     depends_on:

@@ -22,23 +22,7 @@ test('wheat panel compares scoped readings, exports and clears on field change',
     ai_context_summary_ar:'ملخص خاص بالتجربة',readiness:{complete:false}}}));
   await page.goto('/fields/map-center',{waitUntil:'domcontentloaded'});
   await page.getByTestId('field-'+field).first().click();
-  // Expert mode starts two independent POST queries for its other cards.
-  // Wait for their fixture responses before opening the wheat panel. Keep
-  // observing every non-read request during comparison and both exports.
-  await Promise.all([
-    page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return response.request().method() === 'POST'
-        && url.pathname === `/api/v1/fields/${field}/irrigation-recommendation`;
-    }),
-    page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return response.request().method() === 'POST'
-        && url.pathname === '/api/v1/field-intelligence/analyze'
-        && url.searchParams.get('field_id') === field;
-    }),
-    page.getByTestId('fieldview-mode-toggle').getByText('وضع الخبير').click(),
-  ]);
+  await page.getByTestId('fieldview-mode-toggle').getByText('وضع الخبير').click();
   const writes:string[]=[];
   page.on('request',req=>{if(!['GET','HEAD','OPTIONS'].includes(req.method())) writes.push(new URL(req.url()).pathname);});
   await page.getByText('مقطع القمح والتربة',{exact:true}).click();
