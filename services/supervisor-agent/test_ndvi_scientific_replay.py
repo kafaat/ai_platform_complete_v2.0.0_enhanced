@@ -136,7 +136,9 @@ def test_bad_observation(payload):
     assert asyncio.run(run(RemoteSensingSkill, payload))["type"] == "error"
 
 
-@pytest.mark.parametrize("missing", ["date", "field_id", "tenant_id", "index"])
+@pytest.mark.parametrize(
+    "missing", ["date", "field_id", "tenant_id", "index", "real_data", "source"]
+)
 def test_legacy_observation_without_provenance_is_read_only(missing):
     payload = {
         "field_id": "f",
@@ -153,7 +155,8 @@ def test_legacy_observation_without_provenance_is_read_only(missing):
     assert result["type"] == "ndvi_report"
     assert result["ndvi_mean"] == 0.7
     assert result["health_status"].startswith("قراءة فقط")
-    assert "لا تُنسب إلى الحقل" in str(result)
+    if missing not in ("real_data", "source"):
+        assert "لا تُنسب إلى الحقل" in str(result)
     assert result["recommendation"] is None
     assert result["requires_field_verification"] is True
 

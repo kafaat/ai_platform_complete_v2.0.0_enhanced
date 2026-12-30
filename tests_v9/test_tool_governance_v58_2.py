@@ -288,7 +288,30 @@ def test_loop_sanitizes_read_results_but_not_pending():
 
 @pytest.mark.parametrize("bad", [True, math.inf, 181, "<b>44</b>"])
 def test_detected_boundary_rejects_non_numeric_or_out_of_range_outlines(bad):
-    geometry = {"type": "Polygon", "coordinates": [[_ZONE_RING[0], [bad, 15], *_ZONE_RING[2:]]]}
+    _assert_outline_omitted("Polygon", [[_ZONE_RING[0], [bad, 15], *_ZONE_RING[2:]]])
+
+
+@pytest.mark.parametrize(
+    "position",
+    [[45.0, 91], [45.0, -91], [45.0, 15.0, math.inf], [45.0, 15.0, 10**309], [45.0, 15.0, 1, 1]],
+)
+def test_detected_boundary_rejects_a_point_off_the_earth_or_with_extra_numbers(position):
+    _assert_outline_omitted("Polygon", [[_ZONE_RING[0], position, *_ZONE_RING[2:]]])
+
+
+@pytest.mark.parametrize("kind", ["Polygon", "MultiPolygon"])
+def test_the_points_of_a_detected_boundary_are_counted_over_all_its_rings(kind):
+    """200 points at most, not 200 in each ring."""
+    middle = [[45.0 + step / 1000, 15.0] for step in range(98)]
+    ring = [_ZONE_RING[0], *middle, _ZONE_RING[0]]
+    parts = [ring, ring] if kind == "Polygon" else [[ring], [ring]]
+    geometry = {"type": kind, "coordinates": parts}
+    assert _detected(geometry)[0]["geometry"]["coordinates"] == parts
+    longer = [_ZONE_RING[0], [44.5, 15.0], *middle, _ZONE_RING[0]]
+    _assert_outline_omitted(kind, [ring, longer] if kind == "Polygon" else [[ring], [longer]])
+
+
+def _detected(geometry):
     result = G.sanitize_tool_result(
         {
             "tool": "detect_field_boundaries",
@@ -296,6 +319,10 @@ def test_detected_boundary_rejects_non_numeric_or_out_of_range_outlines(bad):
             "data": {"proposed_boundaries": [{"geometry": geometry}]},
         }
     )
-    assert result["data"]["proposed_boundaries"] == [
+    return result["data"]["proposed_boundaries"]
+
+
+def _assert_outline_omitted(kind, coordinates):
+    assert _detected({"type": kind, "coordinates": coordinates}) == [
         {"geometry": None, "geometry_omitted_reason": "invalid_or_oversized_polygon"}
     ]
