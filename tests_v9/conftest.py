@@ -286,11 +286,16 @@ def _judge_the_report(request):
 _tests_begun = itertools.count()
 
 
+def _set_aside(begun):
+    """Collect first: garbage that is set aside is never freed."""
+    if begun % 100 == 0:
+        gc.collect()
+        gc.freeze()
+
+
 @pytest.fixture(autouse=True)
 def _earlier_tests_cost_no_test_its_time():
     """Python stops to look through every object it still tracks, whenever that falls due. Late in
     the suite that takes a second or more, and a test with a time limit failed when it fell inside.
     Every few tests, outside any measurement, look once and set aside what is still in use."""
-    if next(_tests_begun) % 100 == 0:
-        gc.collect()
-        gc.freeze()
+    _set_aside(next(_tests_begun))
