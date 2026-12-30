@@ -630,6 +630,7 @@ FM-002,test,tests_v9/test_farm_ledger_owner_live_pg.py,3,applied
 FM-002,test,tests_v9/test_farm_memory.py,3,applied
 FM-002,test,tests_v9/test_farm_scope_decisions_live_pg.py,3,applied
 FM-002,test,tests_v9/test_farm_scope_remaining_live_pg.py,3,applied
+FM-002,test,tests_v9/test_farm_settings_browser_live_pg.py,3,applied
 FM-002,test,tests_v9/test_farm_water_ledger_projection.py,3,applied
 FM-002,test,tests_v9/test_farm_water_ledger_projection_live_pg.py,3,applied
 FM-002,test,tests_v9/test_model_governance_farm_boundary.py,3,applied
@@ -1261,6 +1262,7 @@ FM-003,test,tests_v9/test_weather_solar_fields.py,3,applied
 FM-003,test,tests_v9/test_work_order_field_task_link_live_pg.py,3,applied
 FM-003,test,tests_v9/test_yield_field_state_feed.py,3,applied
 FM-003,ui,frontend/e2e/field-context-flows.spec.ts,2,applied
+FM-003,ui,frontend/e2e/field-operations.spec.ts,2,applied
 FM-003,ui,frontend/e2e/fixtures/fields.ts,2,applied
 FM-003,ui,frontend/e2e/ui-quality-field-accessibility.spec.ts,2,applied
 FM-003,ui,frontend/src/components/FieldIndicatorMap.boundary.test.tsx,2,applied
