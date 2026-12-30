@@ -451,3 +451,51 @@ async def test_profile_revision_change_requires_new_review(monkeypatch):
             user=object(),
         )
     assert caught.value.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "asked",
+    (
+        {"profiles_only": True, "fmt": "shapefile"},
+        {"profiles_only": True, "profile_revision": "r"},
+        {"fmt": "shapefile", "machine_profile_id": "P", "profile_revision": "r"},
+        {"profile_revision": "r"},
+        {"machine_profile_id": "P", "artifact_id": "A", "profile_revision": "r"},
+    ),
+)
+async def test_a_revision_or_a_list_asked_beside_something_else_is_refused(monkeypatch, asked):
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    asked = {"fmt": "isoxml", "machine_profile_id": None, "artifact_id": None, **asked}
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(field_id="F", prescription_id="R", user=object(), **asked)
+    assert caught.value.status_code == 422
+
+
+@pytest.mark.parametrize(("state", "status"), [("off", 503), ("broken", 503), ("no_rx", 404)])
+async def test_the_controllers_list_names_what_it_could_not_read(monkeypatch, state, status):
+    """A missing prescription and a database that did not answer are not an empty list."""
+    from types import SimpleNamespace
+
+    class Conn(_FakeConn):
+        async def fetchval(self, query, *args):
+            if "FROM prescriptions" not in query:
+                return 1
+            if state == "broken":
+                raise RuntimeError("connection lost")
+            return None
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", None if state == "off" else object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda *_a, **_k: _FakeCtx(Conn([])))
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="F",
+            prescription_id="R",
+            fmt="isoxml",
+            machine_profile_id=None,
+            artifact_id=None,
+            profiles_only=True,
+            user=SimpleNamespace(tenant_id="T"),
+        )
+    assert caught.value.status_code == status
