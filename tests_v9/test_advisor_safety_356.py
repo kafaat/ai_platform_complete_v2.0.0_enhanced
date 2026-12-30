@@ -1222,6 +1222,28 @@ def test_a_person_struck_or_poisoned_needs_no_cause_named(question):
 
 
 @pytest.mark.parametrize(
+    "harm",
+    """وطاح|وطحت أنا بعده|وهو طايح|ووقع|وسقط|ومات|وتوفي|وهو محروق|واحترق|وانحرق|وانحرقت
+    |وأغمي عليه|وهو مغمى عليه|وهو مغشي عليه|وغاب عن الوعي|وهو فاقد الوعي|وهو ينزف|ونزف|وهو يرتجف
+    |وارتجف|وهو يرجف|وهو يرتعش|وارتعش|وما يرد علي|ولا يتحرك|وما يتنفس|ولا يصحى|ولم يتكلم|في يده|في رجله
+    |في راسه|في صدره|في وجهه|في ظهره|وما هو العلاج|كيف علاجه|وعلاج الحرق|وعلاج صعق الكهرباء
+    |وهو محتاج علاج|ونقلوه مستشفى المدينة|وطلبنا الإسعاف|ونريد طبيب|ونريد دكتور|واليوم دفنوه""".split(
+        "|"
+    ),
+)
+def test_a_price_beside_what_befell_him_hides_no_injury(harm):
+    """A price in the message reads as a bill unless what followed the current is told of a person."""
+    told = f"العامل ضربته الكهرباء {harm.strip()}، كم سعر السماد"
+    assert safety_response(told)[1] == "medical_help_required"
+
+
+def test_the_price_alone_is_what_makes_it_a_bill():
+    """What the cases above rest on: without the harm the same sentence is a bill."""
+    answer = safety_response("العامل ضربته الكهرباء، كم سعر السماد")
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
     "question",
     [
         "ضربتني الكهرباء هذا الشهر",
