@@ -1300,60 +1300,69 @@ import type {
 
 /** طابور أوامر المُشغِّل المنتظِرة (queued، الأقدم أوّلاً). 404 ⇒ الميزة مُطفأة. */
 export function useDispatchQueue(enabled = true): UseQueryResult<DispatchQueueResponse> {
-  const scope = usePrecisionScope();
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DispatchQueueResponse>({
     queryKey: ['dispatch-queue', scope?.identity],
     queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/queue', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchQueueResponse)
       .catch((e) => { if (isDisabled404(e)) return { queued: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled: enabled && !!scope,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** آخر قرارات التوزيع بحالاتها المحروسة (blocked/pending_approval/ready). */
 export function useDispatchDecisions(enabled = true): UseQueryResult<DispatchDecisionsResponse> {
-  const scope = usePrecisionScope();
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DispatchDecisionsResponse>({
     queryKey: ['dispatch-decisions', scope?.identity],
     queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/dispatch/decisions', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DispatchDecisionsResponse)
       .catch((e) => { if (isDisabled404(e)) return { decisions: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled: enabled && !!scope,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** سجلّ تنفيذ القرارات (نتائج مُسجَّلة). */
 export function useDecisionLedger(enabled = true): UseQueryResult<DecisionLedgerResponse> {
-  const scope = usePrecisionScope();
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DecisionLedgerResponse>({
     queryKey: ['decision-ledger', scope?.identity],
     queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/ledger', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionLedgerResponse)
       .catch((e) => { if (isDisabled404(e)) return { ledger: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:60_000,
-    enabled: enabled && !!scope,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** سياسات القرار (الأعلى أولويّة أوّلاً). */
 export function useDecisionPolicies(enabled = true): UseQueryResult<DecisionPoliciesResponse> {
-  const scope = usePrecisionScope();
+  const session = usePrecisionScope();
+  const scope = enabled ? session : null;
   return useQuery<DecisionPoliciesResponse>({
     queryKey: ['decision-policies', scope?.identity],
     queryFn:  scope ? ({ signal }) => kongApi.get('/api/v1/decision/policies', { signal, expectedAuthScope: scope.authScope }).then(r => r.data as DecisionPoliciesResponse)
       .catch((e) => { if (isDisabled404(e)) return { policies: [], count: 0, disabled: true }; throw e; }) : skipToken,
     staleTime:5 * 60_000,
-    enabled: enabled && !!scope,
+    enabled: !!scope,
     retry:    false,
   });
 }
 
 /** معاينة dry-run لقرار توزيع — لا تنفيذ (dry_run=true من الخادم). */
 export function useEvaluateDispatch(): ReturnType<typeof useMutation<DispatchAudit, Error, DispatchEvaluateInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<DispatchAudit, Error, DispatchEvaluateInput>({
-    mutationFn: (input) => kongApi.post('/api/v1/decision/dispatch/evaluate', input).then(r => r.data),
+    mutationFn: (input) => runScopedSessionMutation(scope, token, options =>
+      kongApi.post('/api/v1/decision/dispatch/evaluate', input, options).then(r => r.data), 'Dispatch preview'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -1361,8 +1370,13 @@ import type { OutcomeMeasureInput, OutcomeMeasureResponse } from '../lib/decisio
 
 /** قياس نتيجة قرار (مُخطَّط مقابل مرصود) — الخادم يقيّم المتوفّر طرفاه فقط (needs_data للناقص). */
 export function useMeasureOutcome(): ReturnType<typeof useMutation<OutcomeMeasureResponse, Error, OutcomeMeasureInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<OutcomeMeasureResponse, Error, OutcomeMeasureInput>({
-    mutationFn: (input) => kongApi.post('/api/v1/outcome/measure', input).then(r => r.data),
+    mutationFn: (input) => runScopedSessionMutation(scope, token, options =>
+      kongApi.post('/api/v1/outcome/measure', input, options).then(r => r.data), 'Outcome measurement'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 

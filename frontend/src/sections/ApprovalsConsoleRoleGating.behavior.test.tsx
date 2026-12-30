@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../hooks/useAuth';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -17,14 +17,6 @@ const reviewPath = '/api/v1/decisions/review-queue';
 const pendingPath = '/api/ai-agronomist/approvals/pending';
 const candidate = { decision_id: 'cand-1', decision_type: 'irrigation', candidate_lineage_id: 'lin-1' };
 
-function session(role: string, tenant = 'A', id = 17, token: string | null = 'test-token') {
-  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
-  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-  sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
-  if (token) sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
-  else sessionStorage.removeItem(STORAGE_KEYS.accessToken);
-  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
-}
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><ApprovalsConsolePage /></MemoryRouter></QueryClientProvider>);
@@ -40,12 +32,7 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  sessionStorage.clear();
-  useAuthStore.setState(useAuthStore.getInitialState());
-});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
@@ -64,6 +51,8 @@ describe('approvals console role gating', () => {
     sessionStorage.setItem(STORAGE_KEYS.tenantId, 'other');
     show();
     await screen.findByText('طلبات وكيل الذكاء المعلّقة', { exact: false });
+    expect(screen.getByText(/تعذّر التحقق من جلسة قراءة القرارات/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
     expect(paths(read)).not.toContain(dispatchPath);
     expect(read.mock.calls.some(([, config]) => typeof config?.params === 'object' && config.params !== null && 'workflow' in config.params)).toBe(false);
     expect(screen.queryByText('مراجعة طلبات تفعيل النماذج')).not.toBeInTheDocument();

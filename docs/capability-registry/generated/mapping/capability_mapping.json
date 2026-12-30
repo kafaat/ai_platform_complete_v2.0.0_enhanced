@@ -15,7 +15,7 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9025,
+    "files_scanned": 9026,
     "files_by_kind": {
       "backend": 1432,
       "database": 462,
@@ -23,16 +23,16 @@
       "mobile": 442,
       "other": 2483,
       "tests": 3319,
-      "web": 795
+      "web": 796
     },
-    "unmapped_artifacts": 4302,
+    "unmapped_artifacts": 4303,
     "ambiguous_artifacts": 352,
     "files_by_reading": {
       "python_functional": 4987,
-      "raw": 4038
+      "raw": 4039
     },
     "test_dependency_files": 2607,
-    "test_dependency_edges": 9596,
+    "test_dependency_edges": 9597,
     "test_dependency_bounded_files": 1451,
     "test_dependency_unresolved_relations": 47
   },
@@ -43425,6 +43425,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/test/fixtures/decisionSession.ts",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/test/fixtures/uiContractP1.server.json",
       "kind": "web"
     },
@@ -79097,12 +79101,17 @@
         {
           "source": "scripts/ci/endpoint_ui_coverage_gate.py",
           "kind": "import",
-          "line": 11
+          "line": 12
+        },
+        {
+          "source": "scripts/ci/s5_exec_01_writer_cutover_guard.py",
+          "kind": "import",
+          "line": 144
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         }
       ],
       "unresolved": []

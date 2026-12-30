@@ -1,9 +1,9 @@
-import { STORAGE_KEYS } from '../lib/authStorage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { canAccess } from '../lib/permissions';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -23,13 +23,6 @@ const modelCatalog = {
   models: [{ id: 'local-default', label: 'Default' }, { id: 'local-second', label: 'Second' }],
 };
 const pending = { id: 'a1', tool: 'test-tool', requested_by: '17', status: 'pending' };
-function session(role: string, tenant = 'A', id = 17) {
-  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
-  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-  sessionStorage.setItem(STORAGE_KEYS.accessToken, 'test-token');
-  sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
-  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: true, token: 'test-token', isDemoMode: false });
-}
 function show(page: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter>{page}</MemoryRouter></QueryClientProvider>);
@@ -57,12 +50,7 @@ async function ask() {
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  sessionStorage.clear();
-  useAuthStore.setState(useAuthStore.getInitialState());
-});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('advisor model choice', () => {
   afterEach(() => localStorage.removeItem(modelStorageKey));

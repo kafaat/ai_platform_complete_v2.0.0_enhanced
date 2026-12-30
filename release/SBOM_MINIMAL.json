@@ -1265,7 +1265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5469364433dceb7ec257a6bb1782a2db6f132ace5274a3c215be96b9badb306e"
+          "content": "e1ff85b3509d5ce29e445e8bbda1ffd0ab16df877d5b68ec475876bef5fc7982"
         }
       ],
       "name": "frontend/src/components/decision/DecisionDeepPanel.dispatch.test.tsx",
@@ -4215,7 +4215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fda5e4a18f38873384489d21d3810ee33436fe32ac8391f39afd0396c234a6b0"
+          "content": "c26c48ac2e2e39387a99adb61ca1ad29c142d678a93411f42a6a5ed3604040bc"
         }
       ],
       "name": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
@@ -4295,7 +4295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "739ffd7a7aaddb00c11cad1707a5799e68998e0f6f00cffc6abaf36984e95593"
+          "content": "3c1dfc6689351656a1e0fe4365926113226c9c662de5fb028a3efeeb7bcbb5cd"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -7275,7 +7275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61816cda1d4f2da08bf7ed34d157fe3d2af5318d9e666d974e7fe993e6dba62f"
+          "content": "2dfd9403faac92b22192d00ad4181866f6d525f326df8e64e91c7d85c7abbffc"
         }
       ],
       "name": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
@@ -7365,7 +7365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc2c6a4786941de4412e3166b89551e99f3dbf8bd3df6bc071be900fe7aa8c45"
+          "content": "ad19f8eb7050ec5ba1cb05699e9602b2a1b2844c311e5cd2d8b4fe4d9a5d9f9d"
         }
       ],
       "name": "frontend/src/sections/ApprovalsConsolePage.tsx",
@@ -7375,7 +7375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d01fc21b9f64c4146f4a91cfcee74635cea5d48cbbcd4245d791a1d8263a4273"
+          "content": "892289576e226bebbf36d6849920b080af13f8cdc56d56cfbce2f950dbf9d64c"
         }
       ],
       "name": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
@@ -7755,7 +7755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bdeeea9fd827f93e321ccb8254be8045abad470109a77383adaa9587864530d2"
+          "content": "b8629b5b584fd09a8d95cf1f644e3aad9303e564ab21a8e855830f3a26c2ebbe"
         }
       ],
       "name": "frontend/src/sections/DecisionRuntimePage.history.test.tsx",
@@ -7765,7 +7765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5f04921e1d782652da9d614aaa068cfc03b0a4d888eacf428f47aa552288415"
+          "content": "c6e17dce9db7ca65665e1a5ce2f14ce93d950ff803c4c6c35dbbae324275938f"
         }
       ],
       "name": "frontend/src/sections/DecisionRuntimePage.tsx",
@@ -10665,7 +10665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61290e044d26cb80cd746de406b5a24712e7fb5f8e25834656f59cfcdc2fb614"
+          "content": "37fd5962bfe4b3e1774963e31c6613b16ad3c8dccaa6228d2482f80238227499"
         }
       ],
       "name": "frontend/src/services/api/platformConsumers.test.ts",
@@ -10919,6 +10919,16 @@
         }
       ],
       "name": "frontend/src/styles/operations.css",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "adfb491dff12702940a858abc298cd4282e541034bf6c21809fcc9eac4aeae5c"
+        }
+      ],
+      "name": "frontend/src/test/fixtures/decisionSession.ts",
       "type": "file"
     },
     {
@@ -41105,7 +41115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5d3ed4e97c2181363ed4dab352b1c81d18af597509bb5fdcd56e0c298d8cc33"
+          "content": "6cb5d80b5bb11bab6a8ff88fbf2de9018823f9ee2634551ab06f1c037480e52a"
         }
       ],
       "name": "services/sahool-platform/tests/test_effective_routes_consumer_contract.py",

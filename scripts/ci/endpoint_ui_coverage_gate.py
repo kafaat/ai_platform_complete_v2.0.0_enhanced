@@ -199,6 +199,42 @@ WEATHER_OPERATIONS = frozenset(
 )
 
 
+DECISION_WEB_OPERATIONS = frozenset(
+    {
+        "GET /api/v1/decision/dispatch/decisions",
+        "GET /api/v1/decision/dispatch/queue",
+        "GET /api/v1/decision/ledger",
+        "GET /api/v1/decision/policies",
+        "POST /api/v1/decision/dispatch/evaluate",
+        "POST /api/v1/outcome/measure",
+    }
+)
+
+
+def _check_decision_contract(operations: dict[str, str], review: dict) -> None:
+    # CI invokes this file directly, and tests also load it as a module.
+    if __name__ == "__main__" and not __package__:
+        import s5_exec_01_writer_cutover_guard as cutover
+    else:
+        from scripts.ci import s5_exec_01_writer_cutover_guard as cutover
+
+    retired = {key for key, row in review.items() if row.get("consumer") == "retired"}
+    if retired != set(cutover.RETIRED_OPERATIONS):
+        raise ValueError("retired operations must match the E03 compatibility routes")
+    for key in retired:
+        if operations.get(key) != cutover.RETIRED_ROUTER or review[key] != {
+            "consumer": "retired",
+            "owner": "decision-service",
+            "tracking": "E03",
+        }:
+            raise ValueError(f"invalid retirement evidence: {key}")
+    if errors := cutover.retirement_findings():
+        raise ValueError(f"retired writer contract violated: {errors}")
+    for key in DECISION_WEB_OPERATIONS:
+        if review.get(key, {}).get("consumer") != "web":
+            raise ValueError(f"missing decision UI evidence: {key}")
+
+
 def platform_inventory() -> tuple[dict[str, str], dict[str, dict]]:
     document = json.loads(PLATFORM_OPERATIONS.read_text(encoding="utf-8"))
     if document["service"] != "sahool-platform" or document["protocol"] != "HTTP":
@@ -212,12 +248,21 @@ def platform_inventory() -> tuple[dict[str, str], dict[str, dict]]:
                 raise ValueError(f"duplicate HTTP operation: {key}")
             operations[key] = source
     review = document["review"]
+    _check_decision_contract(operations, review)
     for key, item in review.items():
         if key not in operations:
             raise ValueError(f"stale operation decision: {key}")
         kind = item["consumer"]
-        if kind == "web" and len(item.get("call_chain", [])) in (3, 5):
-            continue  # validated with TypeScript in the frontend test job
+        if kind == "web":
+            chain = item.get("call_chain")
+            if (
+                isinstance(chain, list)
+                and all(isinstance(part, str) and part.strip() for part in chain)
+                and (len(chain) in (3, 5) or (len(chain) == 7 and chain[2] == chain[4]))
+            ):
+                continue  # each edge is checked by the TypeScript test, including local JSX
+        if kind == "retired":
+            continue  # verified by the writer guard, never counted as a client
         if kind == "pending" and item.get("owner") and item.get("tracking"):
             continue  # explicitly outstanding, never counted as UI coverage
         if kind == "operations" and key in WEATHER_OPERATIONS:
@@ -481,6 +526,7 @@ def run_reverse_gate() -> int:
     print(
         f"endpoint-ui-coverage-reverse-gate: PASS — {covered_core} legacy core paths, "
         f"{len(waived)} registered waivers, {len(review)} method-specific decisions, "
+        f"{sum(x['consumer'] == 'retired' for x in review.values())} retired, "
         f"{sum(x['consumer'] == 'pending' for x in review.values())} pending, not covered."
     )
     return 0
@@ -508,7 +554,9 @@ def write_report() -> None:
         if path in bindings:
             covered = client_call(bindings[path])
         if path in decisions:
-            covered = all(d.endswith(" web") for d in decisions[path])
+            # A retired POST neither supplies coverage nor masks an evidenced GET.
+            active = [d for d in decisions[path] if not d.endswith(" retired")]
+            covered = bool(active) and all(d.endswith(" web") for d in active)
             label = ", ".join(decisions[path])
         else:
             label = "✅" if covered else "—"
@@ -524,7 +572,7 @@ def write_report() -> None:
         "> «مغطّى» = جذع المسار (قبل أوّل معامل) يظهر حرفيّاً في frontend/src أو mobile/lib.",
         "> التغطية النصّيّة استدلاليّة: وجود الجذع لا يعني شاشة كاملة، وغيابه لمسار داخليّ ليس نقصاً.",
         "",
-        "> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations خارج تغطية الواجهة.",
+        "> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations وretired خارج تغطية الواجهة.",
         "## ملخّص حسب الجمهور",
         "",
         "| الجمهور | المسارات | مغطّى نصّيّاً |",

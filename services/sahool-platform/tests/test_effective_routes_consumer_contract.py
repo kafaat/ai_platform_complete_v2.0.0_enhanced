@@ -1,5 +1,6 @@
 """Delta contract for the mounted Platform app, collected by Platform Unit Tests."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -39,14 +40,21 @@ def test_multiple_methods_keep_independent_screen_decisions():
 
 
 def test_pending_operations_cannot_disappear_from_review(monkeypatch, tmp_path):
-    import json
-
     file = tmp_path / "operations.json"
-    document = json.loads(gate.PLATFORM_OPERATIONS.read_text())
-    key = next(k for k, row in document["review"].items() if row["consumer"] == "pending")
-    del document["review"][key]
-    file.write_text(json.dumps(document))
+    document = json.loads(gate.PLATFORM_OPERATIONS.read_text(encoding="utf-8"))
+    # Use a prospective route so this invariant still runs with a closed backlog.
+    key = "POST /api/v1/decision/dispatch/future"
+    document["mounts"][gate.PLATFORM_ROOT + "routers/decision_dispatch.py"].append(key)
+    document["review"][key] = {
+        "consumer": "pending",
+        "owner": "decision-service",
+        "tracking": "test",
+    }
+    file.write_text(json.dumps(document), encoding="utf-8")
     monkeypatch.setattr(gate, "PLATFORM_OPERATIONS", file)
+    assert gate.platform_inventory()[1][key]["consumer"] == "pending"
+    del document["review"][key]
+    file.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(ValueError, match="missing consumer decision"):
         gate.platform_inventory()
 
@@ -79,3 +87,67 @@ def test_test_and_mock_clients_never_count_as_production():
     ]:
         assert not gate.production_client(Path(name))
     assert gate.production_client(Path("frontend/src/services/api.ts"))
+
+
+def test_dispatch_retirement_and_history_have_independent_evidence():
+    _, review = gate.platform_inventory()
+    assert {key for key, row in review.items() if row["consumer"] == "retired"} == {
+        "POST /api/v1/decision/dispatch/execute",
+        "POST /api/v1/decision/dispatch/consume",
+        "POST /api/v1/decision/ledger",
+    }
+    assert review["GET /api/v1/decision/ledger"]["call_chain"][1] == "useDecisionLedger"
+    assert all(review[key]["consumer"] == "web" for key in gate.DECISION_WEB_OPERATIONS)
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["lose_read", "lose_preview", "lose_post", "other_method", "other_owner", "wrong_router"],
+)
+def test_dispatch_retirement_cannot_mask_drift(change, tmp_path, monkeypatch):
+    doc = json.loads(gate.PLATFORM_OPERATIONS.read_text(encoding="utf-8"))
+    review = doc["review"]
+    post = "POST /api/v1/decision/ledger"
+    read = "GET /api/v1/decision/ledger"
+    if change == "lose_read":
+        del review[read]
+    elif change == "lose_preview":
+        del review["POST /api/v1/decision/dispatch/evaluate"]
+    elif change == "lose_post":
+        del review[post]
+    elif change == "other_method":
+        review[read] = review[post].copy()
+    elif change == "other_owner":
+        review[post]["owner"] = "weather"
+    else:
+        doc["mounts"][gate.PLATFORM_ROOT + "routers/decision_dispatch.py"].remove(post)
+        doc["mounts"][gate.PLATFORM_ROOT + "routers/weather.py"].append(post)
+    path = tmp_path / "operations.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(gate, "PLATFORM_OPERATIONS", path)
+    with pytest.raises(ValueError, match="retired operations|decision UI|retirement evidence"):
+        gate.platform_inventory()
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ('@router.post("/api/v1/decision/ledger")', '@router.get("/api/v1/decision/ledger")'),
+        (
+            'status_code=410, detail={"code": "legacy_ledger_retired"}',
+            'status_code=200, detail={"code": "legacy_ledger_retired"}',
+        ),
+        ('"legacy_consumer_retired"', '"other"'),
+    ],
+)
+def test_dispatch_retirement_needs_an_actual_refusal(before, after, monkeypatch, tmp_path):
+    from scripts.ci import s5_exec_01_writer_cutover_guard as cutover
+
+    text = (gate.REPO / cutover.RETIRED_ROUTER).read_text(encoding="utf-8")
+    assert text.count(before) == 1
+    fake = tmp_path / cutover.RETIRED_ROUTER
+    fake.parent.mkdir(parents=True)
+    fake.write_text(text.replace(before, after), encoding="utf-8")
+    monkeypatch.setattr(cutover, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="retired writer contract violated"):
+        gate.platform_inventory()

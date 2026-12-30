@@ -63,8 +63,11 @@ function uses(src: ts.SourceFile, name: string, origin: string, scope?: string) 
       (names && ts.isNamedImports(names) && names.elements.some(e =>
         !e.isTypeOnly && e.name.text === name && (!e.propertyName || e.propertyName.text === name)));
   });
+  // A keyed child can live in the same file as its wrapper. Require both
+  // declarations and the call in that wrapper, never just a matching file.
+  const local = scope && scope !== name && src.fileName === origin && !!declaration(src, name);
   const body = scope ? declaration(src, scope) : src;
-  return imported && !!body && find(body, n =>
+  return !!(imported || local) && !!body && find(body, n =>
     (ts.isCallExpression(n) && n.expression.getText(src) === name) ||
     ((ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText(src) === name));
 }
@@ -93,3 +96,11 @@ it.each(["// kongApi.get(route)\n", "kongApi.post(route)", "kongApi.get('/device
       "const route = '/api/v1/devices/fleet-health'; export function check() {" + body + "}");
     expect(callsEndpoint(api, 'check', 'GET /api/v1/devices/fleet-health')).toBe(false);
   });
+
+it('requires the local review component to be rendered by the named wrapper', () => {
+  const file = 'components/Wrapper.tsx';
+  const page = parse(file, 'function Review(){ return null; } function Panel(){return <Review />;} function Elsewhere(){return null;}');
+  expect(uses(page, 'Review', file, 'Panel')).toBe(true);
+  expect(uses(page, 'Review', file, 'Elsewhere')).toBe(false);
+  expect(uses(page, 'Review', file)).toBe(false);
+});

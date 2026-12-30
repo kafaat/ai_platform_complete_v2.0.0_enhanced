@@ -169,6 +169,11 @@ CONTRACTS: dict[str, dict[str, tuple[str, ...]]] = {
 # E03 removes the writer from the freeze. Its historical HTTP surface remains
 # independently protected even when neither table has a platform writer.
 RETIRED_ROUTER = "services/sahool-platform/api/routers/decision_dispatch.py"
+RETIRED_OPERATIONS = {
+    "POST /api/v1/decision/dispatch/execute": "execute_dispatch_endpoint",
+    "POST /api/v1/decision/dispatch/consume": "consume_dispatch_queue",
+    "POST /api/v1/decision/ledger": "record_execution_outcome",
+}
 _RETIRED_HANDLERS = {
     "execute_dispatch_endpoint": (
         "if mode.strict_decision_service_required:",
@@ -186,7 +191,34 @@ _RETIRED_WRITE = re.compile(
 )
 
 
-def _retirement_findings() -> list[str]:
+def _bound_refusal(handler: ast.AsyncFunctionDef, operation: str, code: str) -> bool:
+    """The actual route must end in HTTP 410 with the recorded compatibility code."""
+    verb, path = operation.split(" ", 1)
+    binding = [
+        node
+        for node in handler.decorator_list
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func) == f"router.{verb.lower()}"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == path
+    ]
+    last = handler.body[-1]
+    if len(binding) != 1 or not isinstance(last, ast.Raise):
+        return False
+    error = last.exc
+    if not isinstance(error, ast.Call) or ast.unparse(error.func) != "HTTPException":
+        return False
+    kwargs = {kw.arg: kw.value for kw in error.keywords}
+    try:
+        return ast.literal_eval(kwargs["status_code"]) == 410 and ast.literal_eval(
+            kwargs["detail"]
+        ) == {"code": code}
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def retirement_findings() -> list[str]:
     path = ROOT / RETIRED_ROUTER
     if not path.is_file():
         return [f"MISSING_RETIRED_ROUTER {RETIRED_ROUTER}"]
@@ -202,7 +234,8 @@ def _retirement_findings() -> list[str]:
     ):
         errors.append(f"RETIRED_DISPATCH_WRITER {RETIRED_ROUTER}")
     handlers = {n.name: n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
-    for name, markers in _RETIRED_HANDLERS.items():
+    for operation, name in RETIRED_OPERATIONS.items():
+        markers = _RETIRED_HANDLERS[name]
         handler = handlers.get(name)
         if handler is None:
             errors.append(f"MISSING_RETIRED_HANDLER {name}")
@@ -218,7 +251,7 @@ def _retirement_findings() -> list[str]:
             ast.unparse(n.func).split(".")[-1] for n in ast.walk(handler) if isinstance(n, ast.Call)
         }
         if (
-            not isinstance(handler.body[-1], ast.Raise)
+            not _bound_refusal(handler, operation, markers[-1])
             or any(isinstance(n, ast.Return) for n in ast.walk(handler))
             or calls
             & {
@@ -249,7 +282,7 @@ def _frozen_pairs() -> set[tuple[str, str]]:
 
 
 def findings() -> list[str]:
-    errors = _retirement_findings()
+    errors = retirement_findings()
     frozen = _frozen_pairs()
     declared = {(path, table) for path, tables in CONTRACTS.items() for table in tables}
     missing_contract = sorted(frozen - declared)
