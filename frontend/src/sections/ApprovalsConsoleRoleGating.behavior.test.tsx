@@ -17,7 +17,15 @@ const pendingPath = '/api/ai-agronomist/approvals/pending';
 const candidate = { decision_id: 'cand-1', decision_type: 'irrigation', candidate_lineage_id: 'lin-1' };
 
 function session(role: string, tenant = 'A', id = 17, token: string | null = 'test-token') {
-  useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
+  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
+  // As the login does: the request interceptor reads the same session from storage.
+  sessionStorage.clear();
+  if (token !== null) {
+    sessionStorage.setItem('sahool_access_token', token);
+    sessionStorage.setItem('sahool_tenant_id', tenant);
+    sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  }
+  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
 }
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -34,7 +42,7 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
