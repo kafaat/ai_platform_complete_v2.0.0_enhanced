@@ -63,8 +63,9 @@ def test_name_based_central_highlands_happy_path():
     assert r["supported"] is True
     assert r["location_ar"]["method"] == "اسم"
     assert r["location_ar"]["input_ar"] == "صنعاء"
-    # ② محاصيل الإقليم: central_highlands بعليّ ممكن (مطر ≤400 = الحدّ ⇒ True)
-    assert r["rainfed_possible"] is True
+    # The upper end of a 200–400 mm annual range cannot establish rainfed supply.
+    assert r["rainfed_possible"] is None
+    assert "غير محسومة" in r["water_strategy_ar"]
     assert isinstance(r["suited_crops_ar"], list) and r["suited_crops_ar"]
     # central_highlands ليس صحراويّاً داخليّاً ⇒ لا دليل عالمي ولا بستان
     assert "global_evidence_ar" not in r
@@ -113,10 +114,8 @@ def test_gps_inland_desert_full_decision():
     # التصنيف الاستراتيجي: أعلى فئتين فقط
     assert len(r["strategic_tiers_ar"]) == 2
     assert "أساسي استراتيجي" in r["strategic_tiers_ar"]
-    # نموذج البستان المختلط (افتراضي 1.0 هكتار)
-    assert "mixed_orchard_ar" in r
-    assert isinstance(r["mixed_orchard_ar"]["blocks_summary_ar"], list)
-    assert r["mixed_orchard_ar"]["blocks_summary_ar"]
+    assert "mixed_orchard_ar" not in r
+    assert "مساحة" in r["orchard_note_ar"]
     # طبقات الفرص عالية القيمة + التصديريّة
     assert "high_value_opportunities_ar" in r
     assert "niche_export_opportunities_ar" in r
@@ -162,15 +161,18 @@ def test_gps_multizone_warning_when_no_elevation():
     assert "تعز" in r["location_warning_ar"]
 
 
-def test_orchard_block_count_scales_with_area():
-    # تمرير مساحة أكبر يُمرَّر إلى mixed_orchard_plan ⇒ أشجار أكثر
-    small = decide_for_location(lat=16.0, lon=45.5, elevation_m=1100, area_ha=1.0)
-    large = decide_for_location(lat=16.0, lon=45.5, elevation_m=1100, area_ha=20.0)
-    n_small = len(small["mixed_orchard_ar"]["blocks_summary_ar"])
-    n_large = len(large["mixed_orchard_ar"]["blocks_summary_ar"])
-    assert n_small >= 1 and n_large >= 1
-    # كلّ سطر بستان يحمل صيغة "محصول: عدد شجرة (دور)"
-    assert "شجرة" in large["mixed_orchard_ar"]["blocks_summary_ar"][0]
+@pytest.mark.parametrize("area", [1.0, 20.0])
+def test_area_scales_geometry_only_and_never_approves_the_mix(area):
+    from api.orchard_planner import mixed_orchard_plan
+
+    decision = decide_for_location(lat=16.0, lon=45.5, elevation_m=1100, area_ha=area)
+    assert decision["supported"] is True
+    assert decision["chill_hours_ar"]["estimated"] == 0
+    assert "mixed_orchard_ar" not in decision
+    assert "البرودة" in decision["orchard_note_ar"]
+    plan = mixed_orchard_plan(area)
+    assert len(plan["blocks"]) == 3
+    assert plan["blocks"][0]["trees"] == 200 * area
 
 
 # ─── الخطوة ٥: فحص التربة (تنبيهات ملوحة/قلويّة) ───────────────────
@@ -281,7 +283,7 @@ def test_build_summary_inland_desert_full_clauses():
     summary = _build_summary(zk, suited, analogs, chill, 5.0)
     assert summary.endswith(".")
     # محاصيل صحراويّة استراتيجيّة (analogs applicable)
-    assert "صحراويّة استراتيجيّة" in summary
+    assert "صحراويّة أخرى للمقارنة فقط" in summary
     # chill==0 ⇒ تجنّب أشجار البرودة
     assert "تفاح" in summary
     # rainfed مستحيل ⇒ الريّ ضروري
@@ -290,20 +292,18 @@ def test_build_summary_inland_desert_full_clauses():
     assert "الملوحة" in summary
 
 
-def test_build_summary_central_highlands_no_salinity_no_chill_clause():
+def test_build_summary_central_highlands_uncertain_rain_and_chill_shortfall():
     zk, suited, analogs, chill, _ = _zone_inputs("central_highlands", ec=None)
     summary = _build_summary(zk, suited, analogs, chill, None)
     assert summary.endswith(".")
     # central ليس صحراويّاً داخليّاً ⇒ لا جملة استراتيجيّة صحراويّة
     assert "صحراويّة استراتيجيّة" not in summary
-    # chill==700 (>0) ⇒ لا جملة تجنّب التفاح للبرودة
-    assert "لا برودة كافية" not in summary
-    # rainfed ممكن (central مطر حدّ 400) ⇒ لا جملة "الريّ ضروري"
+    assert "التفاح (800)" in summary
+    assert "كفاية المطر غير محسومة" in summary
     assert "الريّ ضروري" not in summary
     # ec=None ⇒ لا جملة ملوحة
     assert "راعِ الملوحة" not in summary
-    # تبدأ بالأنسب للإقليم
-    assert summary.startswith("الأنسب لإقليمك")
+    assert summary.startswith("مرشّحات إقليمية تحتاج فحص الحقل")
 
 
 def test_build_summary_lists_top_four_crops():
@@ -339,3 +339,174 @@ def test_load_jawf_climate_ref_resilient_contract():
         assert ref["temp_max_record"] == 50.7
         assert ref["temp_min_record"] == 1.0
         assert "NASA POWER" in ref["source"]
+
+
+@pytest.mark.parametrize("place", ["", " ", "ال", "الحد", "حج", "ب", "بإبصار", "تعز عدن"])
+def test_fragments_and_conflicting_names_do_not_select_a_zone(place):
+    from api.agro_climate_zones import identify_zone, identify_zone_v2
+
+    for identify in (identify_zone, identify_zone_v2):
+        assert identify(place)["supported"] is False
+
+
+@pytest.mark.parametrize(
+    ("gov", "city", "zone", "elevation", "alt_zone"),
+    [
+        ("الحديدة", "مدينة الحديدة", "tihama", 1800, "western_highlands"),
+        ("حجة", "مدينة حجة", "western_highlands", 30, "tihama"),
+        ("حضرموت", "المكلا", "southern_coast", 800, "eastern_plateau"),
+    ],
+)
+def test_governorate_is_not_its_capital(gov, city, zone, elevation, alt_zone):
+    from api.agro_climate_zones import identify_zone_v2
+
+    for name in (gov, f"محافظة {gov}"):
+        assert identify_zone_v2(name)["multi_zone"] is True
+        assert identify_zone_v2(name, elevation)["zone"] == alt_zone
+    assert identify_zone_v2(city)["zone"] == zone
+    assert identify_zone_v2("حجة، مديرية عبس")["zone"] == "tihama"
+
+
+def test_rainfed_uncertainty_propagates_to_geo_and_explanations():
+    from api.agro_climate_zones import suited_for_zone
+    from api.decision_explainer import offline_explanation
+    from api.geo_zone_locator import locate_and_recommend
+
+    central = suited_for_zone("central_highlands")
+    geo = locate_and_recommend(15.35, 44.2, 2300)["recommendation_ar"]
+    decision = decide_for_location(location="صنعاء")
+    assert geo["rainfed_possible"] is central["rainfed_possible"] is None
+    assert geo["water_note_ar"] == central["water_note_ar"] == decision["water_strategy_ar"]
+    assert central["water_note_ar"] in offline_explanation(decision)
+    assert "أمطار كافية" not in suited_for_zone("western_highlands")["water_note_ar"]
+    assert "الريّ ضروري" not in offline_explanation(decision)
+
+
+def test_chill_thresholds_drive_the_arabic_verdict_and_candidate_list():
+    from api.seasonal_risk import chill_hours_estimate, stage_risk_check
+
+    ref = chill_hours_estimate("central_highlands")
+    assert ref["estimated_chill_hours"] == 700
+    assert ref["can_satisfy"]["التفاح"] is False
+    assert "التفاح (800)" in ref["verdict_ar"] and "دون" in ref["verdict_ar"]
+    assert ref["crops_chill_requirement"]["العنب"] == 100
+    assert ref["threshold_set"] == "regional_chill_examples_v1"
+    assert ref["evidence_role"] == "context_only"
+    assert stage_risk_check("tihama", "")["supported"] is False
+    assert stage_risk_check("tihama", "غير معروف")["supported"] is False
+    assert "التفاح" not in str(decide_for_location(location="إب")["suited_crops_ar"])
+    assert "العنب" not in str(decide_for_location(location="الجوف")["suited_crops_ar"])
+
+
+@pytest.mark.parametrize("area", [None, 0, -1, float("nan"), float("inf")])
+def test_orchard_requires_real_area(area):
+    from api.orchard_planner import mixed_orchard_plan, orchard_economics_note
+
+    assert not mixed_orchard_plan(area)["supported"]
+    assert not orchard_economics_note(area)["supported"]
+    d = decide_for_location(location="الجوف", area_ha=area)
+    assert "mixed_orchard_ar" not in d and "area_note_ar" not in d
+
+
+@pytest.mark.parametrize(
+    "mix", [{}, {"لا يوجد": 1}, {"اللوز": -1, "الفستق": 2}, {"اللوز": float("nan")}]
+)
+def test_invalid_orchard_mix_does_not_fall_back_to_default(mix):
+    from api.orchard_planner import mixed_orchard_plan
+
+    assert mixed_orchard_plan(1, mix)["supported"] is False
+
+
+def test_orchard_is_only_a_geometry_and_economics_example():
+    from api.orchard_planner import mixed_orchard_plan, orchard_economics_note
+
+    plan = mixed_orchard_plan(1.0)
+    econ = orchard_economics_note(1.0)
+    assert plan["evidence_role"] == econ["evidence_role"] == "illustrative_only"
+    assert plan["is_recommendation"] is econ["is_recommendation"] is False
+    for block in plan["blocks"]:
+        x, y = map(float, block["spacing_m"].split("×"))
+        assert block["trees"] == int(10000 * block["area_ha"] / (x * y))
+    assert "ppm" not in plan["irrigation_ar"] and "dS/m" in plan["irrigation_ar"]
+    stages = econ["annual_income_stages_ar"]
+    assert stages[0]["usd_range"] == [0, 0]
+    years = []
+    for stage in stages:
+        start, end = map(int, stage["years"].split("-"))
+        years.extend(range(start, end + 1))
+    assert years == list(range(1, 16))
+    assert "13" in stages[-1]["years"]
+
+
+def test_alert_is_not_a_crop_decision_and_reference_is_local_to_jawf():
+    d = decide_for_location(location="مأرب", soil_ec_dsm=5)
+    assert "actual_climate_data_ar" not in d
+    assert "ECe" in d["salinity_alert_ar"]
+    assert "زيتون" not in d["salinity_alert_ar"]
+    assert d["evidence_role"] == "regional_screening"
+
+
+def test_orchard_routes_never_insert_a_hectare():
+    from api.routers.orchard import orchard_economics_endpoint, orchard_plan_endpoint
+
+    for route in (orchard_plan_endpoint, orchard_economics_endpoint):
+        assert route()["supported"] is False
+        assert route(1.0)["is_recommendation"] is False
+
+
+@pytest.mark.parametrize(
+    ("governorate", "lat", "lon", "height", "expected"),
+    [
+        ("الحديدة", 14.8, 43.0, 1200, "western_highlands"),
+        ("الحديدة", 14.8, 43.0, 900, None),
+        ("الحديدة", 14.8, 43.0, 20, "tihama"),
+        ("تعز", 13.6, 44.0, 900, None),
+        ("تعز", 13.6, 44.0, 1400, "western_highlands"),
+        ("حجة", 16.1, 43.0, 900, None),
+        ("لحج", 13.1, 44.55, 1200, "western_highlands"),
+        ("حضرموت", 15.94, 48.79, 700, "eastern_plateau"),
+        ("حضرموت", 15.94, 48.79, 1600, None),
+    ],
+)
+def test_gps_and_governorate_elevation_use_the_same_regional_screening(
+    governorate, lat, lon, height, expected
+):
+    from api.agro_climate_zones import identify_zone_v2
+    from api.geo_zone_locator import locate_and_recommend, locate_field
+
+    named = identify_zone_v2(governorate, height)
+    gps = locate_field(lat, lon, height)
+    assert gps["governorate_ar"] == governorate
+    assert gps["supported"] is named["supported"] is (expected is not None)
+    if expected is not None:
+        assert gps["zone"] == named["zone"] == expected
+        assert gps["suited_crops_ar"] == named["suited_crops_ar"]
+    else:
+        assert (
+            gps["multi_zone"] is True
+            and gps["example_districts_ar"] == named["example_districts_ar"]
+        )
+        assert "zone" not in gps
+        assert "recommendation_ar" not in locate_and_recommend(lat, lon, height)
+        result = decide_for_location(lat=lat, lon=lon, elevation_m=height)
+        assert not result["supported"] and "decision_summary_ar" not in result
+
+
+def test_region_defers_card_contradictions_without_mutating_the_catalog():
+    from api.decision_explainer import offline_explanation
+
+    salty = decide_for_location(location="زبيد", soil_ec_dsm=6.4, soil_ec_method="saturated_paste")
+    assert "المانجو" not in salty["suited_crops_ar"]
+    assert (
+        "المانجو" in salty["field_review_ar"]
+        and "المانجو" not in salty["decision_summary_ar"].split("تحتاج فحص الحقل")[-1]
+    )
+    assert salty["field_review_ar"] in offline_explanation(salty)
+    assert salty["decision"] == "HOLD"
+    assert "المانجو" in decide_for_location(location="زبيد")["suited_crops_ar"]
+    assert (
+        "المانجو"
+        in decide_for_location(location="زبيد", soil_ec_dsm=6.4, soil_ec_method="soil_water_1_5")[
+            "suited_crops_ar"
+        ]
+    )

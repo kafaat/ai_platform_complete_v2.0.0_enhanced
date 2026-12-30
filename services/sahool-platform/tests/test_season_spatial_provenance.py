@@ -456,8 +456,14 @@ async def test_missing_archive_day_rejected_before_any_simulation_write(monkeypa
 async def test_complete_historical_fao_et0_is_used_without_recomputation(monkeypatch):
     import api.weather_service_client as wsc
 
-    conn = _Conn(_season(_SOW, _END), [])
+    # Supply a mature wheat season for the adequate-irrigation scenario.
+    conn = _Conn(_season(_END - timedelta(days=100), _END), [])
     route = _install(monkeypatch, conn, [])
+
+    async def warm_gdd(*, daily_t_min, **_kw):
+        return {"daily_gdd": [22.5] * len(daily_t_min), "calculation_version": "t"}
+
+    monkeypatch.setattr(wsc, "get_gdd_product", warm_gdd)
 
     async def recompute_should_not_run(**kwargs):
         raise AssertionError("native historical FAO ET0 must take precedence")
@@ -475,7 +481,8 @@ async def test_complete_historical_fao_et0_is_used_without_recomputation(monkeyp
     assert "IRRIGATION_SUPPLY_UNKNOWN" in out.limitations
     assert out.confidence == 0.0
     run_row = conn.runs[-1]
-    assert run_row[8] == "rue-fao56/2"
+    assert run_row[8] == "rue-fao56/3"
+    assert run_row[9] == "sahool-season-defaults/3"
     # The scenario never reaches the season projection that four pages show as the estimate.
     updates = [
         args for sql, args in conn.execute_args if "UPDATE seasons SET sim_yield_kg_ha" in sql

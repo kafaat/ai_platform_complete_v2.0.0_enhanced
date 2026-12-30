@@ -1,7 +1,10 @@
-"""Requires a disposable PostgreSQL and a private JetStream with no platform subscriptions."""
+"""A disposable PostgreSQL, and a private JetStream that this file starts (``NATS_SERVER_BIN``).
+
+Without them the cases skip, unless ``PROJECTION_COMMAND_CERTIFICATION_REQUIRED=1``: then they fail."""
 
 import json
 import os
+import shutil
 from uuid import uuid4
 
 import pytest
@@ -9,6 +12,11 @@ import pytest
 from tests_v9.test_water_source_assignment_journey_live_pg import _bound, _run, _sample, post_sample
 
 pytestmark = pytest.mark.integration
+NATS_BIN = os.getenv("NATS_SERVER_BIN") or shutil.which("nats-server")
+if os.getenv("PROJECTION_COMMAND_CERTIFICATION_REQUIRED") == "1":
+    absent = [n for n in ("TEST_DATABASE_ADMIN_URL", "TEST_DATABASE_URL") if not os.getenv(n)]
+    if absent or not NATS_BIN:
+        raise RuntimeError(f"the projection proof needs {absent or 'NATS_SERVER_BIN'}")
 
 
 async def _season(db, field):
@@ -53,9 +61,12 @@ async def _read(db, projection):
     return row["nats_subject"], envelope
 
 
-def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
-    if not os.getenv("TEST_NATS_URL"):
-        pytest.skip("requires a private TEST_NATS_URL")
+def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch, tmp_path):
+    if not NATS_BIN:
+        pytest.skip("no nats-server (NATS_SERVER_BIN)")
+    # Outside the event loop: that module asks its database when it is imported.
+    from tests_v9.test_nats_outbox_staging_enablement_live import _Broker
+
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
@@ -69,11 +80,14 @@ def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
         field = fields[0]
         projection = await _record(client, db, field, actor)
         subject, envelope = await _read(db, projection)
-        nc = await nats.connect(os.environ["TEST_NATS_URL"])
-        stream = "F01_" + uuid4().hex
-        js = nc.jetstream()
-        await js.add_stream(name=stream, subjects=[subject])
+        broker = _Broker(tmp_path)
+        nc = None
         try:
+            await broker.ready()
+            nc = await nats.connect(broker.url, max_reconnect_attempts=0, connect_timeout=3)
+            stream = "F01_" + uuid4().hex
+            js = nc.jetstream()
+            await js.add_stream(name=stream, subjects=[subject])
             sub = await js.pull_subscribe(
                 subject, durable=stream, stream=stream, config=ConsumerConfig(ack_wait=0.8)
             )
@@ -107,8 +121,9 @@ def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
             assert row["operational_recommendation_allowed"] is False
             assert await db.fetchval("SELECT count(*) FROM events WHERE entity_id=$1", field) == 2
         finally:
-            await js.delete_stream(stream)
-            await nc.close()
+            if nc:
+                await nc.close()
+            broker.stop()
 
     _run(case)
 

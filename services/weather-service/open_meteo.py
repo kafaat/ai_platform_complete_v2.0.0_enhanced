@@ -359,7 +359,7 @@ async def fetch_archive_hourly_temps(
         "start_date": start_date,
         "end_date": end_date,
         "hourly": "temperature_2m",
-        "timezone": "auto",
+        "timezone": "GMT",
     }
     data = await _fetch_json(ARCHIVE_URL, params)
     h = data.get("hourly") or {}

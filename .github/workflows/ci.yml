@@ -2138,6 +2138,9 @@ jobs:
             tests_v9/test_calibration_workbench_flow_live_pg.py \
             tests_v9/test_agronomic_settings_live_pg.py \
             tests_v9/test_water_source_assignment_journey_live_pg.py \
+            tests_v9/test_manual_recovery_live_pg.py \
+            tests_v9/test_crop_stress_source_to_snapshot_live_pg.py \
+            tests_v9/test_farm_integrations_live_pg.py \
             tests_v9/test_historical_dispatch_receipt_live_pg.py \
             tests_v9/test_learning_review_readback_live_pg.py \
             tests_v9/test_geo_workspace_live_pg.py \
@@ -2791,6 +2794,16 @@ jobs:
           NATS_OUTBOX_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_nats_outbox_staging_enablement_live.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F01: a signed water sample reaches the salinity projection once, though the worker dies between
+      # its commit and its ack. The test starts its own broker; the switch turns any skip into a failure.
+      - name: Projection from a signed sample over a private JetStream (F01, real-PG)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          PROJECTION_COMMAND_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_projection_from_business_command_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # OUTBOX-EVENT-INTEGRITY-01 (F180-N01, P0): events survive a broker outage. Two same-day
       # opens are two events, a command is one, a replay after PubAck is stored once
       # (Nats-Msg-Id = event_id), a 90 s outage spends no attempt and recovery keeps order per
@@ -3017,7 +3030,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           DECISION_ADVICE_RECEIPT_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_decision_advice_receipt_live_pg.py tests_v9/test_planting_owner_live_pg.py tests_v9/test_planting_receipt_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # LIVE-TESTS-NO-CI-JOB-RAN-01: these files read a database URL that no other step gives them, or
       # lie outside `testpaths` and were named by no step, so each one skipped or was never collected:

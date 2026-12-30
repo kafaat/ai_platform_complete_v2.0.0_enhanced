@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import FieldFitRequest
 from api.crop_introduction import crop_card, list_candidates
@@ -26,7 +26,10 @@ router = APIRouter()
 @router.get("/api/v1/introduction/candidates")
 def introduction_candidates_endpoint(zone: str | None = None):
     """محاصيل/أشجار مرشّحة للإدخال (zone: tihama/jawf) مستلهمة من المناطق المحاذية."""
-    return list_candidates(zone)
+    try:
+        return list_candidates(zone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/api/v1/introduction/card")

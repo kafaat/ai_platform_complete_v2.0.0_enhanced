@@ -186,11 +186,10 @@ def stage_risk_check(zone: str, stage_ar: str) -> dict:
     if not cal.get("supported"):
         return cal
     # المخاطر التي تهدّد هذه المرحلة
-    keywords = []
-    for st, hz in _STAGE_SENSITIVITY.items():
-        if st in stage_ar or stage_ar in st:
-            keywords = hz
-            break
+    stage_ar = stage_ar.strip()
+    keywords = _STAGE_SENSITIVITY.get(stage_ar)
+    if not keywords:
+        return {"supported": False, "message_ar": "حدّد مرحلة نموّ معروفة لتقييم المخاطر."}
     relevant = []
     for h in cal["hazards"]:
         if (
@@ -256,6 +255,11 @@ def chill_hours_estimate(zone: str) -> dict:
         "التين": 100,
     }
     can_grow = {c: (chill >= need) for c, need in crops_chill.items()}
+    below = [f"{c} ({need})" for c, need in crops_chill.items() if not can_grow[c]]
+    verdict = f"تقدير إقليمي يقارب {chill} ساعة برودة."
+    if below:
+        verdict += " التقدير دون احتياج الأمثلة التالية بالساعات: " + "، ".join(below) + "."
+    verdict += " تحقّق من الصنف وبيانات الموقع الساعية قبل اختيار الأشجار."
 
     return {
         "supported": True,
@@ -266,26 +270,14 @@ def chill_hours_estimate(zone: str) -> dict:
         "max_altitude_m": alt_max,
         "crops_chill_requirement": crops_chill,
         "can_satisfy": can_grow,
-        "verdict_ar": (
-            f"الإقليم يوفّر ~{chill} ساعة برودة. "
-            + (
-                "كافٍ للأشجار المتساقطة عالية الاحتياج (تفاح/كمّثرى)."
-                if chill >= 600
-                else "كافٍ للأشجار متوسّطة الاحتياج (خوخ/لوز/رمّان/تين/عنب) لا التفاح التجاري."
-                if chill >= 400
-                else "محدود — يناسب أشجاراً قليلة الاحتياج (رمّان/تين/عنب) + لوز بحذر."
-                if chill >= 100
-                else "⚠ لا برودة كافية — الأشجار المتساقطة المحتاجة للبرودة (تفاح) "
-                "لن تزهر جيّداً. هذا يفسّر لماذا التفاح للمرتفعات لا السهول."
-            )
-        ),
+        "threshold_set": "regional_chill_examples_v1",
+        "evidence_role": "context_only",
+        "verdict_ar": verdict,
         "principle_ar": (
-            "ساعات البرودة = الساعات السنويّة تحت ~7°م. الأشجار المتساقطة تحتاج "
-            "حدّاً أدنى منها لكسر السكون والإزهار. التباين النهاري الكبير في "
-            "المناطق المرتفعة يرفع التراكم رغم نهارها الحارّ."
+            "هذه أمثلة إقليمية تقريبية، منها العنب (100 ساعة). قد تختلف عن مرجع "
+            "الطقس الساعي (150 ساعة للعنب) باختلاف الصنف والنموذج."
         ),
         "disclaimer_ar": (
-            "تقدير تقريبي من حرارة وارتفاع الإقليم — ساعات البرودة الفعليّة تحتاج "
-            "بيانات أرصاد ساعيّة. استعلم عن منطقتك من هيئة البحوث."
+            "تقدير من حرارة وارتفاع الإقليم. لا يثبت كفاية البرودة في الحقل أو ملاءمة الصنف."
         ),
     }

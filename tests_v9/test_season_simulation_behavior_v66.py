@@ -263,7 +263,8 @@ class TestSimulateConsistency:
         )
         assert r.gdd_total == 0.0
         assert r.biomass_kg_ha == 0.0
-        assert r.yield_kg_ha == 0.0
+        assert r.yield_kg_ha is None
+        assert r.yield_status == "unavailable_immature"
         assert r.maturity_reached is False
 
     def test_longer_season_no_less_biomass(self):

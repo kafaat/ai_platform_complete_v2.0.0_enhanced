@@ -17,13 +17,19 @@ api/geo_zone_locator.py — تحديد الإقليم المناخي من إحد
   • Humanitarian Data Exchange (حدود اليمن الإداريّة) + إحداثيّات موثّقة
 
 ⚠ الصناديق الإحداثيّة تقريبيّة (مستطيلات لا حدوداً دقيقة) — قد تتداخل عند
-الأطراف. الارتفاع يحسم. للحدود الدقيقة: تكامل مع طبقة PostGIS الفعليّة
+الأطراف. قد يلزم اسم المديرية حتى مع توفّر الارتفاع. للحدود الدقيقة: تكامل مع طبقة PostGIS الفعليّة
 (ST_Contains على مضلّعات الحدود الرسميّة) في النشر. توجّه لا يفرض.
 """
 
 from __future__ import annotations
 
-from api.agro_climate_zones import zone_by_elevation, zone_profile
+from api.agro_climate_zones import (
+    _MULTI_ZONE_GOVERNORATES,
+    identify_zone_v2,
+    suited_for_zone,
+    zone_by_elevation,
+    zone_profile,
+)
 
 # ─── صناديق إحداثيّة تقريبيّة للمحافظات (lat_min, lat_max, lon_min, lon_max) ──
 # مرتّبة بحيث تُفحص المحافظات الأصغر/الأدقّ أوّلاً. إحداثيّات من بيانات موثّقة.
@@ -34,6 +40,7 @@ _GOVERNORATE_BOXES: list[dict] = [
         "box": (13.5, 16.5, 42.5, 43.9),
         "default_zone": "tihama",
         "elevation_hint_m": 50,
+        "multi_zone": True,
     },
     # ── الساحل الجنوبي ──
     {
@@ -187,7 +194,7 @@ def _is_western(lon: float) -> bool:
 def locate_field(lat: float, lon: float, elevation_m: float | None = None) -> dict:
     """يحدّد المحافظة + الإقليم المناخي + المناخ من إحداثيّات الحقل.
 
-    elevation_m اختياري لكن يُنصح به بشدّة (يحسم التصنيف في المحافظات الجبليّة).
+    قد يحسم الارتفاع التصنيف، وإلا نطلب المديريّة في المحافظات متعدّدة الأقاليم.
     """
     # تحقّق أنّ الإحداثيّات داخل اليمن تقريباً
     if not (12.0 <= lat <= 19.5 and 42.0 <= lon <= 54.5):
@@ -213,7 +220,7 @@ def locate_field(lat: float, lon: float, elevation_m: float | None = None) -> di
 
         best = min(matched, key=box_area)
         gov_ar = best["gov_ar"]
-        is_multi = best.get("multi_zone", False)
+        is_multi = gov_ar in _MULTI_ZONE_GOVERNORATES or best.get("multi_zone", False)
         default_zone = best["default_zone"]
 
     # حدّد الإقليم: الارتفاع يحسم إن توفّر، وإلّا الافتراضي حسب المحافظة
@@ -222,11 +229,13 @@ def locate_field(lat: float, lon: float, elevation_m: float | None = None) -> di
     western_govs = {"تعز", "إب", "ريمة", "المحويت", "حجة", "الحديدة"}
     is_western_region = (gov_ar in western_govs) if gov_ar else _is_western(lon)
 
-    if elevation_m is not None:
-        # في المدى الملتبس (300-1500م) نُرجّح إقليم المحافظة الافتراضي إن عُرفت
-        # (يميّز هضبة حضرموت الشرقيّة عن صحراء الجوف، وكلاهما ~700-1000م).
-        # للمحافظات متعدّدة الأقاليم: نقبل الافتراضي فقط إن لم يكن ساحليّاً
-        # (الساحل يُحسم بالارتفاع المنخفض ≤300 أصلاً).
+    if elevation_m is not None and gov_ar in _MULTI_ZONE_GOVERNORATES:
+        # Use the same regional bands as the name lookup. A bounding box cannot
+        # supply a district when the given height still leaves several possibilities.
+        zone_result = identify_zone_v2(gov_ar, elevation_m)
+        zone_source_ar = f"موقع المحافظة ({gov_ar}) + ارتفاع {elevation_m:.0f}م"
+    elif elevation_m is not None:
+        # Outside the mapped multi-zone set, use the governorate in the middle band.
         ambiguous = 300 < elevation_m <= 1500
         if ambiguous and default_zone:
             zone_result = zone_profile(default_zone)
@@ -247,6 +256,9 @@ def locate_field(lat: float, lon: float, elevation_m: float | None = None) -> di
         else:
             zone_result = zone_profile("inland_desert")
         zone_source_ar = "تقدير بالإحداثيّات (خارج المحافظات المعرّفة)"
+
+    if not zone_result.get("supported"):
+        return zone_result
 
     out = {
         "supported": True,
@@ -270,7 +282,7 @@ def locate_field(lat: float, lon: float, elevation_m: float | None = None) -> di
     if is_multi and elevation_m is None:
         out["multi_zone_warning_ar"] = (
             f"⚠ محافظة {gov_ar} تمتدّ عبر أكثر من إقليم مناخي (ساحل/مرتفعات). "
-            "التصنيف الحالي تقريبي — أضف ارتفاع الحقل (من GPS) للدقّة الحاسمة."
+            "التصنيف الحالي تقريبي. أضف ارتفاع الحقل أو حدّد المديريّة."
         )
 
     out["disclaimer_ar"] = (
@@ -289,24 +301,16 @@ def locate_and_recommend(lat: float, lon: float, elevation_m: float | None = Non
     loc = locate_field(lat, lon, elevation_m)
     if not loc.get("supported"):
         return loc
-    rain_max = (loc.get("annual_rain_mm") or [0, 0])[1]
-    rainfed = rain_max >= 400
-    # ربط المناطق المشابهة (للصحراء الداخليّة فقط)
-    from api.climate_analogs import analogs_for_zone
-
-    analogs = analogs_for_zone(loc.get("zone") or "")
+    regional = suited_for_zone(loc["zone"])
     return {
         **loc,
         "recommendation_ar": {
-            "suited_crops_ar": loc.get("suited_crops_ar"),
-            "avoid_ar": loc.get("avoid_ar"),
-            "rainfed_possible": rainfed,
-            "water_note_ar": (
-                "زراعة بعليّة ممكنة (أمطار كافية)."
-                if rainfed
-                else "زراعة مرويّة ضروريّة — راجع وحدتي حصاد المياه وحساسيّة الريّ."
-            ),
-            "global_analogs_ar": analogs if analogs.get("applicable") else None,
+            "suited_crops_ar": regional["suited_crops_ar"],
+            "avoid_ar": regional["avoid_ar"],
+            "rainfed_possible": regional["rainfed_possible"],
+            "rainfed_scope": regional["rainfed_scope"],
+            "water_note_ar": regional["water_note_ar"],
+            "global_analogs_ar": regional["global_analogs_ar"],
             "next_step_ar": (
                 "افحص ملاءمة حقلك المحدّد (تربة/ملوحة) عبر محرّك الملاءمة، ثمّ "
                 "قدّر الجدوى الاقتصاديّة قبل القرار."

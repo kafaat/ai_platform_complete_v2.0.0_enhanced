@@ -13,11 +13,11 @@ from api.gdd_tracker import GDD_CROP_PARAMS
 from fastapi import HTTPException
 
 
-def _simple_gdd(t_min: float, t_max: float, t_base: float, t_upper: float | None) -> float:
-    """نسخة اختبار محلّيّة لصيغة GDD method="simple" (لتوليد ردّ محرّك وهميّ فقط —
+def _modified_gdd(t_min: float, t_max: float, t_base: float, t_upper: float | None) -> float:
+    """نسخة اختبار محلّيّة لصيغة GDD method="modified" (لتوليد ردّ محرّك وهميّ فقط —
     ليست نواة إنتاجيّة؛ الاختبارات مُستثناة من حارس الصيغ)."""
     tmax = min(t_max, t_upper) if t_upper is not None else t_max
-    return max(0.0, (tmax + t_min) / 2.0 - t_base)
+    return (max(tmax, t_base) + max(t_min, t_base)) / 2.0 - t_base
 
 
 def _req(crop="wheat", n=5):
@@ -27,16 +27,16 @@ def _req(crop="wheat", n=5):
 
 def _engine_cumulative(crop, req):
     p = GDD_CROP_PARAMS[crop]
-    return sum(_simple_gdd(t.t_min_c, t.t_max_c, p["t_base"], p["t_upper"]) for t in req.temps)
+    return sum(_modified_gdd(t.t_min_c, t.t_max_c, p["t_base"], p["t_upper"]) for t in req.temps)
 
 
 def _patch_engine(monkeypatch, *, raises=None):
     async def _fake(*, daily_t_min, daily_t_max, base_c, upper_cutoff_c, method):
         if raises is not None:
             raise raises
-        # المحرّك الكنسيّ بنفس الطريقة ⇒ يعيد قيمة الإرث نفسها (round 3).
+        assert method == "modified"
         daily = [
-            round(_simple_gdd(mn, mx, base_c, upper_cutoff_c), 3)
+            round(_modified_gdd(mn, mx, base_c, upper_cutoff_c), 3)
             for mn, mx in zip(daily_t_min, daily_t_max, strict=False)
         ]
         return {
@@ -67,7 +67,7 @@ async def test_route_consumes_engine_and_carries_provenance(monkeypatch):
     prov = out["gdd_provenance"]
     assert prov["source"] == "weather-engine"
     assert prov["calculation_version"] == "gdd/daily/1.0.0"
-    # التراكميّ من المحرّك يطابق حساب الإرث (نفس الطريقة).
+    # التراكميّ من المحرّك يطابق طريقة الموسم.
     assert abs(out["cumulative_gdd"] - round(_engine_cumulative("wheat", req), 1)) < 1e-6
 
 
@@ -103,3 +103,34 @@ async def test_unknown_crop_422_before_engine(monkeypatch):
         await mod.gdd_track(_req(crop="banana_unknown"), user=object())
     assert ei.value.status_code == 422
     assert called["n"] == 0
+
+
+@pytest.mark.asyncio
+async def test_sorghum_cold_night_and_hot_day_use_season_policy(monkeypatch):
+    _patch_engine(monkeypatch)
+    req = GDDRequest(crop="الذرة الرفيعة", temps=[DailyTempInput(t_min_c=0, t_max_c=42)])
+    out = await mod.gdd_track(req, user=object())
+    assert out["crop"] == "sorghum"
+    assert out["cumulative_gdd"] == 12.0
+    assert out["gdd_provenance"]["thresholds_used"] == {
+        "base_c": 10.0,
+        "upper_cutoff_c": 34.0,
+        "method": "modified",
+    }
+
+
+@pytest.mark.asyncio
+async def test_planting_scenario_uses_tracker_policy_for_both_dates(monkeypatch):
+    from api.api_models import WhatIfPlantingRequest
+    from api.routers import scenario
+
+    _patch_engine(monkeypatch)
+    monkeypatch.setattr(scenario, "get_gdd_product", mod._engine_gdd)
+    req = WhatIfPlantingRequest(
+        crop="سورغم",
+        temps_baseline=[{"t_min_c": 0.0, "t_max_c": 42.0}],
+        temps_scenario=[{"t_min_c": 14.0, "t_max_c": 36.0}],
+    )
+    out = await scenario.scenario_planting_date(req, user=object())
+    assert out["comparisons"][0]["baseline"] == 12.0
+    assert out["comparisons"][0]["scenario"] == 14.0

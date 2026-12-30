@@ -45,8 +45,13 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
             f"الموقع: {loc.get('governorate_ar') or loc.get('input_ar', '')} "
             f"— الإقليم: {loc.get('zone_name_ar', '')}"
         )
+    for key in ("location_warning_ar", "orchard_note_ar"):
+        if decision.get(key):
+            facts_lines.append(decision[key])
     if decision.get("suited_crops_ar"):
-        facts_lines.append("محاصيل ملائمة: " + "، ".join(decision["suited_crops_ar"][:5]))
+        facts_lines.append(
+            "مرشّحات إقليمية تحتاج فحص الحقل: " + "، ".join(decision["suited_crops_ar"][:5])
+        )
     if decision.get("avoid_ar"):
         facts_lines.append("يُتجنّب: " + "، ".join(decision["avoid_ar"][:4]))
     if decision.get("water_strategy_ar"):
@@ -54,11 +59,13 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
     if decision.get("actual_climate_data_ar"):
         c = decision["actual_climate_data_ar"]
         facts_lines.append(
-            f"بيانات فعليّة: {c.get('annual_rainfall_mm')}مم مطر/سنة، "
+            f"مرجع الجوف: {c.get('annual_rainfall_mm')}مم مطر/سنة، "
             f"{c.get('heat_stress_days_per_year')} يوم إجهاد حراري"
         )
     if decision.get("salinity_alert_ar"):
         facts_lines.append(decision["salinity_alert_ar"])
+    if decision.get("field_review_ar"):
+        facts_lines.append(decision["field_review_ar"])
     if decision.get("salinity_note_ar"):
         facts_lines.append(decision["salinity_note_ar"])
     if decision.get("alkalinity_alert_ar"):
@@ -68,7 +75,7 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
     if decision.get("high_value_opportunities_ar"):
         hv = decision["high_value_opportunities_ar"].get("top_3_ar", [])
         if hv:
-            facts_lines.append("فرص عالية القيمة: " + "، ".join(hv))
+            facts_lines.append("أمثلة للمقارنة فقط: " + "، ".join(hv))
     if decision.get("decision_summary_ar"):
         facts_lines.append("الخلاصة: " + decision["decision_summary_ar"])
 
@@ -86,7 +93,7 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
         "بلغة عربيّة بسيطة ودافئة، كأنّك تتحدّث مع مزارع في حقله.\n\n"
         "قواعد صارمة:\n"
         "• اشرح فقط الحقائق المعطاة أدناه — لا تضف محاصيل أو أرقاماً من عندك.\n"
-        "• لا تخترع توصيات جديدة؛ القرار اتُّخذ بمعطيات موثّقة.\n"
+        "• لا تخترع توصيات ولا تصف المرشّحات الإقليمية بأنها ملائمة للحقل.\n"
         "• إن لم تكن معلومة موجودة، لا تخمّنها.\n"
         "• كن موجزاً (3-5 جُمل)، عمليّاً، ومشجّعاً دون مبالغة.\n"
         "• ذكّر بلطف أنّ القرار النهائي للمزارع وأنّ استشارة هيئة البحوث مفيدة.\n"
@@ -96,7 +103,7 @@ def build_explanation_prompt(decision: dict, rag_context: str | None = None) -> 
         "إليك تحليل حقل المزارع (من نظام قائم على القواعد والبيانات الموثّقة):\n\n"
         f"{facts}\n"
         f"{rag_block}\n"
-        "اشرح له هذا بإيجاز ودفء: لماذا هذه المحاصيل تناسب أرضه، وما أهمّ "
+        "اشرح له هذا بإيجاز ودفء: كيف يتحقّق من ملاءمة المرشّحات لأرضه، وما أهمّ "
         "نقطة ينتبه لها (ماء/ملوحة/توقيت)، وما خطوته التالية."
     )
 
@@ -133,19 +140,26 @@ def offline_explanation(decision: dict) -> str:
     gov = loc.get("governorate_ar") or loc.get("input_ar", "")
     if zone:
         parts.append(f"حقلك في {gov} يقع ضمن «{zone}».")
-    crops = decision.get("suited_crops_ar") or []
-    if crops:
-        parts.append(f"الأنسب لمناخك: {'، '.join(crops[:4])}.")
-    if not decision.get("rainfed_possible", True):
-        parts.append("الأمطار لا تكفي — الريّ ضروري، فأدِر الماء بعناية (تنقيط).")
-    if decision.get("salinity_alert_ar"):
-        parts.append("انتبه للملوحة: اختر محاصيل وأصولاً متحمّلة.")
-    if decision.get("salinity_note_ar"):
-        parts.append(decision["salinity_note_ar"])
-    if decision.get("chill_hours_ar", {}).get("estimated") == 0:
-        parts.append("تجنّب الأشجار المحتاجة لبرودة شتويّة (كالتفاح) — مناخك حارّ.")
     if decision.get("decision_summary_ar"):
         parts.append(decision["decision_summary_ar"])
+    elif decision.get("suited_crops_ar"):
+        parts.append(
+            "مرشّحات إقليمية تحتاج فحص الحقل: " + "، ".join(decision["suited_crops_ar"][:4])
+        )
+    for key in (
+        "location_warning_ar",
+        "water_strategy_ar",
+        "salinity_alert_ar",
+        "salinity_note_ar",
+        "field_review_ar",
+        "alkalinity_alert_ar",
+        "orchard_note_ar",
+    ):
+        if decision.get(key):
+            parts.append(decision[key])
+    verdict = decision.get("chill_hours_ar", {}).get("verdict_ar")
+    if verdict and verdict.rstrip(".") not in decision.get("decision_summary_ar", ""):
+        parts.append(verdict)
     parts.append(
         "القرار النهائي لك — افحص تربة حقلك واستشر هيئة البحوث والإرشاد الزراعي قبل التنفيذ."
     )

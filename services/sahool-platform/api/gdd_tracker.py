@@ -9,7 +9,7 @@ api/gdd_tracker.py — تتبّع درجات النموّ الحراريّة (GD
 
 المعادلة المعياريّة:
   GDD_يومي = max(0, (Tmax + Tmin)/2 − T_base)
-  مع تحديد سقف اختياري: لو Tmax > T_upper نقصّه إلى T_upper
+  لمحاصيل البطاقات الموحّدة تُرفع الحرارتان إلى الأساس وتُقصّ العظمى بالسقف قبل المتوسّط.
 
 T_base وعتبات المراحل تختلف حسب المحصول. القيم من أدبيّات الزراعة.
 
@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.gdd_phenology import CARD_THERMAL_CROPS, SEASON_GDD_METHOD, card_thermal_parameters
+
 # قواعد الحرارة وعتبات المراحل التراكميّة (°C·يوم)
 # ⚠ قيم أدبيّات عامّة — تحتاج معايرة بالصنف اليمني والإقليم
 # T_base = الحرارة تحت أيّ نموّ يتوقّف؛ stages = GDD تراكمي لبداية كلّ مرحلة
@@ -28,7 +30,7 @@ GDD_CROP_PARAMS: dict[str, dict] = {
         # crop-4: الأساس وعتبة النضج من بطاقة المحصول (``CARD_THERMAL_CROPS`` أدناه)؛ القيمتان
         # هنا تُستبدَلان عند التحميل ولا تُقرَآن. المراحل الوسيطة قيم أدبيّات تحتاج معايرة.
         "t_base": None,
-        "t_upper": 30.0,
+        "t_upper": None,
         "stages": [
             ("emergence", 120),
             ("tillering", 400),
@@ -38,25 +40,25 @@ GDD_CROP_PARAMS: dict[str, dict] = {
         ],
     },
     "barley": {
-        "t_base": 0.0,
-        "t_upper": 30.0,
+        "t_base": None,
+        "t_upper": None,
         "stages": [
             ("emergence", 110),
             ("tillering", 370),
             ("heading", 820),
             ("flowering", 1000),
-            ("maturity", 1450),
+            ("maturity", None),
         ],
     },
     "sorghum": {
-        "t_base": 10.0,
-        "t_upper": 38.0,
+        "t_base": None,
+        "t_upper": None,
         "stages": [
             ("emergence", 100),
             ("vegetative", 450),
             ("flowering", 900),
             ("grain_fill", 1300),
-            ("maturity", 1700),
+            ("maturity", None),
         ],
     },
     "tomato": {
@@ -84,21 +86,15 @@ GDD_CROP_PARAMS: dict[str, dict] = {
 }
 
 
-#: المحاصيل التي تُقرأ معاملاتها الحراريّة (أساس GDD + GDD النضج) من بطاقة المحصول، المصدر
-#: الواحد الذي تقرؤه ``core.gdd_phenology`` و``api.season_simulation`` (crop-4: كان للقمح ثلاث
-#: قيم نضج 1600/1800/2000). البقيّة على قيمها الأدبيّة حتّى توفيقٍ زراعيّ لكلّ بطاقة.
-CARD_THERMAL_CROPS = frozenset({"wheat"})
+def tracking_method(crop: str) -> str:
+    """Match the season model for reconciled crops, retain other tracker policies."""
+    return SEASON_GDD_METHOD if crop in CARD_THERMAL_CROPS else "simple"
 
 
 def _apply_card_thermal() -> None:
-    from core.gdd_phenology import gdd_base_c, gdd_to_maturity
-
     for crop in CARD_THERMAL_CROPS:
-        base, maturity = gdd_base_c(crop), gdd_to_maturity(crop)
-        if base is None or maturity is None:
-            raise RuntimeError(f"crop card for {crop} lacks thermal.gdd_base_c/gdd_to_maturity")
         params = GDD_CROP_PARAMS[crop]
-        params["t_base"] = float(base)
+        params["t_base"], params["t_upper"], maturity = card_thermal_parameters(crop)
         params["stages"] = [
             (name, maturity if name == "maturity" else thr) for name, thr in params["stages"]
         ]
@@ -145,7 +141,7 @@ class GDDResult:
 
 
 # WS-C.1c Zero-Legacy: نواة GDD اليوميّة (daily_gdd) وحلقة التراكم (track_gdd) أُزيلتا —
-# مِلكيّتها الوحيدة الآن محرّك الطقس (services/weather-service/gdd.py: gdd_daily method="simple"،
+# مِلكيّتها الوحيدة الآن محرّك الطقس (services/weather-service/gdd.py: gdd_daily،
 # ``POST /v1/weather/agro/gdd``). المستهلكون (routers/gdd · scenario/planting-date) يجلبون
 # التراكميّ من المحرّك (fail-closed) ثمّ يطبّقون ``stage_result_from_cumulative`` أدناه. يبقى هنا
 # **سياسة الموسم** فقط (GDD_CROP_PARAMS + تعيين المرحلة)، وهي مِلك Season لا نواة حساب.

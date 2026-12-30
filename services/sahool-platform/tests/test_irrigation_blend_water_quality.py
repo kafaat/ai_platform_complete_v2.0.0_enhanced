@@ -199,3 +199,20 @@ def test_resolved_bindings_without_decision_grade_sample_are_not_computable():
     out = summarize_blend_water_quality([_binding("w1", 0.5, 1.0), _binding("w2", 0.5, None)])
     assert out["ec_ds_m"]["reason"] == "source_ec_missing"
     assert out["ec_ds_m"]["source_ids"] == ["w2"]
+
+
+def test_display_rounding_does_not_change_planting_evidence():
+    parts = [
+        dict(
+            water_source_id="a",
+            mixing_ratio=1.0,
+            water_quality=dict(
+                ec_ds_m=2.0004, sodium_meq_l=2.999, calcium_meq_l=1, magnesium_meq_l=1
+            ),
+        )
+    ]
+    display = summarize_blend_water_quality(parts)
+    assert (display["ec_ds_m"]["value"], display["sar"]["value"]) == (2, 3)
+    raw = summarize_blend_water_quality(parts, round_for_display=False)
+    assert raw["ec_ds_m"]["value"] > 2
+    assert raw["sar"]["value"] < 3

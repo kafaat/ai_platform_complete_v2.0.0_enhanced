@@ -103,8 +103,41 @@ def test_missing_days_and_readings_are_never_persisted_as_dry(canonical_owner):
     args = start, end, POINT, DIGEST, str(uuid4()), "f"
     assert archive._day_rows(delayed, *args) == []
     rows = archive._day_rows(partial, *args)
-    assert len(rows) == 1 and rows[0][3] == end and rows[0][7] == "provisional"
+    assert len(rows) == 1 and rows[0][3] == end
     assert json.loads(rows[0][8])["precipitation_mm"] == 0
+
+
+def test_one_late_day_does_not_mark_the_days_that_arrived(canonical_owner):
+    start, late, end = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
+    args = start, end, POINT, DIGEST, str(uuid4()), "f"
+    whole = archive._day_rows(canonical_owner(start, end), *args)
+    kept = json.loads(whole[0][8])["provider_metadata"]["limitations"]
+    assert kept, "the owner's remark on its optional fields belongs to every day"
+    for view in (
+        canonical_owner(start, end, omitted=(late,)),
+        canonical_owner(start, end, incomplete=(late,)),
+        canonical_owner(start, date(2026, 1, 3), omitted=(start,), incomplete=(late,)),
+    ):
+        rows = archive._day_rows(view, *args)
+        assert rows and late not in {row[3] for row in rows}
+        for row in rows:
+            meta = json.loads(row[8])["provider_metadata"]
+            assert row[7] == "validated" and meta["quality_status"] == "validated"
+            assert meta["limitations"] == kept
+
+
+def test_a_day_is_provisional_when_the_owner_faults_it_or_gives_no_reason(canonical_owner):
+    start, end = date(2026, 1, 1), date(2026, 1, 2)
+    args = start, end, POINT, DIGEST, str(uuid4()), "f"
+    no_wind = canonical_owner(start, end)
+    no_wind["days"][0]["wind_max_ms"] = None
+    no_wind.update(quality_status="degraded", days_missing_fields=["wind_max_ms"])
+    assert [row[7] for row in archive._day_rows(no_wind, *args)] == ["provisional", "validated"]
+    unexplained = canonical_owner(start, end)
+    unexplained.update(quality_status="degraded", limitations=["owner: sensor under review"])
+    rows = archive._day_rows(unexplained, *args)
+    assert {row[7] for row in rows} == {"provisional"}
+    assert "sensor under review" in rows[0][8]
 
 
 @pytest.mark.asyncio
@@ -492,7 +525,7 @@ async def test_archive_roundtrip_and_retry_live_pg(monkeypatch, canonical_owner)
         assert pack["coverage"]["evidence_id"] == receipt["evidence_id"]
         assert pack["summary"]["total_et0_mm"] == 13.5
         assert pack["summary"]["total_precipitation_mm"] == 0
-        assert pack["quality_status"] == "provisional" and warn
+        assert pack["quality_status"] == "validated" and warn is None
         assert weather_history({"weather_history": pack}, "f", 3)["available"]
         assert not weather_history({"weather_history": pack}, "f", 2)["available"]
         assert len(calls) == 2, "reads and retries must not refetch persisted days"

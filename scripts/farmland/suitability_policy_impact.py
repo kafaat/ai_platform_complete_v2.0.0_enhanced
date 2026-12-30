@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Impact of the current suitability policies vs the Maas–Hoffman reference, on identical inputs.
+"""Legacy salinity-only comparison of suitability policies vs the Maas–Hoffman reference, on identical inputs.
 
 CROP-SUITABILITY-IMPLEMENTATIONS-DIVERGE-01. Runs the **real** service functions (no
 re-implementation) for every crop that appears in two or more sources of the salinity contract
@@ -49,6 +49,14 @@ from shared.agronomy.crop_salinity import (  # noqa: E402
 
 _UNSUITABLE_LF = "غير ملائم"  # soil_science rating at score 0
 _UNSUITABLE_W = "غير مناسب"  # api.crop_suitability rating under the 0.35 cap
+
+
+def _legacy_weighted_rating(score):
+    if score >= 0.85:
+        return "ممتاز"
+    if score >= 0.65:
+        return "جيّد"
+    return "حدّي" if score >= 0.4 else _UNSUITABLE_W
 
 
 def _load_soil_science():
@@ -169,16 +177,27 @@ def _evaluate(src: Sources, crop: str, inputs: dict, ece: float, ph: float) -> R
     if "soil" in inputs:
         v = policy_input_value(src.soil.SUITABILITY_POLICY, reading)
         r = src.soil.crop_suitability(crop=crop, ph=ph, ec=v)
-        cells["soil"] = Cell(r["score"], r["rating_ar"], r["rating_ar"] == _UNSUITABLE_LF)
+        rating = _UNSUITABLE_LF if r["score"] == 0 else r["rating_ar"]
+        cells["soil"] = Cell(r["score"], rating, rating == _UNSUITABLE_LF)
     if "platform" in inputs:
         v = policy_input_value(src.platform.SUITABILITY_POLICY, reading)
         tol = next(t for t in src.platform.CROP_TOLERANCES if t.crop == crop)
-        r = src.platform.score_crop(src.platform.FieldConditions(ph=ph, ec_dsm=v), tol).to_dict()
-        cells["platform"] = Cell(r["score"], r["rating_ar"], r["rating_ar"] == _UNSUITABLE_W)
+        r = src.platform.score_crop(
+            src.platform.FieldConditions(
+                ph=ph, ec_dsm=v, irrigated=True, temp_mean_c=sum(tol.temp_range_c) / 2
+            ),
+            tol,
+        ).to_dict()
+        # Reconstruct the frozen pre-change rating, never the live disposition.
+        rating = _legacy_weighted_rating(r["score"])
+        cells["platform"] = Cell(r["score"], rating, rating == _UNSUITABLE_W)
     if "intro" in inputs:
         v = policy_input_value(src.intro.INTRO_SUITABILITY_POLICY, reading)
-        r = src.intro.check_field_fit(crop, ph, v)
-        cells["intro"] = Cell(r["score"], r["rating_ar"], r["rating_ar"] == _UNSUITABLE_W)
+        temp = sum(src.intro._INTRO_TOLERANCE[crop]["temp"]) / 2
+        r = src.intro.check_field_fit(crop, ph, v, irrigated=True, temp_mean_c=temp)
+        # Reconstruct the frozen pre-change rating, never the live disposition.
+        rating = _legacy_weighted_rating(r["score"])
+        cells["intro"] = Cell(r["score"], rating, rating == _UNSUITABLE_W)
     yr = None
     flips: list[str] = []
     curve = inputs.get("curve")
@@ -295,7 +314,12 @@ def render(src: Sources | None = None) -> str:
     n_flip_cur = sum("current≠current" in r.flips for r in rows)
 
     out = [
-        "# Suitability policy impact — current policies vs the Maas–Hoffman reference",
+        "# Suitability policy impact — legacy comparison with the Maas–Hoffman reference",
+        "",
+        "**Legacy salinity-only benchmark.** The 146 comparison rows use explicit, ideal "
+        "climate inputs for reproducibility. Live requests with missing climate have no "
+        "weighted score. The live platform holds a zero salinity component for review unless a governing limit is exceeded. "
+        "A PROVISIONAL rating is a screen for comparison only.",
         "",
         "<!-- Rendered by scripts/farmland/suitability_policy_impact.py; do not edit by hand. "
         "tests_v9/test_crop_suitability_contract.py fails when this file is stale. -->",
@@ -343,7 +367,9 @@ def render(src: Sources | None = None) -> str:
         "- Inputs are identical for every policy: soil ECe (dS/m) from each crop's breakpoints "
         "(0, each zero-score limit and its half, a, ECe at Yr = 50 % and at Yr = 0 %); pH at the "
         "midpoint of the crop's optimum range (the same in every source that has the crop); no "
-        "texture; irrigated, no rain or temperature input. pH is optimal, so the score "
+        "texture, irrigated, no rainfall input, temperature at the midpoint of the crop's "
+        "declared range. These synthetic controls reproduce the original full climate points. "
+        "pH is optimal, so the score "
         "differences come from salinity alone.",
         "- `unsuitable` verdicts: soil-service rating `غير ملائم` (score 0); platform rating "
         "`غير مناسب` (the 0.35 hard-fail cap). Reference verdict: expected relative yield "
