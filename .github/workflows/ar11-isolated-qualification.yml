@@ -1,0 +1,47 @@
+name: AR11 isolated qualification
+on:
+  push:
+    branches: [codex/qual-ar11-runner-20261230]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 49f034529c1bc49089a4d84ac2ab59cb841d4d41
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install existing test dependencies
+        run: pip install -r tests_v9/requirements-test.txt -c constraints-ci-tools.txt ruff mypy PyYAML
+      - name: Verify source and targeted suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ar11-evidence"
+          test "$(git rev-parse HEAD)" = "49f034529c1bc49089a4d84ac2ab59cb841d4d41"
+          git rev-parse HEAD HEAD^{tree} > "$RUNNER_TEMP/ar11-evidence/identity.txt"
+          python -m pytest -q tests_v9/test_advisor_retrieval_quality.py tests_v9/test_advisor_rag_release.py tests_v9/test_rag_rank_acceptance.py tests_v9/test_rag_rollout_operations.py --junitxml="$RUNNER_TEMP/ar11-evidence/targeted.xml"
+      - name: Regenerate and preflight
+        shell: bash
+        env:
+          BASE: 58fccd2626ac0aa757365da3ba272f17d2dd3ff9
+        run: |
+          set -euo pipefail
+          python scripts/ci/verify_all_generated.py --fix 2>&1 | tee "$RUNNER_TEMP/ar11-evidence/generation.log"
+          git diff --check
+          git status --short > "$RUNNER_TEMP/ar11-evidence/generated-status.txt"
+          git diff --binary HEAD > "$RUNNER_TEMP/ar11-evidence/generated.patch"
+          bash scripts/ci/preflight.sh --no-fetch 2>&1 | tee "$RUNNER_TEMP/ar11-evidence/preflight.log"
+          sha256sum "$RUNNER_TEMP/ar11-evidence/generated.patch" > "$RUNNER_TEMP/ar11-evidence/generated.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ar11-qualification-evidence
+          path: ${{ runner.temp }}/ar11-evidence/
+          retention-days: 7
