@@ -115,6 +115,11 @@ def test_every_file_of_the_package_that_the_image_names_is_hashed(tmp_path, copi
         "COPY services/source/core/identity.py \\\n  # the rest\n  services/source/core/ /app/core/",
         "COPY services/source/core/identity.py \\ \n  services/source/core/ /app/core/",
         "RUN --mount=type=bind,source=services/source/core,target=/core cp -r /core /app/core",
+        "RUN --mount=source=services/source/core,target=/core cp -r /core /app/core",
+        "COPY --FROM=build /app/core/ /app/core/",
+        "COPY services/source/co\\\nre/ /app/core/",
+        "# escape=`",
+        "COPY <<EOF /app/core/new.py\nVERSION = 1\nEOF",
     ],
 )
 def test_a_package_copied_or_unclear_is_hashed_whole(tmp_path, line):
