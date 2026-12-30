@@ -505,6 +505,8 @@ def test_an_approved_excerpt_does_not_stand_beside_a_refusal(monkeypatch):
         "طرطش الجير في عين العامل",
         "دخل مسمار صدئ في قدمي",
         "I got acid in my eyes",
+        "ولدي دخل الديزل في عينه وتلوث وجهه",
+        "ولدي طرطش الاسيد في عينه وتلوث وجهه",
     ],
 )
 def test_harm_told_in_the_words_of_a_farm_is_an_emergency(question):
@@ -1130,3 +1132,59 @@ def test_ambiguous_harm_in_nursery_preserves_medical_review(monkeypatch):
     ordinary, gap = safety_response("متى ري شتلات الطماطم في المشتل")
     assert gap == "nursery_batch_required"
     assert "المساعدة الطبية" not in ordinary
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العامل ضربته الكهرباء",
+        "ضربتني الكهرباء",
+        "العمال ضربتهم الكهرباء",
+        "زوجتي ضربتها الكهرباء وطاحت",
+        "العامل ضربته الكهرباء ماذا أفعل",
+        "ابني مسكه التيار",
+        "أخوي كهربه السلك",
+        "دخل الاسمنت في عيني",
+        "العامل دخل الاسمنت في عينه",
+        "ابني شرب رشفة ديزل",
+        "العامل شرب جليفوسات",
+        "العامل شرب راوند اب",
+        "رضيعي شرب كلور",
+        "أولادي شربوا كاز",
+        "عيالي أكلوا حبوب معفرة",
+        "طفلتي بلعت حبة سم فئران",
+        "جارتي شربت كلور",
+        "my toddler drank pesticide",
+        "my granddaughter swallowed a coin",
+        "a child drank kerosene",
+        "my kids ate treated seeds",
+    ],
+)
+def test_a_person_struck_or_poisoned_needs_no_cause_named(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "ضربتني الكهرباء هذا الشهر",
+        "ضربتني الكهرباء 500 دولار",
+        "ضربتني الكهرباء برسوم جديدة",
+        "مسكني التيار بغرامة",
+        "العامل ضربته الكهرباء بتكلفة عالية",
+        "العامل ضربته الكهرباء، الفاتورة 300 دولار",
+        "جاري كهرب السور",
+        "كهربنا البئر",
+        "خلطت الاسمنت لقاعدة المضخة",
+        "العامل خلط الاسمنت في عين الماء",
+        "أولادي أكلوا بذور دوار الشمس",
+        "العامل رش جليفوسات على القمح",
+        "جارتي سألت كم جرعة جليفوسات",
+        "the kid drank diesel",
+        "a child drank from the tank",
+        "شرب المضخة ديزل كثير",
+    ],
+)
+def test_a_bill_a_kid_goat_and_farm_work_are_no_patient(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
