@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "063a9802a11d635ba9b8a55ccdfa879f47058175",
+  "measured_on": "992c1bda0a1432a3f4c743b3406d3d197fa37cfe",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "69b28729e3df266e4dd16feb6fa26bc11d7340edacd6adb42f23c532ae816516",
+  "measurement_input_digest": "f78d199b071a044dcc945845dccb68b2c3ff87a948a55e748b79d0f23f246b14",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "a4ef511f04e80f8bb1a3ecf1d058ca3526af76247653d1fab8c1dde3c36b5756",
+  "measurement_basis_digest": "de866acb7c546b59308d4793c73774fe8773507e9d71cfda0181789ae9870e0e",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -264,7 +264,7 @@
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
-      "sha256": "72449e90c35a72ac862ea373bae462f746808c7f87ebf2ada8becc449860612b"
+      "sha256": "d55fbae2eae723a0c4dd37768f92bd716fc149ab7d6e36bcb6cd54a92520c570"
     },
     {
       "path": "services/scout-ingest-service/field_forms_api.py",
@@ -375,7 +375,7 @@
     "services/sahool-platform/api/phase_runtime_store.py:108",
     "services/sahool-platform/api/phase_runtime_workers.py:69",
     "services/sahool-platform/api/phase_runtime_workers.py:70",
-    "services/sahool-platform/workers/canonical_execution_learning_worker.py:211",
+    "services/sahool-platform/workers/canonical_execution_learning_worker.py:210",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
     "services/soil-service/p3_store.py:27",
