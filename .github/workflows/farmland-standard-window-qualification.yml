@@ -1,0 +1,85 @@
+name: Farmland standard effective window qualification
+on:
+  push:
+    branches: [ci/farmland-standard-effective-window-20261230]
+    paths: ['.github/workflows/farmland-standard-window-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing qualification dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow numpy
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Native RED and GREEN for explicit historical windows
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD:$PWD/services/soil-service"
+          E="$RUNNER_TEMP/standards-window-evidence"
+          mkdir -p "$E"
+          git checkout --detach 134894ab64394bc46022a4f640a49978a1e2ca46
+          test "$(git rev-parse HEAD)" = 134894ab64394bc46022a4f640a49978a1e2ca46
+          test "$(git hash-object services/soil-service/compliance_engine.py)" = 4d857ded9fc010055425da32a22ac66462976674
+          test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = ae0773e3a28d3cf594d29f609e648b1943d13dfb
+          set +e
+          python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py -k dated_supersession_preserves_only_the_proven_historical_window --junitxml="$E/red.xml" 2>&1 | tee "$E/red.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 1
+          python - "$E/red.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          assert len(cases) == 2, len(cases)
+          for case in cases:
+              assert "test_dated_supersession_preserves_only_the_proven_historical_window" in case.attrib["name"]
+              assert case.find("failure") is not None
+              assert "AssertionError" in (case.find("failure").text or "")
+              assert case.find("error") is None and case.find("skipped") is None
+          PY
+          git checkout --detach f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          test "$(git rev-parse HEAD)" = f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          test "$(git hash-object services/soil-service/compliance_engine.py)" = 00b9d7e1f76d6c3ba5c217f683ced3704426c67a
+          test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = ae0773e3a28d3cf594d29f609e648b1943d13dfb
+          python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$E/green.xml" 2>&1 | tee "$E/green.log"
+          python - "$E/green.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).getroot().findall(".//testcase")
+          assert cases
+          assert sum("test_dated_supersession_preserves_only_the_proven_historical_window" in c.attrib["name"] for c in cases) == 2
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          PY
+          ruff check services/soil-service/compliance_engine.py services/soil-service/test_soil_standards_compliance.py
+          ruff format --check services/soil-service/compliance_engine.py services/soil-service/test_soil_standards_compliance.py
+      - name: Official regeneration and release validation
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/standards-window-evidence"
+          test "$(git rev-parse HEAD)" = f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          bash scripts/ci/regenerate_all_generated.sh 2>&1 | tee "$E/regenerate.log"
+          python scripts/ci/integration_runtime_governance_closure.py --check 2>&1 | tee "$E/closure.log"
+          git diff --check
+          git status --short > "$E/status.txt"
+          git diff --binary > "$E/generated.patch"
+          git rev-parse HEAD > "$E/head.txt"
+          cd "$E"
+          sha256sum * > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-standard-effective-window-qualification
+          path: ${{ runner.temp }}/standards-window-evidence
+          if-no-files-found: warn
