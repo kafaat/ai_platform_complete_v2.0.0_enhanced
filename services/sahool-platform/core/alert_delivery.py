@@ -179,7 +179,10 @@ class WebhookChannel:
                 resp.raise_for_status()
             return {"channel": self.name, "delivered": len(alerts), "error": None, "note": None}
         except Exception as e:  # noqa: BLE001 — فشل الشبكة لا يُسقط التحليل
-            return {"channel": self.name, "delivered": 0, "error": str(e)[:200], "note": None}
+            # The text of the error quotes the address, and the address is itself the key to it.
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            error = f"http_{status}" if status else type(e).__name__
+            return {"channel": self.name, "delivered": 0, "error": error, "note": None}
 
 
 class ProviderChannel:

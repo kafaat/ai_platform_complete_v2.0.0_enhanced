@@ -459,8 +459,12 @@ async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on
         {"points": [{**point, "datetime": (today + timedelta(days=2)).isoformat()}]},
     ):
         answer = unproven
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError) as unread:
             await ask()
+        assert type(unread.value) is ValueError
+    answer = {"points": [], "absence_confirmed": False}  # images are there, none approved so far
+    with pytest.raises(client.NoApprovedImageYet):
+        await ask()
     answer = {"points": [point]}
     with pytest.raises(ValueError):
         await ask(before=today)

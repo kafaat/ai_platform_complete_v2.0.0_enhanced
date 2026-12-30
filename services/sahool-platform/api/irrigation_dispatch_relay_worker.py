@@ -384,7 +384,7 @@ async def _default_post(tenant_id: str | None, body: dict[str, Any]) -> tuple[in
                 headers=decision_service_headers(tenant_id=tenant_id),
             )
     except httpx.HTTPError as exc:
-        return 502, {"detail": f"decision-service unavailable: {exc}"}
+        return 502, {"detail": f"decision-service unavailable: {type(exc).__name__}"}
     try:
         payload: Any = response.json()
     except ValueError:
