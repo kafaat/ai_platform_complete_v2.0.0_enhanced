@@ -174,12 +174,21 @@ function WofostFieldRow({ field, onRun }: {
   }
 
   const seasonCrop = season.crops?.[0] || crop;
+  const seasonDay = season.sowing_date ?? season.season_end;
   const ranSim = season.sim_ran_at != null;
 
   return (
     <tr className="border-b border-slate-50 hover:bg-emerald-50/30 transition-colors">
       <td className="py-2 px-3 font-medium text-slate-800 text-xs">{fieldName}</td>
-      <td className="py-2 px-3 text-sahool-muted text-xs">{seasonCrop}</td>
+      <td className="py-2 px-3 text-sahool-muted text-xs">
+        {seasonCrop}
+        {/* Without a running season the row holds an earlier or a planned one: say which. */}
+        {season.status !== 'active' && (
+          <span className="block text-[10px]">
+            {season.status === 'planned' ? 'موسم مخطَّط' : 'موسم سابق'} {seasonDay ? seasonDay.slice(0, 4) : 'بلا تاريخ'}
+          </span>
+        )}
+      </td>
       <td className="py-2 px-3 text-slate-700 font-mono text-xs">
         <NumOrDash value={season.sim_gdd_total} digits={0} />
       </td>

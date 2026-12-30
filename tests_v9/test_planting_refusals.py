@@ -148,6 +148,33 @@ def test_the_water_goal_ranks_a_complete_case(send):
     assert out["comparison_order"] == [0] and out["comparison"][0]["water"]["gross_m3"] > 0
 
 
+def test_the_water_goal_puts_the_thriftier_case_first(monkeypatch):
+    from types import SimpleNamespace
+
+    from core import variety_suitability as planting
+
+    used = iter([900, 300, 600])
+    monkeypatch.setattr(
+        planting,
+        "_evaluate",
+        lambda *_: {
+            "status": "CONDITIONAL",
+            "water": {"gross_m3": next(used), "daily_m3": []},
+            "zones": [],
+        },
+    )
+    scenario = SimpleNamespace(
+        supply=None,
+        cases=[SimpleNamespace(crop=c) for c in "abc"],
+        goal="water",
+        mix_blocks=None,
+        source_ref="synthetic",
+    )
+    conditions = SimpleNamespace(irrigated=True, season_rain_mm=None)
+    out = planting.compare_planting(scenario, conditions, dict.fromkeys("abc", {}), {})
+    assert out["comparison_order"] == [1, 2, 0]
+
+
 def test_a_field_without_a_water_proof_has_no_values(monkeypatch):
     import asyncio
 
@@ -250,3 +277,20 @@ def test_typed_numbers_never_stand_in_for_a_missing_farm_analysis(water):
     assert out.scenario.surface_ece_ds_m is None
     assert {getattr(out.scenario.supply, key) for key in router._ASSAYS} == {None}
     assert {"owner_surface", "owner_water"} <= set(holds) and not conflicts
+
+
+def test_an_irrigated_plan_without_a_supply_waits_for_the_farms_water():
+    from api.routers import crop_suitability as router
+
+    payload = example()
+    payload["scenario"]["supply"] = None
+    resolved = {
+        "area_ha": 3,
+        "irrigation_type": None,
+        "sowing_date": None,
+        "season_end": None,
+        "surface": {"status": "AVAILABLE", "value": 1},
+        "water": {"status": "UNKNOWN", "values": {}},
+    }
+    _, holds, conflicts = router.apply_evidence(router.CropSuitabilityRequest(**payload), resolved)
+    assert holds == ["owner_water"] and not conflicts
