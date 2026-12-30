@@ -352,6 +352,19 @@ def test_who_counted_a_loss_does_not_release_because_somebody_counted_another():
     event(state, "release", 3, actor="first", quantity=90)
 
 
+def test_two_reviewers_can_go_on_releasing_what_the_other_counted():
+    state = batch()
+    event(state, "germinate", quantity=100, uniform=100)
+    for day, (counter, other) in enumerate([("a", "b"), ("b", "a"), ("a", "b")], start=1):
+        event(state, "loss", day, actor=counter, quantity=1, reason="damage")
+        refused(state, "independent_review", "release", day, actor=counter, quantity=90)
+        event(state, "release", day, actor=other, quantity=90)
+        refused(state, "independent_review", "release", day, actor=counter, quantity=90)
+        event(state, "hold", day, actor="guard", reason="review")
+        refused(state, "independent_review", "clear_hold", day, actor=counter)
+        event(state, "clear_hold", day, actor=other)
+
+
 def test_late_planting_report_must_not_consume_tomorrows_receipt():
     def receipt(day):
         return {"arrived_on": (START + timedelta(days=day)).date().isoformat(), "accepted": 50}
