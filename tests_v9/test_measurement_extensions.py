@@ -1,6 +1,5 @@
-"""Additional field calculations share the approved facts and tolerate missing station channels."""
+"""Additional field calculations share the approved facts and never hide one another."""
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -16,9 +15,9 @@ def sources(unit, *values):
 
 async def run(observed, enabled=None):
     scope = SimpleNamespace(field_id="f", season_id="s")
-    inputs = SimpleNamespace(scope=scope, enabled_ids=enabled, sowing_date=None)
+    inputs = SimpleNamespace(scope=scope, enabled_ids=enabled)
     facts = {**vars(scope), "facts_id": "abc", "observed": observed}
-    assessment = await science.scientific_assessment(None, inputs, facts, {}, datetime.now(UTC), [])
+    assessment = science.scientific_assessment(inputs, facts)
     assert assessment["decision_authority"] == "none" and not assessment["calibrated"]
     assert assessment["facts_id"] == "abc"
     return {a["engine"]: a for a in assessment["analyses"]}
@@ -40,7 +39,6 @@ def output(result, key):
 )
 async def test_fao29_highest_ec_without_mixing(ec, expected):
     rows = await run({"I3": sources("dS/m", 0, ec), "I4": sources("-", 6.5, 8.4)})
-    assert rows["station_et0"]["status"] == "missing"
     assert output(rows, "water_ec") == dict(sources=2, minimum=0, maximum=ec, screening=expected)
     assert output(rows, "water_ph")["screening"] == "ضمن المجال المعتاد"
 

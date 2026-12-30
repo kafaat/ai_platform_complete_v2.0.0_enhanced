@@ -169,12 +169,10 @@ async def _read_evidence(conn, inputs, stored, crop, now, *, indicators, distric
         "source_state_digests": sorted(item["source_state_digest"] for item in candidates),
         "observations": dict(observed.evidence),
         "field_facts": facts,
-        "scientific_assessment": await scientific_assessment(
-            conn, inputs, facts, readings, now, limitations
-        ),
+        "scientific_assessment": scientific_assessment(inputs, facts),
         "field_material": scope.material_digest,
         "engine_policy": scope.policy_digest,
-        "humidity_mode": "bound" if readings["C2"].get("bound") else readings["C2"].get("mode"),
+        "humidity_mode": readings["C2"].get("mode"),
         "comparison_indicators": {
             key: float(value) if value is not None else None for key, value in compared.items()
         },

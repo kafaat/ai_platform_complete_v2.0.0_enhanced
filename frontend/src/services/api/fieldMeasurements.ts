@@ -29,9 +29,6 @@ export interface Definition {
 }
 type Status = 'available' | 'missing' | 'disabled' | 'invalid' | 'unavailable' | 'stale';
 interface Fact {
-  binding_id?: string;
-  bound_device_id?: string;
-  bound_certificate?: string;
   mode: Mode;
   status: Status;
   source: 'auto' | 'manual' | 'derived' | null;
@@ -57,22 +54,7 @@ interface Stored {
   approved: Reading | null;
   latest: Reading | null;
 }
-export type ConnectorKind = 'signed' | 'station' | 'soil';
-export type ConnectorOption = {kind: ConnectorKind; types: string[]; max_minutes: number};
-export type Calibration = Record<'low'|'high'|'standard_low'|'standard_high'|'check'|'standard_check'|'tolerance', number>;
-export interface ConnectorProfile {
-  device_id: string; certificate: string; valid_from: string; valid_until: string; max_minutes: number;
-  depth_from_cm?: number; depth_to_cm?: number;
-  channel?: string; raw_unit?: string; calibration?: Calibration;
-}
-export interface ConnectorBinding {
-  id: string; profile: ConnectorProfile & {kind: ConnectorKind}; status: 'pending'|'approved'|'rejected'|'invalid';
-  submitted_by: string; key_ready?: boolean; sampled_at?: string | null; review_note: string | null;
-}
 interface Workspace {
-  connector_options?: Partial<Record<string, ConnectorOption>>;
-  bindings?: Partial<Record<string, ConnectorBinding>>;
-  devices?: {device_id:string;name:string;type:string;last_seen_at:string|null}[];
   field_id: string;
   tenant_id: string;
   actor_id: string;
@@ -88,9 +70,6 @@ interface Workspace {
 }
 export type Measurements = Workspace & { invalidCount: number };
 export type Change =
-  | {action:'bind'; profile: ConnectorProfile}
-  | {action:'review_binding'; binding_id:string; decision:'approved'|'rejected'; review_note:string}
-  | {action:'unbind'; binding_id:string}
   | {action: 'configure'; mode: Mode}
   | {action: 'submit'; observed_at: string; values: Values; evidence_ref: string}
   | {action: 'review'; reading_id: string; decision: 'approved' | 'rejected'; review_note: string};

@@ -23,7 +23,6 @@ from core.measurement_catalog import (
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
-from api import measurement_connectors as connectors
 from api.idempotency import short_lock_waits
 from api.measurement_sources import effective_mode, optional_source
 from api.platform_runtime import _db_unavailable, tenant_connection
@@ -67,33 +66,10 @@ class ReviewMeasurement(_Command):
     review_note: str = Field(min_length=3, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")
 
 
-class BindMeasurement(_Command):
-    action: Literal["bind"]
-    profile: connectors.Profile
-
-
-class UnbindMeasurement(_Command):
-    action: Literal["unbind"]
-    binding_id: UUID
-
-
-class ReviewBinding(_Command):
-    action: Literal["review_binding"]
-    binding_id: UUID
-    decision: Literal["approved", "rejected"]
-    review_note: str = Field(min_length=3, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")
-
-
 class MeasurementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     measurement: Annotated[
-        ConfigureMeasurement
-        | SubmitMeasurement
-        | ReviewMeasurement
-        | BindMeasurement
-        | UnbindMeasurement
-        | ReviewBinding
-        | connectors.SignedSample,
+        ConfigureMeasurement | SubmitMeasurement | ReviewMeasurement,
         Field(discriminator="action"),
     ]
 
@@ -151,7 +127,7 @@ async def _journal(conn, scope):
         entry = stored.setdefault(
             code,
             {
-                "mode": row["mode"],
+                "mode": effective_mode(code, row["mode"]),
                 "revision": row["revision"],
                 "approved": None,
                 "pending": None,
@@ -187,23 +163,8 @@ async def _journal(conn, scope):
 async def load_measurements(conn, scope: DecisionScope, limitations=None):
     """Require complete settings on writes. Give each advisory source its own timeout."""
     if limitations is None:
-        stored = await _journal(conn, scope)
-        if scope.season_id:
-            await connectors.load_bindings(conn, scope, stored)
-        return stored
-    stored = await optional_source(conn, "measurement_settings", limitations, _journal, scope)
-    if stored is None or not scope.season_id:
-        return stored
-    if not await optional_source(
-        conn, "device_bindings", limitations, connectors.load_bindings, scope, stored
-    ):
-        # A missing binding guard must not re-enable an unselected automatic feed.
-        for code in connectors.OPTIONS:
-            entry = stored.setdefault(code, {"mode": None})
-            entry["binding"] = {"status": "unavailable", "id": None}
-        connectors.resolve_modes(stored)
-
-    return stored
+        return await _journal(conn, scope)
+    return await optional_source(conn, "measurement_settings", limitations, _journal, scope)
 
 
 def _scope_digest(user, scope, stored):
@@ -250,19 +211,7 @@ async def read_measurement_workspace(field_id: str, user):
             )
             can_review = can_submit and has_permission(user, Permission.INSPECTION_REVIEW)
             setup = can_submit and has_permission(user, Permission.SETTINGS_MANAGE)
-            inspect = setup or can_review
             return {
-                "connector_options": connectors.OPTIONS,
-                "devices": await connectors.devices(conn, scope)
-                if inspect and has_permission(user, Permission.DEVICE_VIEW)
-                else [],
-                "bindings": {
-                    code: connectors.public_binding(scope.tenant_id, entry)
-                    for code, entry in stored.items()
-                    if entry.get("binding")
-                }
-                if inspect
-                else {},
                 "field_id": field_id,
                 "tenant_id": scope.tenant_id,
                 "actor_id": str(user.user_id),
@@ -276,9 +225,7 @@ async def read_measurement_workspace(field_id: str, user):
                 "facts": facts,
                 "stored": {
                     code: {
-                        k: v
-                        for k, v in item.items()
-                        if k not in ("approved_history", "revision", "binding", "sample")
+                        k: v for k, v in item.items() if k not in ("approved_history", "revision")
                     }
                     for code, item in stored.items()
                 },
@@ -300,9 +247,7 @@ def _prepare(req, entry, actor, now):
     if isinstance(req, ConfigureMeasurement):
         if req.code in DERIVED_CODES and req.mode == "manual":
             raise HTTPException(422, "measurement_is_derived")
-        if req.mode != effective_mode(
-            req.code, req.mode, entry.get("binding", {}).get("status") == "approved"
-        ):
+        if req.mode != effective_mode(req.code, req.mode):
             raise HTTPException(422, "measurement_automatic_unsupported")
         return {"mode": req.mode}
     if req.code in DERIVED_CODES:
@@ -335,10 +280,6 @@ async def _authorize(conn, user, req):
 
     permission = {
         "submit": Permission.OBSERVATION_RECORD,
-        "bind": Permission.SETTINGS_MANAGE,
-        "unbind": Permission.SETTINGS_MANAGE,
-        "review_binding": Permission.INSPECTION_REVIEW,
-        "sample": Permission.OBSERVATION_RECORD,
         "configure": Permission.SETTINGS_MANAGE,
         "review": Permission.INSPECTION_REVIEW,
     }[req.action]
@@ -349,7 +290,7 @@ async def _authorize(conn, user, req):
     inputs = await read_field_inputs(conn, user, req.field_id, permission=permission)
     if inputs.scope.season_id != req.season_id:
         raise HTTPException(409, "measurement_season_changed")
-    if req.action in ("review", "review_binding") and (specialty := _specialty(req.code)):
+    if req.action == "review" and (specialty := _specialty(req.code)):
         await require_current_specialty(conn, user, specialty)
     return inputs.scope
 
@@ -381,9 +322,7 @@ async def record_measurement(conn, user, req):
         previous = await conn.fetchrow(
             """SELECT request_digest,material_digest FROM field_measurement_events
                 WHERE tenant_id=$1::uuid AND request_id=$2::uuid
-               UNION ALL
-               SELECT request_digest,material_digest FROM field_connector_events
-                WHERE tenant_id=$1::uuid AND request_id=$2::uuid""",
+""",
             tenant,
             req.request_id,
         )
@@ -395,21 +334,8 @@ async def record_measurement(conn, user, req):
                 raise HTTPException(409, "measurement_request_conflict")
             return receipt
         stored = await load_measurements(conn, scope)
-        if req.action != "sample" and req.scope_digest != _scope_digest(user, scope, stored):
+        if req.scope_digest != _scope_digest(user, scope, stored):
             raise HTTPException(409, "measurement_scope_changed")
-        if req.action in connectors.ACTIONS:
-            await connectors.append(
-                conn,
-                scope,
-                actor,
-                req,
-                stored.get(req.code, {}),
-                await conn.fetchval("SELECT clock_timestamp()"),
-                digest,
-            )
-            if await _authorize(conn, user, req) != scope:
-                raise HTTPException(409, "measurement_scope_changed")
-            return receipt
         data = _prepare(
             req, stored.get(req.code, {}), actor, await conn.fetchval("SELECT clock_timestamp()")
         )

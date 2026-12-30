@@ -1,6 +1,5 @@
 """Optional, local owner projections. Never treat a telemetry heartbeat as a measurement."""
 
-import json
 from datetime import UTC, datetime, time, timedelta
 
 from core.canonical_field_state import _digest
@@ -17,10 +16,10 @@ _SOIL = {"soil_moisture": "S1", "soil_temperature": "S2"}
 AUTOMATIC_CODES = frozenset(_STATION | set(_WEATHER) | set(_SOIL.values()))
 
 
-def effective_mode(code, mode, linked=False):
+def effective_mode(code, mode):
     # A manual-only channel never advertises an adapter, even on an older auto setting.
     if mode is None or mode == "auto":
-        return "auto" if linked or code in AUTOMATIC_CODES or code in DERIVED_CODES else "manual"
+        return "auto" if code in AUTOMATIC_CODES or code in DERIVED_CODES else "manual"
     return mode
 
 
@@ -51,7 +50,7 @@ def checked(code, values, observed_at, now, ref, source):
     }
 
 
-async def _daily_station(conn, inputs, now, pins=None):
+async def _daily_station(conn, inputs, now):
     # The daily row must be complete (closed UTC day), not a single instantaneous sample.
     # station_daily_v1 reports signed UTC daily MJ/m². Legacy station rows have no unit proof.
     # Stations can report disjoint subsets. Select per channel, keeping both
@@ -67,7 +66,6 @@ async def _daily_station(conn, inputs, now, pins=None):
                  ('C4', w.solar_rad_mj IS NOT NULL),
                  ('C5', w.rainfall_mm IS NOT NULL)) ch(code, present)
             WHERE w.tenant_id=$1::uuid AND w.field_id=$2 AND w.source IN ('station_daily_v1','station_daily_pm_v1')
-              AND (NOT ($5::jsonb ? ch.code) OR w.station_id=($5::jsonb->ch.code->>'device_id'))
               AND ch.present AND w.obs_date < $3::date AND w.created_at <= $4
               AND d.created_at <= (w.obs_date::timestamp AT TIME ZONE 'UTC')
               AND w.created_at >= ((w.obs_date+1)::timestamp AT TIME ZONE 'UTC')
@@ -76,7 +74,6 @@ async def _daily_station(conn, inputs, now, pins=None):
         inputs.scope.field_id,
         now.astimezone(UTC).date(),
         now,
-        json.dumps(pins or {}),
     )
     out = {}
     for row in rows:
@@ -136,7 +133,7 @@ async def _weather(conn, inputs, now):
     }
 
 
-async def _soil(conn, inputs, now, pins=None):
+async def _soil(conn, inputs, now):
     rows = await conn.fetch(
         """SELECT DISTINCT ON (o.property) o.property, o.observation_id, o.observed_at,
                   o.value_json, o.unit, o.source_id, o.calibration_id, o.quality_status,
@@ -146,18 +143,12 @@ async def _soil(conn, inputs, now, pins=None):
              FROM soil_observations o
             WHERE o.tenant_id=$1::uuid AND o.field_id=$2 AND o.source_type='sensor' AND o.zone_id IS NULL
               AND o.property IN ('soil_temperature','soil_moisture') AND o.received_at<=$3
-              AND (NOT ($4::jsonb ? o.property) OR
-                (o.source_id=($4::jsonb->o.property->>'device_id')
-                 AND o.calibration_id=($4::jsonb->o.property->>'certificate')
-                 AND o.depth_from_cm=($4::jsonb->o.property->>'depth_from_cm')::numeric
-                 AND o.depth_to_cm=($4::jsonb->o.property->>'depth_to_cm')::numeric))
               AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s
                  WHERE s.tenant_id=o.tenant_id AND s.superseded_observation_id=o.observation_id)
             ORDER BY o.property, o.observed_at DESC, o.observation_id DESC""",
         inputs.scope.tenant_id,
         inputs.scope.field_id,
         now,
-        json.dumps({prop: pins[k] for prop, k in _SOIL.items() if pins and k in pins}),
     )
     out = {}
     for row in rows:
@@ -206,7 +197,7 @@ async def _soil(conn, inputs, now, pins=None):
     return out
 
 
-async def automatic_readings(conn, inputs, now, requested, limitations, pins=None):
+async def automatic_readings(conn, inputs, now, requested, limitations):
     result = {}
     for codes, reader, source in (
         (_STATION, _daily_station, "station"),
@@ -216,8 +207,7 @@ async def automatic_readings(conn, inputs, now, requested, limitations, pins=Non
         wanted = codes.intersection(requested)
         if not wanted:
             continue
-        args = (inputs, now, pins) if pins and reader in (_daily_station, _soil) else (inputs, now)
-        rows = await optional_source(conn, source, limitations, reader, *args)
+        rows = await optional_source(conn, source, limitations, reader, inputs, now)
         if rows is None:
             result.update({code: {"status": "unavailable"} for code in wanted})
         else:

@@ -521,13 +521,6 @@
     },
     {
       "category": "platform_domain_table_ownership",
-      "identity": "field_connector_events",
-      "owner": "field-management-service",
-      "reason": "Move connector audit and calibration events with the field evidence writer once its append-only, tenant-scoped contract is deployed.",
-      "target_close_by": "2027-02-12"
-    },
-    {
-      "category": "platform_domain_table_ownership",
       "identity": "field_measurement_events",
       "owner": "field-management-service",
       "reason": "Move manual measurement facts with the field evidence reader after replay, event history and atomic writes have migrated together.",

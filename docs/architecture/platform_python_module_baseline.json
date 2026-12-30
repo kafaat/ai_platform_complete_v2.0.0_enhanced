@@ -1,5 +1,5 @@
 {
-  "baseline_python_module_count": 716,
+  "baseline_python_module_count": 714,
   "modules": [
     "api/__init__.py",
     "api/activation_queue.py",
@@ -188,7 +188,6 @@
     "api/main.py",
     "api/manual_converter.py",
     "api/master_data_models.py",
-    "api/measurement_connectors.py",
     "api/measurement_facts.py",
     "api/measurement_science.py",
     "api/measurement_sources.py",
@@ -422,7 +421,6 @@
     "api/soil_telemetry.py",
     "api/soil_water.py",
     "api/spatial_sync.py",
-    "api/station_reference.py",
     "api/sync_delta.py",
     "api/task_irrigation_observations.py",
     "api/temporal_arbitration.py",
@@ -774,7 +772,6 @@
     "api/device_owner.py": "The device router must validate the owner receipt before forwarding a reading to soil-service.",
     "api/field_owner.py": "Fields, farms and spatial sync load field-management commands in-process so writes and audit events share one transaction.",
     "api/learning_owner.py": "The phase runtime store delegates the learning update while retaining the tenant-bound connection.",
-    "api/measurement_connectors.py": "The measurement reader checks probe signatures and channel calibration before accepting a sample.",
     "api/measurement_facts.py": "The observation workspace and recommendation reader use one selection of scoped field facts.",
     "api/measurement_science.py": "The shared evidence reader presents read-only calculations and individual missing inputs without dispatching actions.",
     "api/measurement_sources.py": "The facts reader and connector configuration distinguish qualified owner readings from telemetry heartbeats.",
@@ -784,7 +781,6 @@
     "api/owner_commands.py": "The phase runtime store calls tenant-bound plan and dispatch commands and checks receipts in the producer transaction.",
     "api/recommendation_context_loader.py": "The recommendation routes read verified field inputs under RLS and release the lease for external calls.",
     "api/recommendation_evidence.py": "Both recommendation handlers and the advisor field context consume the same persisted state and observation evidence.",
-    "api/station_reference.py": "The scientific assessment requires a qualified complete day from one station.",
     "api/water_quality_review.py": "Water ledger and irrigation routes bind source review to a field before accepting source measurements.",
     "core/farm_ledger_owner.py": "The farm operations ledger submits records to the v344 field service command without breaking transaction boundaries.",
     "core/measurement_catalog.py": "Connectors, manual records and the soil bridge need identical measurement codes, unit validation and normalization.",

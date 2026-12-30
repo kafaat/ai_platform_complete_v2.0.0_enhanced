@@ -174,15 +174,14 @@ WHERE left(r.rolname, 11) = 'sahool_r27_'
        'sahool_farm_ledger_owner', 'sahool_erp_intake_owner', 'sahool_device_intake_owner')
 \gexec
 
--- v340/v348: the dedicated HTTP login can only append to the two RLS journals.
--- Unit-test and upgrade databases may not yet have either of them.
+-- v348: the dedicated HTTP login can only append to the RLS journal.
+-- Unit-test and upgrade databases may not yet have it.
 DO $journal$
 DECLARE
   journal regclass;
   identity_seq regclass;
 BEGIN
-  FOREACH journal IN ARRAY ARRAY[to_regclass('public.field_measurement_events'),
-                                 to_regclass('public.field_connector_events')] LOOP
+  FOREACH journal IN ARRAY ARRAY[to_regclass('public.field_measurement_events')] LOOP
     CONTINUE WHEN journal IS NULL;
     SELECT pg_get_serial_sequence(journal::text, 'event_seq')::regclass INTO identity_seq;
     IF identity_seq IS NULL OR NOT EXISTS (

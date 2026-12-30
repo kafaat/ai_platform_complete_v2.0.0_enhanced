@@ -57,13 +57,6 @@
       ],
       "purpose": "مختبرُ أدلّةٍ معزول زائل بشبكةٍ داخليّة خاصّة."
     },
-    "docker-compose.field-connectors.yml": {
-      "role": "overlay",
-      "consumers": [
-        "docs/runbooks/field-measurements-ar.md"
-      ],
-      "purpose": "تهيئة موصلات القياسات الميدانية."
-    },
     "docker-compose.irr-f01-test.yml": {
       "role": "test_stack",
       "consumers": [

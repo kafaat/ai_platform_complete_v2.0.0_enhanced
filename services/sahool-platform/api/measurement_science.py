@@ -7,13 +7,10 @@ A missing prerequisite belongs only to the calculation that consumes it.
 import math
 
 from core.canonical_field_state import DecisionScopeMismatch
-from core.crop_cards.loader import kc_calendar_days, load_crop_card
 from core.engines import fao56
 from core.irrigation_water_analysis import classify_ec
 from core.measurement_catalog import normalize_values
-from core.season_phenology import resolve_crop_id, stage_kc
 
-from api.station_reference import station_reference
 from api.water_ledger_compute import irrigation_mm_from_volume
 from shared.soil_texture import usda_texture_class
 
@@ -22,8 +19,6 @@ _LABELS = {
     "water_ph": "نطاق حموضة مياه الري وفق FAO-29",
     "pressure_head": "ارتفاع عمود الماء المكافئ للضغط",
     "sample_balance": "ميزان كتلة عيّنة الحصاد",
-    "station_et0": "البخر والنتح المرجعي للمحطة · FAO-56",
-    "crop_etc": "البخر والنتح القياسي للمحصول",
     "soil_water_capacity": "السعة المائية التقديرية حسب قوام التربة",
     "irrigation_depth": "عمق الري المكافئ لعملية واحدة",
 }
@@ -60,97 +55,6 @@ def _owner(observed, code, unit):
     if fact.get("source") == "owner" and fact.get("unit") == unit:
         return fact.get("values") or {}
     return {}
-
-
-def _weather(status, pm, observed):
-    inputs = ["C1", "C4"]
-    if not pm:
-        notes = {
-            "missing": "يلزم تقرير يومي موقّع يجمع الحرارة والإشعاع ومتوسطي الرطوبة والرياح عند مترين، مع موقع وارتفاع وربط C4 معتمد.",
-            "invalid": "تعذّرت مطابقة اليوم أو المحطة أو القياسات أو شهادة المعايرة مع التقرير المعتمد.",
-            "disabled": "يتطلب حساب المحطة تفعيل الوضع الآلي لقنوات الطقس C1 إلى C4.",
-            "unavailable": "تعذّر الوصول إلى مصدر قياسات المحطة.",
-        }
-        return _analysis(
-            "station_et0",
-            status,
-            inputs,
-            notes[status],
-            missing=[code for code in inputs if code not in observed],
-        )
-    return _analysis(
-        "station_et0",
-        "available",
-        inputs,
-        "بِنمان–مونتيث لآخر يوم UTC مكتمل. المتوسطات اليومية من التقرير الموقّع، ولا تمثّل الطقس الحالي.",
-        [
-            _output("obs_date", "يوم الرصد", pm["obs_date"].isoformat(), "UTC"),
-            _output("rh_mean_pct", "متوسط الرطوبة النسبيّة", pm["rh_mean_pct"], "%"),
-            _output("wind_2m_ms", "متوسط الرياح عند مترين", pm["wind_2m_ms"], "m/s"),
-            _output("et0_mm", "البخر والنتح المرجعي ET₀", pm["et0_mm"], "mm/day"),
-        ],
-    )
-
-
-def _coefficient(crop, age):
-    crop_id = resolve_crop_id(crop)
-    card = load_crop_card(crop_id) if crop_id else None
-    days = kc_calendar_days(card)
-    # Do not inherit generic Kc defaults or clip a pre-season or post-harvest day.
-    if days is None or not 0 <= age < days:
-        return None, days
-    profile = card["kc"]
-    if not all(
-        type(profile.get(k)) in (float, int) and 0 <= profile[k] <= 3
-        for k in ("initial", "mid", "end")
-    ):
-        return None, days
-    return stage_kc(crop_id, age), days
-
-
-def _crop(inputs, observed, status, pm):
-    codes = ["C1", "C4", "O2"]
-    sown = inputs.sowing_date
-    if (
-        not pm
-        or not inputs.scope.season_id
-        or not sown
-        or (_owner(observed, "O2", "date").get("value") != sown.isoformat())
-    ):
-        return _analysis(
-            "crop_etc",
-            status if not pm else "missing",
-            codes,
-            "يلزم يوم مرجعي مؤهّل وتاريخ زراعة موثّق للموسم النشط.",
-            missing=[c for c in codes if c not in observed],
-        )
-    age = (pm["obs_date"] - sown).days
-    kc, days = _coefficient(inputs.crop, age)
-    if days is not None and age >= days:
-        return _analysis(
-            "crop_etc",
-            "missing",
-            codes,
-            f"مرّ {age} يومًا من الزراعة. تغطّي بطاقة معامل المحصول {days} يومًا. راجع طور النمو وبيانات الموسم قبل تقدير استهلاك الماء بعد هذه المدة.",
-        )
-    if kc is None:
-        return _analysis(
-            "crop_etc",
-            "missing",
-            codes,
-            "تعذّر مطابقة يوم الرصد مع منحنى معامل المحصول في بطاقة الموسم.",
-        )
-    return _analysis(
-        "crop_etc",
-        "available",
-        codes,
-        "تقدير ليوم المحطة نفسه من معامل المحصول وET₀ في الظروف القياسية، دون إجهاد أو خصم أمطار. لا يحدّد جرعة الري.",
-        [
-            _output("age_days", "العمر يوم الرصد", age, "day"),
-            _output("kc", "معامل المحصول Kc", kc, "1"),
-            _output("etc_mm", "البخر والنتح القياسي ETc", round(kc * pm["et0_mm"], 3), "mm/day"),
-        ],
-    )
 
 
 def _soil(observed):
@@ -320,7 +224,7 @@ def _evaluate(engine, codes, calculate):
         )
 
 
-async def scientific_assessment(conn, inputs, facts, readings, now, limitations):
+def scientific_assessment(inputs, facts):
     if facts["field_id"] != inputs.scope.field_id or facts["season_id"] != inputs.scope.season_id:
         raise DecisionScopeMismatch("decision_scope_mismatch")
     observed = facts["observed"]
@@ -329,19 +233,7 @@ async def scientific_assessment(conn, inputs, facts, readings, now, limitations)
     def permits(name):
         return enabled is None or name in enabled
 
-    status, pm = "disabled", None
-    if permits("irrigation"):
-        # A missing row for one weather channel cannot suppress the volume or soil result.
-        if all(
-            isinstance(readings.get(k), dict) and "status" in readings[k]
-            for k in ("C1", "C2", "C3", "C4")
-        ):
-            status, pm = await station_reference(conn, inputs.scope, readings, now, limitations)
-        else:
-            status = "missing"
     branches = [
-        ("irrigation", "station_et0", ["C1", "C4"], lambda: _weather(status, pm, observed)),
-        ("irrigation", "crop_etc", ["C1", "C4", "O2"], lambda: _crop(inputs, observed, status, pm)),
         ("irrigation", "soil_water_capacity", ["S8"], lambda: _soil(observed)),
         ("irrigation", "irrigation_depth", ["I1", "O5"], lambda: _irrigation(observed)),
     ]
