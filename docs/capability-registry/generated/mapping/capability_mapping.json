@@ -7688,47 +7688,51 @@
           "score": 14
         },
         {
-          "value": "api.routers.field_completeness @ services/sahool-platform/api/field_workspace_route_contract.py:13",
+          "value": "api.routers.field_completeness @ services/sahool-platform/api/field_workspace_route_contract.py:17",
           "score": 14
         },
         {
-          "value": "api.routers.field_priority_queue @ services/sahool-platform/api/field_workspace_route_contract.py:14",
+          "value": "api.routers.field_priority_queue @ services/sahool-platform/api/field_workspace_route_contract.py:18",
           "score": 14
         },
         {
-          "value": "api.routers.field_priority_queue @ services/sahool-platform/api/field_workspace_route_contract.py:15",
+          "value": "api.routers.field_priority_queue @ services/sahool-platform/api/field_workspace_route_contract.py:19",
           "score": 14
         },
         {
-          "value": "api.routers.field_readiness @ services/sahool-platform/api/field_workspace_route_contract.py:12",
+          "value": "api.routers.field_readiness @ services/sahool-platform/api/field_workspace_route_contract.py:16",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_imagery @ services/sahool-platform/api/field_workspace_route_contract.py:16",
+          "value": "api.routers.field_workspace_imagery @ services/sahool-platform/api/field_workspace_route_contract.py:20",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_imagery @ services/sahool-platform/api/field_workspace_route_contract.py:17",
+          "value": "api.routers.field_workspace_imagery @ services/sahool-platform/api/field_workspace_route_contract.py:21",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_timeline @ services/sahool-platform/api/field_workspace_route_contract.py:22",
+          "value": "api.routers.field_workspace_timeline @ services/sahool-platform/api/field_workspace_route_contract.py:26",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:18",
+          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:22",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:19",
+          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:23",
           "score": 14
         },
         {
-          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:20",
+          "value": "api.routers.field_workspace_weather @ services/sahool-platform/api/field_workspace_route_contract.py:24",
           "score": 14
         },
         {
-          "value": "api.routers.irrigation @ services/sahool-platform/api/field_workspace_route_contract.py:21",
+          "value": "api.routers.fields @ services/sahool-platform/api/field_workspace_route_contract.py:15",
+          "score": 14
+        },
+        {
+          "value": "api.routers.irrigation @ services/sahool-platform/api/field_workspace_route_contract.py:25",
           "score": 14
         },
         {
@@ -8231,7 +8235,7 @@
         "backend": 18,
         "routes": 57,
         "database": 5,
-        "events": 63,
+        "events": 64,
         "web": 3,
         "mobile": 2,
         "tests": 21,
@@ -67710,27 +67714,27 @@
         {
           "source": "services/decision-service/tests/_model_chain.py",
           "kind": "import",
-          "line": 174
+          "line": 206
         },
         {
           "source": "services/decision-service/tests/decision_chain_fixture.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         },
         {
           "source": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
           "kind": "import",
-          "line": 7
+          "line": 8
         },
         {
           "source": "services/decision-service/tests/test_migration_033_pg16.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         },
         {
           "source": "services/decision-service/tests/test_migration_037_force_rls_pg16.py",
           "kind": "import",
-          "line": 10
+          "line": 11
         }
       ],
       "unresolved": []

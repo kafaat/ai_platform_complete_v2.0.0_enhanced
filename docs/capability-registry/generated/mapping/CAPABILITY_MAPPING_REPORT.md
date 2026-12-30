@@ -32,7 +32,7 @@
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 51 | 6 |
 | FM-002 | farm_management | 52 | 62 | 100 | 79 | 32 | 36 | 100 | 7 |
-| FM-003 | farm_management | 18 | 57 | 5 | 63 | 3 | 2 | 21 | 7 |
+| FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
 | FM-004 | farm_management | 36 | 82 | 86 | 53 | 23 | 21 | 84 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 5 | 1 | 10 | 6 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |

@@ -1,6 +1,7 @@
 """Bound evaluation -> promotion -> request -> independent review on disposable PG16."""
 
 import asyncio
+import json
 
 import pytest
 from decision_chain_fixture import seed_calibration_task
@@ -66,9 +67,13 @@ async def _evaluation(database, client):
 
 
 @pytest.mark.parametrize("action", ["approved", "rejected"])
-async def test_bound_chain_and_isolated_pending_queue(database, client, monkeypatch, action):
+async def test_bound_chain_and_isolated_pending_queue(
+    database, client, monkeypatch, tmp_path, action
+):
     # An explicit candidate review still requires a second actor in local simulation.
     monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
+    manifest = tmp_path / "release.json"
+    monkeypatch.setenv("DECISION_MODEL_RELEASES_FILE", str(manifest))
     evaluation = await _evaluation(database, client)
 
     async def submit(stage, header, payload, actor="manager", code=200):
@@ -100,6 +105,33 @@ async def test_bound_chain_and_isolated_pending_queue(database, client, monkeypa
     }
     stale = {"metadata": {"expected_candidate_digest": PREVIOUS}}
     await submit("promotion-decisions", "X-Decided-By", {**policy, **stale}, code=409)
+    refused = await submit("promotion-decisions", "X-Decided-By", policy, code=409)
+    assert refused["detail"] == "owner_evaluation_required"
+    # Bind the isolated owner catalog to this test's live calibration dataset.
+    release = {
+        "owner_reference": "ci-release-queue",
+        "feature_set_id": "crop",
+        "evaluation": {
+            k: v
+            for k, v in evaluation.items()
+            if k not in {"model_id", "feature_set_id", "idempotency_key", "metadata"}
+        },
+        "holdout": evaluation["metadata"]["holdout"],
+        "policy": {
+            "policy_version": "p1",
+            "primary_metric": "accuracy",
+            "min_improvement": 0.1,
+            "max_regression": 0.0,
+            "lower_is_better": False,
+            "guardrail_metrics": [],
+        },
+        "target_environment": "staging",
+        "registry_alias": "model",
+        "previous_artifact_uri": "s3://models/old",
+        "previous_artifact_digest": PREVIOUS,
+    }
+    manifest.write_text(json.dumps({TENANT: {"yield": release}}), encoding="utf-8")
+    manifest.chmod(0o600)
     promotion = await record("promotion-decisions", "X-Decided-By", policy)
     request = {
         "promotion_decision_id": promotion["promotion_decision_id"],
