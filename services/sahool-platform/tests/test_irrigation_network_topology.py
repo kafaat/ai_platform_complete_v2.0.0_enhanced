@@ -187,9 +187,8 @@ def test_a_value_the_screen_cannot_judge_is_refused_not_read_as_zero(boundary, n
 
 
 def test_the_request_accepts_every_kind_the_screen_knows(boundary):
-    from api.irrigation_network import _KINDS
-
     client, _ = boundary
-    for kind in _KINDS:
+    kinds = "well pump filter fertilizer main_line submain valve zone"
+    for kind in kinds.split():
         payload = {"nodes": [{"node_id": "n", "kind": kind, "demand_m3": 0}], "edges": []}
         assert client.post(URL, json=payload).status_code == 200, kind
