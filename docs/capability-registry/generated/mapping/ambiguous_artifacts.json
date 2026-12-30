@@ -5495,6 +5495,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/field_readiness.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      },
+      {
+        "capability_id": "IRR-002",
+        "score": 8,
+        "signals": [
+          "content:water quality",
+          "content:water sample"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/field_state_projection.py",
     "kind": "backend",
     "candidates": [
@@ -5727,34 +5749,19 @@
     "candidates": [
       {
         "capability_id": "SAT-001",
-        "score": 11,
+        "score": 15,
         "signals": [
           "content:cdse",
+          "content:sentinel",
           "content:stac"
         ]
       },
       {
-        "capability_id": "SAT-009",
-        "score": 9,
-        "signals": [
-          "content:cog",
-          "content:tilejson"
-        ]
-      },
-      {
         "capability_id": "GIS-003",
-        "score": 9,
+        "score": 12,
         "signals": [
           "content:dem",
           "content:terrain"
-        ]
-      },
-      {
-        "capability_id": "SAT-003",
-        "score": 8,
-        "signals": [
-          "content:NDVI",
-          "dedup:NDVI=ndvi"
         ]
       }
     ]

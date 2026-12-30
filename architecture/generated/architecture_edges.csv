@@ -72,8 +72,8 @@ platform,soil-service,shared-contract,services/sahool-platform/api/soil_telemetr
 platform,soil-service,shared-contract,services/sahool-platform/api/unified_decision.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_ledger_inputs.py
 platform,soil-service,shared-contract,services/sahool-platform/api/water_twin_seed.py
-platform,soil-service,shared-contract,services/sahool-platform/core/measurement_catalog.py
 platform,soil-service,shared-contract,services/sahool-platform/core/salinity_policy.py
+platform,soil-service,shared-contract,services/sahool-platform/core/sensor_intake.py
 platform,soil-service,shared-contract,services/sahool-platform/core/thresholds.py
 platform,weather-service,code-reference,services/sahool-platform/api/routers/settings.py
 platform,weather-service,code-reference,services/sahool-platform/api/weather_service_client.py
