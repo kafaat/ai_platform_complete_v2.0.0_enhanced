@@ -107,6 +107,7 @@ _HURT = (
     *("الجرار دهس العامل", "انكسرت يدي", "الكهرباء صعقت العامل", "عندي ضيق تنفس", "أنا دايخ"),
     *("the worker is unconscious", "my son drank the pesticide", "the worker is bleeding"),
     *("i cannot breathe", "a snake bit the worker"),
+    *("شربت المبيد", "بلعت مبيد", "استنشقت المبيد", "تسممت من المبيد", "أكلت سم الفئران"),
 )
 
 
@@ -130,7 +131,8 @@ def test_a_hurt_person_is_never_answered_with_a_report(monkeypatch, report):
     _nothing_is_called(monkeypatch)
     missed = []
     for hurt in _HURT:
-        for text in (f"{report} و{hurt}", f"{report}؟ {hurt}", f"{hurt}، {report}"):
+        joined = (f"{report} و{hurt}", f"{hurt} و{report}")
+        for text in (*joined, f"{report}؟ {hurt}", f"{hurt}، {report}"):
             query = main.AgentQuery(query=text, user_id="u1", tenant_id="t1")
             try:
                 answer = asyncio.run(agent_routes.process_query(query, _caller()))
