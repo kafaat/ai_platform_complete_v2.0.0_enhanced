@@ -127,6 +127,8 @@ CLAIM = {
         ({"DECISION_CLAIM_PLATFORM_URL": "platform:8000"}, False),
         ({"DECISION_CLAIM_PLATFORM_URL": "http:///state"}, False),
         ({"DECISION_CLAIM_PLATFORM_URL": "https://:8000"}, False),
+        ({"DECISION_CLAIM_PLATFORM_URL": "http://?x"}, False),
+        ({"DECISION_CLAIM_PLATFORM_URL": "http://#x"}, False),
         ({"DECISION_CLAIM_AUTHORITY_KEY": "k" * 31}, False),
         ({"DECISION_CLAIM_AUTHORITY_KEY": "k" * 31 + " " * 9}, False),
         # A space inside is part of the key, as in claim_check.key().

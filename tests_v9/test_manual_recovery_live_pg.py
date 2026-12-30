@@ -86,10 +86,9 @@ def test_manual_recovery_requires_same_farm_actor_and_payload(monkeypatch):
         )
         assert save.is_success, save.text
         # Before the first success: afterwards the reused key alone would refuse all three.
-        assert (
-            "manual_recovery_scope_missing"
-            in (await send({**data, "recovery_field_id": "other"})).text
-        )
+        elsewhere = await send({**data, "recovery_field_id": "other"})
+        assert elsewhere.status_code == 409
+        assert "manual_recovery_scope_missing" in elsewhere.text
         grants = "UPDATE farm_access_grants SET is_active=$2 WHERE farm_id=$1"
         actor[:] = [0, 1, "manager"]
         await db.execute(grants, farm, False)
