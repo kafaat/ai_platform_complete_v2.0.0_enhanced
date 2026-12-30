@@ -497,10 +497,32 @@ async def test_release_waits_for_the_checks_and_another_person(nursery):
     assert {"active_tray_required", "ec_missing", "floor_unchecked"} <= set(detail["gaps"])
     await n.checked()
     await n.send("release", release, refused=(409, "independent_review_required"))
+    # Whoever did only one of the checks does not sign for them either.
+    again = {"task": "floor", "action": "complete", "evidence_ref": "floor-again"}
+    await n.send("maintenance", again, actor="helper")
+    independent = (409, "independent_review_required")
+    await n.send("release", release, actor="helper", refused=independent)
     stale = await n.raw(n.body("release", release, expected=1), actor="reviewer")
     assert stale.status_code == 409 and stale.json()["detail"] == "nursery_revision_conflict"
     await n.send("release", release, actor="reviewer")
     assert (await n.read())["state"]["released"] == 100
+    # Its days are counted on the farm's own calendar.
+    zone = "SELECT DISTINCT snapshot->>'timezone' FROM nursery_events WHERE tenant_id=$1"
+    assert [row[0] for row in await n.db.fetch(zone, n.tenant)] == ["Asia/Aden"]
+
+
+async def test_commands_of_one_farm_take_turns(nursery):
+    n = nursery
+    async with n.db.transaction():
+        await n.db.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 3))", f"nursery:{n.tenant}:{n.farm}"
+        )
+        waiting = asyncio.create_task(n.send("sow", n.seeds()))
+        await n.send("sow", n.seeds(ref="other farm"), "B2", farm=n.farm2)
+        done, _ = await asyncio.wait({waiting}, timeout=0.3)
+        assert not done
+        await n.read(status=404)  # readers do not wait
+    await waiting
 
 
 async def test_damage_any_batch_reports_stands_until_that_batch_repairs_it(nursery):
@@ -561,6 +583,10 @@ async def test_a_shared_expense_is_shared_once_over_the_whole_tenant(nursery):
     assert (await n.read())["unallocated_expenses"] == {"invoice": "40"}
     whole = {"category": "media", "currency": "YER", "source_ref": "invoice", "amount": "100"}
     await n.send("cost", whole, refused=(409, "expense_already_charged"))
+    # The batch does not close while part of its invoice is charged to nobody.
+    await n.send("loss", {"quantity": 100, "reason": "mortality", "evidence_ref": "l"})
+    unshared = (409, "shared_expense_unallocated")
+    await n.send("close", {"costs_confirmed": True}, actor="reviewer", refused=unshared)
     over = await n.raw(n.body("cost", {**share, "source_ref": "c2", "amount": "60"}, "B2", n.farm2))
     assert over.status_code == 409, over.text
     # A line typed wrongly is taken back, and its share returns with it.
@@ -577,6 +603,17 @@ async def test_a_shared_expense_is_shared_once_over_the_whole_tenant(nursery):
     await n.send("cost", pooled, "B2", farm=n.farm2, refused=(409, "expense_already_charged"))
 
 
+async def test_a_batch_on_hold_is_not_handed_over(nursery):
+    n = nursery
+    await n.delivered()
+    await n.send("hold", {"reason": "disease", "evidence_ref": "seen"})
+    held = (409, "batch_on_hold")
+    sale = {"source_ref": "s", "unit_price": "1", "currency": "YER", "quantity": 5}
+    await n.send("sale", sale, refused=held)
+    await n.send("free", {"source_ref": "s", "quantity": 5}, refused=held)
+    await n.send("transfer", {"source_ref": "own", "quantity": 780})
+
+
 async def test_withdrawn_seed_is_not_sold_but_what_was_delivered_is_accounted_for(nursery):
     n = nursery
     await n.delivered()
@@ -588,6 +625,10 @@ async def test_withdrawn_seed_is_not_sold_but_what_was_delivered_is_accounted_fo
         actor="reviewer",
     )
     assert "seed_certificate_withdrawn" in (await n.read())["gaps"]
+    # No farm of the tenant sows from it again.
+    await n.send(
+        "sow", n.seeds(10), "B9", farm=n.farm2, refused=(409, "seed_certificate_withdrawn")
+    )
     withdrawn = (409, "withdrawn_evidence")
     sale = {"source_ref": "s", "unit_price": "1", "currency": "YER", "quantity": 5}
     await n.send("sale", sale, refused=withdrawn)
@@ -621,7 +662,11 @@ async def test_a_corrected_planting_is_adopted_and_nothing_else_is_blocked(nurse
     changed = await n.read()
     assert "planting_evidence_changed" in changed["gaps"]
     assert changed["metrics"]["cost_per_established"] is None
-    await n.read(status=409, compare_nursery_batch_id="B1")
+    await n.sown("B2", 10)
+    refused = await n.read(status=409, compare_nursery_batch_id="B2")
+    assert refused["detail"] == "planting_evidence_changed"
+    refused = await n.read("B2", status=409, compare_nursery_batch_id="B1")
+    assert refused["detail"] == "planting_evidence_changed"
     count = {"quantity": 390, "evidence_ref": "n3", "supersedes_ref": "n1"}
     await n.send(
         "census", {"planting_id": "P1", **count}, refused=(409, "planting_evidence_changed")

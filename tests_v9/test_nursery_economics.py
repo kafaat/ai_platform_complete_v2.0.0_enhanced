@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 from shared.nursery import economics as ec
 
 pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
 
 
@@ -286,3 +288,42 @@ def test_a_wrong_line_is_taken_back_before_closing_and_stays_on_the_record():
     assert removed == [("sale:1", "wrong count"), ("invoice:1", "wrong amount")]
     with pytest.raises(ValueError, match="closed"):
         post(s, "void_line", line_ref="invoice:1b", reason="late")
+
+
+def test_every_command_asks_for_the_permission_of_its_own_kind(monkeypatch):
+    """Roles that hold one of these hold the others today; the day one does not, this matters."""
+    monkeypatch.syspath_prepend(str(ROOT / "services" / "sahool-platform"))
+    from api.farm_ledger_amounts import Permission, _nursery_permission
+
+    from shared.nursery.commands import OWNERS
+
+    asked = {}
+    for kind in OWNERS:
+        asked.setdefault(_nursery_permission(kind), set()).add(kind)
+    assert asked == {
+        Permission.DECISION_APPROVE: {
+            "approve_calibration",
+            "clear_hold",
+            "release",
+            "resolve_rejection",
+            "revoke_calibration",
+            "withdraw_seed_certificate",
+        },
+        Permission.FINANCE_MANAGE: {"close", "cost", "free", "sale", "transfer", "void_line"},
+        Permission.FIELD_EDIT: {"census", "reconcile_planting", "transplant"},
+        Permission.INVENTORY_MANAGE: {
+            "calibrate",
+            "dispatch",
+            "germinate",
+            "hold",
+            "loss",
+            "maintenance",
+            "measure",
+            "receive",
+            "sow",
+            "tray_retire",
+            "tray_return",
+            "tray_sanitize",
+            "tray_use",
+        },
+    }
