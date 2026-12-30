@@ -112,6 +112,7 @@ def test_the_field_tasks_token_is_the_one_the_gateway_injects_and_the_service_ch
 
 CLAIM = {
     "DECISION_SERVICE_SOR_ENABLED": "true",
+    "DECISION_SERVICE_DATABASE_SET": "yes",
     "DECISION_CLAIM_PLATFORM_URL": "https://platform.example.invalid",
     "DECISION_CLAIM_AUTHORITY_KEY": "k" * 32,
     "DECISION_CLAIM_AUTH_DATABASE_SET": "yes",
@@ -128,7 +129,12 @@ CLAIM = {
         ({"DECISION_CLAIM_AUTHORITY_KEY": "k" * 31 + " " * 9}, False),
         ({"DECISION_CLAIM_AUTH_DATABASE_SET": ""}, False),
         ({"DECISION_SERVICE_SOR_ENABLED": " On ", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
-        # The mirror never claims an opening, so it needs none of them.
+        ({"DECISION_SERVICE_SOR_ENABLED": "1", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_SERVICE_SOR_ENABLED": "yes", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_CLAIM_PLATFORM_URL": " HTTP://platform:8000 "}, True),
+        # The mirror never claims an opening, so it needs none of them: with no flag, or with
+        # the flag and no database (persistence.sor_enabled()).
+        (dict.fromkeys(CLAIM, "") | {"DECISION_SERVICE_SOR_ENABLED": "true"}, True),
         (dict.fromkeys(CLAIM, "") | {"DECISION_SERVICE_SOR_ENABLED": "false"}, True),
     ],
 )
@@ -137,9 +143,11 @@ def test_the_stack_does_not_start_when_every_valve_opening_would_be_refused(chan
     prod = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
     preflight = prod["services"]["production-preflight"]
     assert CLAIM.keys() <= preflight["environment"].keys()
-    # The database address holds a password: the preflight learns only that it is set.
-    seen = preflight["environment"]["DECISION_CLAIM_AUTH_DATABASE_SET"]
-    assert seen == "${DECISION_CLAIM_AUTH_DATABASE_URL:+yes}"
+    # A database address holds a password: the preflight learns only that it is set.
+    names = ("DECISION_SERVICE_SOR_ENABLED", "DECISION_CLAIM_PLATFORM_URL")
+    assert [preflight["environment"][n].split(":-")[0] for n in names] == ["${" + n for n in names]
+    for name in ("DECISION_SERVICE_DATABASE", "DECISION_CLAIM_AUTH_DATABASE"):
+        assert preflight["environment"][name + "_SET"] == "${" + name + "_URL:+yes}"
     done = subprocess.run(
         ["sh", "-ec", preflight["command"][-1].replace("$$", "$")],
         env={
