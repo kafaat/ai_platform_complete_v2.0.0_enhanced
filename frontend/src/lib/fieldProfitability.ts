@@ -99,6 +99,8 @@ export function incomeNotes(data?: IncomeDisclosure | null): string[] {
 
 export interface ProfitabilityResponse extends IncomeDisclosure {
   season_id: string;
+  /** عملة غلاف التقرير الحالي؛ الردود الأقدم تسمّي العملة في الربحيّة نفسها. */
+  currency?: string | null;
   profitability: ProfitabilitySummary | null;
   note_ar?: string;
   disabled?: boolean;
@@ -128,6 +130,10 @@ export interface CostRecommendation {
 
 export interface VarianceResponse {
   season_id: string;
+  currency?: string | null;
+  cost_coverage?: string;
+  unpriced_operations?: number;
+  unpriced_in_other_currencies?: unknown[];
   variance: VarianceLine[];
   recommendations: CostRecommendation[];
   note_ar?: string;
@@ -156,8 +162,29 @@ export interface ProfitabilityView {
   incomplete: boolean;
 }
 
+/** A report may not lend the selected season or another report's currency to an amount. */
+export function profitabilityScopeMatches(
+  resp: ProfitabilityResponse | null | undefined,
+  seasonId?: string | null,
+  selectedCurrency?: string | null,
+): boolean {
+  if (!resp || typeof resp.season_id !== 'string' || !resp.season_id.trim() ||
+    (seasonId !== undefined && resp.season_id !== seasonId)) return false;
+  const p = resp.profitability;
+  if (p == null) return true; // status-only replies (disabled, mixed-currency, no data)
+  return p.season_id === resp.season_id && !!scopedReportCurrency(p.currency, selectedCurrency) &&
+    (resp.currency === undefined || resp.currency === p.currency) &&
+    [p.revenue, p.total_cost, p.gross_margin].every(Number.isFinite);
+}
+
 /** يترجم استجابة الربحيّة إلى نموذج عرض صادق (لا يخترع صفراً مكان null). */
-export function summarizeProfitability(resp: ProfitabilityResponse | null | undefined): ProfitabilityView {
+export function summarizeProfitability(
+  resp: ProfitabilityResponse | null | undefined,
+  seasonId?: string | null,
+  selectedCurrency?: string | null,
+): ProfitabilityView {
+  const matched = profitabilityScopeMatches(resp, seasonId, selectedCurrency);
+  const excluded = matched && Array.isArray(resp?.farm_book?.excluded) ? resp.farm_book.excluded : [];
   const empty: ProfitabilityView = {
     available: false,
     reason: 'لا بيانات ربحيّة بعد.',
@@ -168,9 +195,10 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     costPerUnit: null,
     currency: 'YER',
     profitable: null,
-    incomplete: (resp?.farm_book?.excluded ?? []).some((e) => e.entry_type !== 'payment'),
+    incomplete: excluded.some((e) => e.entry_type !== 'payment'),
   };
   if (!resp) return empty;
+  if (!matched) return { ...empty, reason: 'تعذّر إثبات موسم الربحيّة أو عملتها أو مبالغها.' };
   if (resp.disabled) return { ...empty, reason: 'سجلّ التكاليف غير مفعّل.' };
   if (resp.mixed_currency?.length) {
     return { ...empty, reason: `المبالغ مسجّلة بأكثر من عملة (${resp.mixed_currency.join('، ')}): اختر عملة العرض — لا تُجمَع عملتان.` };
@@ -185,7 +213,7 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     grossMargin: p.gross_margin,
     marginPercent: p.margin_percent,
     costPerUnit: p.cost_per_unit,
-    currency: p.currency || 'YER',
+    currency: p.currency,
     // الهامش ناقص ما دام للموسم مال في الدفتر لا يدخل فيه.
     profitable: empty.incomplete ? null : p.gross_margin > 0 ? true : p.gross_margin < 0 ? false : null,
     incomplete: empty.incomplete,
@@ -220,6 +248,25 @@ export function costCoverageNote(summary: LedgerSummary | null | undefined): str
     c.operations_in_other_currencies > 0 ? `${c.operations_in_other_currencies} بعملة أخرى` : '',
   ].filter(Boolean);
   return `الكلفة لا تشمل كلَّ العمل: من ${summary.operation_count} عمليّة، ${parts.join('، و')}.`;
+}
+
+/** Currency must come from the amount's own response, not a neighbouring report. */
+export function scopedReportCurrency(ownerCurrency: unknown, selectedCurrency?: string | null): string | null {
+  return typeof ownerCurrency === 'string' && /^[A-Z]{3}$/.test(ownerCurrency) &&
+    (!selectedCurrency || selectedCurrency === ownerCurrency) ? ownerCurrency : null;
+}
+
+/** A variance and its recommendations belong to one explicitly identified season and currency. */
+export function scopedSeasonVariance(
+  response: VarianceResponse | null | undefined,
+  seasonId: string | null | undefined,
+  selectedCurrency: string | null | undefined,
+): (VarianceResponse & { currency: string }) | null {
+  const currency = scopedReportCurrency(response?.currency, selectedCurrency);
+  if (!response || !seasonId || response.season_id !== seasonId || !currency ||
+    response.disabled || response.mixed_currency?.length || !Array.isArray(response.variance) ||
+    response.variance.some((row) => !row || row.season_id !== seasonId || !Number.isFinite(row.variance_amount))) return null;
+  return { ...response, currency };
 }
 
 /** أعلى الانحرافات بالقيمة المطلقة (أهمّها للانتباه) — الأكبر أثراً أولاً. */
@@ -268,6 +315,17 @@ export interface EconomicStateResponse extends IncomeDisclosure {
   note_ar?: string;
   disabled?: boolean;
   mixed_currency?: string[];
+}
+
+/** Monetary and physical intensities must at least be bound to the selected season. */
+export function economicStateScopeMatches(
+  response: EconomicStateResponse | null | undefined,
+  seasonId?: string | null,
+): boolean {
+  return !!response && typeof response.season_id === 'string' && !!response.season_id.trim() &&
+    (seasonId === undefined || response.season_id === seasonId) &&
+    (!response.economic_state || response.economic_state.season_id === response.season_id) &&
+    !response.disabled && !response.mixed_currency?.length;
 }
 
 /** Use only the season owner's scoped, priced cost and area evidence for break-even. */

@@ -102,7 +102,9 @@ def _action_text(rec: dict) -> str:
 
 
 def _tokens(text: str) -> list[str]:
-    return _TOKEN.findall(_DIACRITICS.sub("", text))
+    # Preserve English contractions when copied from typographic text.
+    normalized = text.replace("’", "'").replace("‘", "'").replace("ʼ", "'")
+    return _TOKEN.findall(_DIACRITICS.sub("", normalized))
 
 
 def _ar_forms(token: str) -> set[str]:
@@ -115,7 +117,15 @@ def _ar_forms(token: str) -> set[str]:
 
 
 def _is_negated(tokens: list[str]) -> bool:
-    return any(t in _NEGATION_EN or t in _NEGATION_AR or t.startswith("تجنب") for t in tokens)
+    for token in tokens:
+        if token in _NEGATION_EN:
+            return True
+        # Arabic conjunctions can attach directly to negation (ولا، فلا، وتجنب).
+        # Strip only one of these two prefixes, then match the full negation token.
+        forms = (token, token[1:]) if token.startswith(("و", "ف")) else (token,)
+        if any(form in _NEGATION_AR or form.startswith("تجنب") for form in forms):
+            return True
+    return False
 
 
 def _mentions_chemical(tokens: list[str]) -> bool:
@@ -123,13 +133,19 @@ def _mentions_chemical(tokens: list[str]) -> bool:
 
 
 def _keyword_type(tokens: list[str]) -> str | None:
+    matched_types: set[str] = set()
     for wo_type in ("irrigation", "scouting", "harvest"):
         for t in tokens:
-            if t.startswith(_EN_PREFIXES[wo_type]) or t in _EN_EXACT.get(wo_type, ()):
-                return wo_type
-            if _ar_forms(t) & _AR_TOKENS[wo_type]:
-                return wo_type
-    return None
+            if (
+                t.startswith(_EN_PREFIXES[wo_type])
+                or t in _EN_EXACT.get(wo_type, ())
+                or _ar_forms(t) & _AR_TOKENS[wo_type]
+            ):
+                matched_types.add(wo_type)
+                break
+    # More than one action family is ambiguous; require an explicit type rather than
+    # assigning an arbitrary work order by keyword priority.
+    return next(iter(matched_types)) if len(matched_types) == 1 else None
 
 
 def explicit_wo_type(rec: dict, requested: str | None = None) -> tuple[str | None, str | None]:
@@ -154,16 +170,23 @@ def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
     """هل تطلب التوصيةُ المُخزَّنة (صفّ الخادم، لا جسم الطلب) أمرَ ``wo_type`` الكيميائيّ؟
 
     صريحاً بـ``wo_type`` مطابق، أو بحقول الإجراء (action/kind/type/category/title) تذكر عائلة
-    هذا النوع بلا نفي. توصيةٌ عن الري أو بلا إجراء، أو تطلب النوع الآخر، لا تأذن: معرّف توصيةٍ
+    هذا النوع بلا نفي. النفي يمنع الترخيص حتى مع نوع صريح، والنوع الصريح المجهول يُرفض.
+    توصيةٌ عن الري أو بلا إجراء، أو تطلب النوع الآخر، لا تأذن: معرّف توصيةٍ
     مُسلَّمة للحقل نفسه لا يكفي وحده لترخيص رشٍّ أو تسميد لم تطلبه.
     """
     if wo_type not in CHEMICAL_WO_TYPES or not isinstance(stored_rec, dict):
         return False
-    declared, refusal = explicit_wo_type(stored_rec)
-    if refusal is None and declared is not None:
-        return declared == wo_type
+    # The stored row must not contradict its declaration with an explicit negation.
+    # An invalid declaration is not permission to fall back to free-text matching.
     tokens = _tokens(_action_text(stored_rec))
-    if not tokens or _is_negated(tokens):
+    if _is_negated(tokens):
+        return False
+    declared, refusal = explicit_wo_type(stored_rec)
+    if refusal is not None:
+        return False
+    if declared is not None:
+        return declared == wo_type
+    if not tokens:
         return False
     en, ar = (_SPRAY_EN, _SPRAY_AR) if wo_type == "spraying" else (_FERT_EN, _FERT_AR)
     return any(t.startswith(en) or _ar_forms(t) & ar for t in tokens)

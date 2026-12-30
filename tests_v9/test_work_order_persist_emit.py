@@ -134,25 +134,49 @@ async def test_persist_then_emit_order(agro_mod, monkeypatch):
     assert conn.fetchrow_args[4] == "rec-1"
 
 
-async def test_no_inference_no_persist_no_event(agro_mod, monkeypatch):
-    """توصية لا يُستنتَج نوعها ⇒ wo=None ⇒ لا تثبيت ولا حدث (inferred/persisted=false)."""
-    from core.work_order_from_recommendation import recommendation_to_work_order
+@pytest.mark.parametrize(
+    ("recommendation", "classification"),
+    [
+        ({"reason_ar": "ملاحظة عامّة"}, "no_action_text"),
+        ({"title": "ولا ري اليوم"}, "negated"),
+        ({"title": "فلا حصاد اليوم"}, "negated"),
+        ({"title": "Don’t irrigate today"}, "negated"),
+        ({"title": "فحص الحقل قبل الري"}, "not_inferable"),
+        ({"title": "Inspect and harvest"}, "not_inferable"),
+    ],
+)
+async def test_no_inference_no_persist_no_event(
+    agro_mod, monkeypatch, recommendation, classification
+):
+    """The actual route must refuse a non-action before persistence or task creation."""
+    from api.routers import tasks
 
-    # توصية بلا كلمات مفتاحيّة تُطابق أيّ نوع ⇒ None (لا اختراع نوع).
-    wo = recommendation_to_work_order({"reason_ar": "ملاحظة عامّة"}, field_id="f-1", tenant_id="t-1")
-    assert wo is None  # المابر لا يخترع نوعاً
-
-    # نضمن أنّ المسار لن يلمس القاعدة إن لم يُستنتَج نوع: نرقّع persist ليُفشِل لو نودي.
-    called = {"persist": False}
-
-    async def _boom(user, wo_dict):  # noqa: ANN001
-        called["persist"] = True
-        return "should-not-happen"
+    async def _boom(*args, **kwargs):
+        pytest.fail("A non-action must not persist, emit, or create a field task")
 
     monkeypatch.setattr(agro_mod, "_persist_work_order", _boom, raising=True)
+    monkeypatch.setattr(agro_mod, "_emit_domain_event", _boom, raising=True)
+    monkeypatch.setattr(tasks, "create_field_task_from_work_order", _boom, raising=True)
 
-    # نستدعي منطق المسار نفسه (الاستنتاج ثمّ الشرط) عبر المابر مباشرةً للتأكيد.
-    assert not called["persist"]
+    request = agro_mod.WorkOrderFromRecommendationRequest(
+        field_id="f-1", recommendation=recommendation, create_field_task=True
+    )
+    response = await agro_mod.work_order_from_recommendation_endpoint(
+        request, user=_FakeUser(), idem=None
+    )
+    assert response["classification"] == classification
+    assert response["inferred"] is False
+    assert response["persisted"] is False
+    assert response["work_order_id"] is None
+    assert response["work_order"] is None
+    assert response["chain"] is None
+    assert response["field_task"] == {
+        "requested": True,
+        "created": False,
+        "replayed": False,
+        "task_id": None,
+        "reason": "work_order_not_persisted",
+    }
 
 
 async def test_persist_failure_best_effort(agro_mod, monkeypatch):

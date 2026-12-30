@@ -3092,10 +3092,11 @@ function MapHubCore() {
       {selected && fieldMode === 'expert' && (
         <SeasonProfitabilityCard
           hasSeason={!!activeSeasonId}
-          profitability={profitabilityQ.data ?? null}
-          summary={ledgerSummaryQ.data ?? null}
-          variance={varianceQ.data ?? null}
-          economicState={economicStateQ.data ?? null}
+          seasonId={activeSeasonId}
+          profitability={profitabilityQ.isError || profitabilityQ.isPlaceholderData ? null : profitabilityQ.data ?? null}
+          summary={ledgerSummaryQ.isError || ledgerSummaryQ.isPlaceholderData ? null : ledgerSummaryQ.data ?? null}
+          variance={varianceQ.isError || varianceQ.isPlaceholderData ? null : varianceQ.data ?? null}
+          economicState={economicStateQ.isError || economicStateQ.isPlaceholderData ? null : economicStateQ.data ?? null}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           loading={profitabilityQ.isLoading || ledgerSummaryQ.isLoading}
           currencies={seasonCurrencies}

@@ -10,6 +10,7 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 import { kongApi, provisionTenant } from '../services/api';
 import { useAuthStore } from './useAuth';
+import { parseCostsByField } from '../lib/managerConsole';
 import type {
   CostCategoriesResult,
   FeasibilityResult,
@@ -50,7 +51,7 @@ export function useCostsByField(enabled = true): UseQueryResult<FieldCostRow[] |
     queryKey: ['mc-costs-by-field'],
     queryFn: () => kongApi
       .get('/api/v1/analytics/costs/by-field')
-      .then((r) => (Array.isArray(r.data) ? (r.data as FieldCostRow[]) : []))
+      .then((r) => parseCostsByField(r.data))
       .catch((e) => { if (isDisabled404(e)) return { disabled: true }; throw e; }),
     staleTime: 5 * 60_000,
     enabled,
