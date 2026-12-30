@@ -117,6 +117,14 @@
       ]
     },
     {
+      "table": "field_measurement_events",
+      "runtime": "sahool-platform",
+      "owner": "field-management-service",
+      "commands": [
+        "services/field-management-service/field_commands/measurements.py"
+      ]
+    },
+    {
       "table": "field_state",
       "runtime": "sahool-platform",
       "owner": "field-management-service",

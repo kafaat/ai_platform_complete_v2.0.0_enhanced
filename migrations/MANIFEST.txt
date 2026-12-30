@@ -1011,7 +1011,7 @@ v344_farm_ledger_commands.sql
 v345_erp_owner_commands.sql
 v346_device_owner_commands.sql
 v347_field_lifecycle_season_identity.sql
-# v348: platform field measurement source settings, readings and independent reviews.
+# v348: field measurement source settings, readings and independent reviews (field-management-service).
 v348_field_measurement_events.sql
 v349_weather_overlay_evidence.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول

@@ -1,4 +1,4 @@
-"""The 32 source relocations remain visible to runtime qualification."""
+"""The 33 source relocations remain visible to runtime qualification."""
 
 import ast
 import json
@@ -19,7 +19,7 @@ def test_each_record_is_measured_in_its_single_declared_owner():
     contract = owners.load_contract()
     records = probe.embedded_commands()
     assert Counter(r["runtime"] for r in records) == {
-        "sahool-platform": 22,
+        "sahool-platform": 23,
         "auth": 4,
         "raster-service": 4,
         "actuator-service": 1,
@@ -56,7 +56,7 @@ def test_source_and_runtime_have_separate_closure_criteria():
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_scoped_probe_does_not_drop_the_last_32_when_source_reaches_zero():
+async def test_scoped_probe_does_not_drop_the_last_33_when_source_reaches_zero():
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("requires a migrated, isolated non-elevated test DB")
     from tests_v9.live_connection import rolled_back_connection

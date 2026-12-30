@@ -11,4 +11,5 @@ fields = _owner.fields
 boundaries = _owner.boundaries
 editing = _owner.editing
 lifecycle = _owner.lifecycle
+measurements = _owner.measurements
 projection = _owner.projection

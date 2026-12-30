@@ -541,6 +541,7 @@ BEGIN
        public.field_geometry_history,
        public.field_lifecycle,
        public.field_lifecycle_transitions,
+       public.field_measurement_events,
        public.field_state,
        public.fields,
        public.geometry_editing_sessions,

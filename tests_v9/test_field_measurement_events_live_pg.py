@@ -466,6 +466,63 @@ def test_granted_worker_records_and_granted_specialist_reviews_only_in_scope(mon
     asyncio.run(run())
 
 
+def test_the_platform_login_writes_the_journal_only_through_its_owner(monkeypatch):
+    """With the owner routines installed the login has no INSERT on the journal of the field service."""
+
+    async def run():
+        import asyncpg
+        from test_guarded_irrigation_calibration_live_pg import _seedable_connection
+
+        from scripts.staging import writer_cutover as cut
+
+        async with scenario(monkeypatch, connection=_seedable_connection) as (
+            client,
+            db,
+            actor,
+            field,
+            _,
+        ):
+            # Roles, routines and grants disappear with the outer transaction.
+            for login in cut.LOGINS.values():
+                if not await db.fetchval("SELECT to_regrole($1) IS NOT NULL", login):
+                    await db.execute(f"CREATE ROLE {login} LOGIN NOINHERIT NOBYPASSRLS")
+            login = cut.LOGINS["sahool-platform"]
+            ops = cut.records()
+            owner = next(
+                op["definer"] for op in ops.values() if op["table"] == "field_measurement_events"
+            )
+            await db.execute(f"CREATE SCHEMA IF NOT EXISTS {cut.SCHEMA}")
+            await db.execute(f"GRANT USAGE ON SCHEMA public, {cut.SCHEMA} TO {login}")
+            await cut._install_group(
+                db, owner, {k: v for k, v in ops.items() if v["definer"] == owner}
+            )
+            await db.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {login}")
+            await db.execute(f"GRANT UPDATE ON seasons TO {login}")
+            await db.execute(
+                f"REVOKE INSERT, UPDATE, DELETE ON field_measurement_events FROM {login}"
+            )
+            await db.execute(f"SET LOCAL ROLE {login}")
+            monkeypatch.setenv("SAHOOL_OWNER_CALLS", "legacy")
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with db.transaction():
+                    await db.execute("INSERT INTO field_measurement_events DEFAULT VALUES")
+
+            monkeypatch.setenv("SAHOOL_OWNER_CALLS", "required")
+            view = await workspace(client, field)
+            item = submission(view, "S1", {"value": 21})
+            await send(client, item)
+            await send(client, item)
+            view = await workspace(client, field)
+            await send(client, review(view, item), 403)
+            actor.user_id = str(uuid4())
+            await send(client, review(await workspace(client, field), item))
+            stored = (await workspace(client, field))["stored"]["S1"]
+            assert stored["approved"]["id"] == item["request_id"]
+            assert await db.fetchval("SELECT count(*) FROM field_measurement_events") == 2
+
+    asyncio.run(run())
+
+
 def test_old_request_shapes_stay_on_their_original_paths(monkeypatch):
     async def run():
         async with scenario(monkeypatch) as (_, _, actor, field, _):

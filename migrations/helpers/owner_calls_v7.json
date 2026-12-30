@@ -3056,6 +3056,39 @@
         "services/field-management-service/field_commands/fields.py::patch_geometry"
       ],
       "binding": "patch_geometry"
+    },
+    "op_a9c6ff3f05638d5a264ef7aa9962e4ebc085acb1cb67055e": {
+      "table": "field_measurement_events",
+      "scope": "regular",
+      "arguments": [
+        "uuid",
+        "uuid",
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "text",
+        "jsonb",
+        "timestamptz",
+        "text",
+        "uuid",
+        "text",
+        "text"
+      ],
+      "returns": [
+        [
+          "event_seq",
+          "int8"
+        ]
+      ],
+      "sql": "INSERT INTO field_measurement_events\n           (tenant_id, request_id, request_digest, actor_id, farm_id, field_id, season_id,\n            material_digest, code, action, mode, components, observed_at, evidence_ref,\n            reading_id, decision, review_note)\n           VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15::uuid,$16,$17)\n           ON CONFLICT DO NOTHING RETURNING event_seq",
+      "calls": [
+        "services/field-management-service/field_commands/measurements.py::append"
+      ]
     }
   }
 }
