@@ -28,6 +28,7 @@ import {
 } from '../components/ds';
 import type { Tone } from '../components/ds';
 import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
+import UnreadableImages from '../components/UnreadableImages';
 import { inSatelliteSeries } from '../lib/imageApproval';
 
 // نقطة الرسم الموحّدة: تاريخ (للمحور) + قيمة المؤشّر [0..1 عادةً].
@@ -276,6 +277,7 @@ export default function AnalyzeCabin() {
             )}
           </>
         )}
+        <UnreadableImages dates={[rasterTsQ.data?.unreadable_dates, vegTsQ.data?.unreadable_dates]} drawn={points} />
       </Card>
 
       {/* ── مخاطر الأمراض المناخيّة ── */}

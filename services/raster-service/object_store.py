@@ -126,6 +126,13 @@ GDAL_HTTP_DEFAULTS = {
 
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
+    # Importing Rasterio names its own certificates here unless some are named already, and the
+    # sources of an operator behind a private authority were then refused.
+    for name in ("CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        bundle = os.getenv(name, "")
+        if os.path.isfile(bundle):
+            os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+            break
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
@@ -319,6 +326,9 @@ def open_image(path, **options):
 
     name = os.fspath(path)
     if not name.startswith(("s3://", "/vsis3/")):
+        if os.path.exists(name) and not os.path.isfile(name):
+            # GDAL waits on a pipe for ever, and holds one of the few image threads.
+            raise OSError("image is not a file")
         with rasterio.open(path, **options) as src:
             yield src
         return
@@ -436,11 +446,11 @@ def exists_locally(uri: str) -> bool:
     """فحص التوافر: لـ`file://` نفحص القرص؛ لـ`s3://`/`/vsis3` نُرجِع True
     (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا)."""
     if uri.startswith("file://"):
-        return os.path.exists(uri[len("file://") :])
+        return os.path.isfile(uri[len("file://") :])
     if uri.startswith("s3://") or uri.startswith("/vsis3"):
         return True
     # مسار قرص خام (بلا scheme) — افحصه كما هو.
-    return os.path.exists(uri)
+    return os.path.isfile(uri)
 
 
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).

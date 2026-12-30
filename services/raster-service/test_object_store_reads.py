@@ -3,6 +3,8 @@
 import inspect
 import os
 import re
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -374,3 +376,50 @@ def test_the_bucket_check_refuses_when_the_store_does(monkeypatch, answers):
         object_store.require_image_bucket("s3://fields/a.tif")
     assert "private" not in str(exc.value)
     assert exc.value.__cause__ is None
+
+
+@pytest.mark.parametrize("kind", ["pipe", "directory"])
+def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, monkeypatch, kind):
+    path = tmp_path / "field.tif"
+    os.mkfifo(path) if kind == "pipe" else path.mkdir()
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: pytest.fail("reached GDAL"))
+    with pytest.raises(OSError, match="not a file"), object_store.open_image(path):
+        pass
+    assert not object_store.exists_locally(str(path))
+    assert not object_store.exists_locally(f"file://{path}")
+
+
+def test_gdal_takes_the_operators_certificates(tmp_path, monkeypatch):
+    first, second = tmp_path / "curl.pem", tmp_path / "ssl.pem"
+    first.touch()
+    second.touch()
+    for curl, ssl, named, used in (
+        (first, second, None, first),
+        ("", second, None, second),
+        (tmp_path / "gone.pem", second, None, second),
+        (first, second, "explicit.pem", "explicit.pem"),
+        ("", tmp_path / "gone.pem", None, None),
+    ):
+        monkeypatch.setenv("CURL_CA_BUNDLE", str(curl))
+        monkeypatch.setenv("SSL_CERT_FILE", str(ssl))
+        monkeypatch.delenv("GDAL_CURL_CA_BUNDLE", raising=False)
+        if named:
+            monkeypatch.setenv("GDAL_CURL_CA_BUNDLE", named)
+        object_store.gdal_http_defaults()
+        assert os.environ.get("GDAL_CURL_CA_BUNDLE") == (str(used) if used else None)
+
+
+def test_the_started_service_uses_the_operators_certificates():
+    """Rasterio names its own bundle on import, so the service has to name the operator's first."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = {k: v for k, v in os.environ.items() if not k.endswith("CA_BUNDLE")}
+    env |= {"SSL_CERT_FILE": os.path.abspath(__file__), "PYTHONPATH": os.pathsep.join(sys.path)}
+    said = subprocess.run(
+        [sys.executable, "-c", "import main, os; print(os.environ['GDAL_CURL_CA_BUNDLE'])"],
+        cwd=here,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert said.stdout.splitlines()[-1:] == [env["SSL_CERT_FILE"]], said.stderr[-2000:]
