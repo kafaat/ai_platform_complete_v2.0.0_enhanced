@@ -9,6 +9,9 @@ type Flagged = { quality_gate_passed?: boolean | null };
 
 export const DIAGNOSTIC_ONLY_AR = 'للعرض التشخيصيّ فقط: جودة الصورة لا تكفي لاعتماد القياس';
 
+/** Shown in place of the day's newest image, which the image store could not give. */
+export const OLDER_VERSION_AR = 'من نسخة أقدم لصورة اليوم نفسه: تعذّرت قراءة النسخة الأحدث، فلا يُعتمد القياس';
+
 /** Only an explicit refusal counts: a source without the flag (vegetation-service) is not refused. */
 export function isApproved(image: Flagged | null | undefined): boolean {
   return image?.quality_gate_passed !== false;

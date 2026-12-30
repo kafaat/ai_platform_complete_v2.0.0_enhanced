@@ -76,6 +76,27 @@ it('pins latest tiles and pixel requests to the acquisition, preserves zero, and
   expect(screen.queryByText(/0\.0000/)).toBeNull();
 });
 
+it('says when a reading comes from an older version of the image, with or without a value', async () => {
+  const told = /تعذّرت قراءة النسخة الأحدث/;
+  const manifest = pending();
+  render(map('a', '2025-10-23'));
+  await manifest(tile('tag', '2025-10-23'));
+  const older = pending(); click(16, 45);
+  await older({ ...response(0.4), quality_reason: 'successor_unreadable' });
+  expect(screen.getByText('NDVI · 0.4000 · 2025-10-23')).toBeTruthy();
+  expect(screen.getByText(told)).toBeTruthy();
+  const newest = pending(); click(16, 45);
+  expect(screen.queryByText(told)).toBeNull();
+  await newest({ ...response(0.4), quality_reason: 'field_aoi_scl_cloud_pct' });
+  expect(screen.queryByText(told)).toBeNull();
+  const empty = pending(); click(16, 45);
+  await empty({ ...response(null), quality_reason: 'successor_unreadable' });
+  expect(screen.getByText('لا توجد قراءة صالحة في هذا البكسل.')).toBeTruthy();
+  expect(screen.getByText(told)).toBeTruthy();
+  mocks.get.mockRejectedValueOnce(new Error('down')); await act(async () => { click(16, 45); });
+  expect(screen.queryByText(told)).toBeNull();
+});
+
 it('discards pixel reads after switching layers and rejects responses for a different field', async () => {
   const manifest = pending();
   const view = render(map('a', '2025-10-23'));

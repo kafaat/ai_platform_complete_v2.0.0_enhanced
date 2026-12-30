@@ -43,7 +43,7 @@ import { toastStore } from '../services/websocket';
 import { useScoutingPins, useCreateScoutingPin, useCropScoutingIssues } from '../hooks/useScouting';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { acquisitionUtcDay } from '../lib/dates';
-import { changesBetweenApproved, isApproved } from '../lib/imageApproval';
+import { changesBetweenApproved, isApproved, OLDER_VERSION_AR } from '../lib/imageApproval';
 import { useLocation } from 'react-router';
 
 // مبدّل الطبقات مدفوع بكتالوج المؤشّرات الخلفيّ (renderable=طبقة بلاطات مكانيّة)
@@ -499,12 +499,12 @@ export default function SatellitePage() {
           {/* شريط مصدر البيانات: بلاطات حقيقيّة أم لا توجد بعد (صدق المصدر) */}
           {mode !== 'truecolor' && !gridLoading && (
             <div className="flex items-center gap-2 text-[11px] px-3 py-2 rounded-lg border"
-              style={hasGrid
+              style={hasGrid && !gridResp?.successor_unreadable
                 ? { background:'#13301f', borderColor:'#2d6a3e', color:'#9fe6b4' }
                 : { background:'#3a2e14', borderColor:'#7a5a1a', color:'#f0d68a' }}>
               <MapIcon className="w-3.5 h-3.5" />
               {hasGrid
-                ? `شبكة المؤشّر المحفوظة · ${gridIndex.toUpperCase()}${gridResp?.date ? ` · ${gridResp.date}` : ''}`
+                ? `شبكة المؤشّر المحفوظة · ${gridIndex.toUpperCase()}${gridResp?.date ? ` · ${gridResp.date}` : ''}${gridResp?.successor_unreadable ? ` · ${OLDER_VERSION_AR}` : ''}`
                 : 'تعذّر عرض شبكة المؤشّر المحفوظة لهذا الحقل والتاريخ.'}
             </div>
           )}

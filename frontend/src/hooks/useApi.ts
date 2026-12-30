@@ -230,6 +230,7 @@ export interface IndicatorGridResponse {
     provenance?: { scene_id?: string | null } | null;
     quality_gate_passed?: boolean | null;
   } | null;
+  successor_unreadable?: boolean; // an older version of the day's image: the newest was not read
   stats: { min: number; max: number; mean: number };
   zones: IndicatorGridZone[];
   source: string;
