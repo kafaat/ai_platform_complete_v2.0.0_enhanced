@@ -46,7 +46,6 @@ SUITE = ROOT / "tests_v9"
 # `tests_v9/` (`unit-tests` و`integration-tests` و`live-pg`، وثلاثتها تُثبّت
 # `tests_v9/requirements-test.txt` وحدها).
 DECLARED_DORMANT: dict[str, str] = {
-    "pyarrow": "عجلةٌ ثقيلة لحالة parquet واحدة في `test_farm_memory`",
     "edge_tts": "غير مُعلَنة في أيّ ملفّ متطلّبات في الشجرة — تبعيّةٌ اختياريّة لمزوّد TTS واحد",
     "api.irrigation_models": "وحدةٌ داخليّة لا حزمة: التخطّي يقع حين لا تكون شجرة المنصّة على المسار",
     "boto3": (

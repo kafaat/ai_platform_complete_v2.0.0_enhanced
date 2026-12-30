@@ -174,7 +174,9 @@ def test_route_reports_actual_writer_failure_as_ndjson(route, monkeypatch):
     assert result["geo_parquet_ready"] is False
     assert result["rows"] == 1
     assert result["reason"] == "OSError"
-    assert [json.loads(line) for line in Path(result["path"]).read_text().splitlines()] == rows
+    assert [
+        json.loads(line) for line in Path(result["path"]).read_text(encoding="utf-8").splitlines()
+    ] == rows
 
 
 def test_route_serializes_all_null_geometry_as_null(route, monkeypatch):
