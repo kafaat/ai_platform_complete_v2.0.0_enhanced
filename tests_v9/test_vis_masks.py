@@ -367,3 +367,129 @@ def test_prevent_owner_read_before_date_or_from_synthetic():
         ev.review_context(p, scope=scope, load_owner=forbidden, today=date(2026, 1, 2))["status"]
         == "UNKNOWN"
     )
+
+
+def test_gain_and_loss_are_not_exchanged():
+    i = np.arange(400).reshape(20, 20)
+    every = np.ones(400, bool)
+    more, less = coverage_packet(1, every, predicted=300), coverage_packet(2, every, predicted=250)
+    assert (i < 300).sum() - (i < 250).sum() == 50
+    assert ev.change(more, less) == {
+        "status": "REVIEW_ONLY",
+        "common_valid_px": 400,
+        "gain_px": 0,
+        "loss_px": 50,
+    }
+    fewer, further = (
+        coverage_packet(1, every, predicted=250),
+        coverage_packet(2, every, predicted=320),
+    )
+    assert ev.change(fewer, further)["gain_px"] == 70
+    assert ev.change(fewer, further)["loss_px"] == 0
+
+
+def test_agreement_is_judged_on_seen_pixels_only():
+    raw, meta = tile()
+    seen = np.ones((4, 5), bool)
+    seen[0] = False
+    meta["valid_bits"] = ev.pack_bits(seen)
+    # The reference also covers the five pixels nobody saw: 15 of 20 would read as a conflict.
+    report = ev.observe(
+        raw,
+        meta,
+        scope,
+        [np.ones((4, 5), bool)],
+        model="student",
+        revision="r",
+        prompt="field",
+        reference=np.ones((4, 5), bool),
+    )[0]
+    assert report["iou"] == 1 and report["status"] == "REVIEW_ONLY"
+
+
+def test_an_image_with_unseen_pixels_is_no_training_label():
+    raw, meta = tile()
+    seen = np.ones((4, 5), bool)
+    seen[0, 0] = False
+    meta["valid_bits"] = ev.pack_bits(seen)
+    kept = ev.observe(raw, meta, scope, [seen], model="student", revision="r", prompt="field")
+    none = np.zeros((4, 5), bool)
+    with pytest.raises(ValueError, match="fully observed"):
+        ev.correct(raw, kept, scope=scope, include=none, exclude=none)
+
+
+def _reviewed(spectral=None, record=None, state=None):
+    """The answer for a sound day of one figure, beside a sound water figure, with one thing changed.
+
+    The water figure keeps the platform's own reader content, so that only the tool can refuse.
+    """
+    from datetime import date
+
+    from shared.ai.structured_advisory import digest
+
+    day = "2026-01-01"
+    reading = {"acquisition_date": day, "quality_status": "validated", "value": 0.55}
+    product = {
+        "schema_version": "canonical_spectral_state.v1",
+        "field_id": "A",
+        "season_id": "2026",
+        "tenant_id": "lab",
+        "acquisition_date": day,
+        "quality_status": "validated",
+        "operational_eligible": True,
+        "indices": {"ndvi": 0.55},
+        "index_provenance": {"ndvi": reading | (record or {})},
+    } | (spectral or {})
+    water = {"quality_status": "validated", "depletion_mm": 12.0}
+    body = {
+        "schema_version": "canonical_field_state.v1",
+        "field_id": "A",
+        "season_id": "2026",
+        "as_of_time": "2026-01-02T00:00:00Z",
+        "availability": {"spectral": True, "water": True},
+        "limitations": [],
+        "spectral": product,
+        "evidence_digests": {"spectral": digest(product), "water": digest(water)},
+        "weather": None,
+        "water": water,
+        "soil": None,
+    }
+    whole = {
+        **body,
+        "state_digest": digest(body),
+        "ai_context_pack": {"tenant_id": "lab", "field_id": "A"},
+    } | (state or {})
+    return ev.review_context(
+        packet(), scope=scope, load_owner=lambda *_: whole, today=date(2026, 1, 2)
+    )
+
+
+def test_a_sound_day_beside_a_sound_water_figure_is_compared():
+    assert [fact["value"] for fact in _reviewed()["same_day_facts"]] == [0.55]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"spectral": {"schema_version": "canonical_spectral_state.v0"}},
+        {"spectral": {"tenant_id": "B"}},
+        {"spectral": {"field_id": "B"}},
+        {"spectral": {"season_id": "2025"}},
+        {"spectral": {"acquisition_date": "2025-12-31"}},
+        {"spectral": {"quality_status": "verified"}},
+        {"spectral": {"operational_eligible": None}},
+        {"spectral": {"estimated": True}},
+        {"spectral": {"quality_gate_passed": False}},
+        {"spectral": {"real_data": False}},
+        {"record": {"acquisition_date": "2025-12-31"}},
+        {"record": {"quality_status": "estimated"}},
+        {"record": {"value": 0.54}},
+        {"record": {"estimated": True}},
+        {"state": {"ai_context_pack": {"tenant_id": "B", "field_id": "A"}}},
+        {"state": {"tenant_id": "B"}},
+    ],
+    ids=lambda changed: "-".join(f"{k}-{next(iter(v))}" for k, v in changed.items()),
+)
+def test_one_unsound_condition_is_enough_to_abstain(changed):
+    answer = _reviewed(**changed)
+    assert answer["status"] == "UNKNOWN" and answer["same_day_facts"] == []
