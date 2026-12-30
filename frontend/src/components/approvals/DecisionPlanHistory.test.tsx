@@ -105,3 +105,39 @@ it('restores the authoritative grant and uncertainty notice together across the 
   expect(screen.queryByText('حفظ التفويض فقط')).toBeNull();
   expect(api.post).toHaveBeenCalledTimes(1);
 });
+
+it('keeps telling the requester that another person must verify, after the history was read again', async () => {
+  const refs = { policy_version: 'version1', weather_snapshot_id: 'wx1', resource_snapshot_id: 'res1',
+    valid_until: '2099-01-01T00:00:00Z' };
+  const request = { execution_request_id: 'req', dispatch_authorization_id: 'grant1', request_state: 'accepted',
+    target_type: 'task', delivery_attempt_id: 'attempt', receipt_id: 'receipt', run_opening: null,
+    verified_outcome_id: null, verification_state: null, attributions: [] };
+  const answer = { data: { tenant_id: 't', authoritative: true, persisted: true, count: 1,
+    items: [{ ...item, plan_history: { ...plan, dispatch_evidence: refs, authorization: { ...grant, requests: [request] } } }] } };
+  // As over a network, the second reading takes time: the form leaves the page meanwhile.
+  let arrive = () => {};
+  api.get.mockReset().mockResolvedValueOnce(answer)
+    .mockImplementationOnce(() => new Promise(resolve => { arrive = () => resolve(answer); }));
+  api.post.mockReset().mockRejectedValueOnce({ response: { status: 409,
+    data: { detail: { detail: 'independent_verifier_required' } } } });
+  render(<QueryClientProvider client={new QueryClient()}><DecisionPlanHistory /></QueryClientProvider>);
+  fireEvent.click(screen.getByText('سجل خطط الري وتفويضات الإرسال'));
+  fireEvent.change(screen.getByLabelText('حقل الخطة'), { target: { value: 'f' } });
+  fireEvent.change(screen.getByLabelText('موسم الخطة'), { target: { value: 's' } });
+  await screen.findByLabelText('نتيجة الرصد');
+  for (const [name, value] of [['نتيجة الرصد', 'verified_success'], ['مرجع لقطة الدليل', 'obs'],
+    ['القياس', 'water'], ['القيمة المرصودة', '1'], ['وحدة القياس', 'mm']]) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('تثبيت النتيجة الميدانية'));
+  await screen.findByText('جارٍ استعادة السجلات…');
+  expect(screen.queryByLabelText('نتيجة الرصد')).toBeNull();
+  arrive();
+  // The form is back, and the reason is still there.
+  expect(await screen.findByLabelText('نتيجة الرصد')).toHaveValue('');
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(screen.getByText(/أنت من طلب هذا التنفيذ/)).toBeVisible();
+  expect(screen.queryByText(/لم يتأكد/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('موسم الخطة'), { target: { value: '' } });
+  expect(screen.queryByText(/أنت من طلب هذا التنفيذ/)).toBeNull();
+});

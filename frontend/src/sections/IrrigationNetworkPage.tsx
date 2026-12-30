@@ -80,14 +80,14 @@ export default function IrrigationNetworkPage() {
   const res = storedResult?.key === contextKey ? storedResult.data : null;
   const requestId = useRef(0);
   const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState('');
   const [featureOff, setFeatureOff] = useState(false);
 
   useEffect(() => {
     requestId.current += 1;
     setStoredResult(null);
     setLoading(false);
-    setErr(false); setFeatureOff(false);
+    setErr(''); setFeatureOff(false);
     return () => { requestId.current += 1; };
   }, [contextKey]);
 
@@ -131,7 +131,7 @@ export default function IrrigationNetworkPage() {
   };
 
   const onCheck = () => {
-    setLoading(true); setErr(false); setFeatureOff(false);
+    setLoading(true); setErr(''); setFeatureOff(false);
     const activeRequest = ++requestId.current;
     checkIrrigationNetworkFeasibility(buildPayload())
       .then(r => { if (activeRequest === requestId.current) setStoredResult({ key: contextKey, data: r }); })
@@ -139,8 +139,11 @@ export default function IrrigationNetworkPage() {
         if (activeRequest !== requestId.current) return;
         setStoredResult(null);
         // 404 ⇒ العلم مُطفأ (الميزة غير مُفعَّلة) — رسالة ودودة لا حالة خطأ.
-        if (asApiError(e).response?.status === 404) setFeatureOff(true);
-        else setErr(true);
+        const status = asApiError(e).response?.status;
+        if (status === 404) setFeatureOff(true);
+        else setErr(status === 422
+          ? 'رُفض الفحص: راجع القيم (لا تُقبل قيمة سالبة) ومعرّفات العقد والوصلات'
+          : 'تعذّر فحص جدوى الشبكة');
       })
       .finally(() => { if (activeRequest === requestId.current) setLoading(false); });
   };
@@ -219,7 +222,7 @@ export default function IrrigationNetworkPage() {
               {FIELDS_BY_KIND[n.kind].map(fk => (
                 <label key={fk} className="flex flex-col gap-1">
                   <span className="text-xs text-sahool-muted">{CONSTRAINT_LABELS[fk]}</span>
-                  <input type="number" inputMode="decimal" step="any" value={n[fk]}
+                  <input type="number" inputMode="decimal" step="any" min="0" value={n[fk]}
                     onChange={e => setNode(i, fk, e.target.value)}
                     placeholder="اختياريّ"
                     className="px-3 py-2 rounded-lg text-sm" style={inputStyle} />
@@ -287,7 +290,7 @@ export default function IrrigationNetworkPage() {
         </div>
       )}
 
-      {err && <ErrorState title="تعذّر فحص جدوى الشبكة" onRetry={onCheck} />}
+      {err && <ErrorState title={err} onRetry={onCheck} />}
 
       {res && (
         <div className="space-y-4">

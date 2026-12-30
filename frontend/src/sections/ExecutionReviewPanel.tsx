@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { getAuthScope } from '../lib/authStorage';
 import { httpStatusOf } from '../lib/decisionDeep';
+import { INDEPENDENCE, refusalOf } from '../lib/decisionRefusal';
 import {
   readExecutionReviews, recordExecutionReview, snapshot, type ExecutionRow, type Operation,
   type Operator, type Receipt, type ReviewQueue,
@@ -44,11 +45,11 @@ function useOperation() {
       if (!controller.signal.aborted) setReceipt(saved);
     } catch (error) {
       const status = httpStatusOf(error);
-      if (!controller.signal.aborted) setReceipt(
-        status === 403 || status === 401 ? 'الصلاحية غير متاحة. تحقّق من هوية المراجع.'
+      if (!controller.signal.aborted) setReceipt(refusalOf(error)
+        ?? (status === 403 || status === 401 ? 'الصلاحية غير متاحة. تحقّق من هوية المراجع.'
           : status === 409 || status === 404 ? 'تعذّر اعتماد الاختيار. حدّث القائمة وراجع السجل.'
           : status === 422 ? 'رُفضت البيانات. تحقّق من مراجع الأدلة.'
-          : 'تعذّر تأكيد الحفظ. راجع السجل قبل اتخاذ إجراء آخر.');
+          : 'تعذّر تأكيد الحفظ. راجع السجل قبل اتخاذ إجراء آخر.'));
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -65,7 +66,7 @@ function ReviewForm({ row, workflow, busy, submit }: {
   const [values, setValues] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const authorize = workflow === 'authorization', attribute = !!row.outcome_id;
-  if (!attribute && !row.independent) return <p>يلزم مراجع مستقل لهذا السجل.</p>;
+  if (!attribute && !row.independent) return <p role="note">{INDEPENDENCE[authorize ? 'authorize' : 'verify']}</p>;
   const set = (name: string, value: string) => {
     setValues(previous => ({ ...previous, [name]: value }));
     setConfirmed(false);

@@ -230,6 +230,14 @@ describe('advisor workflow', () => {
     expect(error).toHaveTextContent(status === 503 ? /تعذّرت قراءة قرارات التوزيع/ : /صلاحية قراءة قرارات التوزيع/);
     expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
   });
+  it('says the dispatch decisions were not read when the stored session is another tenant', async () => {
+    const read = network();
+    sessionStorage.setItem('sahool_tenant_id', 'B');
+    show(<ApprovalsConsolePage />);
+    expect(await screen.findByText(/تعذّر التحقق من جلسة قراءة القرارات/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).not.toBeInTheDocument();
+    expect(read.mock.calls.map(([path]) => path)).not.toContain(dispatchPath);
+  });
   it('marks prior dispatch rows as stale on outage, hides them after access denial, and scopes decisions to the signed-in tenant', async () => {
     let status = 200;
     network(path => {

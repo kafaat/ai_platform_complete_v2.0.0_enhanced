@@ -150,10 +150,20 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
             start_time, "optimization", reason, facts_provenance, invocation_ids=trace
         )
 
+    async def invoke(domain, intent):
+        try:
+            return await main._invoke_skill(domain, intent, user, trace, **skill_kwargs)
+        except (CircuitOpenError, MCPError, httpx.HTTPError, TimeoutError):
+            if domain != "remote_sensing":
+                raise
+            # No scenario uses the image. Without one the options are still compared, and a
+            # missing price or cost keeps its own reason.
+            return {}
+
     try:
         with main.mcp_client.bind_credentials(user.get("_mcp_bearer", ""), trusted_tenant_id):
             tasks = [
-                asyncio.create_task(main._invoke_skill(domain, intent, user, trace, **skill_kwargs))
+                asyncio.create_task(invoke(domain, intent))
                 for domain, intent in (
                     ("remote_sensing", "full_analysis"),
                     ("crop_model", "simulate_current"),

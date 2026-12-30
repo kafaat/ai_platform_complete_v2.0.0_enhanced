@@ -357,6 +357,50 @@ async def test_a_later_opening_is_asked_by_the_starter_or_the_scheduler_only(wor
     assert len(live_authority.checks) == asked
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "UPDATE decision_reviews SET action='reject', new_state='rejected' WHERE decision_id=$1",
+        "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1",
+        "UPDATE decision_record SET decision_value_digest=repeat('b', 64) WHERE decision_id=$1",
+        "UPDATE decision_reviews SET approved_decision_value_digest=repeat('b', 64)"
+        " WHERE decision_id=$1",
+        "UPDATE decision_execution_requests SET status='failed'"
+        " WHERE decision_id=$1 AND run_opening=1",
+        "UPDATE decision_automatic_irrigation_runs SET opening_count=1 WHERE decision_id=$1",
+        "UPDATE decision_automatic_irrigation_runs SET ended_at=now(), end_reason='completed',"
+        " ended_by='u-1' WHERE decision_id=$1",
+        "UPDATE decision_automatic_irrigation_runs SET field_id='f-2' WHERE decision_id=$1",
+        "UPDATE decision_execution_delivery_attempts SET receipt_status='failed'"
+        " WHERE execution_request_id IN"
+        " (SELECT execution_request_id FROM decision_execution_requests WHERE decision_id=$1)",
+    ],
+)
+async def test_a_grant_rests_on_every_record_it_was_given_on(world, live_authority, changed):
+    """Each read alone: other rules of the claim may refuse the same change before this one."""
+    import live_claim
+
+    run = await world.plan(reviewer="11", authorizer="22")
+    await world.delivered(await world.ask(run, 1, requester="33"))
+    second = await world.ask(run, 2, requester="33")
+    request = await world.admin.fetchrow(
+        "SELECT * FROM decision_execution_requests WHERE execution_request_id=$1",
+        second["execution_request_id"],
+    )
+    source = {"field_id": "f-1", "decision_type": "irrigation", "decision_value": {}}
+
+    async def ask():
+        return await live_claim.refusal(world.admin, request, source, production=True)
+
+    assert await ask() is None
+    asked = len(live_authority.checks)
+    async with world.admin.transaction():
+        await world.admin.execute("SET LOCAL session_replication_role = replica")
+        assert await world.admin.execute(changed, run.decision) != "UPDATE 0"
+        assert await ask() == "claim_authority_denied"
+    assert len(live_authority.checks) == asked
+
+
 async def test_scheduler_cannot_start_a_run_or_extend_a_deadline(world, live_authority):
     unstarted = await world.plan(reviewer="11", authorizer="22", device="other", field="other")
     opening = await world.ask(unstarted, 1, requester="system-scheduler")

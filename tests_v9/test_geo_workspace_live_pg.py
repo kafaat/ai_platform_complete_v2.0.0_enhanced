@@ -208,6 +208,34 @@ def test_session_lock_conflict_history_and_disable():
     _gis(case)
 
 
+def test_history_needs_the_lock_and_an_unreadable_setting_opens_nothing():
+    async def case(client, db, fields, actor, enable, call):
+        base = {"field_id": fields[0]}
+        session, history = "/editing-sessions", "/editing-sessions/undo-redo"
+        await enable("edit")
+        await call("/locks", base)
+        await call(session, base)
+        push = dict(base, action="push", event={"note": "one"})
+        await call(history, push)
+        # The person's own session outlives the lock: the lock alone must refuse.
+        await db.execute(
+            "UPDATE geometry_locks SET expires_at=now()-interval '1 second' WHERE field_id=$1",
+            fields[0],
+        )
+        refused = await call(history, push, status=409)
+        assert refused.json()["detail"] == "An active lock is required"
+        changed = await db.execute(
+            "UPDATE settings SET value='{\"value\": 7}'::jsonb "
+            "WHERE key LIKE '%gis_edit%' "
+            "AND tenant_id=(SELECT tenant_id FROM fields WHERE field_id=$1)",
+            fields[0],
+        )
+        assert changed != "UPDATE 0"
+        await call(session, base, workspace=None, status=403)
+
+    _gis(case)
+
+
 def test_cog_authority_precedes_owner_command(monkeypatch):
     async def case(client, db, fields, actor, enable, call):
         from unittest.mock import AsyncMock
