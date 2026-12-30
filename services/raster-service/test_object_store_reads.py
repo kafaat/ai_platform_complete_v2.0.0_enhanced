@@ -454,3 +454,25 @@ def test_the_started_service_uses_the_operators_certificates():
         timeout=120,
     )
     assert said.stdout.splitlines()[-1:] == [env["SSL_CERT_FILE"]], said.stderr[-2000:]
+
+
+async def test_the_file_check_opens_the_files_of_the_service_alone(tmp_path, monkeypatch):
+    from routers import analysis
+
+    folder = tmp_path / "rasters"
+    folder.mkdir()
+    (folder / "a.tif").write_bytes(image(17))
+    (tmp_path / "outside.tif").write_bytes(image(17))
+    os.mkfifo(folder / "pipe.tif")
+    monkeypatch.setattr(analysis, "UPLOAD_DIR", str(folder))
+    monkeypatch.setattr(analysis, "AGENT_TOKEN", "service")
+
+    async def check(path):
+        return await analysis.cog_validate(str(path), x_agent_token="service")
+
+    assert (await check(folder / "a.tif"))["tiled"] is True
+    assert (await check(folder / "gone.tif"))["valid"] is False
+    for path in (tmp_path / "outside.tif", folder / "../outside.tif", folder / "pipe.tif", "/etc"):
+        with pytest.raises(HTTPException) as refused:
+            await check(path)
+        assert refused.value.status_code == 400

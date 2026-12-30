@@ -9,7 +9,7 @@ const SHOWN = 5;
 export default function UnreadableImages(
   { dates, drawn = [] }: { dates: unknown; drawn?: readonly { date: string; value?: number | null }[] },
 ) {
-  const valued = new Set(drawn.filter((p) => p.value != null).map((p) => p.date.slice(0, 10)));
+  const valued = new Set(drawn.filter((p) => Number.isFinite(p.value)).map((p) => p.date.slice(0, 10)));
   const named = (Array.isArray(dates) ? dates.flat() : [])
     .filter((d): d is string => typeof d === 'string' && d !== '' && !valued.has(d.slice(0, 10)));
   const days = [...new Set(named)].sort();
