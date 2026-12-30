@@ -697,24 +697,20 @@ def _select_balanced(pareto: list[dict], objectives: list[str]) -> dict:
         "balanced",
     )
     if primary == "balanced":
-        # A zero maximum used to raise, and a negative maximum rewarded larger
-        # losses. Normalize each axis consistently; ties supply no preference.
-        bounds = {
-            field: (min(p[field] for p in pareto), max(p[field] for p in pareto))
-            for field in ("yield_kg_ha", "profit_yer_ha", "water_mm")
-        }
+        # A zero maximum used to raise, and a negative maximum rewarded larger losses: divide
+        # by the largest size instead. Yield and profit keep their share of the best option;
+        # stretching each to its own 0–1 range made the wettest option win every time, because
+        # all three rise with irrigation.
+        top_yield = max(p["yield_kg_ha"] for p in pareto) or 1
+        profit_size = max(abs(p["profit_yer_ha"]) for p in pareto) or 1
+        low_water = min(p["water_mm"] for p in pareto)
+        water_range = max(p["water_mm"] for p in pareto) - low_water + 1
 
         def score(option):
-            def normalized(field):
-                low, high = bounds[field]
-                if low == high:
-                    return 0.0
-                return (option[field] - low) / (high - low)
-
             return (
-                0.3 * normalized("yield_kg_ha")
-                + 0.4 * normalized("profit_yer_ha")
-                - 0.3 * normalized("water_mm")
+                0.3 * option["yield_kg_ha"] / top_yield
+                + 0.4 * option["profit_yer_ha"] / profit_size
+                + 0.3 * (1 - (option["water_mm"] - low_water) / water_range)
             )
 
         return max(pareto, key=score)

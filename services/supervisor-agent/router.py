@@ -12,6 +12,21 @@ import unicodedata
 # bound also caps NFKC and the per-pattern scans. حدٌّ للمدخل قبل أيّ مطابقة.
 MAX_ROUTED_QUERY_CHARS = 4096
 
+# «كيف حال حقلي» and nothing else but courtesy or «today». Any other word may be a second
+# question that this router doesn't know, and the field report would leave it unanswered.
+_FIELD_OVERVIEW = {
+    f"كيف {verb}حال {field}" for verb in ("", "هو ") for field in ("حقل", "حقلي", "حقلنا", "الحقل")
+}
+_COURTESY = frozenset(
+    "السلام عليكم ورحمة الله وبركاته مرحبا اهلا صباح مساء الخير يا من فضلك لو سمحت"
+    " اليوم الان حاليا".split()
+)
+
+
+def _asks_only_after_the_field(query: str) -> bool:
+    words = [w for w in re.findall(r"\w+", query) if w not in _COURTESY]
+    return " ".join(words) in _FIELD_OVERVIEW
+
 
 def _normalize(query: str) -> str:
     """Normalize Arabic orthography without matching inside unrelated words."""
@@ -89,7 +104,7 @@ class HierarchicalRouter:
         # Domain keywords (Arabic + English)
         self.domain_patterns = {
             "remote_sensing": [
-                r"ndvi|ندفي|(?:صحة|حالة|كيف حال).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
+                r"ndvi|ندفي|(?:صحة|حالة).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
                 r"لون|green|red|nir|swir|radar|رادار|sar",
             ],
             "crop_model": [
@@ -140,6 +155,9 @@ class HierarchicalRouter:
         for domain, patterns in self.domain_patterns.items():
             score = sum(1 for p in patterns if _matches(_normalize(p), query_lower))
             domain_scores[domain] = score
+
+        if not any(domain_scores.values()) and _asks_only_after_the_field(query_lower):
+            domain_scores["remote_sensing"] = 1
 
         # Default to advisory if no match
         if max(domain_scores.values(), default=0) == 0:
