@@ -225,11 +225,35 @@ async def test_an_older_image_that_was_not_read_is_named_and_stops_nothing(monke
     assert "season_images_unread:2" in evidence.warnings
     assert "season_images_older_than_read_limit_left_out" in evidence.warnings
 
-    del answer["unreadable_dates"], answer["window"]
+    del answer["unreadable_dates"]
+    answer["window"] = {"truncated": False}
     _transport(monkeypatch, httpx.Response(200, json=answer))
     assert (await _season_images()).warnings_ar() == []
     evidence = await yields.collect_server_evidence("f", {}, loaded, TENANT)
     assert not [said for said in evidence.warnings if said.startswith("season_images")]
+
+
+@pytest.mark.parametrize("newest_unread", ["2025-03-01", "2025-03-05"])
+async def test_an_unread_day_as_new_as_the_newest_image_stops_the_season(
+    monkeypatch, newest_unread
+):
+    """An older unread day beside it does not hide it."""
+    answer = {
+        "points": [{"datetime": day, "mean": 0.6} for day in ("2025-02-01", "2025-03-01")],
+        "unreadable_dates": ["2025-02-10", newest_unread],
+    }
+    _transport(monkeypatch, httpx.Response(200, json=answer))
+    with pytest.raises(HTTPException) as exc:
+        await _season_images()
+    assert (exc.value.status_code, exc.value.detail) == (503, "raster_image_unreadable")
+
+
+async def test_the_days_of_a_season_are_kept_to_its_last_one():
+    points = raster.FieldPoints(
+        {"datetime": day, "mean": 0.6} for day in ("2025-03-09", "2025-03-10", "2025-03-11")
+    )
+    rows = raster.season_vegetation_rows(points, "f", START, END)
+    assert [row["acquisition_date"] for row in rows] == ["2025-03-09", "2025-03-10"]
 
 
 async def test_the_replay_names_the_images_that_are_not_in_its_track(monkeypatch):
@@ -259,6 +283,10 @@ async def test_the_replay_names_the_images_that_are_not_in_its_track(monkeypatch
         _transport(monkeypatch, httpx.Response(200, json=answer))
         said = (await replay.agronomic_replay_endpoint("f", user))["source_status"]["ndvi"]
         assert said["status"] == "available" and said.get("unread_days", []) == unread
+        assert ("unread_days" in said) is bool(unread)
+    _transport(monkeypatch, httpx.Response(503, json={"detail": "raster_lookup_failed"}))
+    said = (await replay.agronomic_replay_endpoint("f", user))["source_status"]["ndvi"]
+    assert said["status"] != "available" and "unread_days" not in said
 
 
 async def test_a_real_empty_season_is_not_a_raster_outage(monkeypatch):

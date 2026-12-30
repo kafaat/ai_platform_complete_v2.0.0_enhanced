@@ -13140,3 +13140,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** قياس المختبر على #2256 في 2026-12-30.
 - **الإصلاح المطلوب:** سردُ هذه العروض قبل النشر وعرضُها على صاحبها، أو أن يستبعدها قارئُ السوق (`services/mcp_servers/market_server.py`).
 - **تتمّة (2026-12-30، المراجعة المستقلّة):** النطاق أوسع من العنوان: **كلّ** دفعةٍ رُفض فحصُها أو دُرّجت `reject` قبل الإصلاح، نُقلت أم لم تُنقَل. والذي يسحب العرض حدثٌ **مُسجَّل** (نقلٌ أو فحص)؛ محاولةُ البيع المرفوضة 409 لا تُسجَّل ولا تسحب شيئًا. فسردُ ما قبل النشر يشمل الحالتين.
+
+## SERIES-READERS-SILENT-ABOUT-UNREAD-IMAGES-01 — شاشاتٌ وقرّاءٌ لا يذكرون الصور التي تعذّرت قراءتها
+
+- **الحالة:** open — وجدته المراجعة المستقلّة لفرع `claude/season-names-unread-images-20261230` (2026-12-30)، وهو كذلك قبله.
+- **المصدر:** `services/sahool-platform/api/raster_service_client.py` (`latest_index_points` و`approved_ndvi_points`) و`shared/field_change_summary.py` و`services/sahool-platform/core/engines/crop_classification_readiness.py`.
+- **الأثر:** ملخّصُ تغيّر الحقل قد يبدأ من يومٍ أحدث من أوّل صورةٍ حقًّا بلا ذكر ذلك، وجاهزيّةُ تصنيف المحصول تعدّ صورًا أقلّ. وتقديرُ الغلّة وإعادةُ التشغيل يعلنان النقص في الردّ (`evidence_warnings` و`source_status.ndvi.unread_days`)، ولا تعرضه شاشتاهما في الويب ولا الهاتف. وإعادةُ التشغيل لا تعلن أنّ السلسلة قُطعت عند حدّ القراءة.
+- **الإصلاح المطلوب:** أن يمرّ `FieldPoints.warnings_ar` إلى هذه القراءات، وأن تعرضه الشاشتان.
