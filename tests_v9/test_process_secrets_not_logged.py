@@ -7,6 +7,7 @@ quotes a piece of the password in its error. The real libraries raise the errors
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import os
 import re
@@ -21,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shared import process_secrets
+from shared.logging_config import JSONFormatter
 from shared.tracing import configure_tracing
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,12 +155,148 @@ def test_a_url_loses_its_credentials_and_keeps_its_address(line, masked):
     assert process_secrets.redact_secrets(line) == (masked or line)
 
 
+#: Invented: it came with a request, so no environment of the process knows it.
+CAME = "Qz-came_with0123456789"
+_JWT = f"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.{CAME}"
+
+
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        (
+            f"GET /k?X-Amz-Date=1&X-Amz-Signature={CAME}&x=1",
+            "GET /k?X-Amz-Date=1&X-Amz-Signature=***&x=1",
+        ),
+        (
+            f"?X-Amz-Security-Token={CAME}&X-Amz-Credential={CAME}%2Fd",
+            "?X-Amz-Security-Token=***&X-Amz-Credential=***",
+        ),
+        (f"Authorization: Bearer {CAME}==", "Authorization: Bearer ***"),
+        (f"{{'authorization': 'Basic {CAME}'}}", "{'authorization': 'Basic ***'}"),
+        (f'{{"access_token": "{CAME}", "day": 3}}', '{"access_token": "***", "day": 3}'),
+        (f"{{'refresh_token':'{CAME}'}}", "{'refresh_token':'***'}"),
+        (f'{{"password": "a\\"{CAME}", "x": "y"}}', '{"password": "***", "x": "y"}'),
+        (f'"{{\\"token\\": \\"{CAME}\\", \\"a\\": 1}}"', '"{\\"token\\": \\"***\\", \\"a\\": 1}"'),
+        (f'cut short: {{"api_key": "{CAME}', 'cut short: {"api_key": "***'),
+        (f"X-Agent-Token: {CAME}\nHost: h", "X-Agent-Token: ***\nHost: h"),
+        (f"apikey: {CAME}, next", "apikey: ***, next"),
+        (f"session {_JWT} refused", "session *** refused"),
+        (
+            f"https://api.telegram.org/bot123456789:{CAME}/send",
+            "https://api.telegram.org/bot***/send",
+        ),
+        (
+            f"[(b'x-agent-token', b'{CAME}'), (b'host', b'h')]",
+            "[(b'x-agent-token', b'***'), (b'host', b'h')]",
+        ),
+        (
+            f"?X-Goog-Signature={CAME}&X-Goog-Credential={CAME}",
+            "?X-Goog-Signature=***&X-Goog-Credential=***",
+        ),
+        (f"/x?authorization=Bearer%20{CAME}", "/x?authorization=Bearer%20***"),
+        (
+            f"X-Hub-Signature: {CAME}, X-Client-Secret: {CAME}",
+            "X-Hub-Signature: ***, X-Client-Secret: ***",
+        ),
+        # Two patterns meet: the word after the header's name is not its whole value.
+        (f"X-Agent-Token: Bearer {CAME}", "X-Agent-Token: *** ***"),
+        (f"User(name='n', password='a \\'{CAME}', day=3)", "User(name='n', password=***, day=3)"),
+        (f"Key (grant_token)=({CAME}) already exists.", "Key (grant_token)=*** already exists."),
+        (
+            f"{{'x_agent_token': '{CAME}'}} X-Agent-Token={CAME}&a=1",
+            "{'x_agent_token': '***'} X-Agent-Token=***&a=1",
+        ),
+        # What an operator needs stays.
+        ('allowed: "x-agent-token", "x-tenant-id"', None),
+        ('{"token": "", "day": "3"}', None),
+        ("missing: 'token', 'password'", None),
+        ("automatic run: field=f authorization=auth-0123456789abcdef", None),
+        ("token: invalid audience, bearer token missing, basic irrigation", None),
+        ('{"token_count": "12", "authorization": "auth-0123456789abcdef"}', None),
+        ("X-Request-Id: 0123456789abcdef0123, Idempotency-Key: order-1", None),
+        ("bot 12345 stopped, /bots/12345:run", None),
+    ],
+)
+def test_a_secret_that_came_with_a_request_is_known_by_its_place(line, masked):
+    assert process_secrets.redact_secrets(line) == (masked or line)
+
+
+def test_a_named_value_is_masked_whatever_it_looks_like():
+    given = {
+        "X-Agent-Token": "abc",
+        "x_api_key": "abc",
+        "token": ["abc"],
+        "access_token": b"abc",
+        "in": [{"password": "abc"}],
+    }
+    kept = {
+        "token_kind": "access",
+        "tokens": 5,
+        "token": None,
+        "authorization": "auth-1",
+        "day": "2026-12-30",
+    }
+    told = process_secrets.redact_values(given)
+    assert told == {
+        "X-Agent-Token": "***",
+        "x_api_key": "***",
+        "token": "***",
+        "access_token": "***",
+        "in": [{"password": "***"}],
+    }
+    assert process_secrets.redact_values(kept) == kept
+    record = logging.LogRecord("a", logging.INFO, "f", 1, "m", (), None)
+    record.__dict__.update(given, day="2026-12-30")
+    line = json.loads(JSONFormatter("s").format(record))
+    assert {name: line[name] for name in told if name != "access_token"} == {
+        name: said for name, said in told.items() if name != "access_token"
+    }
+    assert line["day"] == "2026-12-30" and "abc" not in json.dumps(line)
+
+
+@pytest.mark.parametrize(
+    ("line", "masked"),
+    [
+        ("Authorization: Bearer {}", "Authorization: Bearer ***"),
+        ("X-Agent-Token: {}", "X-Agent-Token: ***"),
+        ("/k?token={}&a=1", "/k?token=***&a=1"),
+        ("said {} here", "said *** here"),
+    ],
+)
+@pytest.mark.parametrize("breaker", ["!", ",", ":", '"', " "])
+def test_the_process_secret_is_masked_whole_where_a_pattern_stops_inside_it(
+    monkeypatch, line, masked, breaker
+):
+    monkeypatch.setattr(process_secrets, "_known_secrets", None)
+    secret = f"Qw3rtyUi0pAsdFghZZ{breaker}REMAINDER99"
+    monkeypatch.setenv("AGENT_TOKEN", secret)
+    # A secret that is an ordinary word must not hide the name another one is known by.
+    monkeypatch.setenv("OLD_PASSWORD", "password")
+    process_secrets.install_secret_redaction()
+    assert process_secrets.redact_secrets(line.format(secret)) == masked
+    assert CAME not in process_secrets.redact_secrets(f"password={CAME}")
+    assert process_secrets.redact_secrets(f"?sig=front-password-{CAME}") == "?sig=***"
+
+
 def test_a_long_text_without_spaces_costs_little():
     """200 kB of base64 took about 18 s when each letter could start a URL."""
     gc.collect()  # what earlier tests left behind is not the cost of this text
     begun = time.process_time()
     for text in ("aB3" * 66_000, "a://" * 20_000, "://:" * 50_000, "a://b:" * 33_000):
         assert process_secrets.redact_secrets(text) == text
+    for text in ("eyJ" * 66_000, "eyJaaaaa-" * 22_000, "bearer " * 28_000, "x-a-" * 50_000):
+        assert process_secrets.redact_secrets(text) == text
+    for text in (
+        '"token":"\\"' * 20_000,
+        '"token":\'' * 20_000,
+        "\\" * 200_000,
+        '"x-' * 50_000,
+        '"token"' * 28_000,
+        "('x-a-token'," * 15_000,
+        "token='" * 28_000,
+        "x_a-" * 50_000,
+    ):
+        process_secrets.redact_secrets(text)
     assert time.process_time() - begun < 1  # 0.1 s here; ``://:`` alone took 1.1 s
 
 
@@ -400,3 +538,14 @@ def test_every_process_imports_what_masks_its_secrets():
             without.add(name)
     assert found > 35
     assert without == set()
+
+
+def test_a_source_line_that_opens_no_value_does_not_hide_the_rest_of_the_traceback():
+    said = (
+        '    raise ValueError("refused token=" + kind)\n'
+        "ValueError: field 7 is not irrigated\n"
+        '  File "runner.py", line 3\n'
+    )
+    written = process_secrets.redact_secrets(said)
+    assert "ValueError: field 7 is not irrigated\n" in written and 'File "runner.py"' in written
+    assert process_secrets.redact_secrets("password='abc def'\nnext") == "password=***\nnext"
