@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from api import platform_runtime
+from api import execution_feedback, platform_runtime
 from api.execution_feedback import ExtensionRequest, read_extension, record_extension
 from core.canonical_schemas import UserRole, UserSchema
 from core.work_order_from_recommendation import build_work_order_outcome
@@ -168,7 +168,16 @@ class Programme:
         field = field or self.trial
         return await read_extension(self.user(actor), field, field + "new")
 
-    async def order(self, field=None, delivered=True, farm=None, issued=None, **recommendation):
+    async def order(
+        self,
+        field=None,
+        delivered=True,
+        farm=None,
+        issued=None,
+        attested=None,
+        summary=None,
+        **recommendation,
+    ):
         """A delivered recommendation with its work order and pending task."""
         context = {"canonical_agronomic_context": {"season_id": issued}} if issued else {}
         field = field or self.trial
@@ -180,10 +189,12 @@ class Programme:
             self.tenant,
             field,
             rec,
-            json.dumps({"wo_type": "scouting", "season_id": field + "new"} | recommendation),
+            json.dumps(
+                summary or {"wo_type": "scouting", "season_id": field + "new"} | recommendation
+            ),
             delivered,
             farm,
-            json.dumps({"input_snapshot": context}),
+            json.dumps({"input_snapshot": context, "extension_issued_season_id": attested}),
         )
         await self.db.execute(
             """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_agent,
@@ -516,6 +527,22 @@ async def test_only_the_named_agronomist_with_that_role_works_in_the_journal(jou
     assert asked == (409, "registration_required")
 
 
+async def test_a_reviewer_who_is_an_agronomist_does_not_do_the_engineers_work(journal):
+    await journal.register()
+    await journal.consent(reviewer="second_engineer")
+    asked = await journal.refused("second_engineer", "baseline", **journal.pair())
+    assert asked == (403, "assigned_agronomist_required")
+
+
+async def test_a_running_consent_opens_the_journal_to_its_reviewer_alone(journal):
+    await journal.register()
+    await journal.consent()
+    assert (await journal.read("reviewer"))["revision"] == 2
+    with pytest.raises(HTTPException) as stopped:
+        await journal.read("manager")
+    assert (stopped.value.status_code, stopped.value.detail) == (403, "review_access_denied")
+
+
 # The seasons before the intervention
 
 
@@ -767,6 +794,55 @@ async def test_a_recommendation_was_delivered_for_this_farm_and_season(journal, 
     assert asked == (409, "unbound_recommendation_task")
 
 
+async def test_a_follow_up_looks_at_the_compared_crop(journal, monkeypatch):
+    await journal.through("baseline")
+    seen = {"kind": "pest_visit", "status": "reviewed_visit", "execution_authorized": False}
+
+    async def visit(*_, **__):
+        return seen
+
+    monkeypatch.setattr(execution_feedback, "resolve_observation", visit)
+    ask = {"trap_id": "a", "telemetry_id": 1, "pin_id": "p", "follow_up_reason": "look again"}
+    seen["crop_id"] = "tomato"
+    refusal = (409, "reviewed_visit_required")
+    assert await journal.refused("engineer", "pest_visit", **ask) == refusal
+    seen["crop_id"] = "wheat"
+    await journal.send("engineer", "pest_visit", **ask)
+
+
+async def test_an_order_for_another_season_does_not_ride_on_its_task(journal):
+    await journal.through("baseline")
+    _, task, order = await journal.order()
+    await journal.db.execute(
+        "UPDATE field_tasks SET season_id=$2 WHERE task_id::text=$1", task, journal.trial + "new"
+    )
+    await journal.db.execute(
+        """UPDATE work_orders SET payload=payload||'{"season_id":"another"}'
+            WHERE work_order_id::text=$1""",
+        order,
+    )
+    asked = await journal.refused("engineer", "recommendation", work_order_id=order)
+    assert asked == (409, "unbound_recommendation_task")
+
+
+async def test_a_summary_becomes_scouting_only_when_its_issuer_attested_the_season(journal):
+    await journal.through("baseline")
+    season = journal.trial + "new"
+    summary = {
+        "status": "issued",
+        "headline": "low yield",
+        "confidence": "high",
+        "quality_grade": "HIGH",
+        "predicted_yield_t_ha": 2.0,
+    }
+    _, _, order = await journal.order(issued=season, summary=summary)
+    ask = {"work_order_id": order, "scouting_reason": "look at it"}
+    refusal = (409, "recommendation_context_mismatch")
+    assert await journal.refused("engineer", "recommendation", **ask) == refusal
+    _, _, order = await journal.order(issued=season, attested=season, summary=summary)
+    await journal.send("engineer", "recommendation", **ask | {"work_order_id": order})
+
+
 async def test_a_recommendation_of_another_field_is_not_borrowed(journal):
     await journal.through("baseline")
     rec, _, _ = await journal.order(journal.control, season_id=journal.trial + "new")
@@ -995,3 +1071,30 @@ async def test_a_result_does_not_move_to_another_recommendation(journal):
     await journal.relink()
     asked = await journal.refused("engineer", "impact", **journal.results())
     assert asked == (409, "stale_execution_evidence")
+
+
+async def test_the_comparison_field_is_seen_after_the_farmers_answer(journal):
+    await journal.through("recommend")
+    early = datetime.now(UTC).isoformat()
+    await journal.answer()
+    await journal.finish()
+    await journal.verify()
+    await journal.close()
+    against = journal.report(journal.control, observed_at=early)
+    asked = await journal.refused("engineer", "impact", **journal.results(control=against))
+    assert asked[0] == 422
+
+
+async def test_reported_water_needs_a_meter_run(journal):
+    await journal.through("verify")
+    await journal.close()
+    watered = journal.report(journal.trial, metered_m3=50, meter_ref=str(uuid4()))
+    asked = await journal.refused("engineer", "impact", **journal.results(current=watered))
+    assert asked[0] == 422
+
+
+async def test_both_fields_are_reported_in_one_currency(journal):
+    await journal.register()
+    dollars = journal.report(journal.control, "old", currency="USD")
+    asked = await journal.refused("engineer", "baseline", **journal.pair(control_baseline=dollars))
+    assert asked[0] == 422

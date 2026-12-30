@@ -8,7 +8,7 @@ use a restricted, non-owner role with ordinary tenant_connection and server gran
 import asyncio
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -293,6 +293,18 @@ def test_engine_summary_allows_only_seasonal_scouting(grade):
     assert _assignment_basis(record | {"wo_type": "scouting"}, "scouting", "s") == "stored_action"
     for unreadable in (None, [], "scouting"):
         assert _assignment_basis(unreadable, "scouting", "s") is None
+
+
+@pytest.mark.unit
+def test_the_day_of_an_observation_is_the_farms_day():
+    season = {
+        "timezone": "Asia/Aden",
+        "sowing_date": date(2026, 9, 1),
+        "season_end": date(2026, 9, 30),
+    }
+    # 22:00 UTC is already the next day in Aden.
+    assert execution_feedback._in_season(season, datetime(2026, 8, 31, 22, tzinfo=UTC))
+    assert not execution_feedback._in_season(season, datetime(2026, 9, 30, 22, tzinfo=UTC))
 
 
 @pytest.mark.unit

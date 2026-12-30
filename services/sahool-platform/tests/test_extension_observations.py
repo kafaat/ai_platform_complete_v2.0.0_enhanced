@@ -529,6 +529,7 @@ async def test_water_is_measured_only_by_a_settled_and_verified_meter_run(owners
         _READING + "channel_id='whitefly'",
         _READING + "channel_id='no-such-insect'",
         _READING + "recorded_at=now()",
+        _PIN + "created_at=created_at-interval '2 hours'",
         _PIN + "issue_category='disease'",
         _PIN + "crop='tomato'",
         """WITH moved AS (UPDATE scouting_pins SET field_id='f2')
@@ -590,6 +591,7 @@ async def test_a_visit_counts_as_reviewed_only_with_the_approval_of_what_is_ther
         "UPDATE soil_lab_results SET approved_at=now()+interval '1 day'",
         "UPDATE lab_samples SET status='rejected'",
         "UPDATE seasons SET status='closed'",
+        "UPDATE seasons SET status='abandoned'",
         "UPDATE seasons SET season_end=now()::date-2",
         "UPDATE seasons SET crops='[]'",
         "UPDATE seasons SET crops='[\" \"]'",
