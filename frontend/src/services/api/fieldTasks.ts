@@ -1,4 +1,5 @@
 import { kongApi } from './client';
+import { unwrapList } from '../../lib/paginated';
 
 export type FieldTaskStatus = 'pending' | 'planned' | 'in_progress' | 'completed' | 'cancelled' | string;
 
@@ -53,5 +54,25 @@ export interface FieldTaskListResponse {
   warning_ar?: string;
 }
 
+// An unread list cannot certify a zero count. Only accept task envelopes or a bare list.
+export function readTaskPage<T>(response: unknown) {
+  const body = response as Record<string, unknown> | null;
+  if (body?.degraded === true || !(Array.isArray(response) ||
+    [body?.tasks, body?.items, body?.results, body?.rows, body?.data].some(Array.isArray))) {
+    throw new Error('Task list unavailable');
+  }
+  const page = unwrapList<T>(response);
+  if (page.items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+    throw new Error('Invalid task row');
+  }
+  return page;
+}
+
 export const getFieldTasks = (fieldId: string): Promise<FieldTaskListResponse> =>
-  kongApi.get<FieldTaskListResponse>('/api/v1/tasks', { params: { field_id: fieldId } }).then(r => r.data);
+  kongApi.get<FieldTaskListResponse>('/api/v1/tasks', { params: { field_id: fieldId } }).then(r => {
+    const page = readTaskPage<FieldTaskSummary>(r.data);
+    if (page.truncated || page.items.some(row => row.field_id !== undefined && row.field_id !== fieldId)) {
+      throw new Error('Incomplete or mismatched field tasks');
+    }
+    return { ...r.data, tasks: page.items };
+  });

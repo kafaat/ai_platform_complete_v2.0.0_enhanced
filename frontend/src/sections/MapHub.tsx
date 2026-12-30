@@ -25,7 +25,8 @@ import {
   History, RotateCcw, Target, CircleDot, Pencil,
   Satellite,
 } from 'lucide-react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
+import { buildOperationsSnapshot } from '../lib/fieldOperations';
 import { buildProject, downloadProject, parseProjectFile, type SahoolMapView } from '../lib/projectFile';
 import { loadWorkspace, saveWorkspace } from '../lib/workspaceStorage';
 import { MAP_ENGINE } from '../lib/featureFlags';
@@ -36,7 +37,7 @@ import { accessDenied, kongApi, rasterApi, asApiError, apiErrorMessage, processF
 import { toastStore } from '../services/websocket';
 import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
-import { can, canMutate } from '../lib/permissions';
+import { can, canAccess, canMutate } from '../lib/permissions';
 import { availableBasemapLayers, layersOfKind } from '../lib/layerRegistry';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import AddFieldWithMap from '../components/AddFieldWithMap';
@@ -337,6 +338,7 @@ function MapHubCore() {
   const [glUnavailable, setGlUnavailable] = useState(false);
   const showGL = MAP_ENGINE === 'maplibre' && !glUnavailable;
   const location = useLocation();
+  const navigate = useNavigate();
   const initialSearch = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const routeState = (location.state ?? {}) as MapHubLocationState;
   const routeFieldId = routeState.fieldId ?? initialSearch.get('field_id') ?? initialSearch.get('fieldId') ?? undefined;
@@ -1330,6 +1332,17 @@ function MapHubCore() {
   const devices = devicesQ.data;
   const equipmentQ = useEquipment();
   const tasksQ = useTasks();
+  const taskRows = tasksQ.isSuccess && !tasksQ.isPlaceholderData ? tasksQ.data?.tasks : undefined;
+  const operations = useMemo(() => buildOperationsSnapshot({
+    fieldId: selected?.id ?? null,
+    tasks: tasksQ.data?.truncated ? undefined : taskRows,
+    alerts: alertsQ.isSuccess && !alertsQ.isPlaceholderData ? alertsQ.data : undefined,
+    equipment: equipmentQ.isSuccess && !equipmentQ.isPlaceholderData ? equipmentQ.data : undefined,
+  }), [selected?.id, taskRows, tasksQ.data?.truncated, alertsQ.isSuccess, alertsQ.isPlaceholderData,
+    alertsQ.data, equipmentQ.isSuccess, equipmentQ.isPlaceholderData, equipmentQ.data]);
+  const openFieldTasks = selected && canAccess(user?.role, 'field-workspace')
+    ? () => navigate('/fields/' + encodeURIComponent(selected.id) + '/workspace?tab=operations')
+    : undefined;
 
   // فهرس النقطة الممثِّلة لكلّ حقل (lat/lng) — حقول بلا هندسة/نقطة غير قابلة للعرض.
   const fieldPointById = useMemo(() => {
@@ -1414,7 +1427,7 @@ function MapHubCore() {
   }, [equipmentQ.data, fieldPointById]);
 
   const { taskMarkers, tasksUnplaceable } = useMemo(() => {
-    const list = tasksQ.data?.tasks ?? [];
+    const list = taskRows ?? [];
     const markers: OperationalMarker[] = [];
     let unplaceable = 0;
     for (const t of list) {
@@ -1430,7 +1443,7 @@ function MapHubCore() {
       });
     }
     return { taskMarkers: markers, tasksUnplaceable: unplaceable };
-  }, [tasksQ.data, fieldPointById, fieldNameById]);
+  }, [taskRows, fieldPointById, fieldNameById]);
 
   const pivotMarkers = useMemo<OperationalMarker[]>(() => {
     if (!selected || !showPivots) return [];
@@ -1576,7 +1589,7 @@ function MapHubCore() {
     weather: !!weatherQ.data?.current,
     moisture: soilMoistureQ.data?.reading != null,
     alerts: Array.isArray(alertsQ.data),
-    tasks: Array.isArray(tasksQ.data?.tasks),
+    tasks: operations.openTasks !== undefined,
     // لا نعتبر crop/area وحدها «سجلّات»؛ الربحيّة تحتاج أثراً تشغيليّاً فعليّاً (عمليّات
     // مسجّلة للموسم أو قياس كفاءة ماء) — يمنع فتح هدف الربحيّة بدليل وهميّ.
     records: completedOps.length > 0 || seasonWaterMm !== null,
@@ -1586,7 +1599,7 @@ function MapHubCore() {
     planning: !!selected?.crop,
     // GDD يحتاج محصولاً + طقساً/موسماً حتّى لا يظهر هدف المرحلة الحراريّة بلا سياق.
     gdd: !!selected?.crop && !!weatherQ.data?.current && (!!phenologyQ.data?.available || (seasonsQ.data?.length ?? 0) > 0),
-  }), [imageryReadyCount, weatherQ.data, soilMoistureQ.data, alertsQ.data, tasksQ.data, completedOps.length, seasonWaterMm, zonePersisted.length, phenologyQ.data, seasonsQ.data, selected?.crop]);
+  }), [imageryReadyCount, weatherQ.data, soilMoistureQ.data, alertsQ.data, operations.openTasks, completedOps.length, seasonWaterMm, zonePersisted.length, phenologyQ.data, seasonsQ.data, selected?.crop]);
   const weatherMarker = useMemo<WeatherMarker | null>(() => {
     if (!selectedPoint) return null;
     const cur = weatherQ.data?.current;
@@ -2971,9 +2984,9 @@ function MapHubCore() {
           crop={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           imageryDates={availableImageryDates}
-          activeAlertsCount={Array.isArray(alertsQ.data) ? alertsQ.data.length : undefined}
-          openTasksCount={Array.isArray(tasksQ.data?.tasks) ? tasksQ.data.tasks.length : undefined}
-          equipmentCount={Array.isArray(equipmentQ.data) ? equipmentQ.data.length : undefined}
+          activeAlertsCount={operations.activeAlerts}
+          openTasksCount={operations.openTasks}
+          equipmentCount={operations.equipment?.total}
           weatherReady={!!weatherQ.data?.current}
           agentContextReady={!!fieldId}
           routeFieldIsInvalid={routeFieldIsInvalid}
@@ -3013,9 +3026,9 @@ function MapHubCore() {
           crop={selected.crop}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           imageryDates={availableImageryDates}
-          activeAlertsCount={Array.isArray(alertsQ.data) ? alertsQ.data.length : undefined}
-          openTasksCount={Array.isArray(tasksQ.data?.tasks) ? tasksQ.data.tasks.length : undefined}
-          equipmentCount={Array.isArray(equipmentQ.data) ? equipmentQ.data.length : undefined}
+          activeAlertsCount={operations.activeAlerts}
+          openTasksCount={operations.openTasks}
+          equipmentCount={operations.equipment?.total}
           weatherReady={!!weatherQ.data?.current}
           agentContextReady={!!fieldId}
           routeFieldIsInvalid={routeFieldIsInvalid}
@@ -3024,6 +3037,7 @@ function MapHubCore() {
           onBackfill={mutateAllowed ? handlePrepareTwoYearImagery : undefined}
           onOpenTimeline={() => { setSettingsOpen(true); setShowImageryTimeline(true); }}
           onShowAlerts={() => setShowAlerts(true)}
+          onShowTasks={openFieldTasks}
         />
       )}
 
@@ -3038,10 +3052,9 @@ function MapHubCore() {
 
       {selected && fieldMode === 'expert' && (
         <OperationsCenterCard
-          fieldId={fieldId ?? null}
-          tasks={tasksQ.data?.tasks ?? []}
-          equipment={equipmentQ.data ?? []}
-          alerts={Array.isArray(alertsQ.data) ? alertsQ.data : []}
+          snapshot={operations}
+          tasksLoading={tasksQ.isPending}
+          onOpenTasks={openFieldTasks}
           onOpenAlerts={() => setShowAlerts(true)}
         />
       )}

@@ -102,7 +102,7 @@ export function evaluateFieldViewGovernance(input: FieldViewGovernanceInput, now
     label: 'التنبيهات والاستكشاف',
     status: typeof input.activeAlertsCount === 'number' ? 'ready' : 'degraded',
     severity: (input.activeAlertsCount ?? 0) >= 3 ? 'warn' : 'ok',
-    evidence: `active=${input.activeAlertsCount ?? 0}`,
+    evidence: `active=${input.activeAlertsCount ?? 'unknown'}`,
     action: (input.activeAlertsCount ?? 0) > 0 ? 'ابدأ الجولة من التنبيهات' : undefined,
   });
 
@@ -111,7 +111,7 @@ export function evaluateFieldViewGovernance(input: FieldViewGovernanceInput, now
     label: 'المهام والعمليات',
     status: typeof input.openTasksCount === 'number' ? 'ready' : 'degraded',
     severity: 'ok',
-    evidence: `open=${input.openTasksCount ?? 0}`,
+    evidence: `open=${input.openTasksCount ?? 'unknown'}`,
     action: (input.openTasksCount ?? 0) > 0 ? 'راجع الأعمال المفتوحة' : undefined,
   });
 
