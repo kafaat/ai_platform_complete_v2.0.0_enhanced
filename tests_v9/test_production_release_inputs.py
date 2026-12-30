@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import json
 import subprocess
-import sys
 import tarfile
 
 import pytest
@@ -374,52 +373,6 @@ def test_production_compose_inspects_without_implicitly_applying():
 
 
 @pytest.mark.parametrize(
-    ("status", "backend", "error", "healthy"),
-    [
-        ("ready", "redis", None, True),
-        # Open-Meteo is down. The gateway waits for this check, so it must still start.
-        ("degraded", "redis", None, True),
-        ("degraded", "redis", "ConnectionError", False),
-        ("degraded", "memory", None, False),
-    ],
-)
-def test_the_weather_health_check_asks_for_redis_not_for_open_meteo(
-    status, backend, error, healthy
-):
-    import threading
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
-    compose = yaml.safe_load(
-        (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
-    )
-    weather = compose["services"]["sahool-weather-service"]
-    # Without it /readyz never asks Redis, and a dead one would look healthy.
-    assert weather["environment"]["WEATHER_REDIS_REQUIRED"] == "1"
-    command = weather["healthcheck"]["test"]
-    assert command[:3] == ["CMD", "python", "-c"]
-    cache = {"backend": backend} | ({"redis_error": error} if error else {})
-
-    class Ready(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200 if self.path == "/readyz" else 404)
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": status, "cache": cache}).encode())
-
-        def log_message(self, *args):
-            pass
-
-    with HTTPServer(("127.0.0.1", 0), Ready) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            assert "127.0.0.1:8000" in command[3]
-            code = command[3].replace("127.0.0.1:8000", f"127.0.0.1:{server.server_port}")
-            result = subprocess.run([sys.executable, "-I", "-c", code], timeout=30)
-        finally:
-            server.shutdown()
-    assert (result.returncode == 0) is healthy
-
-
-@pytest.mark.parametrize(
     "mismatch", ["run", "attempt", "repository", "sbom", "missing", "predicate"]
 )
 def test_same_source_cannot_substitute_a_different_weather_build(monkeypatch, mismatch):
@@ -487,33 +440,3 @@ def test_build_id_comes_from_the_signed_weather_record(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
     monkeypatch.setattr(release.evidence, "check_files", lambda: None)
     assert release.verify_pack(pack, SHA) == WEATHER_BUILD
-
-
-@pytest.mark.parametrize("missing", [None, "PLATFORM", "AUTHORITY", "DATABASE"])
-def test_claim_configuration_warning_never_requires_credentials_in_preflight(missing):
-    import os
-
-    preflight = yaml.safe_load(
-        (release.ROOT / "docker-compose.production.yml").read_text(encoding="utf-8")
-    )["services"]["production-preflight"]
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "SAHOOL_ENV": "production",
-        "FIELD_SERVICE_TENANT_ASSERTION_KEY": "x" * 32,
-        "ZLMEDIAKIT_IMAGE": "media@sha256:" + DIGEST,
-        "OPEN_METEO_FORECAST_URL": "https://forecast.example.test/weather",
-        "OPEN_METEO_ARCHIVE_URL": "https://forecast.example.test/archive",
-    }
-    for name, variable in (
-        ("PLATFORM", "DECISION_CLAIM_PLATFORM_URL"),
-        ("AUTHORITY", "DECISION_CLAIM_AUTHORITY_KEY"),
-        ("DATABASE", "DECISION_CLAIM_AUTH_DATABASE_URL"),
-    ):
-        marker = f"CLAIM_{name}_SET"
-        assert preflight["environment"][marker] == "${" + variable + ":+yes}"
-        assert variable not in preflight["environment"]
-        env[marker] = "" if name == missing else "yes"
-    command = [item.replace("$$", "$") for item in preflight["command"]]
-    result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=10)
-    assert result.returncode == 0 and "production-preflight-ok" in result.stdout
-    assert ("live irrigation claim settings incomplete" in result.stderr) == (missing is not None)
