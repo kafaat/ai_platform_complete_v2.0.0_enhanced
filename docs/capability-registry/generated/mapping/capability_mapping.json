@@ -6970,6 +6970,14 @@
           ]
         },
         {
+          "path": "tools/vis_qualification/training.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "docs/WEB_MOBILE_PARITY.md",
           "score": 11,
           "signals": [
@@ -7201,7 +7209,7 @@
         "mobile": 36,
         "tests": 100,
         "governance": 0,
-        "other_evidence": 57
+        "other_evidence": 58
       },
       "coverage_dimensions": 7,
       "mapped": true
