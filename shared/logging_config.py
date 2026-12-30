@@ -82,7 +82,7 @@ class JSONFormatter(logging.Formatter):
                     json.dumps(val)  # تأكّد أنّها قابلة للتسلسل
                 except (TypeError, ValueError):
                     val = repr(val)
-                payload[key] = redact_values(val)
+                payload.update(redact_values({key: val}))  # judged by its name too
         # ensure_ascii=False ليبقى العربي مقروءاً لا \uXXXX
         return json.dumps(payload, ensure_ascii=False)
 

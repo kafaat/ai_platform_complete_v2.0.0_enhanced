@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "e1b22d474d516df538f65bf54673cae9ec33e52697dd16820b327475b7587d00",
+  "inventory_sha256": "d67def35033a0b9e3405bdc396043886e9461aee3e4fc471b5dacad2d1204cf0",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "9cb8c12ccc130076b9e5d2e2fe7fd56fd87324b6ff87bbc0e31c9c771e151d97"
+    "policy_sha256": "fd8d383711577409aa1e36b8242167d520690d3a5a924400b3fa44b0270aa5e8"
   },
   "routes": [
     {
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 607,
+      "line": 636,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"
@@ -3546,7 +3546,7 @@
     {
       "classification": "domain",
       "function": "field_etc_dual",
-      "line": 251,
+      "line": 255,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/etc-dual",
       "source": "api/routers/etc_dual.py"

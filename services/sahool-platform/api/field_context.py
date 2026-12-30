@@ -36,6 +36,15 @@ from fastapi import HTTPException
 from api.field_aggregate_ports import fields as field_commands
 from shared.owner_calls import owner_db
 
+logger = logging.getLogger(__name__)
+
+
+def unread(what_ar: str, field_id: str, exc: Exception) -> str:
+    """Tell the reader what could not be read; the database's own words stay in the log."""
+    logger.warning("%s could not be read for field %s", what_ar, field_id, exc_info=exc)
+    return f"تعذّر جلب {what_ar} ({type(exc).__name__})"
+
+
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).
 # ⚠ تقدير عامّ يحتاج معايرة لكلّ محصول؛ يُستخدم فقط لاختيار Kc حين توفّر sowing_date.
 _STAGE_DAY_BOUNDS = ((30, "initial"), (60, "development"), (120, "mid"))
@@ -1053,6 +1062,7 @@ def _context_slim_block(section: str, block: Any) -> Any:
             "range_days",
             "total_dates",
             "unique_scene_dates",
+            "unread_indicators",
             "note_ar",
             "freshness_score",
             "provenance",
@@ -1408,6 +1418,17 @@ def apply_final_context_budget(
     return payload, budget, warnings
 
 
+def _imagery_summary_ar(imagery: dict[str, Any]) -> str:
+    unread = imagery.get("unread_indicators")
+    if unread and imagery.get("total_dates") is None:
+        return "الصور: تعذّرت قراءتها الآن، ولا يعني ذلك أن الحقل بلا صور."
+    return (
+        f"تواريخ التصوير الفريدة: {imagery.get('unique_scene_dates', 0)}؛ "
+        f"سجلات المؤشرات: {imagery.get('total_dates', 0)}."
+        + (f" وتعذّرت قراءة: {'، '.join(unread)}." if unread else "")
+    )
+
+
 def summarize_field_context_ar(pack: dict[str, Any]) -> str:
     field = pack.get("field_profile") or {}
     imagery = pack.get("imagery_timeline") or {}
@@ -1418,8 +1439,7 @@ def summarize_field_context_ar(pack: dict[str, Any]) -> str:
     parts = [
         f"سياق الحقل {name}:",
         f"نطاق الذاكرة {pack.get('days')} يوم.",
-        f"تواريخ التصوير الفريدة: {imagery.get('unique_scene_dates', 0)}؛ "
-        f"سجلات المؤشرات: {imagery.get('total_dates', 0)}.",
+        _imagery_summary_ar(imagery),
         f"أحداث timeline: {events.get('total', 0)}.",
         f"هندسات ومناطق محفوظة: {drawings.get('total', 0)}.",
     ]

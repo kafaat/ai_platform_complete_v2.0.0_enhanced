@@ -156,7 +156,7 @@ async def _optional_active_season(
         row = await context_reads.read_ai_context_active_season(conn, field_id, tenant_id)
         return (_normalise_row_dict(row["payload"]) if row else None), None
     except Exception as exc:  # noqa: BLE001
-        return None, f"تعذّر جلب الموسم النشط: {exc}"
+        return None, context_reads.unread("الموسم النشط", field_id, exc)
 
 
 async def _optional_events(
@@ -190,7 +190,11 @@ async def _optional_events(
             ],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "events": [], "total": 0}, f"تعذّر جلب timeline الأحداث: {exc}"
+        return {
+            "available": False,
+            "events": [],
+            "total": 0,
+        }, context_reads.unread("timeline الأحداث", field_id, exc)
 
 
 async def _optional_drawings(
@@ -240,7 +244,7 @@ async def _optional_drawings(
             "features": [],
             "counts_by_kind": {},
             "total": 0,
-        }, f"تعذّر جلب هندسات الرسم: {exc}"
+        }, context_reads.unread("هندسات الرسم", field_id, exc)
 
 
 async def _optional_alerts(
@@ -263,7 +267,11 @@ async def _optional_alerts(
             "provenance": [_source_provenance("alerts", "available", table="alerts", total=total)],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التنبيهات: {exc}"
+        return {
+            "available": False,
+            "items": [],
+            "total": 0,
+        }, context_reads.unread("التنبيهات", field_id, exc)
 
 
 async def _optional_recommendations(
@@ -296,7 +304,11 @@ async def _optional_recommendations(
             ],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التوصيات: {exc}"
+        return {
+            "available": False,
+            "items": [],
+            "total": 0,
+        }, context_reads.unread("التوصيات", field_id, exc)
 
 
 async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquisition: str):
@@ -314,7 +326,10 @@ async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquis
             return None, None, f"{index}_grid: acquisition_mismatch"
         return grid, quality, None
     except Exception as exc:  # noqa: BLE001 — a raster outage never breaks the pack
-        return None, None, f"{index}_grid: {exc}"
+        # raster's 424 is one code for a field without an image and for an image it cannot read.
+        if getattr(exc, "status_code", None) == 424:
+            return None, None, f"{index}_grid: no_image_or_unread"
+        return None, None, f"{index}_grid: unread ({type(exc).__name__})"
 
 
 async def _optional_ndvi_grid(field_id: str, tenant_id: str):
@@ -335,6 +350,13 @@ def _acquired_on(item: Any) -> date | None:
     return day if day.isoformat() == value[:10] else None
 
 
+def _no_scene_in_window(imagery: dict[str, Any]) -> bool | None:
+    """``None``: no day was found, but not every index was read."""
+    if imagery.get("total_dates"):
+        return False
+    return None if imagery.get("unread_indicators") else True
+
+
 async def _optional_imagery_timeline(
     field_id: str, tenant_id: str, days: int
 ) -> tuple[dict[str, Any], str | None]:
@@ -343,6 +365,7 @@ async def _optional_imagery_timeline(
     indicators = ["truecolor", "ndvi", "ndmi", "ndre", "msavi", "reci"]
     per_indicator: dict[str, Any] = {}
     warnings: list[str] = []
+    unread: list[str] = []
     ndvi_grid: list[list[float]] | None = None
     ndvi_grid_quality: dict[str, Any] | None = None
 
@@ -379,7 +402,8 @@ async def _optional_imagery_timeline(
             }
         except Exception as exc:  # noqa: BLE001
             per_indicator[indicator] = {"available": False, "dates": [], "total": 0}
-            warnings.append(f"{indicator}: {exc}")
+            unread.append(indicator)
+            warnings.append(f"{indicator}: unread ({type(exc).__name__})")
 
     await asyncio.gather(*(read_dates(indicator) for indicator in indicators))
     # v62.3-C — also carry the latest *real* NDVI grid + quality so the AI pack can
@@ -394,15 +418,20 @@ async def _optional_imagery_timeline(
     ):
         warnings.append("ndvi_grid: acquisition_outside_requested_window_or_unknown")
         ndvi_grid, ndvi_grid_quality = None, None
+    # Images nobody could read are not counted as none: with no index read there is no count.
+    nothing_read = len(unread) == len(indicators)
     total_dates = sum(int(v.get("total", 0)) for v in per_indicator.values())
     result: dict[str, Any] = {
         "available": total_dates > 0,
+        "unread_indicators": sorted(unread),
         "range_days": days,
         "since": since.isoformat(),
         "until": until.isoformat(),
         "per_indicator": per_indicator,
-        "total_dates": total_dates,
-        "unique_scene_dates": context_reads.count_distinct_acquisition_dates(per_indicator),
+        "total_dates": None if nothing_read else total_dates,
+        "unique_scene_dates": None
+        if nothing_read
+        else context_reads.count_distinct_acquisition_dates(per_indicator),
         "note_ar": "total_dates=سجلات المؤشرات؛ unique_scene_dates=تواريخ الالتقاط الفريدة.",
         "freshness_score": _freshness_score(
             [
@@ -416,9 +445,9 @@ async def _optional_imagery_timeline(
         "provenance": [
             _source_provenance(
                 "imagery_timeline",
-                "available" if total_dates else "empty",
+                "available" if total_dates else "unavailable" if unread else "empty",
                 service="raster-service",
-                total=total_dates,
+                total=None if nothing_read else total_dates,
             )
         ],
     }
@@ -706,9 +735,7 @@ async def field_ai_context_pack(
             # تاريخُه فارغٌ عمليّاً. والنافذةُ نفسها تُعلَن كي لا يُقرأ الغياب مطلقاً.
             # و`include_imagery=False` **لم يُقَس** لا «غياب مُتحقَّق»: الافتراضيّ
             # الصفريّ كان سيُقرأ تحقّقاً فيُشغّل المستهلكُ تعبئةً بلا سبب ⇒ None صريحة.
-            "imagery_history_absent": (
-                int(imagery.get("total_dates", 0) or 0) == 0 if include_imagery else None
-            ),
+            "imagery_history_absent": (_no_scene_in_window(imagery) if include_imagery else None),
             "imagery_observed_window_days": days if include_imagery else None,
             "weather_history_available": bool(weather.get("available")),
             "evidence_freshness_score": round(

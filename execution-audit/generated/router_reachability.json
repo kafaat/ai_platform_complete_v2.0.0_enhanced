@@ -1117,7 +1117,7 @@
     },
     {
       "kind": "router",
-      "line": 56,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,
@@ -3666,7 +3666,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "299fdba0afd9c4b6f4228649749102e1d5e100f151f110c179ee12c651c2caa8",
+  "inventory_sha256": "cbb78ac64e6dafde4bb8a77e31cbdebbaaa4b4f5b2f31ac2136db49562d6f1d1",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4582,7 +4582,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 56,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.etc_dual",
       "node_id": "services.sahool-platform.api.routers.etc_dual:router",
       "route_count": 1,

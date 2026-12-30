@@ -501,6 +501,44 @@ async def test_the_day_of_an_intervention_is_judged_by_the_controls_own_season(
         await journal.send("engineer", "baseline", **pair)
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "harvested"), [(45, 10, None), (10, 45, None), (25, 10, 20), (10, 25, 20)]
+)
+async def test_each_accepted_intervention_of_the_comparison_field_is_asked_about(
+    journal, first, second, harvested
+):
+    """One was accepted while the compared crop stood, the other before it or after its harvest."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    compared = await _second_season(journal, sown=30)
+    if harvested:
+        await journal.db.execute(
+            "UPDATE seasons SET season_end=$2 WHERE season_id=$1",
+            compared,
+            date.today() - timedelta(days=harvested),
+        )
+    await _accepted_at(journal, _aden(first, 12, 0))
+    async with journal.db.transaction():  # a later answer of the field, on its other day
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute(
+            """INSERT INTO extension_events(tenant_id,field_id,season_id,event_id,revision,
+                                            actor_id,recorded_at,kind,request_digest,payload)
+               SELECT tenant_id,field_id,season_id,gen_random_uuid(),revision+50,
+                      actor_id,$2,kind,request_digest,payload
+                 FROM extension_events WHERE field_id=$1 AND kind='response'""",
+            control,
+            _aden(second, 12, 0),
+        )
+    await journal.register()
+    refused = await journal.refused(
+        "engineer", "baseline", **journal.pair(control_season_id=compared)
+    )
+    assert refused == (422, "control_received_intervention")
+
+
 async def test_the_next_crop_of_the_control_spoils_nothing_once_the_seasons_end_is_right(journal):
     """Harvested early, its season still ends on the planned day; the crop sown after is treated."""
     control = journal.control
