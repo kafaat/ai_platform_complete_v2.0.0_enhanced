@@ -17,6 +17,9 @@
    - **بُعد غير قابل للتقييم (إشارته غائبة) ⇒ يُستبعَد وتُعاد تسوية الأوزان** (لا نُعاقِب
      على ما لا نقيس). كلّ الأبعاد غائبة ⇒ `level="insufficient"`.
    - دالّة **نقيّة** تقرأ `state` فقط (لا I/O)، fail-safe: مدخل غير صالح ⇒ None.
+
+وتلي المؤشّرَ في الملفّ نفسه قراءاتُ الحقل التي تُبنى عليها التوصية: مصادرُها وسجلُّها اليدويّ
+واختيارُها وحساباتُها (ADR-0065). هذه الأقسام تقرأ القاعدة؛ والنقاءُ أعلاه وصفُ المؤشّر وحده.
 """
 
 from __future__ import annotations
@@ -444,7 +447,7 @@ async def automatic_readings(conn, inputs, now, requested, limitations):
 # Field measurement settings and independent manual review under the platform tenant lease.
 #
 # Only raw manual readings enter this journal. Automatic adapters and derived values are
-# owned by measurement_facts. A review is never a decision approval or a lab certificate.
+# selected by field_facts below. A review is never a decision approval or a lab certificate.
 # ────────────────────────────────────────────────────────────────────────────
 
 
