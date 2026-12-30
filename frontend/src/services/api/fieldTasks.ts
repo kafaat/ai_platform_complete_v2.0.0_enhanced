@@ -57,13 +57,19 @@ export interface FieldTaskListResponse {
 // An unread list cannot certify a zero count. Only accept task envelopes or a bare list.
 export function readTaskPage<T>(response: unknown) {
   const body = response as Record<string, unknown> | null;
-  if (body?.degraded === true || !(Array.isArray(response) ||
-    [body?.tasks, body?.items, body?.results, body?.rows, body?.data].some(Array.isArray))) {
+  const lists = [body?.tasks, body?.items, body?.results, body?.rows, body?.data].filter(Array.isArray);
+  if (body?.degraded === true || (!Array.isArray(response) && lists.length !== 1)) {
     throw new Error('Task list unavailable');
   }
-  const page = unwrapList<T>(response);
-  if (page.items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
-    throw new Error('Invalid task row');
+  const page = unwrapList<T>(Array.isArray(response) ? response : { ...body, items: lists[0] });
+  if (page.items.some(value => {
+    const row = value as FieldTaskSummary;
+    return !row || typeof row !== 'object' || Array.isArray(row)
+      || typeof row.field_id !== 'string' || !row.field_id.trim()
+      || typeof row.status !== 'string' || !row.status.trim();
+  })) throw new Error('Invalid task row');
+  if (body?.truncated === true || body?.has_more === true || body?.next_offset != null) {
+    return { ...page, truncated: true };
   }
   return page;
 }
@@ -71,7 +77,7 @@ export function readTaskPage<T>(response: unknown) {
 export const getFieldTasks = (fieldId: string): Promise<FieldTaskListResponse> =>
   kongApi.get<FieldTaskListResponse>('/api/v1/tasks', { params: { field_id: fieldId } }).then(r => {
     const page = readTaskPage<FieldTaskSummary>(r.data);
-    if (page.truncated || page.items.some(row => row.field_id !== undefined && row.field_id !== fieldId)) {
+    if (page.truncated || page.items.some(row => row.field_id !== fieldId)) {
       throw new Error('Incomplete or mismatched field tasks');
     }
     return { ...r.data, tasks: page.items };
