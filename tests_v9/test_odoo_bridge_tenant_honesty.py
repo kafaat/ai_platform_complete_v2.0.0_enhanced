@@ -11,13 +11,19 @@
       tenant_id (كتالوج عالميّ)؛ حين مضبوط ⇒ tenant_id الصريح يُمرَّر (لا تلفيق).
 
 نواة نقيّة بلا خدمات: نُحاكي عميل Odoo واتّصال قاعدة البيانات بالكامل (لا HTTP/DB حيّ).
+
+The procurement recovery regressions use this same recording harness: it tests Python
+control flow and RPC outcomes, not PostgreSQL enforcement or provider exactly-once.
 """
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import sys
+from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -73,31 +79,60 @@ def _load_main(monkeypatch, *, sync_tenant: str | None = None):
 class FakeOdoo:
     """عميل Odoo مُحاكى: search_read مُبرمَج، create يُسجّل كلّ إنشاء."""
 
-    def __init__(self, *, partners=None, products=None):
-        # partners/products: قوائم نتائج search_read حسب الموديل.
+    def __init__(
+        self, *, partners=None, products=None, fail=None, existing=0, expected_origin=None
+    ):
         self._partners = partners if partners is not None else []
         self._products = products if products is not None else []
         self.created: list[tuple[str, dict]] = []
+        self.fail = fail
+        self.expected_origin = expected_origin
+        self.heads = [{"id": n + 1, "origin": expected_origin} for n in range(existing)]
+        self.lines = []
+        self.calls = []
 
     async def search_read(self, model, domain, fields, limit=0, order=""):
+        self.calls.append((model, domain, limit))
         if model == "res.partner":
-            return list(self._partners)
-        if model == "product.product":
-            return list(self._products)
-        return []
+            rows = self._partners
+        elif model == "product.product":
+            rows = self._products
+        elif model == "purchase.order":
+            if self.expected_origin is not None:
+                assert domain == [["origin", "=", self.expected_origin]]
+            rows = [head for head in self.heads if domain == [["origin", "=", head["origin"]]]]
+        else:
+            if self.expected_origin is not None:
+                raise AssertionError(model)
+            rows = []
+        return list(rows[:limit] if limit else rows)
 
     async def create(self, model, values):
+        if model == "purchase.order":
+            self.created.append((model, values))
+            self.heads.append({"id": len(self.heads) + 1, **values})
+            if self.fail == "lost-head-receipt":
+                self.fail = None
+                raise RuntimeError("synthetic lost receipt after create")
+            return self.heads[-1]["id"]
+        assert model == "purchase.order.line"
+        if self.fail == "line":
+            self.fail = None
+            raise RuntimeError("synthetic line failure")
         self.created.append((model, values))
-        # purchase.order يُعيد معرّفاً وهميّاً ثابتاً
-        return 9999 if model == "purchase.order" else 8888
+        self.lines.append(values)
+        return len(self.lines)
 
 
 class FakeConn:
-    """اتّصال DB مُحاكى: fetch/execute مُسجَّلان؛ fetch لجداول الأوامر مُبرمَج."""
+    """Recording DB double, including only the procurement state needed by unit probes."""
 
-    def __init__(self, *, orders, items):
+    def __init__(self, *, orders, items, strict_procurement=False):
         self._orders = orders
-        self._items = items
+        self.strict_procurement = strict_procurement
+        self.order = orders[0] if orders else None
+        self.items = items
+        self.status = "pending"
         self.executes: list[tuple[str, tuple]] = []
 
     def transaction(self):
@@ -105,13 +140,30 @@ class FakeConn:
 
     async def fetch(self, query, *args):
         if "FROM procurement_orders" in query:
+            if self.status not in ("pending", "failed"):
+                return []
+            if "status='approved'" in query:
+                # Model the caller's selection predicate, not PostgreSQL enforcement.
+                return [row for row in self._orders if row.get("status") == "approved"]
             return list(self._orders)
         if "FROM procurement_order_items" in query:
-            return list(self._items)
+            return list(self.items)
+        if self.strict_procurement:
+            raise AssertionError(query)
         return []
 
     async def execute(self, query, *args):
         self.executes.append((query, args))
+        if "UPDATE procurement_orders" in query:
+            if "odoo_sync_status='failed'" in query:
+                self.status = "failed"
+                self.error = args[0]
+                return
+            if "odoo_sync_status='synced'" in query:
+                self.status = "synced"
+                return
+        if self.strict_procurement:
+            raise AssertionError(query)
 
 
 class FakeAcquire:
@@ -144,7 +196,7 @@ def _wire(mod, monkeypatch, *, conn, odoo):
 
     monkeypatch.setattr(mod, "get_pool", _get_pool)
     monkeypatch.setattr(mod, "get_odoo", lambda: odoo)
-    monkeypatch.setattr(mod, "log_sync_record", _noop)
+    monkeypatch.setattr(mod, "log_sync_record", AsyncMock())
     monkeypatch.setattr(mod, "set_last_sync", _noop)
     monkeypatch.setattr(mod, "get_last_sync", _noop)
 
@@ -204,7 +256,7 @@ async def test_push_resolved_supplier_pushes_correctly(monkeypatch):
     items = [{"item_name": "Urea", "quantity": 5, "unit_cost_usd": 10, "supplier": "Acme Co"}]
     conn = FakeConn(orders=[order], items=items)
     # مورّد حقيقيّ id=42، منتج حقيقيّ id=77.
-    odoo = FakeOdoo(partners=[{"id": 42}], products=[{"id": 77}])
+    odoo = FakeOdoo(partners=[{"id": 42, "name": "Acme Co"}], products=[{"id": 77, "name": "Urea"}])
     _wire(mod, monkeypatch, conn=conn, odoo=odoo)
 
     await mod.sync_procurement_orders_to_odoo()
@@ -237,7 +289,7 @@ async def test_push_unresolved_product_marks_failed_not_prod_1(monkeypatch):
     items = [{"item_name": "Ghost", "quantity": 1, "unit_cost_usd": 1, "supplier": "Acme Co"}]
     conn = FakeConn(orders=[order], items=items)
     # مورّد محلول، لكن لا منتج مطابق.
-    odoo = FakeOdoo(partners=[{"id": 42}], products=[])
+    odoo = FakeOdoo(partners=[{"id": 42, "name": "Acme Co"}], products=[])
     _wire(mod, monkeypatch, conn=conn, odoo=odoo)
 
     await mod.sync_procurement_orders_to_odoo()
@@ -316,3 +368,563 @@ async def test_suppliers_catalog_global_when_tenant_unset(monkeypatch):
     assert all("tenant_id" not in q for q in inserts), (
         "بلا ODOO_SYNC_TENANT_ID يجب ألّا يُكتب tenant_id للمورّدين (كتالوج عالميّ)"
     )
+
+
+# Procurement recovery regressions: share the existing recorded Odoo and DB doubles.
+def _procurement_provider(partners=1, products=1, fail=None, existing=0):
+    return FakeOdoo(
+        partners=[{"id": n + 1, "name": "Acme"} for n in range(partners)],
+        products=[{"id": n + 100, "name": "Urea"} for n in range(products)],
+        fail=fail,
+        existing=existing,
+        expected_origin="SAHOOL-PO-1",
+    )
+
+
+def _wire_procurement(monkeypatch, provider):
+    pytest.importorskip("asyncpg")
+    pytest.importorskip("httpx")
+    path = Path(__file__).resolve().parents[1] / "services/odoo-bridge/erp_runtime.py"
+    spec = importlib.util.spec_from_file_location("erp_procurement_test_runtime", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    local = FakeConn(
+        strict_procurement=True,
+        orders=[
+            {
+                "order_id": "PO-1",
+                "tenant_id": "t-1",
+                "status": "approved",
+                "notes": "",
+                "created_at": None,
+            }
+        ],
+        items=[
+            {
+                "item_name": "Urea",
+                "quantity": 3,
+                "unit_cost_usd": 10,
+                "supplier": "Acme",
+            }
+        ],
+    )
+    _wire(mod, monkeypatch, conn=local, odoo=provider)
+    return mod, local
+
+
+@pytest.mark.parametrize("partners,products", [(2, 1), (1, 2)])
+@pytest.mark.asyncio
+async def test_ambiguous_supplier_or_product_never_writes(monkeypatch, partners, products):
+    provider = _procurement_provider(partners=partners, products=products)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert not provider.heads and not provider.lines
+
+
+@pytest.mark.parametrize("fail", ["line", "lost-head-receipt"])
+@pytest.mark.asyncio
+async def test_existing_origin_after_partial_write_never_recreates(monkeypatch, fail):
+    provider = _procurement_provider(fail=fail)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert len(provider.heads) == 1
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert "reconciliation_required" in local.error
+    assert len(provider.heads) == 1 and not provider.lines
+
+
+@pytest.mark.parametrize("existing", [1, 2])
+@pytest.mark.asyncio
+async def test_existing_origin_requires_reconciliation_even_for_pending(monkeypatch, existing):
+    provider = _procurement_provider(existing=existing)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert "reconciliation_required" in local.error
+    assert len(provider.heads) == existing and not provider.lines
+
+
+@pytest.mark.asyncio
+async def test_unique_links_and_new_origin_preserve_happy_path(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "synced"
+    assert len(provider.heads) == len(provider.lines) == 1
+    assert provider.heads[0]["partner_id"] == 1
+    assert provider.lines[0]["product_id"] == 100
+
+
+@pytest.mark.parametrize("reply", [None, False, {}, "", 0])
+@pytest.mark.asyncio
+async def test_malformed_origin_read_is_not_empty_success(monkeypatch, reply):
+    provider = _procurement_provider()
+    original = provider.search_read
+
+    async def defective(model, *args, **kwargs):
+        if model == "purchase.order":
+            return reply
+        return await original(model, *args, **kwargs)
+
+    monkeypatch.setattr(provider, "search_read", defective)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert not provider.heads and not provider.lines
+
+
+@pytest.mark.parametrize("model", ["purchase.order", "purchase.order.line"])
+@pytest.mark.parametrize("reply", [None, True, False, 0, -1, "123"])
+@pytest.mark.asyncio
+async def test_malformed_create_receipt_is_not_success(monkeypatch, model, reply):
+    provider = _procurement_provider()
+    original = provider.create
+
+    async def defective(target, vals):
+        result = await original(target, vals)  # backend may commit despite defective reply
+        return reply if target == model else result
+
+    monkeypatch.setattr(provider, "create", defective)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert "reconciliation_required" in local.error
+    assert len(provider.heads) == 1
+    assert len(provider.lines) == (0 if model == "purchase.order" else 1)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed" and len(provider.heads) == 1
+    assert len(provider.lines) == (0 if model == "purchase.order" else 1)
+
+
+@pytest.mark.parametrize("model", ["res.partner", "product.product"])
+@pytest.mark.parametrize("bad_id", [True, -1, "42"])
+@pytest.mark.asyncio
+async def test_invalid_resolved_record_id_blocks_any_order(monkeypatch, model, bad_id):
+    provider = _procurement_provider()
+    original = provider.search_read
+
+    async def defective(target, *args, **kwargs):
+        if target == model:
+            return [{"id": bad_id}]
+        return await original(target, *args, **kwargs)
+
+    monkeypatch.setattr(provider, "search_read", defective)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert not provider.heads and not provider.lines
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_same_process_exports_cannot_duplicate_order(monkeypatch):
+    provider = _procurement_provider()
+    original = provider.search_read
+    first_origin_read = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def delayed_origin(model, *args, **kwargs):
+        # Capture the result before yielding, to recreate the unsafe read/create window.
+        result = await original(model, *args, **kwargs)
+        if model == "purchase.order" and not first_origin_read.is_set():
+            first_origin_read.set()
+            await release_first.wait()
+        return result
+
+    monkeypatch.setattr(provider, "search_read", delayed_origin)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    first = asyncio.create_task(mod.sync_procurement_orders_to_odoo())
+    await asyncio.wait_for(first_origin_read.wait(), timeout=1)
+    second = asyncio.create_task(mod.sync_procurement_orders_to_odoo())
+    # All simulated reads/writes otherwise return synchronously; allow the second
+    # export to reach the blocked guard (or finish entirely on vulnerable code).
+    await asyncio.sleep(0)
+    release_first.set()
+    await asyncio.wait_for(asyncio.gather(first, second), timeout=1)
+    assert local.status == "synced"
+    assert len(provider.heads) == len(provider.lines) == 1
+
+
+@pytest.mark.parametrize(
+    "business_status", ["draft", "cancelled", "pending_approval", "rejected", None]
+)
+@pytest.mark.parametrize("sync_status", ["pending", "failed"])
+@pytest.mark.asyncio
+async def test_unapproved_or_cancelled_order_never_reaches_provider(
+    monkeypatch, business_status, sync_status
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["status"] = business_status
+    local.status = sync_status
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == sync_status
+    assert not provider.calls and not provider.heads and not provider.lines
+
+
+@pytest.mark.parametrize("failure", ["empty", "supplier", "product", "line"])
+@pytest.mark.asyncio
+async def test_real_run_wrapper_reports_procurement_unsent_rows(monkeypatch, failure):
+    provider = _procurement_provider(
+        partners=0 if failure == "supplier" else 1,
+        products=0 if failure == "product" else 1,
+        fail="line" if failure == "line" else None,
+    )
+    mod, local = _wire_procurement(monkeypatch, provider)
+    if failure == "empty":
+        local.items = []
+    schema = {"checked": True, "entities": {}}
+    monkeypatch.setattr(mod, "erp_sync_schema_status", AsyncMock(return_value=schema))
+    another_step = AsyncMock(return_value=17)
+    result = await mod.run_sync_job(
+        "synthetic-run",
+        [
+            ("procurement", mod.sync_procurement_orders_to_odoo),
+            ("products", another_step),
+        ],
+    )
+    assert result["status"] == "partial"
+    assert result["steps"]["procurement"] == {
+        "status": "failed",
+        "error": "ProcurementRowsFailed",
+        "failed_rows": 1,
+    }
+    assert result["steps"]["products"] == {"status": "succeeded"}
+    another_step.assert_awaited_once()
+    assert any(
+        call.args[:5] == ("erp_sync_run", "procurement", None, "synthetic-run", "failed")
+        for call in mod.log_sync_record.await_args_list
+    )
+    assert local.status != "synced"
+
+
+@pytest.mark.parametrize("business_status", ["approved", "draft"])
+@pytest.mark.asyncio
+async def test_real_run_wrapper_succeeds_when_procurement_has_no_failed_rows(
+    monkeypatch, business_status
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["status"] = business_status
+    monkeypatch.setattr(
+        mod,
+        "erp_sync_schema_status",
+        AsyncMock(return_value={"checked": True, "entities": {}}),
+    )
+    result = await mod.run_sync_job(
+        "synthetic-run", [("procurement", mod.sync_procurement_orders_to_odoo)]
+    )
+    assert result["status"] == "succeeded"
+    assert result["steps"]["procurement"] == {"status": "succeeded"}
+
+
+@pytest.mark.parametrize(
+    "entity,method",
+    [
+        ("warehouses", "sync_warehouses"),
+        ("procurement", "sync_procurement_orders_to_odoo"),
+        ("costs", "sync_field_costs_to_odoo"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_pool_loss_after_schema_snapshot_does_not_report_success(monkeypatch, entity, method):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    warehouse_read = AsyncMock(return_value=[])
+    monkeypatch.setattr(provider, "name", "odoo", raising=False)
+    monkeypatch.setattr(provider, "list_warehouses", warehouse_read, raising=False)
+    monkeypatch.setattr(mod, "get_active_erp_provider", lambda: provider)
+    monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        mod,
+        "erp_sync_schema_status",
+        AsyncMock(return_value={"checked": True, "entities": {}}),
+    )
+    report = await mod.run_sync_job("lost-pool", [(entity, getattr(mod, method))])
+    assert report["status"] == "failed"
+    assert report["steps"][entity] == {
+        "status": "failed",
+        "error": "ERPSyncDatabaseUnavailable",
+    }
+    warehouse_read.assert_not_awaited()
+    assert not provider.calls and not provider.heads and not provider.lines
+    assert local.status == "pending"
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("Acme", "Other Supplier"),
+        ("Acme", " "),
+        ("Acme", True),
+        (" ", " "),
+        (True, True),
+        (["Acme"], ["Acme"]),
+    ],
+)
+@pytest.mark.asyncio
+async def test_conflicting_or_invalid_supplier_never_exports_order(monkeypatch, first, second):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items[0]["supplier"] = first
+    local.items.append({**local.items[0], "supplier": second})
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "failed"
+    assert not provider.calls and not provider.heads and not provider.lines
+
+
+@pytest.mark.asyncio
+async def test_consistent_supplier_names_allow_multi_line_order(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items[0]["supplier"] = "Acme"
+    local.items.append({**local.items[0], "supplier": " aCMe "})
+    await mod.sync_procurement_orders_to_odoo()
+    assert local.status == "synced"
+    assert len(provider.heads) == 1 and len(provider.lines) == 2
+
+
+@pytest.mark.parametrize("bad_name", [None, "", "  ", True, 123])
+@pytest.mark.parametrize("bad_line", [0, 1])
+@pytest.mark.asyncio
+async def test_invalid_product_name_blocks_all_provider_work(monkeypatch, bad_name, bad_line):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append(dict(local.items[0]))
+    local.items[bad_line]["item_name"] = bad_name
+    original = provider.search_read
+
+    async def missing_product(model, domain, *args, **kwargs):
+        if model == "product.product" and domain == [["name", "ilike", bad_name]]:
+            return []
+        return await original(model, domain, *args, **kwargs)
+
+    monkeypatch.setattr(provider, "search_read", missing_product)
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 1
+    assert local.status == "failed"
+    assert not provider.calls and not provider.heads and not provider.lines
+
+
+@pytest.mark.parametrize("field", ["quantity", "unit_cost_usd"])
+@pytest.mark.parametrize(
+    "bad_value", ["not-a-number", "", True, False, float("nan"), float("inf"), float("-inf")]
+)
+@pytest.mark.asyncio
+async def test_malformed_numeric_second_line_blocks_all_provider_work(
+    monkeypatch, field, bad_value
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append(dict(local.items[0]))
+    local.items[1][field] = bad_value
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 1
+    assert local.status == "failed"
+    assert not provider.calls and not provider.heads and not provider.lines
+
+
+@pytest.mark.asyncio
+async def test_valid_numeric_strings_and_explicit_zero_cost_still_export(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items[0]["quantity"] = "3.25"
+    local.items[0]["unit_cost_usd"] = "0"
+    local.items.append(dict(local.items[0], unit_cost_usd=0))
+    local.items.append(dict(local.items[0]))
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 0
+    assert local.status == "synced"
+    assert len(provider.heads) == 1 and len(provider.lines) == 3
+    assert all(line["product_qty"] == 3.25 and line["price_unit"] == 0.0 for line in provider.lines)
+
+
+@pytest.mark.parametrize(
+    "field,bad_value,omitted",
+    [
+        ("quantity", 0, False),
+        ("quantity", -1, False),
+        ("unit_cost_usd", -1, False),
+        ("unit_cost_usd", None, False),
+        ("unit_cost_usd", None, True),
+        ("supplier", None, False),
+        ("supplier", None, True),
+    ],
+)
+@pytest.mark.parametrize("bad_line", [0, 1])
+@pytest.mark.asyncio
+async def test_unverified_procurement_terms_block_all_provider_work(
+    monkeypatch, field, bad_value, omitted, bad_line
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append(dict(local.items[0]))
+    if omitted:
+        del local.items[bad_line][field]
+    else:
+        local.items[bad_line][field] = bad_value
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 1
+    assert local.status == "failed"
+    assert not provider.calls and not provider.heads and not provider.lines
+
+
+@pytest.mark.parametrize(
+    "record_type,bad_record",
+    [
+        ("supplier", {"id": 1, "name": "Acme Trading"}),
+        ("supplier", {"id": 1}),
+        ("supplier", {"id": 1, "name": " "}),
+        ("supplier", {"id": 1, "name": True}),
+        ("supplier", [{"id": 1, "name": "Acme"}, {"id": 2, "name": "Acme"}]),
+        ("product", {"id": 100, "name": "Urea 46 Extra"}),
+        ("product", {"id": 100}),
+        ("product", {"id": 100, "name": " "}),
+        ("product", {"id": 100, "name": True}),
+        ("product", [{"id": 100, "name": "Urea"}, {"id": 101, "name": "Urea"}]),
+    ],
+)
+@pytest.mark.asyncio
+async def test_unique_fuzzy_or_unverified_identity_never_writes(
+    monkeypatch, record_type, bad_record
+):
+    provider = _procurement_provider()
+    rows = bad_record if isinstance(bad_record, list) else [bad_record]
+    if record_type == "supplier":
+        provider._partners = rows
+    else:
+        provider._products = rows
+    mod, local = _wire_procurement(monkeypatch, provider)
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 1
+    assert local.status == "failed"
+    assert not provider.heads and not provider.lines and not provider.created
+
+
+@pytest.mark.asyncio
+async def test_exact_normalized_provider_names_required_and_returned(monkeypatch):
+    provider = _procurement_provider()
+    provider._partners = [{"id": 1, "name": " aCmE "}]
+    provider._products = [{"id": 100, "name": " uReA "}]
+    mod, local = _wire_procurement(monkeypatch, provider)
+    requested_fields = {}
+    original = provider.search_read
+
+    async def capture(model, domain, fields, *args, **kwargs):
+        requested_fields[model] = fields
+        return await original(model, domain, fields, *args, **kwargs)
+
+    monkeypatch.setattr(provider, "search_read", capture)
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 0
+    assert local.status == "synced"
+    assert len(provider.heads) == len(provider.lines) == 1
+    assert "name" in requested_fields["res.partner"]
+    assert "name" in requested_fields["product.product"]
+
+
+@pytest.mark.asyncio
+async def test_procurement_queue_interleaves_new_and_retry_orders_without_starvation(monkeypatch):
+    """Exercise the actual ordering SQL (SQLite compatibility fixture, not live PG)."""
+    import sqlite3
+
+    provider = _procurement_provider()
+    mod = _load_main(monkeypatch)
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE procurement_orders (
+            order_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT,
+            notes TEXT, created_at INTEGER, odoo_sync_status TEXT, odoo_sync_error TEXT
+        );
+        CREATE TABLE odoo_sync_log (
+            direction TEXT, entity TEXT, sahool_id TEXT, status TEXT, created_at INTEGER
+        );
+    """)
+    # Older permanently failing orders would have occupied every slot of the old query.
+    for index in range(60):
+        db.execute(
+            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'failed', NULL)",
+            (f"old-{index:02}", "tenant", index),
+        )
+        db.execute(
+            "INSERT INTO odoo_sync_log VALUES ('sahool_to_odoo', 'purchase.order', ?, 'failed', ?)",
+            (f"old-{index:02}", index),
+        )
+    for index in range(30):
+        db.execute(
+            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'pending', NULL)",
+            (f"new-{index:02}", "tenant", 100 + index),
+        )
+    db.execute(
+        "INSERT INTO procurement_orders VALUES ('retry-new','tenant','approved','',500,'failed',NULL)"
+    )
+    db.execute(
+        "INSERT INTO procurement_orders VALUES ('draft','tenant','draft','',0,'pending',NULL)"
+    )
+    selected: list[list[str]] = []
+    clock = 1000
+
+    class Conn:
+        async def fetch(self, query, *args):
+            if "procurement_order_items" in query:
+                return []  # Unexportable on each attempt; must not occupy future batches forever.
+            rows = [dict(row) for row in db.execute(query, args)]
+            selected.append([row["order_id"] for row in rows])
+            return rows
+
+        async def execute(self, query, *args):
+            db.execute(query, {str(index): arg for index, arg in enumerate(args, 1)})
+
+    async def log(direction, entity, odoo_id, sahool_id, status, details=""):
+        nonlocal clock
+        clock += 1
+        db.execute(
+            "INSERT INTO odoo_sync_log VALUES (?,?,?,?,?)",
+            (direction, entity, sahool_id, status, clock),
+        )
+
+    monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=FakePool(Conn())))
+    monkeypatch.setattr(mod, "get_odoo", lambda: provider)
+    monkeypatch.setattr(mod, "log_sync_record", log)
+    try:
+        first = await mod.sync_procurement_orders_to_odoo()
+        assert first.failed_rows == 50
+        assert len(selected[0]) == len(set(selected[0])) == 50
+        assert "retry-new" in selected[0]
+        assert sum(row.startswith("new-") for row in selected[0]) == 25
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM procurement_orders WHERE odoo_sync_status='failed'"
+            ).fetchone()[0]
+            == 86
+        )
+        second = await mod.sync_procurement_orders_to_odoo()
+        assert second.failed_rows == 50
+        assert set(selected[0]).union(selected[1]) >= {f"new-{index:02}" for index in range(30)}
+        assert "old-59" in selected[1]
+        assert "draft" not in set(selected[0]).union(selected[1])
+        assert not provider.calls and not provider.heads and not provider.lines
+    finally:
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_inbound_purchase_order_lost_pool_reports_failed_step(monkeypatch):
+    provider = _procurement_provider()
+    mod, _ = _wire_procurement(monkeypatch, provider)
+    monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        mod, "erp_sync_schema_status", AsyncMock(return_value={"checked": True, "entities": {}})
+    )
+    report = await mod.run_sync_job(
+        "inbound-lost-pool", [("procurement_inbound", lambda: mod.sync_purchase_order_inbound(123))]
+    )
+    assert report["status"] == "failed"
+    assert report["steps"]["procurement_inbound"] == {
+        "status": "failed",
+        "error": "ERPSyncDatabaseUnavailable",
+    }
+    assert not provider.calls

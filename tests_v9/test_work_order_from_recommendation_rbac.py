@@ -162,3 +162,68 @@ def test_explicit_non_chemical_type_and_unknown_type(app_mod):
     assert ok.json()["classification"] == "explicit"
     bad = _planner_post(app_mod, {"field_id": "fld-1", "wo_type": "fumigation"})
     assert bad.status_code == 422, bad.text
+
+
+@pytest.mark.parametrize(
+    ("stored", "wo_type", "allowed"),
+    [
+        ({"wo_type": "spraying", "title": "لا ترش قبل تأكيد التشخيص"}, "spraying", False),
+        ({"wo_type": "fertilization", "title": "Don’t apply fertilizer"}, "fertilization", False),
+        ({"wo_type": "unknown", "action": "spray"}, "spraying", False),
+        ({"wo_type": "spraying"}, "spraying", True),
+        ({"action": "apply fertilizer"}, "fertilization", True),
+    ],
+)
+def test_stored_recommendation_authorization_gates_writes(
+    app_mod, monkeypatch, stored, wo_type, allowed
+):
+    """The server's own delivered row must authorize the action, not a conflicting declaration."""
+    from api.routers import agro_intelligence, tasks
+
+    writes = []
+
+    async def stored_recommendation(user, rec_id):
+        assert rec_id == "rec-1"
+        return {
+            "field_id": "fld-1",
+            "crop": "wheat",
+            "delivered": True,
+            "recommendation": stored,
+        }
+
+    async def persist(*args, **kwargs):
+        writes.append("work_order")
+        return "wo-1"
+
+    async def emit(*args, **kwargs):
+        writes.append("event")
+
+    async def create_task(*args, **kwargs):
+        writes.append("task")
+        return {"requested": True, "created": True, "task_id": "task-1"}
+
+    monkeypatch.setattr(agro_intelligence, "_stored_recommendation", stored_recommendation)
+    monkeypatch.setattr(agro_intelligence, "_persist_work_order", persist)
+    monkeypatch.setattr(agro_intelligence, "_emit_domain_event", emit)
+    monkeypatch.setattr(tasks, "create_field_task_from_work_order", create_task)
+    response = _planner_post(
+        app_mod,
+        {
+            "field_id": "fld-1",
+            "wo_type": wo_type,
+            "season_id": "s-2026",
+            "diagnosis_ref": "diag-1",
+            "crop": "wheat",
+            "recommendation": {"id": "rec-1"},
+            "create_field_task": True,
+        },
+    )
+    if allowed:
+        assert response.status_code == 200, response.text
+        assert writes == ["work_order", "task"]
+        assert response.json()["persisted"] is True
+        return
+    assert writes == [], response.text
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "CHEMICAL_LINEAGE_REQUIRED"
+    assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in response.json()["detail"]["violations"]

@@ -21,10 +21,15 @@ pytestmark = pytest.mark.unit
         ("scout for pests", "scouting"),
         ("inspect the crop", "scouting"),
         ("harvest now", "harvest"),
+        ("irrigate and water the field", "irrigation"),
+        ("inspect and scout the crop", "scouting"),
         # عربيّ
         ("ابدأ الريّ", "irrigation"),
         ("فحص الإصابة", "scouting"),
         ("حصاد المحصول", "harvest"),
+        ("والريّ اليوم", "irrigation"),
+        ("وفحص الحقل", "scouting"),
+        ("وحصاد المحصول", "harvest"),
     ],
 )
 def test_infer_wo_type_english_and_arabic(action: str, expected: str) -> None:
@@ -42,9 +47,19 @@ def test_infer_wo_type_english_and_arabic(action: str, expected: str) -> None:
         # سطرُ قالب المشرف حرفيّاً: كان يصير أمر ريّ مخطَّطاً.
         ("تجنب الري عند توقع أمطار", "negated"),
         ("تجنّب الريّ اليوم", "negated"),
+        ("ولا ريّ اليوم", "negated"),
+        ("فلا ري اليوم", "negated"),
+        ("ولن يكون هناك حصاد اليوم", "negated"),
+        ("ولا حصاد اليوم", "negated"),
+        ("فلا فحص اليوم", "negated"),
+        ("وتجنب الري عند توقع المطر", "negated"),
+        ("ولا رش مبيد", "negated"),
         # كان يصير أمر رشّ مخطَّطاً.
         ("لا ترش قبل تأكيد التشخيص", "negated"),
         ("Do not irrigate before the rain", "negated"),
+        ("Don’t irrigate today", "negated"),
+        ("Don‘t harvest today", "negated"),
+        ("Donʼt inspect the crop today", "negated"),
         ("avoid spraying in wind", "negated"),
         # ملاحظة آفة ليست أمر رشّ: كانت «مكافحة» تُنتج spraying.
         ("كشف آفة: مكافحة محتملة بعد الفحص", "chemical_requires_explicit_type"),
@@ -54,6 +69,10 @@ def test_infer_wo_type_english_and_arabic(action: str, expected: str) -> None:
         ("تسميد الحقل", "chemical_requires_explicit_type"),
         # «ري» جزءٌ من «تقرير»: المطابقة بالرمز لا بجزء الكلمة.
         ("تقرير الحقل الأسبوعي", "not_inferable"),
+        ("Inspect before irrigation", "not_inferable"),
+        ("Inspect and harvest", "not_inferable"),
+        ("فحص الحقل قبل الري", "not_inferable"),
+        ("فحص الحقل والحصاد", "not_inferable"),
     ],
 )
 def test_negated_or_chemical_text_never_yields_an_action_type(title, reason) -> None:
@@ -91,7 +110,15 @@ def test_chemical_type_is_explicit_and_carries_no_free_text_product_or_dose() ->
 def test_explicit_type_wins_and_an_unknown_one_is_refused() -> None:
     from core.work_order_from_recommendation import classify_recommendation
 
-    assert classify_recommendation({"title": "spray now"}, "scouting") == ("scouting", "explicit")
+    # A conflicting nonchemical type cannot relabel a chemical directive.
+    assert classify_recommendation({"title": "spray now"}, "scouting") == (
+        None,
+        "chemical_requires_explicit_type",
+    )
+    assert classify_recommendation({"title": "inspect before irrigation"}, "scouting") == (
+        "scouting",
+        "explicit",
+    )
     assert classify_recommendation({"wo_type": "IRRIGATION"}) == ("irrigation", "explicit")
     assert classify_recommendation({"wo_type": "fumigation"}) == (None, "unknown_wo_type")
 
@@ -327,6 +354,12 @@ def test_task_close_outcome_needs_a_result_then_the_flag_before_any_read(monkeyp
     ("stored", "wo_type", "authorized"),
     [
         ({"wo_type": "spraying"}, "spraying", True),
+        ({"wo_type": "spraying", "action": "spray after review"}, "spraying", True),
+        ({"wo_type": "fertilization", "action": "apply fertilizer"}, "fertilization", True),
+        ({"wo_type": "spraying", "action": "لا ترش قبل تأكيد التشخيص"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "Don’t spray today"}, "spraying", False),
+        ({"wo_type": "fertilization", "title": "ولا تسميد اليوم"}, "fertilization", False),
+        ({"wo_type": "unknown", "action": "spray"}, "spraying", False),
         ({"action": "spray fungicide"}, "spraying", True),
         ({"action": "رش مبيد فطري"}, "spraying", True),
         ({"category": "fertilization", "title": "apply fertilizer"}, "fertilization", True),
@@ -335,6 +368,10 @@ def test_task_close_outcome_needs_a_result_then_the_flag_before_any_read(monkeyp
         ({"action": "spray fungicide"}, "fertilization", False),
         ({"action": "irrigate 30 mm", "category": "irrigation"}, "spraying", False),
         ({"action": "لا ترش قبل تأكيد التشخيص"}, "spraying", False),
+        ({"action": "Don’t spray fungicide"}, "spraying", False),
+        ({"action": "Donʼt apply fertilizer"}, "fertilization", False),
+        ({"action": "ولا رش مبيد"}, "spraying", False),
+        ({"action": "فلا تسميد الحقل"}, "fertilization", False),
         ({"reason_ar": "رش مبيد"}, "spraying", False),
         ({}, "spraying", False),
         (None, "spraying", False),
@@ -347,3 +384,46 @@ def test_a_stored_recommendation_authorizes_only_the_chemical_type_it_asks_for(
     from core.work_order_from_recommendation import stored_recommendation_authorizes
 
     assert stored_recommendation_authorizes(stored, wo_type) is authorized
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"wo_type": "spraying", "title": "رش مبيد فطري مع تجنب ساعات الرياح"}, True),
+        ({"wo_type": "spraying", "title": "رش المبيد دون تأخير"}, True),
+        ({"wo_type": "spraying", "title": "رش مبيد لا يتجاوز 2 لتر"}, True),
+        ({"wo_type": "spraying", "title": "الرش غير مطلوب"}, False),
+        ({"wo_type": "spraying", "title": "إلغاء الرش"}, False),
+        ({"wo_type": "spraying", "title": "فحص الحقل قبل الرش"}, False),
+        ({"wo_type": "spraying", "title": "Spraying isn't needed"}, False),
+        ({"wo_type": "spraying", "action": "irrigate 30 mm"}, False),
+        ({"wo_type": "spraying", "title": "رش مبيد دون رش آخر"}, False),
+        ({"wo_type": "spraying", "title": "رش مبيد، لكن لا ترش"}, False),
+        ({"wo_type": "spraying", "action": "irrigate", "title": "spray fungicide"}, False),
+        ({"wo_type": "spraying", "title": "inspect field before spraying"}, False),
+    ],
+)
+def test_r7_stored_chemical_intent_is_not_global_negation_or_a_conflicting_label(stored, expected):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert stored_recommendation_authorizes(stored, "spraying") is expected
+
+
+@pytest.mark.parametrize("title", ["Irrigate after harvest", "الري بعد الحصاد"])
+def test_r7_structured_nonchemical_category_precedes_secondary_title_actions(title):
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert classify_recommendation({"category": "irrigation", "title": title})[0] == "irrigation"
+
+
+@pytest.mark.parametrize("wo_type", ["irrigation", "scouting"])
+def test_r7_chemical_text_cannot_bypass_chemical_gate_by_nonchemical_type(wo_type):
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert classify_recommendation({"wo_type": wo_type, "title": "spray pesticide 2 L"})[0] is None
+
+
+def test_r7_structured_category_cannot_override_conflicting_primary_action():
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert classify_recommendation({"category": "irrigation", "action": "harvest now"})[0] is None
