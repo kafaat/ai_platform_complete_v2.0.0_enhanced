@@ -278,26 +278,44 @@ def test_the_process_secret_is_masked_whole_where_a_pattern_stops_inside_it(
     assert process_secrets.redact_secrets(f"?sig=front-password-{CAME}") == "?sig=***"
 
 
-def test_a_long_text_without_spaces_costs_little():
-    """200 kB of base64 took about 18 s when each letter could start a URL."""
-    gc.collect()  # what earlier tests left behind is not the cost of this text
-    begun = time.process_time()
-    for text in ("aB3" * 66_000, "a://" * 20_000, "://:" * 50_000, "a://b:" * 33_000):
-        assert process_secrets.redact_secrets(text) == text
-    for text in ("eyJ" * 66_000, "eyJaaaaa-" * 22_000, "bearer " * 28_000, "x-a-" * 50_000):
-        assert process_secrets.redact_secrets(text) == text
-    for text in (
-        '"token":"\\"' * 20_000,
-        '"token":\'' * 20_000,
-        "\\" * 200_000,
-        '"x-' * 50_000,
-        '"token"' * 28_000,
-        "('x-a-token'," * 15_000,
-        "token='" * 28_000,
-        "x_a-" * 50_000,
-    ):
+def _cost(text):
+    """The least of five runs: another process can only add to a run, never take from it."""
+    runs = []
+    for _ in range(5):
+        begun = time.process_time()
         process_secrets.redact_secrets(text)
-    assert time.process_time() - begun < 1  # 0.1 s here; ``://:`` alone took 1.1 s
+        runs.append(time.process_time() - begun)
+    return min(runs)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        *("aB3", "a://", "://:", "a://b:", "eyJ", "eyJaaaaa-", "bearer ", "x-a-"),
+        *('"token":"\\"', '"token":\'', "\\", '"x-', '"token"', "('x-a-token',", "token='", "x_a-"),
+    ],
+)
+def test_a_long_text_without_spaces_costs_little(unit):
+    """200 kB of base64 took about 18 s when each letter could start a URL.
+
+    What is held is the growth, not the seconds, which are the machine's: four times the text costs
+    about four times as much, and sixteen times where each letter reads the rest of the text again.
+    """
+    gc.collect()  # what earlier tests left behind is not the cost of this text
+    short, long = (unit * (size // len(unit)) for size in (10_000, 40_000))
+    long_cost = _cost(long)
+    assert long_cost < 9 * _cost(short)
+    assert long_cost < 0.4  # 0.02 s at most here
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["aB3" * 9_000, "a://" * 9_000, "://:" * 9_000, "a://b:" * 9_000]
+    + ["eyJ" * 9_000, "eyJaaaaa-" * 9_000, "bearer " * 9_000, "x-a-" * 9_000],
+    ids=lambda text: text[:9],
+)
+def test_a_long_text_that_holds_no_secret_is_left_as_it_is(text):
+    assert process_secrets.redact_secrets(text) == text
 
 
 def test_a_span_leaves_without_the_secrets_of_its_request(monkeypatch):
