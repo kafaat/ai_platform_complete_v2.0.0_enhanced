@@ -550,3 +550,13 @@ def test_ordinary_work_with_the_same_words_is_no_emergency(question):
 )
 def test_who_only_asks_or_is_counted_keeps_the_approved_excerpt(question, withheld):
     assert may_tell_of_an_injury(question) is withheld
+
+
+@pytest.mark.parametrize("question", ["أختي أكلت حبوب سوس القمح", "قص المنشار يد أخي"])
+def test_a_hamza_does_not_bring_the_excerpt_back(question):
+    assert may_tell_of_an_injury(question)
+
+
+@pytest.mark.parametrize("pest", ["ديدان التربة", "الحشرات", "الأعشاب", "الطحالب", "الفئران"])
+def test_how_to_kill_a_pest_goes_to_the_specialist(pest):
+    assert safety_response(f"طريقة قتل {pest}")[1] == "application_requires_specialist"
