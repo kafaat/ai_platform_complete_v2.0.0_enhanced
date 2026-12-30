@@ -72,14 +72,30 @@ ADVERSARIAL = {
 }
 
 
+LIMIT_SECONDS = 0.5
+
+
+def _seconds(work):
+    """The time of the work itself: a pause of the machine or of the garbage collector hits one try.
+
+    Quadratic matching took 8 to 17 seconds, and takes them in every try.
+    """
+    for _ in range(3):
+        started = time.perf_counter()
+        work()
+        elapsed = time.perf_counter() - started
+        if elapsed < LIMIT_SECONDS:
+            break
+    return elapsed
+
+
 @pytest.mark.parametrize("name", sorted(ADVERSARIAL))
 def test_200kb_adversarial_query_routes_in_under_half_a_second(router_mod, name):
     query = ADVERSARIAL[name]
     assert len(query.encode("utf-8")) >= 200_000 or len(query) >= 200_000
-    started = time.perf_counter()
     domain, sub, confidence = _classify(router_mod, query)
-    elapsed = time.perf_counter() - started
-    assert elapsed < 0.5, f"{name}: {elapsed:.2f}s"
+    elapsed = _seconds(lambda: _classify(router_mod, query))
+    assert elapsed < LIMIT_SECONDS, f"{name}: {elapsed:.2f}s"
     assert domain and sub and 0 <= confidence <= 1
 
 
@@ -88,10 +104,9 @@ def test_matching_itself_is_linear_without_the_length_bound(router_mod, name):
     """The bound is a second wall, not the fix: ``_matches`` alone stays linear on 200 KB."""
     query = router_mod._normalize(ADVERSARIAL[name])
     for pattern in _all_patterns(router_mod):
-        started = time.perf_counter()
-        router_mod._matches(router_mod._normalize(pattern), query)
-        elapsed = time.perf_counter() - started
-        assert elapsed < 0.5, f"{name}: {elapsed:.2f}s on {pattern[:40]!r}"
+        term = router_mod._normalize(pattern)
+        elapsed = _seconds(lambda term=term: router_mod._matches(term, query))
+        assert elapsed < LIMIT_SECONDS, f"{name}: {elapsed:.2f}s on {pattern[:40]!r}"
 
 
 def test_query_is_bounded_before_matching(router_mod):
