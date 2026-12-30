@@ -22,10 +22,11 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.offline_first import OperationKind, record_operation_offline
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BeforeValidator
+from pydantic import WrapValidator
 
 from api import farm_scope
 from api.api_models import ObservationRequest
+from api.execution_feedback import ExtensionRequest, extension_enabled, record_extension
 from api.field_readiness import MeasurementRequest, record_measurement
 from api.irrigation_observations import TaskIrrigationObservationRequest
 from api.platform_runtime import (
@@ -39,19 +40,23 @@ from api.task_irrigation_observations import record_observation
 router = APIRouter()
 
 
-def _select_observation_contract(value):
+def _select_observation_contract(value, validate):
+    # The extension journal is off by default. Until it is switched on, this route answers and
+    # documents itself exactly as if the journal did not exist.
+    if isinstance(value, dict) and "extension" in value and extension_enabled():
+        return ExtensionRequest.model_validate(value)
     # Never let an invalid irrigation envelope fall back to the legacy model,
     # whose compatibility behavior ignores unknown fields.
     if isinstance(value, dict) and "measurement" in value:
         return MeasurementRequest.model_validate(value)
     if isinstance(value, dict) and ("irrigation_observation" in value or "task_id" in value):
         return TaskIrrigationObservationRequest.model_validate(value)
-    return value
+    return validate(value)
 
 
 ObservationInput = Annotated[
     ObservationRequest | TaskIrrigationObservationRequest | MeasurementRequest,
-    BeforeValidator(_select_observation_contract),
+    WrapValidator(_select_observation_contract),
 ]
 
 
@@ -84,6 +89,9 @@ async def observations(
             raise
         except Exception as exc:  # noqa: BLE001
             raise _db_unavailable("تسجيل ملاحظة الري", exc) from exc
+
+    if isinstance(req, ExtensionRequest):
+        return await record_extension(user, req)
 
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Tenant mismatch")
