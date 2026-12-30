@@ -569,6 +569,12 @@ _PRICED = (
     r"|\bالشهر|\bكل شهر\b|\bشهريا?\b"
     r"|(?<!من )(?<!من ال)(?<!عند ال)(?<!غير ال)(?<!فتح )(?<!فتح ال)(?<!صلح ال)عداد"
 )
+#: A bill only as the first thing said of the current: further on they are told of the injured too
+#: («كيف نعالجه بالتقسيط», «وتنفسه بالزيادة»), and more voltage is no price. A number alone may be volts.
+_PRICED_AT_ONCE = (
+    r"\s*(?:ب(?:ال)?(?:تعرف[هة]|اسعار|ضريب[هة]|ديون|حسب[هة]|زياد[هة](?! (?:في )?(?:ال)?(?:جهد|حمل|فولت|تيار)))"
+    r"|و(?:ال)?(?:اسعار|ضريب[هة])|و(?:يريد|يطلب|يبغي|عليه) (?:ال)?(?:تقسيط|قسط|اقساط))\b"
+)
 _ASKS_FOR_HELP = r"\s*[،,.؟!]?\s*(?:(?:ماذا|ما|وش|ايش|شو|كيف) (?:افعل|اعمل|اسوي|اتصرف|العمل)|ساعدوني|الحقوني|الان|الحين)?\s*[،,.؟!]*\s*"
 
 
@@ -586,7 +592,9 @@ def _struck_by_power(q):
         rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     )
     if told := re.search(of_another, q):
-        return re.search(_STRUCK_DOWN, q[told.end() :]) is not None or not re.search(_PRICED, q)
+        rest = q[told.end() :]
+        bill = re.search(_PRICED, q) or re.match(_PRICED_AT_ONCE, rest)
+        return re.search(_STRUCK_DOWN, rest) is not None or not bill
     if told := re.search(
         rf"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))\bضربتني {current}", q
     ):

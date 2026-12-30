@@ -700,6 +700,74 @@ async def test_a_yield_that_contradicts_a_sealed_harvest_is_refused_in_every_sea
     await journal.send("engineer", stage, **sent)
 
 
+@pytest.mark.parametrize("side", ["trial", "control"])
+async def test_a_prior_season_sealed_after_the_baseline_is_held_to_its_seal_at_the_result(
+    journal, side
+):
+    """Nothing was sealed when the baseline was recorded; the owner sealed another mass since."""
+    field = getattr(journal, side)
+    await journal.through("verify")
+    await journal.close()
+    await _seal(journal, field, field + "old", 2001)
+    refused = await journal.refused("engineer", "impact", **journal.results())
+    assert refused == (422, "invalid_extension_evidence")
+    await _seal(journal, field, field + "old", 2000)
+    await journal.send("engineer", "impact", **journal.results())
+
+
+async def test_a_season_reported_without_a_yield_does_not_stop_the_check_of_the_next(journal):
+    """The trial's prior season gives no mass; the control's contradicts its seal."""
+    await journal.register()
+    await _seal(journal, journal.control, journal.control + "old", 2001)
+    pair = journal.pair()
+    pair["baseline"] = dict(pair["baseline"], yield_kg=None)
+    refused = await journal.refused("engineer", "baseline", **pair)
+    assert refused == (422, "invalid_extension_evidence")
+
+
+@pytest.mark.parametrize("stage", ["baseline", "impact"])
+@pytest.mark.parametrize(
+    ("days_ago", "barred"), [(410, False), (400, True), (340, True), (325, False)]
+)
+async def test_the_prior_period_too_is_judged_by_the_controls_own_season(
+    journal, stage, days_ago, barred
+):
+    """The two prior seasons overlap without being the same days, at either end.
+
+    The trial's ran from 415 to 335 days ago, the control's from 405 to 335; and then the
+    trial's ends 320 days ago. A day of the trial's season alone bars nothing.
+    """
+    control = journal.control
+    await journal.season(control + "old", sowing_date=date.today() - timedelta(days=405))
+    await journal.season(journal.trial + "old", season_end=date.today() - timedelta(days=320))
+    await journal.register(control)
+    pair = journal.pair(control, journal.third)
+    await journal.send("engineer", "baseline", field=control, **pair)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    compared = await _second_season(journal, sown=30)
+    await _historical_control_response(journal, control + "new", _aden(150, 12, 0))
+    await journal.register()
+    await journal.consent()
+    pair = journal.pair(control_season_id=compared)
+    if stage == "baseline":
+        sent = pair
+    else:
+        await journal.send("engineer", "baseline", **pair)
+        for step in ("recommend", "answer", "finish", "verify"):
+            await getattr(journal, step)()
+        await journal.close()
+        await journal.season(compared, status="closed")
+        sent = journal.results()
+        sent["control"] = dict(sent["control"], season_id=compared)
+    await _historical_control_response(journal, control + "new", _aden(days_ago, 12, 0))
+    if barred:
+        refused = await journal.refused("engineer", stage, **sent)
+        assert refused == (422, "control_received_intervention")
+    else:
+        await journal.send("engineer", stage, **sent)
+
+
 async def _seal(journal, field, season, kg):
     """A season its owner sealed with ``kg`` over the whole field of 2 ha."""
     async with journal.db.transaction():
