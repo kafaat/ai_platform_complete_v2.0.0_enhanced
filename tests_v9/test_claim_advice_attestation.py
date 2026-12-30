@@ -106,3 +106,54 @@ def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeyp
         asyncio.run(client.asked_advice_refusal(db, question, "tenant", attestation=signed)) is None
     )
     assert signed == {"advice_claim_mode": "earliest-v1", "advice_farm_deadline": "unlimited"}
+
+
+@pytest.mark.parametrize("age", [10, 11])
+def test_platform_receipt_belongs_to_a_fresh_question(monkeypatch, age):
+    from types import SimpleNamespace
+
+    from api import service_token_auth as platform
+    from starlette.datastructures import Headers, QueryParams
+
+    from shared.security import claim_check, service_tenant_assertion
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    tenant = str(uuid4())
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", uuid4().hex)
+    now = 1_800_000_000
+    monkeypatch.setattr(service_tenant_assertion, "time", SimpleNamespace(time=lambda: now))
+    decide = AsyncMock(return_value=True)
+    monkeypatch.setattr(platform, "_decision_claim_allowed", decide)
+
+    def question(field):
+        context = '{"specialty":null}'
+        headers = tenant_assertion_headers(
+            key=claim_check.key(),
+            key_id="current",
+            service=claim_check.SERVICE,
+            tenant_id=tenant,
+            method="GET",
+            path=claim_check.path_for(field, context),
+        )
+        headers[claim_check.HEADER] = context
+        return SimpleNamespace(
+            method="GET",
+            path_params={"field_id": field},
+            headers=Headers(headers),
+            query_params=QueryParams(tenant_id=tenant),
+        )
+
+    first, other = question("f1"), question("f2")
+    now += age
+    check = platform.check_decision_claim(first, tenant)
+    if age == 11:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(check)
+        assert exc.value.status_code == 401 and exc.value.detail == "claim_signature_invalid"
+        decide.assert_not_awaited()
+        return
+    answer = asyncio.run(check)
+    decide.assert_awaited_once_with(tenant, "f1", {"specialty": None})
+    assert answer["allowed"] is True
+    assert answer["proof"] == claim_check.proof(first.headers["X-Tenant-Assertion"], True)
+    assert answer["proof"] != claim_check.proof(other.headers["X-Tenant-Assertion"], True)

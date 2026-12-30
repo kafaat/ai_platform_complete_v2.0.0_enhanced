@@ -547,8 +547,11 @@ def test_production_without_a_claim_address_opens_nothing_and_closes(monkeypatch
         assert answer == {"status": "conflict", "reason": "claim_authority_unavailable"}
 
 
-@pytest.mark.parametrize("forged", [None, "proof", "answer"])
-def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
+@pytest.mark.parametrize(
+    ("answer", "mismatch"),
+    [(True, None), (False, None), (True, "proof"), (True, "answer"), (1, None), (0, None)],
+)
+def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, answer, mismatch):
     import httpx
     import live_claim
 
@@ -557,8 +560,11 @@ def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
     monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 40)
 
     def platform(request):
-        signed = claim_check.proof(request.headers["X-Tenant-Assertion"], forged != "answer")
-        return httpx.Response(200, json={"allowed": True, "proof": forged or signed})
+        value = not answer if mismatch == "answer" else bool(answer)
+        proof = claim_check.proof(request.headers["X-Tenant-Assertion"], value)
+        if mismatch == "proof":
+            proof = "invalid"
+        return httpx.Response(200, json={"allowed": answer, "proof": proof})
 
     client = httpx.AsyncClient
     monkeypatch.setattr(
@@ -567,11 +573,11 @@ def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
         lambda **_kwargs: client(transport=httpx.MockTransport(platform)),
     )
     asked = live_claim._query("http://platform.invalid", TENANT, "f1", {"requested_by": "33"})
-    if forged:
+    if mismatch or type(answer) is not bool:
         with pytest.raises(ValueError, match="invalid claim response"):
             asyncio.run(asked)
     else:
-        assert asyncio.run(asked) is True
+        assert asyncio.run(asked) is answer
 
 
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):
