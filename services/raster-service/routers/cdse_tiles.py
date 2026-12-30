@@ -41,10 +41,14 @@ def _state_response(state: str, *, body: bytes = TRANSPARENT_PNG, **headers: str
     تفسير. رمز 404 هو الإشارة الوحيدة التي تصل الواجهة عبر ``onError``، وهو صادق: المورد
     المُعلَن غير قابل للتقديم. الترويسة تبقى للفاحص البرمجيّ (curl/اختبار).
 
+    ``outage`` هو 503: لم تُجب القاعدة أو المخزن، فلا يُقال إنّ الصورة غائبة.
+
     ``ready`` يبقى 200 مع تاريخ الالتقاط الفعليّ. المسار الحيّ (``auto``) لا يمرّ من هنا
     ولم يتغيّر عقده.
     """
-    status = 404 if state == "unavailable" else 200
+    status = {"unavailable": 404, "outage": 503}.get(state, 200)
+    if state == "outage":
+        headers["Cache-Control"] = "private, no-store"
     return Response(
         content=body,
         status_code=status,
@@ -74,13 +78,24 @@ async def _persisted_thumbnail(
     tenant_id = REQ_TENANT.get()
     try:
         if asset_id is None:
-            asset = await _db.fetch_latest_asset(field_id, internal, requested, tenant_id=tenant_id)
+            asset = await _db.fetch_latest_asset(
+                field_id, internal, requested, tenant_id=tenant_id, required=True
+            )
         else:
             asset = await _db.fetch_latest_asset(
-                field_id, index, requested, tenant_id=tenant_id, asset_id=asset_id
+                field_id,
+                index,
+                requested,
+                tenant_id=tenant_id,
+                asset_id=asset_id,
+                required=True,
             )
+    except ConnectionError:
+        return _state_response("outage")
     except Exception as e:  # noqa: BLE001 — تعذّر القراءة ⇒ حالة مُعلَنة لا احتياطيّ حيّ
-        logger.warning("persisted thumbnail lookup failed (%s/%s): %s", field_id, internal, e)
+        logger.warning(
+            "persisted thumbnail lookup failed (%s/%s): %s", field_id, internal, type(e).__name__
+        )
         return _state_response("unavailable")
 
     cog_url = (asset or {}).get("cog_url")
@@ -91,7 +106,7 @@ async def _persisted_thumbnail(
 
     if not object_store.exists_locally(cog_url):
         # القاعدة تقول ready والملفّ غائب ⇒ ادّعاء لا يقابله أصل. يُعلَن ولا يُخفى.
-        logger.warning("persisted asset missing on host (%s): %s", field_id, cog_url)
+        logger.warning("persisted asset missing on host (%s/%s)", field_id, internal)
         return _state_response("unavailable")
 
     acquired = str((asset or {}).get("acquisition_date") or "")
@@ -111,8 +126,12 @@ async def _persisted_thumbnail(
             png = await run_raster_io(
                 tile_render.render_cog_thumbnail_png, cog_url, internal.lower(), size
             )
+    except object_store.StoreUnavailable:
+        return _state_response("outage")
     except Exception as e:  # noqa: BLE001
-        logger.warning("persisted thumbnail render failed (%s/%s): %s", field_id, internal, e)
+        logger.warning(
+            "persisted thumbnail render failed (%s/%s): %s", field_id, internal, type(e).__name__
+        )
         return _state_response(
             "unavailable", **({"X-Acquisition-Date": acquired} if acquired else {})
         )
@@ -214,7 +233,7 @@ async def field_cdse_tile(
             y,
         )
     except Exception as e:  # noqa: BLE001
-        logger.warning("CDSE tile render failed (%s): %s", field_id, e)
+        logger.warning("CDSE tile render failed (%s): %s", field_id, type(e).__name__)
 
     return Response(content=TRANSPARENT_PNG, media_type="image/png")
 
@@ -282,7 +301,7 @@ async def field_cdse_thumbnail(
                 headers=TENANT_PRIVATE_IMAGE_HEADERS,
             )
     except Exception as e:  # noqa: BLE001
-        logger.warning("CDSE thumbnail render failed (%s): %s", field_id, e)
+        logger.warning("CDSE thumbnail render failed (%s): %s", field_id, type(e).__name__)
 
     return Response(content=TRANSPARENT_PNG, media_type="image/png")
 

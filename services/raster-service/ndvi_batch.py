@@ -324,6 +324,7 @@ async def observe(ids, tenant, read_resolved, validate):
 
     grouped = await select_candidates(ids, tenant)
     first = await _first_local(grouped, tenant, read_resolved)
+    decided = {}
     limit = asyncio.Semaphore(8)
 
     async def one(fid):
@@ -353,6 +354,7 @@ async def observe(ids, tenant, read_resolved, validate):
                     continue
                 point = validate(measured, fid, day)
                 if point:
+                    decided[fid] = position + 1
                     # Expose only the observation, never the COG URI or database provenance.
                     shown = {
                         k: point[k]
@@ -385,12 +387,13 @@ async def observe(ids, tenant, read_resolved, validate):
             raise
         # A field whose lookup failed must not be answered with an older day or with none.
         raise HTTPException(503, "raster_lookup_failed") from failed
-    # Revalidate the ordered candidates together, including the versions of rows
-    # initially rejected on quality. Never run one confirmation query per field.
-    if db_persist.DATABASE_URL and any(t.result()["point"] is not None for t in tasks.values()):
+    # Revalidate together the rows each point rests on: the one that gave it and every newer
+    # one, including those rejected on quality. An older row, or a field without a point, took
+    # no part in the answer. Never run one confirmation query per field.
+    if db_persist.DATABASE_URL and decided:
         fresh = await select_candidates(ids, tenant)
 
-        def identity(rows):
+        def identity(rows, count):
             return [
                 (
                     r.get("asset_id"),
@@ -400,10 +403,10 @@ async def observe(ids, tenant, read_resolved, validate):
                     r.get("drone_quality"),
                     r.get("_inspection_unasked"),
                 )
-                for r in rows
+                for r in rows[:count]
             ]
 
-        if any(identity(fresh[f]) != identity(grouped[f]) for f in ids):
+        if any(identity(fresh[f], n) != identity(grouped[f], n) for f, n in decided.items()):
             raise HTTPException(
                 503, "raster_lookup_failed", headers={"Cache-Control": "private, no-store"}
             )

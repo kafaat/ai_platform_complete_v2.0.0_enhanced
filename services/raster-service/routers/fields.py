@@ -1609,7 +1609,7 @@ async def field_terrain(
             geom = await db_persist.fetch_field_geometry(field_id, _REQ_TENANT.get())
             parsed_bbox, poly = ta.field_terrain_extent(geom)
         except Exception as e:  # noqa: BLE001 — اشتقاق اختياريّ؛ فشله ⇒ computed=false صريح.
-            logger.warning("terrain geometry derive skipped (%s): %s", field_id, e)
+            logger.warning("terrain geometry derive skipped (%s): %s", field_id, type(e).__name__)
 
     # سجل مصادر متعدّد الدقّة (TERRAIN، قرار المالك): resolver يختار أعلى مصدر صالح يغطّي
     # الحقل (5م→10م→30م). لا مصدر مُزوَّد ⇒ dem_path=None ⇒ يبقى المسار fail-closed صادق،

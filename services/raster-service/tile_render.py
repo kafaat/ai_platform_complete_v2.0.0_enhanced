@@ -817,6 +817,8 @@ def render_truecolor_thumbnail_png(cog_path: str, max_px: int = 160) -> bytes | 
             )
             alpha = np.where(dst_mask == 0, 0, alpha).astype("uint8")
             rgba[..., 3] = alpha
+    except StoreUnavailable:
+        raise
     except Exception:  # noqa: BLE001
         return None
 
@@ -929,6 +931,8 @@ def render_cog_thumbnail_png(
                 read=read,
             )
             dst[dst_mask == 0] = np.nan
+    except StoreUnavailable:
+        raise
     except Exception:  # noqa: BLE001 — قراءة/إسقاط فشل → لا مُصغَّرة
         return None
 

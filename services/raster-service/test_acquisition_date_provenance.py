@@ -284,7 +284,7 @@ def test_t3_persisted_thumbnail_rejects_malformed_date_with_422(monkeypatch, cds
 def test_t3_persisted_thumbnail_queries_the_utc_day(monkeypatch, cdse_tiles):
     seen = {}
 
-    async def fetch(field_id, index_name, date=None, tenant_id=None):
+    async def fetch(field_id, index_name, date=None, tenant_id=None, required=False):
         seen["date"] = date
         return None
 
@@ -302,7 +302,7 @@ def test_t3_persisted_thumbnail_queries_the_utc_day(monkeypatch, cdse_tiles):
 def test_t3_latest_aliases_still_select_latest(monkeypatch, cdse_tiles, value):
     seen = {}
 
-    async def fetch(field_id, index_name, date=None, tenant_id=None):
+    async def fetch(field_id, index_name, date=None, tenant_id=None, required=False):
         seen["date"] = date
         return None
 

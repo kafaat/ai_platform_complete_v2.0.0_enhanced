@@ -247,9 +247,10 @@ def _image_client(endpoint, region, access, secret, bundle, connect, timeout, re
         config=Config(
             signature_version="s3v4",
             s3={"addressing_style": "path"},
-            connect_timeout=float(connect),
-            read_timeout=float(timeout),
-            retries={"max_attempts": int(retries), "mode": "standard"},
+            # GDAL reads 0 as "no limit" and takes a decimal count; botocore refuses both.
+            connect_timeout=float(connect) or None,
+            read_timeout=float(timeout) or None,
+            retries={"max_attempts": int(float(retries)), "mode": "standard"},
         ),
     )
 

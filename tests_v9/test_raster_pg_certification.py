@@ -176,6 +176,12 @@ LIVE_CASES += [
     ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[pixel]"),
     ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[older]"),
     ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[quality]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[change]"),
+    ("test_ndvi_batch_pg", "test_withdrawal_between_read_and_answer[bundle]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[own_older]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[neighbour_older]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[touched]"),
+    ("test_ndvi_batch_pg", "test_only_a_row_the_batch_rests_on_can_refuse_it[own_newer]"),
 ]
 
 

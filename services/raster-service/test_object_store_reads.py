@@ -345,3 +345,32 @@ def test_first_readers_together_build_one_client(store, monkeypatch):
         clients = list(pool.map(read, range(8)))
     assert len(built) == 1
     assert all(client is clients[0] for client in clients)
+
+
+@pytest.mark.parametrize("limit", ["0", "7"])
+def test_client_accepts_what_gdal_accepts(store, monkeypatch, limit):
+    """GDAL takes 0 as no limit and a decimal count; the client must not refuse every read."""
+    pytest.importorskip("boto3")
+    object_store._image_client.cache_clear()
+    for name in ("GDAL_HTTP_CONNECTTIMEOUT", "GDAL_HTTP_TIMEOUT"):
+        monkeypatch.setenv(name, limit)
+    monkeypatch.setenv("GDAL_HTTP_MAX_RETRY", "3.0")
+    config = object_store._read_client().meta.config
+    assert (config.connect_timeout, config.read_timeout) == ((None,) if limit == "0" else (7,)) * 2
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_bucket_check_refuses_when_the_store_does(monkeypatch, answers):
+    class Client:
+        def head_bucket(self, Bucket):
+            assert Bucket == "fields"
+            if not answers:
+                raise RuntimeError("private store text")
+
+    monkeypatch.setattr(object_store, "_read_client", Client)
+    if answers:
+        return object_store.require_image_bucket("s3://fields/a.tif")
+    with pytest.raises(object_store.StoreUnavailable) as exc:
+        object_store.require_image_bucket("s3://fields/a.tif")
+    assert "private" not in str(exc.value)
+    assert exc.value.__cause__ is None

@@ -1417,7 +1417,7 @@ async def fetch_latest_asset(
     except Exception as e:  # noqa: BLE001 — غياب القاعدة/الجدول لا يُفشل القراءة
         if required:
             raise ConnectionError("raster_lookup_failed") from e
-        logger.warning("raster_assets fetch skipped: %s", e)
+        logger.warning("raster_assets fetch skipped: %s", type(e).__name__)
         return None
     finally:
         await conn.close()
@@ -1496,7 +1496,7 @@ async def list_asset_dates(
     except Exception as e:  # noqa: BLE001 — absence of DB/table should not break maps
         if required:
             raise ConnectionError("raster_lookup_failed") from e
-        logger.warning("raster_assets date list skipped: %s", e)
+        logger.warning("raster_assets date list skipped: %s", type(e).__name__)
         return []
     finally:
         await conn.close()

@@ -825,7 +825,18 @@ async def test_committed_withdrawal_during_outage_requires_fresh_listing(monkeyp
 
 @pytest.mark.skipif(not DSN, reason="restricted PostgreSQL required")
 @pytest.mark.parametrize(
-    "route", ["series", "batch", "prescription", "means", "pixel", "older", "quality"]
+    "route",
+    [
+        "series",
+        "batch",
+        "prescription",
+        "means",
+        "pixel",
+        "older",
+        "quality",
+        "change",
+        "bundle",
+    ],
 )
 def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
     """The writer commits after raster I/O and before the route consumes its result."""
@@ -835,19 +846,31 @@ def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
 
     async def steps(conn, add, field, neighbour):
         path = await add(field, replaced.DAY, 0.6, "race")
+        late = route in ("older", "quality", "change", "bundle")
+        if route == "bundle":  # another index of the same day, read after the first one
+            await conn.execute(
+                """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
+                     index_name,cog_uri,asset_status,product_identity_key,valid_pixel_ratio)
+                   SELECT field_id,tenant_id,scene_id,acquisition_date,'ndmi',cog_uri,'ready',
+                     product_identity_key || 'm',0.9
+                   FROM raster_assets WHERE field_id=$1 AND cog_uri=$2""",
+                field,
+                path.as_uri(),
+            )
         seen = []
         original = runtime.run_raster_io
 
         async def read_then_withdraw(*args, **kwargs):
             result = await original(*args, **kwargs)
-            if route in ("older", "quality") and not seen:
+            if late and not seen:
                 seen.append("first")
                 return result
             if not seen or seen == ["first"]:
                 statement = (
                     "UPDATE raster_assets SET quality_score=0.1 WHERE field_id=$1 AND cog_uri=$2"
                     if route == "quality"
-                    else "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1 AND cog_uri=$2"
+                    else "UPDATE raster_assets SET asset_status='stale' "
+                    "WHERE field_id=$1 AND cog_uri=$2 AND index_name='ndvi'"
                 )
                 changed = await conn.execute(
                     statement,
@@ -871,11 +894,65 @@ def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
                 return await replaced.means(field)
             if route == "pixel":
                 return await replaced.pixel(field)
+            if route == "change":
+                return await replaced.change(field, replaced.DAY, replaced.OLDER)
+            if route == "bundle":
+                return await fields.field_indicator_observation_bundle(
+                    field, indices="ndvi,ndmi", date="latest", grid=16, x_agent_token="service"
+                )
             return await replaced.series(field, latest=2 if route in ("older", "quality") else 1)
 
         with pytest.raises(HTTPException) as refused:
             await query()
-        assert seen == (["first", "UPDATE 1"] if route in ("older", "quality") else ["UPDATE 1"])
+        assert seen == (["first", "UPDATE 1"] if late else ["UPDATE 1"])
         assert (refused.value.status_code, refused.value.detail) == (503, "raster_lookup_failed")
+
+    _with_versions(tmp_path, monkeypatch, steps)
+
+
+@pytest.mark.skipif(not DSN, reason="restricted PostgreSQL required")
+@pytest.mark.parametrize("write", ["own_older", "neighbour_older", "touched", "own_newer"])
+def test_only_a_row_the_batch_rests_on_can_refuse_it(tmp_path, monkeypatch, write):
+    """A backfill of older days beside the read must not take the map from every field."""
+    import raster_field_runtime as runtime
+    import test_replaced_image as replaced
+
+    async def steps(conn, add, field, neighbour):
+        await add(field, replaced.DAY, 0.6, "newest")
+        original, seen = runtime.run_raster_io, []
+
+        async def read_beside_a_write(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            if not seen:
+                seen.append(write)
+                if write == "touched":
+                    await conn.execute(
+                        "UPDATE raster_assets SET quality_score=quality_score "
+                        "WHERE field_id=$1 AND acquisition_date=$2",
+                        field,
+                        datetime.fromisoformat(replaced.OLDER).date(),
+                    )
+                elif write == "own_newer":
+                    await add(field, replaced.YESTERDAY, 0.7, "late")
+                else:
+                    day = (replaced.TODAY - timedelta(days=40)).isoformat()
+                    await add(field if write == "own_older" else neighbour, day, 0.1, "late")
+            return result
+
+        monkeypatch.setattr(runtime, "run_raster_io", read_beside_a_write)
+        request = ndvi_batch.CurrentFields(field_ids=[field, neighbour])
+        if write == "own_newer":
+            with pytest.raises(HTTPException) as refused:
+                await observation_feed.current_ndvi_batch(request, "service")
+            assert (refused.value.status_code, refused.value.detail) == (
+                503,
+                "raster_lookup_failed",
+            )
+        else:
+            seen_now = (await observation_feed.current_ndvi_batch(request, "service"))[
+                "observations"
+            ]
+            assert [row["point"]["mean"] for row in seen_now] == [0.6, 0.25]
+        assert seen == [write]
 
     _with_versions(tmp_path, monkeypatch, steps)
