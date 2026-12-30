@@ -749,8 +749,8 @@ sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,234
 sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,280,POST,/api/v1/harvest-lots,create_harvest_lot,versioned
 sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,371,GET,/api/v1/harvest-lots,list_harvest_lots,versioned
 sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,445,POST,/api/v1/harvest-lots/{harvest_lot_id}/custody-events,add_custody_event,versioned
-sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,626,GET,/api/v1/harvest-lots/{harvest_lot_id}/traceability,get_traceability,versioned
-sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,673,POST,/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation,reconcile_field_harvest,versioned
+sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,634,GET,/api/v1/harvest-lots/{harvest_lot_id}/traceability,get_traceability,versioned
+sahool-platform,services/sahool-platform/api/routers/harvest_traceability.py,681,POST,/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation,reconcile_field_harvest,versioned
 sahool-platform,services/sahool-platform/api/routers/high_value_crops.py,24,GET,/api/v1/high-value-crops/list,high_value_crops_list_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/high_value_crops.py,30,GET,/api/v1/high-value-crops/detail,high_value_crops_detail_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/indicators.py,43,GET,/api/v1/indicators/catalog,indicators_catalog,versioned

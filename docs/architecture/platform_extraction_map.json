@@ -3673,7 +3673,7 @@
       "function": "get_traceability",
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
-      "line": 625,
+      "line": 633,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/harvest_traceability.py::GET /api/v1/harvest-lots/{harvest_lot_id}/traceability::get_traceability"
@@ -3693,7 +3693,7 @@
       "function": "reconcile_field_harvest",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
-      "line": 672,
+      "line": 680,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/harvest_traceability.py::POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation::reconcile_field_harvest"

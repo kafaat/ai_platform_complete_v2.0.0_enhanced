@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "430eb3cba51f1bf3121738785d6c84e3b6860ba705f9ccbe97c965863abcaa2c",
+  "inventory_sha256": "17eddbf2ff8b70874fc67701470809f50f572ab89d32a89fb010b23360a3647e",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "2fa2384a15a46c939d1778ae0c2328c92b75cd9f43c7a96bbe62106d05537692"
+    "policy_sha256": "a430f74a9f0cb7c6c33eb2c8b85555dea5bc428730ac17ae7f8f0340d564ee7c"
   },
   "routes": [
     {
@@ -1490,7 +1490,7 @@
     {
       "classification": "domain",
       "function": "get_traceability",
-      "line": 625,
+      "line": 633,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
       "source": "api/routers/harvest_traceability.py"
@@ -3674,7 +3674,7 @@
     {
       "classification": "domain",
       "function": "reconcile_field_harvest",
-      "line": 672,
+      "line": 680,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
       "source": "api/routers/harvest_traceability.py"
