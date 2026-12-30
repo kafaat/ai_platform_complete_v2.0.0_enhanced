@@ -787,8 +787,7 @@ async def export_field_analytics_geoparquet(
         gdf = gpd.GeoDataFrame(
             [
                 {k: v for k, v in row.items() if k != "geometry"}
-                # The field schema permits NULL geometry. Keep the analytics row
-                # rather than silently dropping its attributes and raster references.
+                # A field without a boundary keeps its row, with a null geometry.
                 | {"geometry": shape(row["geometry"]) if row.get("geometry") is not None else None}
                 for row in rows
             ],
