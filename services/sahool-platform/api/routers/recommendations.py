@@ -478,8 +478,8 @@ def generate_crop_candidates(
     goal ∈ {max_profit, food_security, min_water, drought_resilience}.
     """
     from core.engines.candidate_generator import (
-        CropCandidate,
         FarmerGoal,
+        candidate_from_input,
         generate_candidates,
     )
 
@@ -493,43 +493,10 @@ def generate_crop_candidates(
     if not candidates:
         raise HTTPException(status_code=422, detail="أضف خياراً واحداً على الأقلّ")
 
-    def _req_bool(c: dict, key: str) -> bool | None:
-        # JSON يجب أن يكون true/false صريحاً (لا "false" نصّاً تصبح True بصمت)
-        v = c.get(key)
-        if v is not None and not isinstance(v, bool):
-            raise HTTPException(status_code=422, detail=f"{key} يجب أن يكون true/false")
-        return v
-
-    def _req_score(c: dict):
-        v = c.get("drought_score")
-        if v is None:
-            return None
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise HTTPException(status_code=422, detail="drought_score يجب أن يكون رقماً [0,1]")
-        if not 0.0 <= v <= 1.0:
-            raise HTTPException(status_code=422, detail="drought_score خارج المدى [0,1]")
-        return v
-
-    objs: list = []
-    for c in candidates:
-        if (
-            not isinstance(c, dict)
-            or not isinstance(c.get("crop_id"), str)
-            or not c["crop_id"].strip()
-        ):
-            raise HTTPException(status_code=422, detail="كلّ خيار يجب أن يكون كائناً فيه crop_id")
-        objs.append(
-            CropCandidate(
-                crop_id=c["crop_id"].strip(),
-                name_ar=str(c.get("name_ar", c["crop_id"])),
-                is_suited=_req_bool(c, "is_suited"),
-                water_need_level=str(c.get("water_need_level", "unknown")),
-                upfront_cost_level=str(c.get("upfront_cost_level", "unknown")),
-                profit_potential_level=str(c.get("profit_potential_level", "unknown")),
-                is_staple=_req_bool(c, "is_staple"),
-                drought_score=_req_score(c),
-            )
-        )
+    try:
+        objs = [candidate_from_input(c) for c in candidates]
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     return generate_candidates(objs, g, top_n=top_n, client_supplied=True)
 

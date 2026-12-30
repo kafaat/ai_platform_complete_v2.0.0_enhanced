@@ -93,6 +93,36 @@ _COMP_LABEL_AR = {
 }
 
 
+def candidate_from_input(c: object) -> CropCandidate:
+    """خيارٌ كما أدخله المستخدم؛ ما لم يُذكَر يبقى مجهولاً، والمدخل الخاطئ يُرفَض برسالته."""
+    if not isinstance(c, dict) or not isinstance(c.get("crop_id"), str) or not c["crop_id"].strip():
+        raise ValueError("كلّ خيار يجب أن يكون كائناً فيه crop_id")
+
+    def boolean(key: str) -> bool | None:
+        # JSON يجب أن يكون true/false صريحاً (لا "false" نصّاً تصبح True بصمت)
+        v = c.get(key)
+        if v is not None and not isinstance(v, bool):
+            raise ValueError(f"{key} يجب أن يكون true/false")
+        return v
+
+    is_suited, is_staple, score = boolean("is_suited"), boolean("is_staple"), c.get("drought_score")
+    if score is not None:
+        if isinstance(score, bool) or not isinstance(score, (int, float)):
+            raise ValueError("drought_score يجب أن يكون رقماً [0,1]")
+        if not 0.0 <= score <= 1.0:
+            raise ValueError("drought_score خارج المدى [0,1]")
+    return CropCandidate(
+        crop_id=c["crop_id"].strip(),
+        name_ar=str(c.get("name_ar", c["crop_id"])),
+        is_suited=is_suited,
+        water_need_level=str(c.get("water_need_level", "unknown")),
+        upfront_cost_level=str(c.get("upfront_cost_level", "unknown")),
+        profit_potential_level=str(c.get("profit_potential_level", "unknown")),
+        is_staple=is_staple,
+        drought_score=score,
+    )
+
+
 def _components(c: CropCandidate) -> dict[str, tuple[float, str, bool]]:
     """قيم المكوّنات [0,1] + مصدر + هل القيمة معروفة (للشفافيّة والإعلان).
 

@@ -84,7 +84,6 @@ import WaterFieldOpsCard from '../components/fieldview/WaterFieldOpsCard';
 import SpecialtyCropsCard from '../components/fieldview/SpecialtyCropsCard';
 import DistrictsWeatherCard from '../components/fieldview/DistrictsWeatherCard';
 import AgronomyConsistencyCard from '../components/fieldview/AgronomyConsistencyCard';
-import CropPropagationCard from '../components/fieldview/CropPropagationCard';
 import LearningEvidenceCard from '../components/fieldview/LearningEvidenceCard';
 import ClimateRiskCard from '../components/fieldview/ClimateRiskCard';
 import type { EvidenceAvailability } from '../lib/fieldObjectiveEngine';
@@ -140,6 +139,7 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 
 // العرض ثلاثيّ الأبعاد مقسوم بالكود — لا يُحمَّل إلا عند تفعيل وضع التضاريس،
 // فلا يُثقِل الحزمة الأساسيّة (يحوي مستقبلاً maplibre-gl الثقيل).
+const CropPropagationCard = lazy(() => import('../components/fieldview/CropPropagationCard'));
 const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
 const GisTemporalOpsCard = lazy(() => import('../components/fieldview/GisTemporalOpsCard'));
 const LevellingDesignCard = lazy(() => import('../components/fieldview/LevellingDesignCard'));
@@ -3277,19 +3277,21 @@ function MapHubCore() {
       {/* المعرفة الزراعيّة الاختصاصيّة (P3): ملاءمة المحاصيل + تركيب حالة (dry-run) +
           الإكثار الخضري والأصل + الأساليب + صمود الجفاف + تقييم البذار + العيّنات. */}
       {selected && fieldMode === 'expert' && (
-        <CropPropagationCard
-          key={JSON.stringify([drawingOwnerScope, user?.role, selected.id, selected.crop, selectedActiveSeasonId])}
-          fieldId={fieldId ?? null}
-          seasonId={strictlyActiveSeason?.season_id ?? null}
-          expectedAuthScope={!auth.isDemoMode && selected.id === fieldId &&
-            selectedActiveSeasonId === strictlyActiveSeason?.season_id ? deleteScope : null}
-          cropLabel={
-            strictlyActiveSeason
-              ? (strictlyActiveSeason.crops?.length === 1 ? strictlyActiveSeason.crops[0] : null)
-              : selected.crop || null
-          }
-          enabled={expertMode}
-        />
+        <Suspense fallback={<LoadingState message="جارٍ تحميل المعرفة الزراعيّة…" />}>
+          <CropPropagationCard
+            key={JSON.stringify([drawingOwnerScope, user?.role, selected.id, selected.crop, selectedActiveSeasonId])}
+            fieldId={fieldId ?? null}
+            seasonId={strictlyActiveSeason?.season_id ?? null}
+            expectedAuthScope={!auth.isDemoMode && selected.id === fieldId &&
+              selectedActiveSeasonId === strictlyActiveSeason?.season_id ? deleteScope : null}
+            cropLabel={
+              strictlyActiveSeason
+                ? (strictlyActiveSeason.crops?.length === 1 ? strictlyActiveSeason.crops[0] : null)
+                : selected.crop || null
+            }
+            enabled={expertMode}
+          />
+        </Suspense>
       )}
 
       {/* عمليّات GIS الهندسيّة + التحكيم الزمني + محاكاة ماذا-لو + مخاطر المرحلة +
