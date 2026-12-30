@@ -8,7 +8,7 @@ def test_incremental_backfill_retries_previous_failed_items_without_reprocessing
     assert "await imagery.enqueue_item(" in src
     assert "await imagery.retry_item(" in src
     owner = (
-        Path(__file__).resolve().parents[1] / "sahool-platform/owner_commands/imagery.py"
+        Path(__file__).resolve().parents[1] / "sahool-platform/api/raster_service_client.py"
     ).read_text(encoding="utf-8")
     assert "ON CONFLICT (tenant_id, idempotency_key) DO NOTHING" in owner
     assert "UPDATE backfill_run_items" in owner

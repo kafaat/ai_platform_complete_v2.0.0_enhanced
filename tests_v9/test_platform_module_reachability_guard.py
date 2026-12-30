@@ -227,9 +227,9 @@ def test_embedded_commands_need_the_real_package_and_a_called_export(tmp_path, m
     guard = _load()
     files = guard.platform_modules()
     assert guard.embedded_command_roots(files) == {
-        "owner_commands/automation.py",
-        "owner_commands/identity.py",
-        "owner_commands/imagery.py",
+        "core/automation_ledger.py",
+        "core/identity.py",
+        "api/raster_service_client.py",
     }
     monkeypatch.setattr(guard, "ROOT", tmp_path)
     package = tmp_path / "services/auth"
@@ -240,17 +240,17 @@ def test_embedded_commands_need_the_real_package_and_a_called_export(tmp_path, m
         encoding="utf-8",
     )
     launcher = package / "main.py"
-    bind = 'from importlib import import_module\nidentity = import_module("services.sahool-platform.owner_commands.identity")\n'
+    bind = 'from importlib import import_module\nidentity = import_module("services.sahool-platform.core.identity")\n'
     launcher.write_text(bind, encoding="utf-8")
     dockerfile = package / "Dockerfile"
     cmd = 'COPY services/auth/main.py /app/main.py\nCMD ["uvicorn", "main:app"]\n'
-    rel = "services/sahool-platform/owner_commands/identity.py"
+    rel = "services/sahool-platform/core/identity.py"
     dockerfile.write_text(f"COPY {rel} /app/{rel}\n" + cmd, encoding="utf-8")
     assert guard.embedded_command_roots(files) == set()
     launcher.write_text(bind + "identity.not_an_export()\n", encoding="utf-8")
     assert guard.embedded_command_roots(files) == set()
     launcher.write_text(bind + "identity.ensure_admin(db, password_hash)\n", encoding="utf-8")
-    assert guard.embedded_command_roots(files) == {"owner_commands/identity.py"}
+    assert guard.embedded_command_roots(files) == {"core/identity.py"}
     dockerfile.write_text(cmd, encoding="utf-8")
     assert guard.embedded_command_roots(files) == set()
 
@@ -258,7 +258,7 @@ def test_embedded_commands_need_the_real_package_and_a_called_export(tmp_path, m
 def test_projection_store_requires_an_invoked_live_gate(tmp_path, monkeypatch):
     guard = _load()
     files = guard.platform_modules()
-    expected = {"workers/projection_fixture_store.py"}
+    expected = {"workers/canonical_execution_learning_worker.py"}
     assert guard.projection_cli_roots(files) == expected
     monkeypatch.setattr(guard, "ROOT", tmp_path)
     gate = tmp_path / "scripts/e2e/run_canonical_execution_learning_live_gate.sh"

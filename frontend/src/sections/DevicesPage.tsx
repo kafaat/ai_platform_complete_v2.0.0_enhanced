@@ -6,7 +6,6 @@
 // لا قراءات مُخترعة — عند الخطأ/الفراغ تُعرض حالة صادقة. 503 عند تعطيل قاعدة البيانات.
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
 import {
   Cpu, Wifi, WifiOff, Plus, RefreshCw, Loader2, Activity,
   Droplets, CloudSun, Gauge, Camera, ToggleRight, HardDrive,
@@ -209,40 +208,28 @@ function DeviceTelemetry({ device }: { device: Device }) {
 }
 
 // ── نموذج تسجيل جهاز (يظهر فقط لمن يملك صلاحيّة التعديل) ───────────
-export function RegisterDeviceForm() {
-  const [params]=useSearchParams();
-  const linked=params.get('field_id');
-  const measurement=params.get('measurement')??'';
-  const types=(params.get('types')??'').split(',').filter((v):v is DeviceType=>TYPE_ORDER.includes(v as DeviceType));
-  const choices=linked && types.length ? [...new Set(types)] : TYPE_ORDER;
-  const [receipt,setReceipt]=useState<{field:string;device:string}>();
+function RegisterDeviceForm() {
   const reg = useRegisterDevice();
   const [name, setName] = useState('');
-  const [type, setType] = useState<DeviceType>(choices[0]);
+  const [type, setType] = useState<DeviceType>('soil_moisture');
   const [fieldId, setFieldId] = useState('');
-  const { options: fieldOptions, isLoading: fieldsLoading, isError: fieldsError, fieldId: activeFieldId } = useSelectedField({routeFieldId:linked, autoSelect:!linked});
-  const mismatch=Boolean(linked && (fieldsLoading || fieldsError || !fieldOptions.some(f=>f.id===linked)));
-  const target=linked??fieldId;
-  const back=receipt && linked===receipt.field && /^[A-Z][1-9][0-9]?$/.test(measurement)
-    ? '/fields/'+encodeURIComponent(receipt.field)+'/workspace?'+new URLSearchParams({tab:'measurements',measurement,season_id:params.get('season_id')??''}).toString()
-    : null;
+  const { options: fieldOptions, isLoading: fieldsLoading, isError: fieldsError, fieldId: activeFieldId } = useSelectedField();
   useEffect(() => {
-    if (!linked && !fieldId && activeFieldId) setFieldId(activeFieldId);
-  }, [activeFieldId, fieldId, linked]);
+    if (!fieldId && activeFieldId) setFieldId(activeFieldId);
+  }, [activeFieldId, fieldId]);
   const [firmware, setFirmware] = useState('');
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || mismatch || reg.isPending || !choices.includes(type)) return;
+    if (!name.trim()) return;
     try {
-      const result=await reg.mutateAsync({
+      const result = await reg.mutateAsync({
         name: name.trim(),
         type,
-        ...(target.trim() ? { field_id: target.trim() } : {}),
+        ...(fieldId.trim() ? { field_id: fieldId.trim() } : {}),
         ...(firmware.trim() ? { firmware_version: firmware.trim() } : {}),
       });
       if (!result?.device_id) throw new Error('unconfirmed_registration');
-      setReceipt({field:target,device:result.device_id});
       toastStore.add('success', '✅ تم تسجيل الجهاز', '');
       setName(''); setFieldId(''); setFirmware('');
     } catch (err) {
@@ -258,8 +245,6 @@ export function RegisterDeviceForm() {
 
   return (
     <Card>
-      {back && <p role="status">سُجّل الجهاز <bdi>{receipt?.device}</bdi> · <Link className="underline" to={back}>العودة إلى ربط القياس {measurement}</Link></p>}
-      {mismatch && !fieldsLoading && <p role="alert">تعذّر تأكيد الحقل المطلوب. أعد فتح مساحة العمل قبل التسجيل.</p>}
       <form onSubmit={submit} className="space-y-3">
         <SectionLabel>
           <span className="inline-flex items-center gap-2">
@@ -278,14 +263,14 @@ export function RegisterDeviceForm() {
           <Select<DeviceType>
             label="النوع"
             value={type} onChange={v => setType(v)}
-            options={choices.map(t => ({ value: t, label: TYPE_CONFIG[t].label }))}
+            options={TYPE_ORDER.map(t => ({ value: t, label: TYPE_CONFIG[t].label }))}
           />
           <label className="flex flex-col gap-1">
-            <span className="text-xs" style={{ color: T.muted }}>{linked?'الحقل المرتبط بالقياس':'الحقل (اختياري)'}</span>
+            <span className="text-xs" style={{ color: T.muted }}>الحقل (اختياري)</span>
             <select
-              value={target}
+              value={fieldId}
               onChange={(e) => setFieldId(e.target.value)}
-              disabled={Boolean(linked) || fieldsLoading || fieldsError || fieldOptions.length === 0}
+              disabled={fieldsLoading || fieldsError || fieldOptions.length === 0}
               className="rounded-xl px-3 py-2 text-sm disabled:opacity-60"
               style={{ background: T.card2, border: `1px solid ${T.line}`, color: T.ink }}
             >
@@ -302,7 +287,7 @@ export function RegisterDeviceForm() {
         />
 
         <Button
-          disabled={reg.isPending || mismatch || !name.trim()}
+          disabled={reg.isPending || !name.trim()}
           onClick={() => { void submit({ preventDefault: () => {} } as React.FormEvent); }}
         >
           {reg.isPending
@@ -316,7 +301,6 @@ export function RegisterDeviceForm() {
 
 export default function DevicesPage() {
   const { user } = useAuthStore();
-  const [params]=useSearchParams();
   const mutateAllowed = canMutate(user?.role);
   const { data, isLoading, isError, error, refetch, isFetching } = useDevices();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -438,7 +422,7 @@ export default function DevicesPage() {
           {/* الجانب: تسجيل جهاز (محكوم بالدور) */}
           <div className="space-y-3">
             {mutateAllowed ? (
-              <RegisterDeviceForm key={JSON.stringify([user?.tenant_id,user?.id,params.toString()])} />
+              <RegisterDeviceForm />
             ) : (
               <Card>
                 <div className="text-center text-xs" style={{ color: T.muted }}>

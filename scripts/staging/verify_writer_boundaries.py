@@ -88,7 +88,7 @@ def embedded_commands():
     if (
         data.get("schema") != "db.embedded-commands.v1"
         or data.get("cutover_authorized") is not False
-        or len(records) != 32
+        or len(records) != 33
         or len({r["table"] for r in records}) != len(records)
         or not all(r["commands"] and r["owner"] != r["runtime"] for r in records)
     ):

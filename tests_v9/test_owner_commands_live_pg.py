@@ -101,7 +101,7 @@ def _plan(tenant, field):
 
 async def test_snapshot_routine_restores_original_role_and_refuses_foreign_context():
     from api.event_replay import EventReplay, ReconstructedState, SnapshotCursor
-    from api.owner_commands import platform_caller
+    from api.phase_runtime_store import platform_caller
 
     async with _caller() as (db, _, tenant, field, role):
         replay = EventReplay(SimpleNamespace(_acquire=lambda: nullcontext(db)))
@@ -179,7 +179,7 @@ async def test_missing_caller_membership_leaves_no_orphan_plan():
 
 
 async def test_projection_fixture_cannot_clean_another_field_or_request():
-    store = import_module("services.sahool-platform.workers.projection_fixture_store")
+    store = import_module("services.sahool-platform.workers.canonical_execution_learning_worker")
     async with _transaction() as db:
         t, q, f = uuid4(), uuid4(), uuid4()
         await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(t))
@@ -248,8 +248,7 @@ async def test_soil_owner_refuses_operator_bypass():
 
 
 async def test_learning_caller_has_receipts_but_no_direct_write_grants():
-    from api.learning_owner import record_learning
-    from api.owner_commands import platform_caller
+    from api.phase_runtime_store import platform_caller, record_learning
     from fastapi import HTTPException
 
     async with _caller() as (db, _, tenant, field, role):

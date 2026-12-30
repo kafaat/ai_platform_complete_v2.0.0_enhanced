@@ -14,8 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services/sahool-platform"))
+from api.field_aggregate_ports import boundaries, editing, fields  # noqa: E402
 from api.field_lifecycle import FieldLifecycleEngine, LifecycleError, LifecycleStage  # noqa: E402
-from api.field_owner import boundaries, editing, fields  # noqa: E402
 
 asyncpg = pytest.importorskip("asyncpg")
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]

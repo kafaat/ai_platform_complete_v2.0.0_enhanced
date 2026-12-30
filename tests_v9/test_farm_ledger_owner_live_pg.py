@@ -63,7 +63,7 @@ async def ledger_login():
 
 
 async def operation(db, tenant, farm, field, season, identifier):
-    from core.farm_ledger_owner import record_farm
+    from core.farm_operations_ledger import record_farm
 
     return await record_farm(
         db,
@@ -90,8 +90,7 @@ async def operation(db, tenant, farm, field, season, identifier):
 
 
 async def test_scoped_login_can_submit_all_eight_tables_but_never_write_them():
-    from core.farm_ledger_owner import record_farm
-    from core.farm_operations_ledger import persist_operation_subrecords
+    from core.farm_operations_ledger import persist_operation_subrecords, record_farm
 
     async with ledger_login() as (db, tenant, farm, field, season, role):
         op = uuid4().hex
@@ -221,8 +220,9 @@ async def test_scoped_login_can_submit_all_eight_tables_but_never_write_them():
 
 
 async def test_ledger_rejects_cross_tenant_references_and_rolls_back_late_refusal():
-    from core.farm_ledger_owner import record_farm
-    from core.platform_caller import platform_caller
+    from core.farm_operations_ledger import record_farm
+
+    from shared.owner_calls import platform_caller
 
     async with ledger_login() as (db, tenant, farm, field, season, role):
         op = uuid4().hex

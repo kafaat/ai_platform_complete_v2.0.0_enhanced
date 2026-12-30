@@ -20,7 +20,7 @@ RUN_SQL = REPO / "scripts_v9" / "run_migrations.sql"
 FIELDS = REPO / "services" / "raster-service" / "routers" / "fields.py"
 WORKER = REPO / "services" / "raster-service" / "backfill_scan_worker.py"
 DB_PERSIST = REPO / "services" / "raster-service" / "db_persist.py"
-OWNER = REPO / "services/sahool-platform/owner_commands/imagery.py"
+OWNER = REPO / "services/sahool-platform/api/raster_service_client.py"
 COMPOSE = REPO / "docker-compose.v9.yml"
 
 

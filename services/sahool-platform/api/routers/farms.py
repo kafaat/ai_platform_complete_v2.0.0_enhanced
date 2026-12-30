@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import FarmCreateRequest
 from api.command_store import CommandStore
-from api.field_owner import fields as field_commands
+from api.field_aggregate_ports import fields as field_commands
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import (
     _db_unavailable,

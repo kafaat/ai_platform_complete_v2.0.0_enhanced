@@ -146,8 +146,9 @@ async def test_optional_owner_timeouts_keep_independent_inputs_and_denials_abort
     import json
 
     import asyncpg
+    from api import field_readiness as recommendation_evidence
     from api import persisted_canonical_repositories as owners
-    from api import platform_runtime, recommendation_evidence
+    from api import platform_runtime
     from api.api_models import RecommendationRequest
     from api.routers import recommendations
     from core.canonical_schemas import UserRole, UserSchema
@@ -302,7 +303,8 @@ async def test_issued_observations_require_approved_whole_field_methods_and_one_
     import json
     from datetime import UTC, datetime, timedelta
 
-    from api import platform_runtime, recommendation_evidence
+    from api import field_readiness as recommendation_evidence
+    from api import platform_runtime
     from api.api_models import RecommendationRequest
     from api.routers import recommendations
     from core.canonical_schemas import UserRole, UserSchema

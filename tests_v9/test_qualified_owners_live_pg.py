@@ -21,9 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services/sahool-platform"))
 archive = import_module("services.weather-service.overlay_archive")
 engine = import_module("services.weather-signal-engine.src.main")
-identity = import_module("services.sahool-platform.owner_commands.identity")
-imagery = import_module("services.sahool-platform.owner_commands.imagery")
-automation = import_module("services.sahool-platform.owner_commands.automation")
+identity = import_module("services.sahool-platform.core.identity")
+imagery = import_module("services.sahool-platform.api.raster_service_client")
+automation = import_module("services.sahool-platform.core.automation_ledger")
 geometry = import_module("services.field-management-service.owner_commands.geometry_versions")
 
 POLYGON = {

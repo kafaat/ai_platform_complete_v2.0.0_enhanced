@@ -13,7 +13,7 @@ import validate_observations
 from core.api_adapter import ApiRequest, handle_recommendation_request
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from core.observation_quality import measurement
+from core.data_quality import measurement
 from core.outcome_reconciler import (
     authoritative_outcome_label_refusal,
     recommendation_outcome_write_action,
@@ -181,7 +181,7 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
                 None, tenant_id=user.tenant_id, field_id=req.field_id
             )
             return JSONResponse(status_code=status_code, content=payload)
-        from api.recommendation_evidence import prepare_guarded_assessment
+        from api.field_readiness import prepare_guarded_assessment
         from api.routers.internal_service import _compose_canonical
         from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
             RecommendationRuntimePipeline,
@@ -253,9 +253,9 @@ async def recommendations_for_field(
 
 async def _issue_recommendation(user, req, idem, *, direct):
     from api import platform_runtime
+    from api.field_readiness import confirmed_stage, evidence_status, read_evidence
     from api.persisted_canonical_repositories import load_agronomic_context
-    from api.recommendation_context_loader import read_field_inputs
-    from api.recommendation_evidence import confirmed_stage, evidence_status, read_evidence
+    from api.recommendations_hub import read_field_inputs
 
     path = "/api/v1/recommendations" + ("" if direct else "/for-field")
     numeric_indicators = _numeric_indicator_map(req.current_indicators)
@@ -354,7 +354,7 @@ async def _issue_recommendation(user, req, idem, *, direct):
                 actor = str(user.user_id)
                 scope = inputs.scope
 
-                from api.decision_access import issuance_replay
+                from api.decision_lineage import issuance_replay
 
                 checked_replay = issuance_replay(conn, user, req, scope)
                 result = await _idempotent(

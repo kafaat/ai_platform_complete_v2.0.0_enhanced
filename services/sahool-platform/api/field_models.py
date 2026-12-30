@@ -25,7 +25,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from api.api_models import ActivityCreateRequest, ActivitySummary, KeepsUndeclaredKeys
-from api.field_owner import fields as field_commands
+from api.field_aggregate_ports import fields as field_commands
 
 
 class FieldSummary(BaseModel):

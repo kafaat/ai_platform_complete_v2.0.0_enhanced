@@ -94,7 +94,7 @@ async def main() -> None:
 
     if __name__ == "__main__":
         sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    owner = import_module("services.sahool-platform.workers.projection_fixture_store")
+    owner = import_module("services.sahool-platform.workers.canonical_execution_learning_worker")
     fixture = owner.ProjectionFixture(tenant_id, request_id, field_id)
     inserted = False
     conn = await asyncpg.connect(database_url)

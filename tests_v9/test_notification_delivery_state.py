@@ -64,7 +64,7 @@ def test_the_sql_guard_has_one_clause_per_live_status_and_none_for_delivered():
     "path",
     [
         "services/sahool-platform/api/routers/notifications.py",
-        "services/sahool-platform/api/notification_attempt_store.py",
+        "services/sahool-platform/api/alert_delivery.py",
     ],
 )
 def test_every_writer_of_the_table_builds_its_guard_from_the_shared_rule(path):

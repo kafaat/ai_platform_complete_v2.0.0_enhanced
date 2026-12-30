@@ -16,7 +16,7 @@ ARG PIP_TRUSTED_HOST=
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST}
 RUN pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/requirements.txt
-COPY services/sahool-platform/owner_commands/automation.py /app/services/sahool-platform/owner_commands/automation.py
+COPY services/sahool-platform/core/automation_ledger.py /app/services/sahool-platform/core/automation_ledger.py
 COPY shared/ /app/shared/
 COPY services/actuator-service/ /app/
 RUN useradd -m sahool && chown -R sahool:sahool /app

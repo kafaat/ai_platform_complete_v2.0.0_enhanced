@@ -271,9 +271,7 @@ class TestInvitationTokenHashedAtRest:
         ]
         assert ast.unparse(command.args[1]) == "hash_invitation_token(token)"
         owner = ast.parse(
-            (ROOT / "services/sahool-platform/owner_commands/identity.py").read_text(
-                encoding="utf-8"
-            )
+            (ROOT / "services/sahool-platform/core/identity.py").read_text(encoding="utf-8")
         )
         invite = next(
             node

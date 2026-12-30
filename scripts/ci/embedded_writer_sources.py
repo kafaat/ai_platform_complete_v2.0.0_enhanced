@@ -20,6 +20,21 @@ CONTRACT = "docs/architecture/embedded_writer_commands.json"
 FILENAME = "owner_sources.sha256"
 
 
+def _copied_alone(root: Path, runtime: str, name: str) -> bool:
+    """The runtime's image takes this one file, not the package around it."""
+    dockerfile = root / "services" / runtime / "Dockerfile"
+    if not dockerfile.is_file():
+        return False
+    text = re.sub(r"\\\n", " ", dockerfile.read_text(encoding="utf-8"))
+    sources = {
+        source.rstrip("/")
+        for line in re.findall(r"^COPY\s+(.+)$", text, re.MULTILINE)
+        for source in line.split()[:-1]
+    }
+    around = {parent.as_posix() for parent in Path(name).parents}
+    return name in sources and not sources & around
+
+
 def manifests(root: Path = ROOT) -> dict[Path, str]:
     by_runtime: dict[str, set[Path]] = defaultdict(set)
     for record in json.loads((root / CONTRACT).read_text(encoding="utf-8"))["records"]:
@@ -35,9 +50,9 @@ def manifests(root: Path = ROOT) -> dict[Path, str]:
             ):
                 raise ValueError(f"Missing or invalid owner command {name!r}")
             by_runtime[runtime].add(path)
-            # Packages are copied as a unit, including initializers and helpers
-            # without their own SQL. Namespace folders contain separate files.
-            if (path.parent / "__init__.py").is_file():
+            # A package copied as a unit brings its initializers and helpers without
+            # their own SQL. Namespace folders, and files the image copies by name, don't.
+            if (path.parent / "__init__.py").is_file() and not _copied_alone(root, runtime, name):
                 by_runtime[runtime].update(path.parent.rglob("*.py"))
     return {
         root / "services" / runtime / FILENAME: "".join(

@@ -31,7 +31,7 @@ from api.device_models import (
     resolve_recorded_at,
     telemetry_freshness,
 )
-from api.device_owner import device_command
+from api.device_registry import device_command
 from api.farm_scope import (
     ON_VISIBLE_DEVICE,
     on_visible_field,

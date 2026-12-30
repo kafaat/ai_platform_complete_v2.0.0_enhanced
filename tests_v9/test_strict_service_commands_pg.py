@@ -93,7 +93,7 @@ async def transaction(service, tenant, *, seed_rule=None):
 
 
 async def test_strict_identity_invitation_audit_and_single_use_recovery():
-    identity = import_module("services.sahool-platform.owner_commands.identity")
+    identity = import_module("services.sahool-platform.core.identity")
     tenant = uuid4()
     email = f"{uuid4().hex}@example.invalid"
     async with transaction("auth", tenant) as db:
@@ -136,7 +136,7 @@ async def test_strict_identity_invitation_audit_and_single_use_recovery():
 async def test_strict_raster_geometry_and_backfill_deduplication():
     import asyncpg
 
-    imagery = import_module("services.sahool-platform.owner_commands.imagery")
+    imagery = import_module("services.sahool-platform.api.raster_service_client")
     versions = import_module("services.field-management-service.owner_commands.geometry_versions")
     tenant, field, scene = uuid4(), uuid4().hex, uuid4().hex
     polygon = json.dumps(
@@ -203,7 +203,7 @@ async def test_strict_raster_geometry_and_backfill_deduplication():
 
 
 async def test_strict_actuator_monotonic_day_under_worker_identity():
-    automation = import_module("services.sahool-platform.owner_commands.automation")
+    automation = import_module("services.sahool-platform.core.automation_ledger")
     tenant, rule = uuid4(), uuid4()
     today = date(2026, 4, 13)
     async with transaction("actuator-service", tenant, seed_rule=rule) as db:

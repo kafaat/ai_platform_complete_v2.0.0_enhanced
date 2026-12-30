@@ -18,7 +18,7 @@ import mfa_crypto
 
 from shared.owner_calls import owner_db
 
-identity = import_module("services.sahool-platform.owner_commands.identity")
+identity = import_module("services.sahool-platform.core.identity")
 
 
 def _main():

@@ -72,7 +72,7 @@ def test_every_failed_item_update_also_writes_a_reason():
     """الخاصّيّة العامّة: مسارُ فشلٍ جديد لا يستطيع أن يُسقِط السبب صامتاً."""
     assert "await imagery.finish_item(" in WORKER.read_text(encoding="utf-8")
     updates = _failed_item_updates(WORKER) + _failed_item_updates(
-        ROOT / "services/sahool-platform/owner_commands/imagery.py"
+        ROOT / "services/sahool-platform/api/raster_service_client.py"
     )
     assert updates, "لا عبارة UPDATE مُكتشَفة — الحارس بلا عين"
     for flat in updates:

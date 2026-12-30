@@ -24,7 +24,7 @@ from api.boundary_models import (
     BoundaryScoreRequest,
 )
 from api.farm_scope import on_visible_field, refuse_ungranted_field
-from api.field_owner import boundaries
+from api.field_aggregate_ports import boundaries
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()

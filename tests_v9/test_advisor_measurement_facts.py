@@ -279,8 +279,8 @@ def test_display_allowlist_matches_the_authority_without_a_runtime_dependency(mo
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform")
     )
-    from api.measurement_sources import AUTOMATIC_CODES
-    from core import measurement_catalog as owner
+    from api.field_readiness import AUTOMATIC_CODES
+    from core import sensor_intake as owner
 
     matrix = {row["id"]: row["unit"] for row in owner.load_matrix()}
     contracts = {spec["code"]: spec for spec in owner.measurement_catalog()}

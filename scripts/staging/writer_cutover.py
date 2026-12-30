@@ -47,7 +47,7 @@ def records():
     meta = {r["table"]: r for r in catalog["records"]}
     doc = json.loads(MANIFEST.read_text(encoding="utf-8"))
     rows = doc["operations"]
-    if len(meta) != 32 or len(rows) != 126 or doc["version"] != 1:
+    if len(meta) != 33 or len(rows) != 127 or doc["version"] != 1:
         raise ValueError("incomplete_owner_catalog")
     if set(meta) != {v["table"] for v in rows.values()}:
         raise ValueError("incomplete_table_coverage")
@@ -225,7 +225,7 @@ async def install(db):
             if not safe:
                 raise RuntimeError("dedicated_restricted_login_required_" + runtime)
             await db.execute(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {login}")
-        # Login audit events are append-only, outside the 32 hosted tables. A successful
+        # Login audit events are append-only, outside the 33 hosted tables. A successful
         # authentication must still be able to append its record after a DSN switch.
         await db.execute("GRANT INSERT ON public.auth_audit_log TO sahool_auth_api")
         await db.execute("GRANT USAGE ON SEQUENCE public.auth_audit_log_id_seq TO sahool_auth_api")

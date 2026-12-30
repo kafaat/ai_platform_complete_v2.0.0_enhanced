@@ -356,7 +356,7 @@ async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
     season_id = await load_active_season_id(conn, field_id=field_id)
     if not season_id:
         return {"season_id": None, "phenology": None, "salinity": None, "nutrients": None}
-    from api.optional_evidence import read_optional
+    from api.idempotency import read_optional
 
     limitations = []
     context = {"season_id": season_id, "limitations": limitations}

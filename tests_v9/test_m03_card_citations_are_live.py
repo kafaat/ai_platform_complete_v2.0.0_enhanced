@@ -80,7 +80,9 @@ def test_the_dedup_key_sites_are_exactly_the_two_the_card_accounts_for():
     store = (_ROOT / "services/sahool-platform/api/phase_runtime_store.py").read_text(
         encoding="utf-8"
     )
-    owner = (_ROOT / "services/sahool-platform/api/owner_commands.py").read_text(encoding="utf-8")
+    owner = (_ROOT / "services/sahool-platform/api/phase_runtime_store.py").read_text(
+        encoding="utf-8"
+    )
     assert "await enqueue_command(" in store
     assert "SELECT public.write_actuator_command_outbox_enqueue(" in owner
     assert found == _DEDUP_SITES, (

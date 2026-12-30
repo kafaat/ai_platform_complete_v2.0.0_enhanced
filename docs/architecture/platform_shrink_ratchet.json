@@ -518,41 +518,6 @@
       "owner": "season-harvest-learning",
       "reason": "Owner decision of 2026-12-24: only these three tables, until 2027-02-28; no new platform module (the count stays 689) and no new route (domain ceiling 623). v330: one cursor per season that asks for a new evaluation when a late or corrected result arrives after closing. Triggers on recommendation_outcomes and the writer of decision_learning_runs, both owned by the platform, keep it in their own transaction. Close by an owner decision on whether the harvest and learning tables move together to an owning service, or by lowering the identity into the baseline with that decision; an identity exception, not a count waiver.",
       "target_close_by": "2027-02-28"
-    },
-    {
-      "category": "platform_domain_table_ownership",
-      "identity": "field_connector_events",
-      "owner": "field-management-service",
-      "reason": "Move connector audit and calibration events with the field evidence writer once its append-only, tenant-scoped contract is deployed.",
-      "target_close_by": "2027-02-12"
-    },
-    {
-      "category": "platform_domain_table_ownership",
-      "identity": "field_measurement_events",
-      "owner": "field-management-service",
-      "reason": "Move manual measurement facts with the field evidence reader after replay, event history and atomic writes have migrated together.",
-      "target_close_by": "2027-02-12"
-    },
-    {
-      "category": "platform_domain_compute",
-      "identity": "services/sahool-platform/api/decision_access.py",
-      "owner": "decision-service",
-      "reason": "Keep the grant-filtered response projection with platform RLS until the decision owner can prove per-farm visibility.",
-      "target_close_by": "2027-02-12"
-    },
-    {
-      "category": "platform_domain_compute",
-      "identity": "services/sahool-platform/api/decision_execution_inputs.py",
-      "owner": "decision-service",
-      "reason": "The platform HTTP plan and execution inputs validate permissions before delegation. Consolidate wire contracts with the owner on client cutover.",
-      "target_close_by": "2027-02-12"
-    },
-    {
-      "category": "platform_domain_compute",
-      "identity": "services/sahool-platform/api/field_owner.py",
-      "owner": "field-management-service",
-      "reason": "Bridge for the embedded owner commands inside the current transaction. Remove together with the last embedded field mutation.",
-      "target_close_by": "2027-02-12"
     }
   ],
   "exception_contract": {

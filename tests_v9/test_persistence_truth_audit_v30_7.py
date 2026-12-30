@@ -105,8 +105,8 @@ def test_backfill_run_completed_with_errors():
 # ── V9-04/V10-05: run_item يُوسم processing + job_id قبل المعالجة ──
 def test_backfill_item_processing_and_job_id():
     src = _read(_RASTER / "backfill_scan_worker.py")
-    assert 'imagery = import_module("services.sahool-platform.owner_commands.imagery")' in src
-    owner = _read(_PLATFORM.parent / "owner_commands/imagery.py")
+    assert 'imagery = import_module("services.sahool-platform.api.raster_service_client")' in src
+    owner = _read(_PLATFORM.parent / "api/raster_service_client.py")
     start = owner.split("async def start_item(", 1)[1].split("\nasync def ", 1)[0]
     assert "UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1" in start
     for name in ("_process_run", "_process_single_scene_run"):

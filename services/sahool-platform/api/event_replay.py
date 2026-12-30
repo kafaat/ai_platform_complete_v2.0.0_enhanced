@@ -830,7 +830,7 @@ class EventReplay:
         # v307 grants this routine only to the platform caller. Never fall back
         # to writing as the application's broad role when the grant is absent.
         # A savepoint restores the previous role even if the function raises.
-        from api.owner_commands import platform_caller
+        from api.phase_runtime_store import platform_caller
 
         async with self.bus._acquire() as conn, platform_caller(conn, _uuid.UUID(tenant_id)):
             await conn.execute(

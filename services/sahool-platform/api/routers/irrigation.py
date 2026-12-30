@@ -24,9 +24,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.api_models import WaterAnalysisRequest, refuse_unbound_advice
 from api.canonical_well_capability import (
     WQ_DECISION_GRADE_QUALITIES,
+    ReviewedWaterMeasurement,
     WaterQualityRefused,
     WaterQualitySampleRequest,
     record_water_quality,
+    require_reviewed_source,
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
@@ -62,7 +64,6 @@ from api.soil_moisture_advisor import (
     list_soil_types,
 )
 from api.water_ledger_auto import run_closed_sql
-from api.water_quality_review import ReviewedWaterMeasurement, require_reviewed_source
 
 router = APIRouter()
 

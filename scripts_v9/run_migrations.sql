@@ -779,27 +779,25 @@
 \i migrations/v338_automation_rule_time_basis.sql
 \echo '═══ 317. v339_weather_overlay_evidence.sql ═══'
 \i migrations/v339_weather_overlay_evidence.sql
-\echo '═══ 318. v340_field_connector_events.sql ═══'
-\i migrations/v340_field_connector_events.sql
-\echo '═══ 319. v341_station_pm_product.sql ═══'
+\echo '═══ 318. v341_station_pm_product.sql ═══'
 \i migrations/v341_station_pm_product.sql
-\echo '═══ 320. v342_ml_owner_commands.sql ═══'
+\echo '═══ 319. v342_ml_owner_commands.sql ═══'
 \i migrations/v342_ml_owner_commands.sql
-\echo '═══ 321. v343_weather_owner_commands.sql ═══'
+\echo '═══ 320. v343_weather_owner_commands.sql ═══'
 \i migrations/v343_weather_owner_commands.sql
-\echo '═══ 322. v344_farm_ledger_commands.sql ═══'
+\echo '═══ 321. v344_farm_ledger_commands.sql ═══'
 \i migrations/v344_farm_ledger_commands.sql
-\echo '═══ 323. v345_erp_owner_commands.sql ═══'
+\echo '═══ 322. v345_erp_owner_commands.sql ═══'
 \i migrations/v345_erp_owner_commands.sql
-\echo '═══ 324. v346_device_owner_commands.sql ═══'
+\echo '═══ 323. v346_device_owner_commands.sql ═══'
 \i migrations/v346_device_owner_commands.sql
-\echo '═══ 325. v347_field_lifecycle_season_identity.sql ═══'
+\echo '═══ 324. v347_field_lifecycle_season_identity.sql ═══'
 \i migrations/v347_field_lifecycle_season_identity.sql
-\echo '═══ 326. v348_field_measurement_events.sql ═══'
+\echo '═══ 325. v348_field_measurement_events.sql ═══'
 \i migrations/v348_field_measurement_events.sql
-\echo '═══ 327. v349_weather_overlay_evidence.sql ═══'
+\echo '═══ 326. v349_weather_overlay_evidence.sql ═══'
 \i migrations/v349_weather_overlay_evidence.sql
-\echo '═══ 328. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 327. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 329. v206_rls_final_hardening.sql ═══'
+\echo '═══ 328. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
