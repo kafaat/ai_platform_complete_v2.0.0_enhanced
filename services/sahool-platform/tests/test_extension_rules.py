@@ -700,6 +700,21 @@ async def test_a_yield_that_contradicts_a_sealed_harvest_is_refused_in_every_sea
     await journal.send("engineer", stage, **sent)
 
 
+@pytest.mark.parametrize("side", ["trial", "control"])
+async def test_a_baseline_season_sealed_after_its_report_is_held_to_the_seal_at_impact(
+    journal, side
+):
+    """A harvest sealed between the baseline and the impact is compared too, not only a later one."""
+    await journal.through("verify")
+    await journal.close()
+    field, sent = getattr(journal, side), journal.results()
+    await _seal(journal, field, field + "old", 2001)
+    refused = await journal.refused("engineer", "impact", **sent)
+    assert refused == (422, "invalid_extension_evidence")
+    await _seal(journal, field, field + "old", 2000)
+    await journal.send("engineer", "impact", **sent)
+
+
 async def _seal(journal, field, season, kg):
     """A season its owner sealed with ``kg`` over the whole field of 2 ha."""
     async with journal.db.transaction():
