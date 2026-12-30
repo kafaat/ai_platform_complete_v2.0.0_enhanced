@@ -163,3 +163,32 @@ def test_history_carrying_the_context_does_not_disturb_a_clean_live_map():
         "only keys present in the LIVE map are compared, so extra provenance in a "
         "stored snapshot must not dilute the score"
     )
+
+
+@pytest.mark.parametrize(
+    "switch,context,snapshot,expected",
+    [
+        ("1", {"season_id": None}, {}, None),
+        ("0", {"season_id": "s-new"}, {}, None),
+        ("1", {"season_id": "s-new"}, {}, "s-new"),
+        ("1", {"season_id": "s-new"}, "invalid-upstream-snapshot", None),
+        ("1", {"season_id": 42}, {}, None),
+        ("1", {"season_id": " "}, {}, None),
+    ],
+)
+def test_only_current_canonical_context_can_attest_extension_season(
+    monkeypatch, switch, context, snapshot, expected
+):
+    from api.recommendations_hub import record_canonical_context
+
+    monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", switch)
+    enriched = {
+        "provenance": {
+            "extension_issued_season_id": "stale-upstream-season",
+            "input_snapshot": snapshot,
+            "other": "preserve",
+        }
+    }
+    record_canonical_context(enriched, context)
+    assert enriched["provenance"].get("extension_issued_season_id") == expected
+    assert enriched["provenance"]["other"] == "preserve"

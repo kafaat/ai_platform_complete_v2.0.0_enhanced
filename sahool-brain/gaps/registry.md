@@ -13159,6 +13159,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## DOK-CONTROL-TREATED-IN-PRIOR-SEASON-01 — تدخلٌ قُبل في الموسم السابق للحقل الضابط لا يمنع المقارنة
 
 - **الحالة:** open — منخفضة. يفحص `_check_untreated` في `services/sahool-platform/api/execution_feedback.py` الموسمَ الحاليّ المقارَن وحده. فضابطٌ عولج في موسم الأساس يُقبل، فيختلف تغيّره عن حقلٍ لم يُعالَج. وُجدت في مراجعة مستقلّة للفرع `claude/control-any-season-20261230`، وهي قائمة قبله. السجلّ مطفأ افتراضيّاً.
+- **تتمّة مرشّح التأهيل (2026-12-30، على main 114e30eb):** فحص الاستجابات المقبولة للضابط على فترتي الأساس والحالي معًا، بهوية الموسم أو اليوم المحلي. يعاد التحقق عند الحساب والقراءة والمراجعة؛ سجل المقارنة التاريخي لا يُمحى. اختبارات PostgreSQL/PostGIS: 9 حالات أعادت العيب قبل الإصلاح، 12/12 بعده، وجناح القواعد 147/147. تبقى الحالة open حتى الدمج والتحقق من الرأس النهائي؛ القبول الميداني BLOCKED_INPUT. `services/sahool-platform/api/execution_feedback.py` و`services/sahool-platform/tests/test_extension_rules.py`.
 
 ## CHANGE-NOTE-CALLS-AN-UNREAD-IMAGE-MISSING-01 — ملاحظةُ خريطة التغيّر تقول «لا صورة» لصورةٍ تعذّرت قراءتها
 

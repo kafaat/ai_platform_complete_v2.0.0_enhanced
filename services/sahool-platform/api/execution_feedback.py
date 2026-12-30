@@ -638,11 +638,12 @@ async def _match_row(conn, user, row, farm_id):
     return scope
 
 
-async def _check_untreated(conn, tenant, field_id, season_id, season):
-    """A field that took an intervention of its own shows no ordinary season to compare with.
+async def _check_untreated(conn, tenant, field_id, *windows):
+    """Neither comparison period may contain an accepted intervention on the control.
 
-    The crop on the ground took it, whichever season record it was accepted under: a second
-    record may be opened over the same days."""
+    Both field-season identities and the days in the farm's local calendar are checked:
+    a second record may have been opened over the same days. Read accepted responses
+    once to evaluate the prior and current periods against the same history."""
     accepted = await conn.fetch(
         """SELECT season_id, recorded_at FROM extension_events
             WHERE tenant_id=$1::uuid AND field_id=$2
@@ -654,6 +655,7 @@ async def _check_untreated(conn, tenant, field_id, season_id, season):
         not any(
             row["season_id"] == season_id or _in_season(season, row["recorded_at"])
             for row in accepted
+            for season_id, season in windows
         ),
         "control_received_intervention",
         422,
@@ -661,7 +663,7 @@ async def _check_untreated(conn, tenant, field_id, season_id, season):
 
 
 async def _study(conn, user, events, scope, field, after, now):
-    from api.task_irrigation_observations import validate_withdrawals
+    from api.task_irrigation_observations import validate_withdrawals, validate_yield_reports
 
     before = _last(events, "baseline")
     _check(
@@ -693,7 +695,11 @@ async def _study(conn, user, events, scope, field, after, now):
         422,
     )
     await _check_untreated(
-        conn, scope[0], study.control.field_id, study.control.season_id, windows[-1]
+        conn,
+        scope[0],
+        study.control.field_id,
+        (study.control_baseline.season_id, windows[1]),
+        (study.control.season_id, windows[-1]),
     )
     selected = _last(events, "recommendation")
     verification = _last(events, "verification")
@@ -708,6 +714,9 @@ async def _study(conn, user, events, scope, field, after, now):
         "stale_execution_evidence",
     )
     await validate_withdrawals(conn, study, now=now)
+    await validate_yield_reports(
+        conn, user, (study.baseline, study.control_baseline, study.current, study.control)
+    )
     return result
 
 
@@ -970,12 +979,13 @@ async def _decide(conn, user, scope, field, events, cmd, now):
         )
         from core.farm_operations_ledger import resolve_report_currency
 
-        from api.task_irrigation_observations import validate_periods
+        from api.task_irrigation_observations import validate_periods, validate_yield_reports
 
         resolve_report_currency([left.currency, right.currency], None)
         prior = await _match_row(conn, user, left, field["farm_id"])
         prior_control = await _match_row(conn, user, right, field["farm_id"])
         await validate_periods(conn, (left, right), now=now)
+        await validate_yield_reports(conn, user, (left, right))
         control = await _scope(conn, user, right.field_id, cmd.control_season_id)
         _paired_windows(prior, prior_control, field, control)
         for target in (field, control):
@@ -988,7 +998,13 @@ async def _decide(conn, user, scope, field, events, cmd, now):
                 "invalid_control",
                 422,
             )
-        await _check_untreated(conn, scope[0], right.field_id, cmd.control_season_id, control)
+        await _check_untreated(
+            conn,
+            scope[0],
+            right.field_id,
+            (right.season_id, prior_control),
+            (cmd.control_season_id, control),
+        )
         return data
     if isinstance(cmd, Recommendation):
         _check(_last(events, "baseline"), "baseline_required")
