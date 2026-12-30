@@ -1,5 +1,6 @@
 """Requires a disposable PostgreSQL and a private JetStream with no platform subscriptions."""
 
+import asyncio
 import json
 import os
 from uuid import uuid4
@@ -53,9 +54,25 @@ async def _read(db, projection):
     return row["nats_subject"], envelope
 
 
-def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch):
-    if not os.getenv("TEST_NATS_URL"):
-        pytest.skip("requires a private TEST_NATS_URL")
+@pytest.fixture
+def projection_broker(monkeypatch, tmp_path):
+    if os.getenv("NATS_SERVER_BIN"):
+        from tests_v9.test_nats_outbox_staging_enablement_live import _Broker
+
+        broker = _Broker(tmp_path)
+        try:
+            asyncio.run(broker.ready())
+            monkeypatch.setenv("TEST_NATS_URL", broker.url)
+            yield
+        finally:
+            broker.stop()
+    elif os.getenv("TEST_NATS_URL"):
+        yield
+    else:
+        pytest.skip("requires a private TEST_NATS_URL or NATS_SERVER_BIN")
+
+
+def test_f01_second_signature_commit_without_ack_and_restart(monkeypatch, projection_broker):
     monkeypatch.setenv("SAHOOL_WATER_QUALITY_PROJECTIONS", "1")
 
     async def case(client, db, fields, actor):
