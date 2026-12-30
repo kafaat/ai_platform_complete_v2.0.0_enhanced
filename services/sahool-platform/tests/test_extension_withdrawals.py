@@ -93,6 +93,28 @@ async def test_live_meter_run_must_cover_the_period():
         manual = """INSERT INTO pg_temp.irrigation_manual_executions
                   VALUES ($1,'f1','s1','stopped',$2,$2)"""
         await conn.execute(manual, uuid4(), _NOW)
+        # Another field, another season, and an irrigation nobody ever started.
+        for field, season, state in (
+            ("f2", "s1", "stopped"),
+            ("f1", "s0", "stopped"),
+            ("f1", "s1", "planned"),
+        ):
+            await conn.execute(
+                "INSERT INTO pg_temp.irrigation_manual_executions VALUES ($1,$2,$3,$4)",
+                _SCOPE["tenant_id"],
+                field,
+                season,
+                state,
+            )
+        for field, season in (("f2", "s1"), ("f1", "s0")):
+            await conn.execute(
+                """INSERT INTO pg_temp.as_applied_irrigation_runs (id,tenant_id,field_id,season_id)
+                   VALUES ($1,$2,$3,$4)""",
+                uuid4(),
+                _SCOPE["tenant_id"],
+                field,
+                season,
+            )
         await withdrawals.validate_withdrawals(conn, report, now=_NOW)
         with pytest.raises(ValueError, match="total_mismatch"):
             await withdrawals.validate_withdrawals(conn, _study(ref, 91), now=_NOW)

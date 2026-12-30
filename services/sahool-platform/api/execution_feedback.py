@@ -638,6 +638,22 @@ async def _match_row(conn, user, row, farm_id):
     return scope
 
 
+async def _check_untreated(conn, tenant, field_id, season_id):
+    """A field that took an intervention of its own shows no ordinary season to compare with."""
+    _check(
+        not await conn.fetchval(
+            """SELECT EXISTS (SELECT 1 FROM extension_events
+                WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+                  AND kind='response' AND payload->>'decision'='accepted')""",
+            tenant,
+            field_id,
+            season_id,
+        ),
+        "control_received_intervention",
+        422,
+    )
+
+
 async def _study(conn, user, events, scope, field, after, now):
     from api.task_irrigation_observations import validate_withdrawals
 
@@ -670,6 +686,7 @@ async def _study(conn, user, events, scope, field, after, now):
         "compared_seasons_must_be_closed",
         422,
     )
+    await _check_untreated(conn, scope[0], study.control.field_id, study.control.season_id)
     selected = _last(events, "recommendation")
     verification = _last(events, "verification")
     task = await _task(conn, scope, field, events, selected["work_order_id"])
@@ -963,6 +980,7 @@ async def _decide(conn, user, scope, field, events, cmd, now):
                 "invalid_control",
                 422,
             )
+        await _check_untreated(conn, scope[0], right.field_id, cmd.control_season_id)
         return data
     if isinstance(cmd, Recommendation):
         _check(_last(events, "baseline"), "baseline_required")

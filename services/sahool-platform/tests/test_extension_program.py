@@ -221,6 +221,54 @@ async def _check_reviewed_visit(db, tenant, field, control, post, read, report):
         ),
     )
     assert (await read("farmer", target=field))["pending_task_id"] is None
+    # Next, orders that name a visit without a reason, another kind of work, or no visit at all.
+    unasked = {k: v for k, v in visit["extension"].items() if k != "follow_up_reason"}
+    plain = command(5, "pest_visit") | {"extension": unasked}
+    await post("engineer", plain)
+
+    async def next_order(names, kind="scouting", task_id=None):
+        new_task, new_order = task_id or uuid4(), uuid4()
+        if task_id is None:
+            await db.execute(
+                """INSERT INTO field_tasks(tenant_id,field_id,task_id,task_type,source_agent,
+                                           source_event_type)
+                   VALUES($1,$2,$3,$4,'work-order','WORK_ORDER_CREATED')""",
+                *scope,
+                new_task,
+                kind,
+            )
+        await db.execute(
+            """INSERT INTO work_orders(tenant_id,field_id,work_order_id,recommendation_id,wo_type,payload)
+               VALUES($1,$2,$3,$4,$5,$6::jsonb)""",
+            *scope,
+            new_order,
+            names,
+            kind,
+            json.dumps({"field_task_id": str(new_task), "season_id": field + "new"}),
+        )
+        refused = await post(
+            "engineer", command(6, "recommendation", work_order_id=str(new_order)), 409
+        )
+        return refused["detail"]
+
+    asked = "visit:" + issued["event_id"]
+    assert await next_order("visit:" + plain["event_id"]) == "visit_follow_up_required"
+    assert await next_order(asked, "irrigation") == "visit_follow_up_required"
+    assert await next_order("visit:" + str(uuid4())) == "unbound_recommendation_task"
+    # The inspection itself is not its own follow-up.
+    await db.execute(
+        """UPDATE field_tasks SET source_agent='work-order',source_event_type='WORK_ORDER_CREATED'
+            WHERE task_id=$1""",
+        inspection,
+    )
+    assert await next_order(asked, task_id=inspection) == "visit_follow_up_required"
+    await db.execute(
+        """INSERT INTO recommendations(tenant_id,field_id,rec_id,delivered,recommendation,crop,provenance)
+           VALUES($1,$2,$3,true,'{"wo_type":"scouting"}','wheat','{}')""",
+        *scope,
+        asked,
+    )
+    assert await next_order(asked) == "visit_follow_up_required"
 
 
 @pytest.mark.unit
@@ -239,9 +287,47 @@ def test_engine_summary_allows_only_seasonal_scouting(grade):
         {"quality_grade": "UNKNOWN"},
         {"guardrail_blocked": True},
         {"confidence": "blocked"},
+        {"headline": 5},
     ):
         assert _assignment_basis(record | change, "scouting", "s") is None
     assert _assignment_basis(record | {"wo_type": "scouting"}, "scouting", "s") == "stored_action"
+    for unreadable in (None, [], "scouting"):
+        assert _assignment_basis(unreadable, "scouting", "s") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"follow_up_reason": None},
+        {"actor": "stranger"},
+        {"crop_id": "barley"},
+        {"status": "visit_pending"},
+        {"kind": "soil_plan"},
+        {"event_id": "another"},
+    ],
+)
+async def test_a_follow_up_rests_on_the_agronomists_own_reviewed_visit(change):
+    visit = {
+        "event_id": "visit",
+        "kind": "pest_visit",
+        "follow_up_reason": "count again",
+        "actor": "engineer",
+        "crop_id": "wheat",
+        "status": "reviewed_visit",
+        "visit_task_id": "inspection",
+    }
+    events = [{"event_id": "start", "agronomist_id": "engineer"}, visit | change]
+    task = {
+        "visit_id": "visit",
+        "wo_type": "scouting",
+        "task_id": "next",
+        "recommendation_row": None,
+    }
+    with pytest.raises(HTTPException) as refused:
+        await execution_feedback._visit_follow_up(None, ("t", "f", "s"), task, events, "wheat")
+    assert refused.value.detail == "visit_follow_up_required"
 
 
 @pytest.mark.unit
@@ -394,7 +480,7 @@ async def test_extension_http_live(monkeypatch):
     other = str(uuid4())
     suffix = uuid4().hex[:12]
     farm = "farm" + suffix
-    f, c = "f" + suffix, "c" + suffix
+    f, c, third = "f" + suffix, "c" + suffix, "t" + suffix
     task, wo = uuid4(), uuid4()
     role = "dok_" + suffix
     dsn = os.environ["DOK_TEST_DSN"]
@@ -423,7 +509,7 @@ async def test_extension_http_live(monkeypatch):
                 farm,
                 actor,
             )
-        for field in (f, c):
+        for field in (f, c, third):
             await db.execute(
                 """INSERT INTO fields(tenant_id,field_id,farm_id,name,area_ha,soil_type,crop)
                     VALUES($1,$2,$3,$2,2,'loam','wheat')""",
@@ -785,7 +871,7 @@ async def test_extension_http_live(monkeypatch):
             await db.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", farm, f)
             # The second journal follows a season that is still running.
             await db.execute("UPDATE seasons SET status='active' WHERE season_id=$1", c + "new")
-            await _check_reviewed_visit(db, tenant, c, f, post, read, report)
+            await _check_reviewed_visit(db, tenant, c, third, post, read, report)
             async with pool.acquire() as conn:
                 assert await conn.fetchval("SELECT count(*) FROM extension_events") == 0
             with pytest.raises(asyncpg.PostgresError, match="extension_event_immutable"):

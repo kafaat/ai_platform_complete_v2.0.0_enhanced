@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from api import canonical_as_applied_irrigation as aa
 from api.irrigation_closed_loop_runtime import actuator_controller_uuid
 from api.task_irrigation_observations import Observation, resolve_observation
@@ -196,6 +197,46 @@ async def test_only_a_consistent_digest_bound_reconciled_run_is_measured(error):
         result = await resolve_observation(conn, _PARSE(_FLOW), **scope)
         assert result["metered_m3"] == 92
         assert result["meter_ref"] == _RUN
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("place", "value"),
+    [
+        (("measurement", "meter", "reliable"), False),
+        (("measurement", "meter", "volume_m3"), 91.0),
+        (("measurement", "meter", "start_reading", "m3"), 90.0),
+        (("measurement", "meter", "end_reading", "at"), "2026-09-16T01:00:00+00:00"),
+        (("tenant_id",), "another"),
+        (("field_id",), "f2"),
+        (("season_id",), "s0"),
+        (("volume",), -92.0),
+    ],
+)
+async def test_a_meter_run_that_contradicts_itself_is_refused_even_with_a_valid_digest(
+    monkeypatch, place, value
+):
+    from api import task_irrigation_observations as source
+
+    run, truth = _meter_rows(_TENANT, "f1", "s1", _NOW)
+    snapshot, applied = truth["snapshot"], 92
+    if place == ("volume",):  # every figure agrees on water that flowed backwards
+        meter = snapshot["measurement"]["meter"]
+        snapshot["actual_volume_m3"] = meter["volume_m3"] = applied = value
+        meter["end_reading"]["m3"] = meter["start_reading"]["m3"] + value
+    else:
+        at = snapshot
+        for key in place[:-1]:
+            at = at[key]
+        assert at[place[-1]] != value
+        at[place[-1]] = value
+    monkeypatch.setattr(source, "_as_recorded", lambda *_: True)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = dict(
+        run_row=json.dumps(run), truth_row=json.dumps(truth), applied_volume_m3=applied
+    )
+    with pytest.raises(ValueError, match="inconsistent_meter_evidence"):
+        await source._meter(conn, _PARSE(_FLOW), _TENANT, "f1", "s1", _NOW)
 
 
 # Project only columns read by the adapter. Every relation is session-local, even
@@ -400,3 +441,230 @@ async def test_resolve_observations_live_pg():
                 await read(body)
     finally:
         await conn.close()
+
+
+@pytest_asyncio.fixture
+async def owners():
+    """The owners' rows in a session-local copy, and a reader on them."""
+    import asyncpg
+
+    conn = await asyncpg.connect(os.environ["DOK_TEST_DSN"])
+    scope = dict(_SCOPE, now=datetime.now(UTC))
+
+    async def read(body, **override):
+        return await resolve_observation(conn, _PARSE(body), **(scope | override))
+
+    try:
+        await seed_extension_observations(conn, **scope)
+        yield conn, read
+    finally:
+        await conn.close()
+
+
+_LIVE = pytest.mark.skipif(not os.environ.get("DOK_TEST_DSN"), reason="requires PostgreSQL")
+_TRUTH = "UPDATE canonical_as_applied_irrigation_truths SET "
+_SETTLED = "UPDATE irrigation_water_ledger_reconciliations SET "
+_READING = "UPDATE device_telemetry SET "
+_PIN = "UPDATE scouting_pins SET "
+_VISIT = "UPDATE field_tasks SET "
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        # The run is not settled in the water ledger, or settled as something else.
+        _SETTLED + "status='pending'",
+        _SETTLED + "run_id=gen_random_uuid()",
+        _SETTLED + "season_id='s0'",
+        _SETTLED + "field_id='f2'",
+        _SETTLED + "execution_plan_id='another'",
+        _SETTLED + "as_applied_digest='another'",
+        _SETTLED + "applied_volume_m3=91",
+        # The delivered volume was not verified, or not read on a meter.
+        _TRUTH + "run_id=gen_random_uuid()",
+        _TRUTH + "status='partial'",
+        _TRUTH + "verification_status='unverified'",
+        _TRUTH + "water_ledger_eligible=false",
+        _TRUTH + "snapshot=jsonb_set(snapshot,'{volume_quality}','\"estimated\"')",
+        _TRUTH + "snapshot=jsonb_set(snapshot,'{measurement,meter,reliable}','false')",
+        _TRUTH + "snapshot=jsonb_set(snapshot,'{actual_volume_m3}','90')",
+        # A later correction, or a receipt or reading that came after the verdict.
+        """INSERT INTO canonical_as_applied_irrigation_truths
+           SELECT tenant_id,run_id,status,verification_status,water_ledger_eligible,actual_start_at,
+                  actual_end_at,actual_runtime_minutes,limitations,'corrected',snapshot,
+                  created_at+interval '1 minute' FROM canonical_as_applied_irrigation_truths""",
+        f"INSERT INTO as_applied_irrigation_receipts VALUES ('{_TENANT}','{_RUN}','late')",
+        "DELETE FROM as_applied_irrigation_receipts",
+        "DELETE FROM as_applied_irrigation_observations",
+        # Another kind of machine, or a run of another season.
+        "UPDATE as_applied_irrigation_runs SET application_profile='pivot'",
+        "UPDATE as_applied_irrigation_runs SET season_id='s0'",
+    ],
+)
+async def test_water_is_measured_only_by_a_settled_and_verified_meter_run(owners, change):
+    conn, read = owners
+    assert (await read(_FLOW))["metered_m3"] == 92
+    assert not (await conn.execute(change)).endswith(" 0")
+    with pytest.raises(ValueError, match="meter_evidence"):
+        await read(_FLOW)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE iot_devices SET type='soil_moisture'",
+        _READING + "sensor_type='temperature'",
+        _READING + "unit='percent'",
+        _READING + "recorded_at_declared=false",
+        _READING + "value=-1",
+        _READING + "value=4.5",
+        # A second reading of the same trap and moment says something else.
+        """INSERT INTO device_telemetry SELECT tenant_id,field_id,device_id,8,recorded_at,
+           recorded_at_declared,sensor_type,unit,value+1,channel_id FROM device_telemetry""",
+        # The trap count is of another insect, or was read after the pin.
+        _READING + "channel_id='whitefly'",
+        _READING + "channel_id='no-such-insect'",
+        _READING + "recorded_at=now()",
+        _PIN + "issue_category='disease'",
+        _PIN + "crop='tomato'",
+        """WITH moved AS (UPDATE scouting_pins SET field_id='f2')
+           UPDATE field_tasks SET field_id='f2'""",
+        _VISIT + "field_id='f2'",
+        _VISIT + "source_scouting_pin_id='another'",
+        _PIN + "created_at=now()+interval '1 hour'",
+        _VISIT + "task_type='irrigation'",
+        _VISIT + "status='cancelled'",
+        _VISIT + "season_id='s0'",
+        "UPDATE inspection_handoffs SET occurred_at=now()-interval '1 day'",
+        "UPDATE inspection_handoffs SET occurred_at=now()+interval '1 day'",
+    ],
+)
+async def test_a_pest_count_belongs_to_one_trap_one_insect_and_one_visit(owners, change):
+    conn, read = owners
+    assert (await read(_PEST))["status"] == "reviewed_visit"
+    assert not (await conn.execute(change)).endswith(" 0")
+    with pytest.raises(ValueError):
+        await read(_PEST)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE inspection_handoffs SET action='return' WHERE revision=2",
+        "UPDATE inspection_handoffs SET action='submit' WHERE revision=2",
+        "UPDATE inspection_handoffs SET evidence_version=NULL WHERE revision=2",
+        "UPDATE inspection_handoffs SET evidence_version=2 WHERE revision=1",
+        "UPDATE inspection_handoffs SET task_id=gen_random_uuid() WHERE revision=2",
+        "UPDATE inspection_handoffs SET field_id='f2' WHERE revision=2",
+        "UPDATE inspection_handoffs SET task_id=gen_random_uuid() WHERE revision=1",
+        "UPDATE inspection_handoffs SET field_id='f2' WHERE revision=1",
+        "UPDATE inspection_evidence_versions SET task_id=gen_random_uuid()",
+        "UPDATE inspection_evidence_versions SET field_id='f2'",
+        "UPDATE inspection_evidence_versions SET pin_id='another'",
+        "UPDATE inspection_evidence_versions SET photo_content_sha256='another'",
+        "UPDATE inspection_evidence_versions SET photo_evidence_id=gen_random_uuid()",
+        _VISIT + "status='in_progress'",
+        "DELETE FROM inspection_evidence_versions",
+        "DELETE FROM inspection_handoffs",
+    ],
+)
+async def test_a_visit_counts_as_reviewed_only_with_the_approval_of_what_is_there(owners, change):
+    conn, read = owners
+    assert not (await conn.execute(change)).endswith(" 0")
+    seen = await read(_PEST)
+    assert seen["status"] == "visit_pending" and seen["visit_evidence_version"] is None
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE soil_lab_results SET approved_at=NULL",
+        "UPDATE soil_lab_results SET approved_at=now()+interval '1 day'",
+        "UPDATE lab_samples SET status='rejected'",
+        "UPDATE seasons SET status='closed'",
+        "UPDATE seasons SET season_end=now()::date-2",
+        "UPDATE seasons SET crops='[]'",
+        "UPDATE seasons SET crops='[\" \"]'",
+        "UPDATE farms SET timezone=NULL",
+        "UPDATE fields SET farm_id='another'",
+        # A newer approved sample replaces the one that was named.
+        """WITH newer AS (INSERT INTO lab_samples SELECT tenant_id,field_id,'sample-2',kind,status,
+             now()::date-1,created_at,depth_cm_from,depth_cm_to,sampling_origin FROM lab_samples)
+           INSERT INTO soil_lab_results SELECT tenant_id,'sample-2',gen_random_uuid(),analyte,unit,
+             value_json,method_code,quality_status,approved_at,observed_at,received_at
+             FROM soil_lab_results""",
+    ],
+)
+async def test_a_soil_plan_uses_the_current_approved_sample_of_an_open_season(owners, change):
+    conn, read = owners
+    assert (await read(_SOIL))["status"] == "advisory"
+    assert not (await conn.execute(change)).endswith(" 0")
+    with pytest.raises(ValueError):
+        await read(_SOIL)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE iot_devices SET type='camera'",
+        "UPDATE iot_devices SET field_id='f2'",
+        "UPDATE iot_devices SET metadata='{}'",
+        "UPDATE iot_devices SET metadata=jsonb_set(metadata,'{installation,verified}','false')",
+        "UPDATE iot_devices SET metadata=metadata#-'{installation,coverage_radius_m}'",
+        "UPDATE iot_devices SET metadata=jsonb_set(metadata,'{installation,coverage_radius_m}','0')",
+        "UPDATE seasons SET status='closed'",
+        "UPDATE seasons SET season_end=now()::date-2",
+    ],
+)
+async def test_coverage_needs_a_verified_survey_in_an_open_season(owners, change):
+    conn, read = owners
+    assert (await read(_SENSOR))["covered"]
+    assert not (await conn.execute(change)).endswith(" 0")
+    with pytest.raises(ValueError):
+        await read(_SENSOR)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize("body", [_FLOW, _PEST])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE seasons SET status='planned'",
+        "UPDATE seasons SET sowing_date=NULL",
+        "UPDATE seasons SET sowing_date=now()::date+2",
+        "UPDATE seasons SET season_end=now()::date-2",
+    ],
+)
+async def test_a_past_reading_falls_inside_its_season(owners, body, change):
+    conn, read = owners
+    await conn.execute("UPDATE seasons SET status='closed'")
+    assert await read(body)  # a finished season still gives its readings
+    await conn.execute(change)
+    with pytest.raises(ValueError):
+        await read(body)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize("column", ["field_id", "pin_id"])
+async def test_a_photo_of_another_place_does_not_reopen_a_reviewed_visit(owners, column):
+    conn, read = owners
+    place = {"field_id": "f1", "pin_id": "pin-1"} | {column: "another"}
+    await conn.execute(
+        "INSERT INTO scout_photo_evidence VALUES ($1,$2,$3,gen_random_uuid(),'different')",
+        _TENANT,
+        place["field_id"],
+        place["pin_id"],
+    )
+    assert (await read(_PEST))["status"] == "reviewed_visit"

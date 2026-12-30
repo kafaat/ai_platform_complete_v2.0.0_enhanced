@@ -103,6 +103,13 @@ def test_partial_is_local_and_no_invented_zero(study):
     assert result["difference_in_differences"]["yield_kg_ha"] == 600
 
 
+def test_costs_without_an_income_give_no_margin(study):
+    study["current"]["revenue"] = None
+    result = _evaluate(study)
+    assert result["current"]["margin_per_ha"] is None
+    assert result["difference_in_differences"]["margin_per_ha"] is None
+
+
 def test_zero_meter_is_real_but_not_a_denominator(study):
     study["current"].update(metered_m3=0, energy_kwh=0, revenue=0)
     current = _evaluate(study)["current"]
