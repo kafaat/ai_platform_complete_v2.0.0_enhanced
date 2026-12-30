@@ -75,7 +75,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d2c025b8d31c5f348bb9b59f8db211f186ad6eea82dddf7c1858d939065893e"
+          "content": "d76fb79fdc6e27008cceb64fc6ebd755e7ba6cf2e1c57175c7c9d5d07a29e542"
         }
       ],
       "name": "docker-compose.production.yml",
@@ -425,7 +425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a9e54e5b104ba4f8c0bf4a8065ec3c3d1875fba0f5ca230fef8275ab501aea2"
+          "content": "492886fbd605811c3f2bdf7266770721395c180687cd9d0e77293abb9bdb1203"
         }
       ],
       "name": "frontend/e2e/scientific-wheat.spec.ts",
@@ -2885,7 +2885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "98dcb67f846f30bbfc595967de5f9e4fb4fa20a040ae395797b829766d8a5a05"
+          "content": "5f73b3710084e128b38f772d3368e7d1c74d729528b6d95ef4246f9e4ff234ae"
         }
       ],
       "name": "frontend/src/components/maphub/HubMapGL.test.tsx",
