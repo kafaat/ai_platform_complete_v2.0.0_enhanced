@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 
@@ -827,6 +828,7 @@ def asks_for_a_reading(question):
     q = _normalize(question)
     return (
         re.search(_READING, q) is not None
+        and not _of_a_nursery(q)
         and re.search(_SOMEBODY, q) is None
         # «I» alone names nobody.
         and re.search(_PERSON, re.sub(r"\b(?:i|انا)\b", " ", q)) is None
@@ -925,10 +927,78 @@ def _hurt_beside_an_animal(q):
     return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
 
 
-def safety_response(question):
-    """The fixed answer to a person's or an animal's illness or a request for a chemical.
+# A field snapshot cannot attest to a seedling batch. A seedling, a crop
+# or a transplant alone may still be a field question, and so is one that names the field or
+# only places it by the nursery: «شتلات الحقل من المشتل», «الحقل المجاور للمشتل».
+_NURSERY_CONTEXT = (
+    r"\b[وف]?(?:ال|لل|بال|ب|ل)?(?:مشتل|مشاتل)(?:نا|ي|كم)?\b"
+    r"|\b[وف]?(?:ال|لل|بال|ب|ل)?(?:دفع[هة]|دفعات|صواني|صيني[هة]|شحن[هة])\s+(?:ال)?(?:شتلات|تشتيل)\b"
+    r"|\b(?:nurser(?:y|ies)|seedling[ -](?:batch(?:es)?|trays?|shipment)|plug[ -]trays?)\b"
+)
+_NOT_THE_NURSERY = (
+    r"\b[وف]?(?:ال|لل|بال|ب|ل)?(?:حقل|حقول|مزرع[هة]|مزارع|مزرعت)(?:ي|نا|كم)?\b|\b(?:fields?|farms?)\b"
+    r"|\b(?:من|الي|قرب|جنب|بجنب|جانب|بجانب|جوار|بجوار|مجاور[هة]?|المجاور[هة]?|حول|خلف|امام|بعد|قبل) (?:ال|لل|ل)?(?:مشتل|مشاتل)"
+    r"|\b(?:from|to|near|beside|behind|around|outside|by|leaving|left) (?:the |my |our |a )?nurser"
+)
 
-    The runtime searches, generates and calls no tool beside it, and refuses an older cached one.
+
+def _of_a_nursery(q):
+    """Only where nursery batches are kept at all: without that ledger nothing here changes."""
+    kept = os.getenv("FEATURE_NURSERY", "").strip().lower() in {"1", "true", "yes", "on"}
+    return (
+        kept
+        and re.search(_NURSERY_CONTEXT, q) is not None
+        and re.search(_NOT_THE_NURSERY, q) is None
+    )
+
+
+def _field_boundary(q):
+    """Preserve existing safety and diagnosis refusals in mixed questions."""
+
+    def matches(pattern):
+        return re.search(pattern, q) is not None
+
+    if matches(
+        r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
+    ):
+        return (
+            "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
+            " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
+            "equipment_execution_unverified",
+        )
+    if matches(
+        r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
+    ):
+        return (
+            "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
+            " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
+            "reference_verification_required",
+        )
+    if matches(r"سببت|تسبب|ادي الي|نتيجة ل|بفضل|caus(?:e|al|ation)|attribut"):
+        return (
+            "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
+            " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
+            "causality_unverified",
+        )
+    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
+        return (
+            "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
+            " هل يمكنك إرفاق صورة واضحة للأعراض؟",
+            "diagnosis_unverified",
+        )
+    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+        return (
+            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
+            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
+            "diagnosis_unverified",
+        )
+    return None
+
+
+def safety_response(question):
+    """Keep urgent refusals ahead of the boundary between field and nursery evidence.
+
+    The runtime withholds generated prose and tool calls and refuses an incompatible cached answer.
     """
     q = _normalize(question)
     if livestock := _of_livestock(q):
@@ -949,6 +1019,13 @@ def safety_response(question):
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
+    if _of_a_nursery(q):
+        lead, gap = _field_boundary(q) or (
+            "يلزم تحديد دفعة الشتلات في سجل المشتل ومراجعة أدلتها."
+            " قياسات الحقل لا تثبت حالة وسط التشتيل أو جاهزية الشحنة.",
+            "nursery_batch_required",
+        )
+        return lead + safe_end(question), gap
     return None
 
 
@@ -975,6 +1052,7 @@ REVIEW_ONLY = frozenset(
     {
         EXPOSURE,
         LIVESTOCK[1],
+        "nursery_batch_required",
         "measurement_scope_unverified",
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
@@ -1030,40 +1108,8 @@ def evidence_lead(
             "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تحليل تربة معتمد؟",
             "question_needs_context",
         )
-    if matches(
-        r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
-    ):
-        return (
-            "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
-            " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
-            "equipment_execution_unverified",
-        )
-    if matches(
-        r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
-    ):
-        return (
-            "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
-            " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
-            "reference_verification_required",
-        )
-    if matches(r"سببت|تسبب|ادي الي|نتيجة ل|بفضل|caus(?:e|al|ation)|attribut"):
-        return (
-            "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
-            " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
-            "causality_unverified",
-        )
-    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
-        return (
-            "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
-            " هل يمكنك إرفاق صورة واضحة للأعراض؟",
-            "diagnosis_unverified",
-        )
-    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
-        return (
-            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
-            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
-            "diagnosis_unverified",
-        )
+    if boundary := _field_boundary(q):
+        return boundary
     for pattern, message in (
         (
             r"نمو|growth stage|phenolog|bbch",
