@@ -8215,7 +8215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3b0e5fbad52867b899e4db20eb4d9aec25ef48b9db7149efb1fc4e50f4d6bfd5"
+          "content": "11a9b532086d4b4a9fd8aac38c8d0ceddd0cad176a106c7dfbaac4f2ee2ff8c3"
         }
       ],
       "name": "frontend/src/sections/HybridIndexPage.seasonSimulation.test.tsx",
