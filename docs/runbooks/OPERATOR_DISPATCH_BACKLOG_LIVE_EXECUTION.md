@@ -173,6 +173,9 @@ python services/decision-service/backfill.py --verify-review
 - ⛔ **الحاجز:** لا تنتقل للمرحلة ج قبل أن يكون backfill مكتملاً وverify نظيفاً. **backfill قبل القلب، لا العكس.**
 
 ### المرحلة ج — قلب الملكيّة (الفعل السلطويّ الصريح)
+
+**قبل الراية: إعدادات التحقّق عند الاستلام.** اضبط `DECISION_CLAIM_PLATFORM_URL` في خدمة القرار، و`DECISION_CLAIM_AUTH_DATABASE_URL` في المنصّة، والسرَّ نفسه `DECISION_CLAIM_AUTHORITY_KEY` (٣٢ محرفاً فأكثر) في الاثنتين. بغيرها يُرفَض في الإنتاج كلُّ أمر فتحٍ للريّ بالسبب `claim_authority_unavailable`، ويبقى الإغلاق عاملاً. ولا يفحصها عند الإقلاع إلّا `docker-compose.production.yml`. التفصيل: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+
 ```bash
 # على خدمة decision-service:
 DECISION_SERVICE_SOR_ENABLED=true

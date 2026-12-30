@@ -340,3 +340,69 @@ def test_d02_blank_report_is_not_laboratory_evidence():
         )
 
     _run(case)
+
+
+def test_d01_a_planned_change_is_not_overwritten():
+    async def case(client, db, fields, actor):
+        f = fields[0]
+        a, b = [await create(client, f, name) for name in ("a", "b")]
+        await post(client, f, mix((await view(client, f))["revision"], (a, 1)))
+        await db.execute(
+            "UPDATE field_irrigation_source_assignments SET valid_to=now()+interval '5 days' "
+            "WHERE field_id=$1",
+            f,
+        )
+        refused = await post(client, f, mix((await view(client, f))["revision"], (b, 1)))
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "source_has_scheduled_change"
+        assert (
+            await db.fetchval(
+                "SELECT count(*) FROM field_irrigation_source_assignments WHERE field_id=$1", f
+            )
+            == 1
+        )
+
+    _run(case)
+
+
+def test_d01_one_name_names_one_source_on_a_farm():
+    async def case(client, db, fields, actor):
+        await create(client, fields[0], "North well")
+        for name in ("North well", "north WELL"):
+            refused = await post(client, fields[0], registration(name))
+            assert refused.status_code == 409
+            assert refused.json()["detail"] == "source_name_already_registered"
+        # Another farm keeps its own names.
+        await create(client, fields[1], "North well")
+
+    _run(case)
+
+
+_TO_THE_OTHER_FARM = """
+    UPDATE irrigation_projects SET farm_id=(SELECT farm_id FROM fields WHERE field_id=$1)
+     WHERE id=(SELECT project_id FROM irrigation_water_sources WHERE id=$2::uuid)
+"""
+
+
+def test_a_bound_source_moved_to_another_farm_is_neither_shown_nor_sampled():
+    async def case(client, db, fields, actor):
+        url, params, source = await _bound(client, fields[0])
+        await db.execute(_TO_THE_OTHER_FARM, fields[1], source)
+        shown = await client.get(path(fields[0]) + "?view=sources")
+        assert shown.status_code == 409
+        assert shown.json()["detail"] == "source_scope_requires_review"
+        assert (await post_sample(client, url, params, _sample())).status_code == 404
+
+    _run(case)
+
+
+def test_d02_a_sample_is_taken_only_from_a_source_the_field_uses():
+    async def case(client, db, fields, actor):
+        url, params, used = await _bound(client, fields[0])
+        spare = await create(client, fields[0], "spare")
+        refused = await post_sample(client, url.replace(used, spare), params, _sample())
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "source_assignment_changed"
+        assert (await post_sample(client, url, params, _sample())).status_code == 201
+
+    _run(case)

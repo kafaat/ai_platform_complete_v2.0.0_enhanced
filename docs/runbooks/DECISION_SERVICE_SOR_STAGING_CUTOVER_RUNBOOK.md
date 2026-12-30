@@ -236,6 +236,12 @@ gate before step 4c has shown the row.
 
 Leave `DECISION_SERVICE_OUTBOX_VERIFIED` unset.
 
+**Before the flag: the claim settings.** Set `DECISION_CLAIM_PLATFORM_URL` on the decision-service,
+`DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
+characters or more) on both. Without them, in production, every irrigation opening is refused with
+`claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
+start. Details: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+
 **4b. The flag, with the outbox gate still missing.** Set `DECISION_SERVICE_SOR_ENABLED=true` and
 redeploy. `/readyz` must show `sor_capability.mode: persisted`,
 `persisted_without_verified_gates: true`, `missing_gates: ["DECISION_SERVICE_OUTBOX_VERIFIED"]`

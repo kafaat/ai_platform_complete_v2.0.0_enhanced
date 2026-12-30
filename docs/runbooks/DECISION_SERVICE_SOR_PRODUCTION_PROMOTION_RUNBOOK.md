@@ -68,6 +68,12 @@ Run dry-run first:
 python services/decision-service/production_promotion.py
 ```
 
+**Before the flag: the claim settings.** Set `DECISION_CLAIM_PLATFORM_URL` on the decision-service,
+`DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
+characters or more) on both. Without them, in production, every irrigation opening is refused with
+`claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
+start. Details: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+
 Run live preflight only when the release manager has approved promotion:
 
 ```bash

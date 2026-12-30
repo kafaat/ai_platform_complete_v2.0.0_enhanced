@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -107,3 +108,62 @@ def test_the_field_tasks_token_is_the_one_the_gateway_injects_and_the_service_ch
     assert 'proxy_set_header X-Field-Tasks-Token "${FIELD_TASKS_SERVICE_TOKEN}";' in conf
     gateway = (ROOT / "services/field-management-service/fm_gateway.py").read_text(encoding="utf-8")
     assert 'os.getenv("FIELD_TASKS_SERVICE_TOKEN", "")' in gateway
+
+
+CLAIM = {
+    "DECISION_SERVICE_SOR_ENABLED": "true",
+    "DECISION_SERVICE_DATABASE_SET": "yes",
+    "DECISION_CLAIM_PLATFORM_URL": "https://platform.example.invalid",
+    "DECISION_CLAIM_AUTHORITY_KEY": "k" * 32,
+    "DECISION_CLAIM_AUTH_DATABASE_SET": "yes",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "starts"),
+    [
+        ({}, True),
+        ({"DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_CLAIM_PLATFORM_URL": "platform:8000"}, False),
+        ({"DECISION_CLAIM_AUTHORITY_KEY": "k" * 31}, False),
+        ({"DECISION_CLAIM_AUTHORITY_KEY": "k" * 31 + " " * 9}, False),
+        ({"DECISION_CLAIM_AUTH_DATABASE_SET": ""}, False),
+        ({"DECISION_SERVICE_SOR_ENABLED": " On ", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_SERVICE_SOR_ENABLED": "1", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_SERVICE_SOR_ENABLED": "yes", "DECISION_CLAIM_PLATFORM_URL": ""}, False),
+        ({"DECISION_CLAIM_PLATFORM_URL": " HTTP://platform:8000 "}, True),
+        # The mirror never claims an opening, so it needs none of them: with no flag, or with
+        # the flag and no database (persistence.sor_enabled()).
+        (dict.fromkeys(CLAIM, "") | {"DECISION_SERVICE_SOR_ENABLED": "true"}, True),
+        (dict.fromkeys(CLAIM, "") | {"DECISION_SERVICE_SOR_ENABLED": "false"}, True),
+    ],
+)
+def test_the_stack_does_not_start_when_every_valve_opening_would_be_refused(change, starts):
+    """The decision service answers healthy without them and refuses each claim at delivery."""
+    prod = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
+    preflight = prod["services"]["production-preflight"]
+    assert CLAIM.keys() <= preflight["environment"].keys()
+    # A database address holds a password: the preflight learns only that it is set.
+    names = ("DECISION_SERVICE_SOR_ENABLED", "DECISION_CLAIM_PLATFORM_URL")
+    assert [preflight["environment"][n].split(":-")[0] for n in names] == ["${" + n for n in names]
+    for name in ("DECISION_SERVICE_DATABASE", "DECISION_CLAIM_AUTH_DATABASE"):
+        assert preflight["environment"][name + "_SET"] == "${" + name + "_URL:+yes}"
+    done = subprocess.run(
+        ["sh", "-ec", preflight["command"][-1].replace("$$", "$")],
+        env={
+            "PATH": os.environ["PATH"],
+            "SAHOOL_ENV": "production",
+            "FIELD_SERVICE_TENANT_ASSERTION_KEY": "x" * 32,
+            "ZLMEDIAKIT_IMAGE": "zlmediakit@sha256:" + "a" * 64,
+            "OPEN_METEO_FORECAST_URL": "https://weather.example.invalid/v1/forecast",
+            "OPEN_METEO_ARCHIVE_URL": "https://weather.example.invalid/v1/archive",
+            **CLAIM,
+            **change,
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert (done.returncode == 0) is starts, done.stderr
+    assert starts or "every valve opening would be refused" in done.stderr
+    assert "k" * 31 not in done.stderr

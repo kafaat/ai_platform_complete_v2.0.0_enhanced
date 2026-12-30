@@ -653,6 +653,95 @@ async def test_a_lot_that_failed_its_check_is_never_sold_after_being_moved(
     assert await _status(router._reserve_from_harvest_lot(world.db, lot, 1)) == 409
 
 
+async def test_a_failed_check_leaves_a_sold_lot_sold_and_works_before_v278(world, monkeypatch):
+    from api.routers import harvest_traceability as router
+
+    async def check(lot):
+        body = router.CustodyEventCreateRequest(
+            event_type="quality_check",
+            occurred_at=_at(1).isoformat(),
+            event_details={"passed": False},
+        )
+        await router.add_custody_event(lot, body, None, world.owner)
+        return await world.db.fetchval(
+            "SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", lot
+        )
+
+    sold, waiting = await world.lot(kg=1000), await world.lot(kg=1000)
+    await world.custody(sold, "sales", 1000, 4)
+    assert await check(sold) == "sold"
+
+    async def not_yet(_conn):
+        return False
+
+    # Before v278 a listing names no lot: a refusal must not ask for that column.
+    monkeypatch.setattr(router, "_listings_link_lots", not_yet)
+    await world.db.execute(
+        """INSERT INTO market_sales_listings(tenant_id,crop_type,quantity_kg,price_per_kg_usd,
+                                             status,harvest_lot_id)
+           VALUES($1::uuid,'wheat',300,1,'active',$2)""",
+        world.tenant,
+        waiting,
+    )
+    assert await check(waiting) == "rejected"
+    assert "active" == await world.db.fetchval(
+        "SELECT status FROM market_sales_listings WHERE harvest_lot_id=$1", waiting
+    )
+
+
+async def test_a_refusal_rewrites_no_sale_and_leaves_no_offer_behind(world):
+    from api.routers import harvest_traceability as router
+
+    async def event(lot, kind, ago, **details):
+        body = router.CustodyEventCreateRequest(
+            event_type=kind, occurred_at=_at(ago).isoformat(), event_details=details
+        )
+        await router.add_custody_event(lot, body, None, world.owner)
+        return await world.db.fetchval(
+            "SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", lot
+        )
+
+    async def offer(lot, status):
+        await world.db.execute(
+            """INSERT INTO market_sales_listings(tenant_id,crop_type,quantity_kg,price_per_kg_usd,
+                                                 status,harvest_lot_id)
+               VALUES($1::uuid,'wheat',300,1,$3,$2)""",
+            world.tenant,
+            lot,
+            status,
+        )
+
+    async def offers(lot):
+        return await world.db.fetchval(
+            "SELECT array_agg(status::text ORDER BY status) FROM market_sales_listings "
+            "WHERE harvest_lot_id=$1",
+            lot,
+        )
+
+    sold, lot = await world.lot(kg=1000), await world.lot(kg=1000)
+    await world.custody(sold, "sales", 1000, 5)
+    assert await event(sold, "quality_check", 4, passed=False) == "sold"
+    # The check of a sold lot is on record: the event after it must not refuse the sale either.
+    assert await event(sold, "quality_check", 3, passed=True) == "sold"
+
+    await offer(lot, "sold")
+    await offer(lot, "active")
+    assert await event(lot, "quality_check", 4, passed=False) == "rejected"
+    assert await offers(lot) == ["sold", "withdrawn"]
+    # A lot refused before offers were withdrawn with it: its next event takes them off.
+    await offer(lot, "active")
+    assert await event(lot, "transport", 3) == "rejected"
+    assert await offers(lot) == ["sold", "withdrawn", "withdrawn"]
+
+
+async def test_a_lot_stored_as_rejected_is_not_offered_without_a_check_on_record(world):
+    from api.routers.harvest_traceability import _reserve_from_harvest_lot
+
+    lot = await world.lot(kg=1000)
+    await world.db.execute("UPDATE harvest_lots SET status='rejected' WHERE harvest_lot_id=$1", lot)
+    assert await _status(_reserve_from_harvest_lot(world.db, lot, 1)) == 409
+
+
 async def test_a_lot_graded_reject_is_not_offered_and_a_sound_one_is(world):
     from api.routers.harvest_traceability import _reserve_from_harvest_lot
 
