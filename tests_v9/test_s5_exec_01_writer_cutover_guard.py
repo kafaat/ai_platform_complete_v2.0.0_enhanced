@@ -218,8 +218,19 @@ _REFUSAL = '    raise HTTPException(status_code=410, detail={"code": "legacy_con
             + _REFUSAL.replace("legacy_consumer_retired", "other"),
         ),
         (_REFUSAL, _REFUSAL.replace("HTTPException", "ConsumerRetired")),
+        (_CONSUME, _CONSUME.replace("consume", "drain")),
+        (_REFUSAL, "    if limit:\n        return None\n" + _REFUSAL),
+        (_REFUSAL, _REFUSAL.replace('"}', '", "queued": 1}')),
     ],
-    ids=["route bound twice", "another failure", "another code", "another exception"],
+    ids=[
+        "route bound twice",
+        "another failure",
+        "another code",
+        "another exception",
+        "another path",
+        "an early answer",
+        "more than the code",
+    ],
 )
 def test_a_retired_command_ends_in_its_own_410_and_nothing_else(
     before, after, tmp_path, monkeypatch

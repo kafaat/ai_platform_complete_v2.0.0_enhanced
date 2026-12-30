@@ -106,7 +106,7 @@ export default function RecommendationsLifecyclePanel() {
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <Cpu className="w-4 h-4 text-emerald-300" aria-hidden="true" /> محرّكات التوصيات
           <span className="text-[11px] font-normal" style={{ color: T.faint }}>
-            · فعّال {enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.data?.engines?.length ?? '—'}
+            · فعّال {enginesQ.isError ? '—' : enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.isError ? '—' : enginesQ.data?.engines?.length ?? '—'}
           </span>
         </div>
         {enginesQ.isLoading ? (
