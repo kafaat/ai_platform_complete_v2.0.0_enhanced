@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 69c69c241e31482923af99ac9f36a8da6f9f695c
+          ref: 19aeb578dba9b71530ef516345149bb8927bab5e
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -51,8 +51,8 @@ jobs:
               assert "AssertionError" in (case.find("failure").text or "")
               assert case.find("error") is None and case.find("skipped") is None
           PY
-          git checkout --detach 69c69c241e31482923af99ac9f36a8da6f9f695c
-          test "$(git rev-parse HEAD)" = 69c69c241e31482923af99ac9f36a8da6f9f695c
+          git checkout --detach 19aeb578dba9b71530ef516345149bb8927bab5e
+          test "$(git rev-parse HEAD)" = 19aeb578dba9b71530ef516345149bb8927bab5e
           test "$(git hash-object services/soil-service/compliance_engine.py)" = 00b9d7e1f76d6c3ba5c217f683ced3704426c67a
           test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = c8a6dae1be5ade691982a8301be8e6f481196eef
           python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$E/green.xml" 2>&1 | tee "$E/green.log"
@@ -70,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           E="$RUNNER_TEMP/standards-window-evidence"
-          test "$(git rev-parse HEAD)" = 69c69c241e31482923af99ac9f36a8da6f9f695c
+          test "$(git rev-parse HEAD)" = 19aeb578dba9b71530ef516345149bb8927bab5e
           bash scripts/ci/regenerate_all_generated.sh 2>&1 | tee "$E/regenerate.log"
           python scripts/ci/integration_runtime_governance_closure.py --check 2>&1 | tee "$E/closure.log"
           git diff --check
