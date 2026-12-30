@@ -1,0 +1,68 @@
+name: Farmland 2260 verified artifact materialization
+on:
+  push:
+    branches: [ci/farmland-2260-materialize-5069cf4]
+    paths: ['.github/workflows/farmland-2260-materialize.yml']
+permissions:
+  contents: read
+jobs:
+  materialize:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASE: 5069cf433a790a5409fea07609ed4db82634dd6e
+      CANDIDATE: 2391799eb6417f6b492956e36f8ff392bd2ea9ab
+      OUTPUT_REF: refs/heads/ci/farmland-2260-qualified-5069cf4
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5069cf433a790a5409fea07609ed4db82634dd6e
+          fetch-depth: 0
+      - name: Materialize exact verified patch into isolated ref only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/codex/farmland-battery-horizon-20261230 | cut -f1)" = "$CANDIDATE"
+          test -z "$(git ls-remote origin "$OUTPUT_REF")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18218549939/zip" > "$RUNNER_TEMP/verified.zip"
+          printf '%s  %s\n' 5ee662fdf7709171f7250553c81957d770d9289da107406e0f44bf348e9a40bd "$RUNNER_TEMP/verified.zip" | sha256sum -c -
+          d="$RUNNER_TEMP/verified"
+          mkdir "$d"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$d"
+          (cd "$d"; sha256sum -c SHA256SUMS)
+          printf 'base=%s\ncandidate=%s\n' "$BASE" "$CANDIDATE" | diff -u "$d/identity.txt" -
+          printf '%s  %s\n' 9a7a1e7e8d5c079539657ea02c2b4fd59c1a2ac033478bd90e23d5eb972ea5c8 "$d/reconciled.patch" | sha256sum -c -
+          git apply --index --check "$d/reconciled.patch"
+          git apply --index "$d/reconciled.patch"
+          git diff --cached --name-status HEAD | diff -u "$d/paths.txt" -
+          test "$(git diff --cached --name-only HEAD | wc -l)" = 23
+          git diff --cached --check HEAD -- . ':(exclude)capabilities/generated/capability_traceability.csv'
+          git -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --cached --check HEAD -- capabilities/generated/capability_traceability.csv
+          python - "$d/reconciled.patch" <<'PY'
+          import re, subprocess, sys
+          from pathlib import Path
+          patch = Path(sys.argv[1]).read_bytes()
+          files = re.findall(rb'^diff --git a/(\S+) b/(\S+)\n(?:new file mode \d+\n)?index ([0-9a-f]+)\.\.([0-9a-f]+)', patch, re.M)
+          assert len(files) == 23
+          for a, b, old, new in files:
+              assert a == b
+              sha = subprocess.check_output(["git", "rev-parse", ":" + b.decode()]).strip()
+              assert sha.startswith(new), (b, sha, new)
+          print("23/23 verified patch postimages")
+          PY
+          test "$(git rev-parse :services/sahool-platform/api/canonical_energy_microgrid_capability.py)" = 3742a762f72f132d29fe277a8a3ea9420638546e
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/codex/farmland-battery-horizon-20261230 | cut -f1)" = "$CANDIDATE"
+          tree="$(git write-tree)"
+          git config user.name 'Farmland verified artifact'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit="$(printf '%s\n' 'Reconcile #2260 with main and materialize verified generated outputs (run 52700587098)' | git commit-tree "$tree" -p "$CANDIDATE" -p "$BASE")"
+          printf 'qualified_tree=%s\nqualified_commit=%s\n' "$tree" "$commit"
+          git push origin "$commit:$OUTPUT_REF"
+          test "$(git ls-remote origin "$OUTPUT_REF" | cut -f1)" = "$commit"
