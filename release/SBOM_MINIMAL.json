@@ -2485,7 +2485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62494337bd57975f533dc78535720259a06629b7f24b89980ba0719e48e76059"
+          "content": "7b91ed12a00624f8efaa9ad8313ce1d003484737745c726e3a13d11de7cb9bf1"
         }
       ],
       "name": "frontend/src/components/fieldview/SeasonProfitabilityCard.test.tsx",
@@ -2495,7 +2495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44af3e3cf634c6e00d426a8e05041b535c94d1b82d8091586e41746b36f90c04"
+          "content": "0ff2cb08a08b5ce534dcdf9b0f30af9ddb676fb7223336c3a3b0ac15e74c69c7"
         }
       ],
       "name": "frontend/src/components/fieldview/SeasonProfitabilityCard.tsx",
@@ -4725,7 +4725,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b48d8cb9cbd67a6e3bd211ff595f21458cbb5dc604791bb6ec8f103a65e2d0a9"
+          "content": "afc86de3f195f7dfd86a38cbf57ef87cb7571fcc286fee556d4f8a8963ce132a"
+        }
+      ],
+      "name": "frontend/src/hooks/useManagerConsole.costs.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d8916fef40d971bd0538a9757b91f782a01516a7a6788ce9958da4e7e0a66ec3"
         }
       ],
       "name": "frontend/src/hooks/useManagerConsole.ts",
@@ -5875,7 +5885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f2697ad8f68066d00f418ad04560a0f281400b79f2472036d02f37ae9db420d8"
+          "content": "f17b1f076181d597d23314e83552764a097606b5520c0f067a2a5581b43bf644"
         }
       ],
       "name": "frontend/src/lib/fieldProfitability.ts",
@@ -6475,7 +6485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dac58f5e5bb838a5955d1207c063f3c9b896aee98a8a2ad3776ec733b3f38a49"
+          "content": "7fb90af7ae84dd9f9ac7f428da660418bc4f549df08b1553f9e348961ccd922c"
         }
       ],
       "name": "frontend/src/lib/managerConsole.ts",
@@ -9005,7 +9015,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1bb91ac40e70b8fcfdd1edd71b06ea1f720ef9949936e3233bb08444f9862df2"
+          "content": "9f0e8fbba94b6d31166033a6158279d4bbebac39f8a313e841e45d77a997cd93"
+        }
+      ],
+      "name": "frontend/src/sections/ManagerConsolePage.costs.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3b1c17cc921ec0411606d370deebe7929e8457b575aa17624d564180685f6e1d"
         }
       ],
       "name": "frontend/src/sections/ManagerConsolePage.tsx",
@@ -9035,7 +9055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4bd402b70794ebaa9aca0fb5b9c08ede2fe966dda35410ec102a47080441031c"
+          "content": "781a905f4a8cde226110952fcdd5dd2a2efbdfd6f9c06b1e17711a62c89c486d"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -26935,7 +26955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05098c174283c2fd25398aea1e829acd43840fee12bd1d312af6cdd895bbd8d1"
+          "content": "3f2692c44e90e09e14c0b788ea196316e8a773da752ac68986a54d3c4efe89c9"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -38785,7 +38805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7a882c3286f27c790f2e51c845765f72db78e540620057588aeced60c95bd7a9"
+          "content": "ec798dc73439633e396a302fcbf8d96089e0d74a3c4cf7eb84cf24460df6bc10"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -45735,7 +45755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "54fc044249f2cc6869f54217c7408040ac82a22efa1166462356147a22453d4c"
+          "content": "9ddfa148a0f67f65aba2f20cf4d552526e55bea4dcdcbe0495fb01773e5126ff"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
