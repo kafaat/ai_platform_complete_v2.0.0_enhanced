@@ -1517,13 +1517,13 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "shared-contract",
-      "evidence": "services/sahool-platform/core/measurement_catalog.py"
+      "evidence": "services/sahool-platform/core/salinity_policy.py"
     },
     {
       "source": "platform",
       "target": "soil-service",
       "kind": "shared-contract",
-      "evidence": "services/sahool-platform/core/salinity_policy.py"
+      "evidence": "services/sahool-platform/core/sensor_intake.py"
     },
     {
       "source": "platform",
@@ -2706,5 +2706,5 @@
     "contract_edges": 25,
     "compose_edges": 178
   },
-  "content_sha256": "8b808d96b5bdb95aae0449a3b447c4e5fdd6e3f69e4c4f421f9464daee72d6f2"
+  "content_sha256": "7767b6fce12f54044ad0113f2c82d2e949bf2cb0e80b017af449d17c632a6c66"
 }

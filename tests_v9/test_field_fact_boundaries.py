@@ -11,9 +11,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
 
-from api import measurement_sources as sources  # noqa: E402
-from api.measurement_facts import comparison_indicators, select_measurements  # noqa: E402
-from api.recommendation_evidence import apply_field_facts  # noqa: E402
+from api import field_readiness as sources  # noqa: E402
+from api.field_readiness import (  # noqa: E402
+    apply_field_facts,  # noqa: E402
+    comparison_indicators,
+    select_measurements,
+)
 from core.canonical_field_state import DecisionScope, DecisionScopeMismatch  # noqa: E402
 from core.internal_orchestrator import (  # noqa: E402
     _evidence_from_inputs,

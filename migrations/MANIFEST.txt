@@ -998,8 +998,7 @@ v337_device_measurement_identity.sql
 #   exist keep UTC; a rule written from now on is on the farm's own clock. BEFORE the actuator.
 v338_automation_rule_time_basis.sql
 v339_weather_overlay_evidence.sql
-# v340: device bindings, independent calibration reviews and signed observations.
-v340_field_connector_events.sql
+# v340 was withdrawn before it was applied anywhere (ADR-0065): device bindings wait for calibrated devices.
 # v341: station reference evapotranspiration provenance.
 v341_station_pm_product.sql
 # v342: tenant-scoped learning owner routines.
@@ -1012,7 +1011,7 @@ v344_farm_ledger_commands.sql
 v345_erp_owner_commands.sql
 v346_device_owner_commands.sql
 v347_field_lifecycle_season_identity.sql
-# v348: platform field measurement source settings, readings and independent reviews.
+# v348: field measurement source settings, readings and independent reviews (field-management-service).
 v348_field_measurement_events.sql
 v349_weather_overlay_evidence.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول

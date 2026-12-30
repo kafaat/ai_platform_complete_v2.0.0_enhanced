@@ -314,7 +314,7 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
 
     from importlib import import_module
 
-    owner = import_module("services.sahool-platform.api.notification_attempt_store")
+    owner = import_module("services.sahool-platform.api.alert_delivery")
 
     async def platform(tenant, action, body):
         """DW-01: the platform owns the receipt. Its claim and report statements run here as

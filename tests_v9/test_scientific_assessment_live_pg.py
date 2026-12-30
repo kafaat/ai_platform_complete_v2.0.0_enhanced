@@ -1,4 +1,4 @@
-"""Signed archive → weather-service ET0 → reviewed binding → platform GET/POSTs."""
+"""Signed archive → weather-service ET0 → stored day → platform GET/POSTs."""
 
 import asyncio
 import json
@@ -32,31 +32,6 @@ async def _register(db, actor, field):
     return station
 
 
-async def _approve(client, actor, field, station, certificate):
-    now = datetime.now(UTC)
-    profile = dict(
-        device_id=station,
-        certificate=certificate,
-        max_minutes=1440,
-        valid_from=(now - timedelta(days=3)).isoformat(),
-        valid_until=(now + timedelta(days=5)).isoformat(),
-    )
-    req = command(await workspace(client, field), "C4", "bind", profile=profile)
-    await send(client, req)
-    actor.user_id = str(uuid4())
-    await send(
-        client,
-        command(
-            await workspace(client, field),
-            "C4",
-            "review_binding",
-            binding_id=req["request_id"],
-            decision="approved",
-            review_note="تحقق من شهادة المحطة",
-        ),
-    )
-
-
 async def _listing(client, field):
     response = await client.get(f"/api/v1/fields/{field}/recommendations")
     assert response.status_code == 200, response.text
@@ -74,7 +49,7 @@ def _values(analysis):
 
 
 def _offline(monkeypatch):
-    from api import recommendation_context_loader
+    from api import recommendations_hub as recommendation_context_loader
 
     monkeypatch.setattr(
         recommendation_context_loader,
@@ -122,21 +97,13 @@ def test_reviewed_station_and_manual_meter_through_real_routes(monkeypatch, arch
             actor.user_id = str(uuid4())
             await send(client, review(await workspace(client, field), item))
             body, analyses = await _listing(client, field)
-            assert analyses["station_et0"]["status"] == "missing"
             assert _values(analyses["irrigation_depth"]) == {"gross_depth_mm": 6.5}
-            assert "C2" not in body["field_facts"]["observed"]
-            await _approve(client, actor, field, station, "reviewed-C4")
-            body, analyses = await _listing(client, field)
+            # The archived day feeds C1 and C4. No row claims a station reference while no
+            # calibrated device can be bound to a channel (ADR-0065).
+            assert not ({"station_et0", "crop_etc"} & set(analyses))
+            assert {"C1", "C4"} <= set(body["field_facts"]["observed"])
             science = body["scientific_assessment"]
             assert "reviewed-C4" not in json.dumps(science) and station not in json.dumps(science)
-            assert analyses["station_et0"]["status"] == "available", analyses
-            station_values = _values(analyses["station_et0"])
-            assert station_values["obs_date"] == report["obs_date"]
-            assert station_values["wind_2m_ms"] == 2.078
-            assert station_values["rh_mean_pct"] == 70.56
-            crop = _values(analyses["crop_etc"])
-            assert crop["age_days"] == 29
-            assert crop["etc_mm"] == round(station_values["et0_mm"] * crop["kc"], 3)
             assert not ({"C2", "C3"} & set(body["field_facts"]["observed"]))
             assert not body["weather_available"]
             app = FastAPI()
@@ -163,7 +130,6 @@ def test_reviewed_station_and_manual_meter_through_real_routes(monkeypatch, arch
                 client, command(await workspace(client, field), "C2", "configure", mode="disabled")
             )
             _, suppressed = await _listing(client, field)
-            assert suppressed["station_et0"]["status"] == "disabled"
             assert suppressed["irrigation_depth"] == analyses["irrigation_depth"]
             assert not await db.fetchval(
                 "SELECT EXISTS(SELECT 1 FROM water_ledger WHERE field_id=$1)", field
@@ -172,8 +138,7 @@ def test_reviewed_station_and_manual_meter_through_real_routes(monkeypatch, arch
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("condition", ["mismatch", "partial", "relocated", "split"])
-def test_station_qualification_never_promotes_weaker_sources(monkeypatch, archive, condition):
+def test_an_incomplete_station_day_keeps_the_channels_it_reports(monkeypatch, archive):
     async def run():
         importer, bind, sign = archive
         async with station_scenario(monkeypatch) as (client, db, actor, field, _):
@@ -186,28 +151,12 @@ def test_station_qualification_never_promotes_weaker_sources(monkeypatch, archiv
                 "tmax_c": 24,
                 "solar_rad_mj_m2": 17.0,
                 "rh_mean_pct": 56,
-                "wind_2m_ms": 1.9,
                 "rainfall_mm": 0,
                 "calibration_id": "CAL-445",
             }
-            if condition == "partial":
-                del report["wind_2m_ms"]
             receipt = await importer.import_station_archive(db, *sign(report))
-            assert receipt["pm_status"] == ("missing" if condition == "partial" else "available")
-            if condition == "split":
-                second = await _register(db, actor, field)
-                await importer.import_station_archive(
-                    db, *sign({**bind(actor.tenant_id, field, second), "tmin_c": 11, "tmax_c": 25})
-                )
-            if condition == "relocated":
-                await db.execute("UPDATE fields SET elevation_m=2210 WHERE field_id=$1", field)
-            cert = "another" if condition == "mismatch" else "CAL-445"
-            await _approve(client, actor, field, station, cert)
-            data, analyses = await _listing(client, field)
-            assert analyses["station_et0"]["status"] == (
-                "missing" if condition == "partial" else "invalid"
-            )
-            assert not analyses["station_et0"]["outputs"] and not analyses["crop_etc"]["outputs"]
+            assert receipt["pm_status"] == "missing"
+            data, _ = await _listing(client, field)
             assert data["field_facts"]["observed"]["C5"]["values"]["value"] == 0
             assert data["field_facts"]["observed"]["C4"]["values"]["value"] == 17
 
@@ -233,6 +182,5 @@ def test_meter_and_harvest_reviews_preserve_other_engines_when_station_offline(m
             assert before["field_facts"]["facts_id"] != after["field_facts"]["facts_id"]
             assert _values(rows["sample_balance"])["dry_pct"] == 75
             assert analyses["pressure_head"] == rows["pressure_head"]
-            assert rows["station_et0"]["status"] == "missing"
 
     asyncio.run(run())

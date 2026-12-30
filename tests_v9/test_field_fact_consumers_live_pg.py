@@ -126,7 +126,7 @@ def test_real_station_weather_and_soil_readers_manual_override_fallback_and_time
 
     async def run():
         async with scenario(monkeypatch) as (client, db, actor, field, _season):
-            from api import measurement_sources
+            from api import field_readiness as measurement_sources
 
             now = datetime.now(UTC)
             cell, payload = await _sensor_data(db, actor.tenant_id, field, now)
@@ -186,7 +186,8 @@ def test_approved_humidity_reaches_both_posts_engines_and_advisor_without_client
 ):
     async def run():
         async with scenario(monkeypatch) as (client, db, actor, field, season):
-            from api import platform_runtime, recommendation_context_loader
+            from api import platform_runtime
+            from api import recommendations_hub as recommendation_context_loader
             from api.routers import field_ai_context, recommendations
             from fastapi import FastAPI
             from httpx import ASGITransport, AsyncClient

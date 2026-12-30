@@ -51,8 +51,8 @@ def test_bridge_functions_exist_with_conflict_and_tenant() -> None:
     assert "async def insert_stac_item" in src
     # ON CONFLICT على المفاتيح الفريدة الصحيحة (v114).
     assert "ON CONFLICT (tenant_id, field_id, product_date, index_type, cog_url)" in src
-    assert 'imagery = import_module("services.sahool-platform.owner_commands.imagery")' in src
-    owner = (REPO / "services/sahool-platform/owner_commands/imagery.py").read_text(
+    assert 'imagery = import_module("services.sahool-platform.api.raster_service_client")' in src
+    owner = (REPO / "services/sahool-platform/api/raster_service_client.py").read_text(
         encoding="utf-8"
     )
     record = owner.split("async def record_scene(", 1)[1].split("\nasync def ", 1)[0]

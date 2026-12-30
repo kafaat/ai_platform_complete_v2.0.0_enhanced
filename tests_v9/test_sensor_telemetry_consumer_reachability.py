@@ -121,7 +121,7 @@ def _table_written_by_the_ingest_endpoint() -> set[str]:
         and call.args[2].value == "reading"
         for call in ast.walk(handler)
     ):
-        command = _function(PLATFORM / "api/device_owner.py", "device_command")
+        command = _function(PLATFORM / "api/device_registry.py", "device_command")
         assert "SELECT public.actuator_device_command(" in _sql_text(command)
         path = ROOT / "migrations/v346_device_owner_commands.sql"
         assert (

@@ -10,6 +10,7 @@ import {
 import DecisionInsightPanel from '../components/decision/DecisionInsightPanel';
 import DecisionDeepPanel from '../components/decision/DecisionDeepPanel';
 import RecommendationsLifecyclePanel from '../components/decision/RecommendationsLifecyclePanel';
+import Unread from '../components/decision/Unread';
 import { T } from '../components/ds';
 import { ErrorState, LoadingState } from '../components/StateViews';
 
@@ -22,11 +23,6 @@ import DispatchReviewPanel from '../components/decision/DispatchReviewPanel';
 export default function DecisionRuntimePage() {
   const session = useAuthSessionQueryIdentity();
   return session ? <DecisionSession key={JSON.stringify(session)} /> : null;
-}
-
-/** قراءة لم تبدأ (جلسة غير مطابقة أو انقطاع): ليست قائمةً فارغة. */
-function Unread({ what }: { what: string }) {
-  return <div className="text-[11px]" style={{ color: T.muted }}>لم تُقرأ {what}. تحقّق من الاتصال أو أعد تسجيل الدخول.</div>;
 }
 
 function DecisionSession() {

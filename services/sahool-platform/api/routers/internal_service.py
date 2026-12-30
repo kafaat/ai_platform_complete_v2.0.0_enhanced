@@ -661,7 +661,7 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
     tenant_id = actor.tenant_id
     if not review.flag_enabled():
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
-    from api.decision_access import specialist_proposals
+    from api.decision_lineage import specialist_proposals
 
     try:
         async with platform_runtime.tenant_connection(actor) as conn:

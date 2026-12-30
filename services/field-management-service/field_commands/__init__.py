@@ -4,6 +4,6 @@ The caller supplies its scoped connection. Commands never open or commit
 connections and never take a SQL statement from a transport request.
 """
 
-from . import boundaries, editing, fields, lifecycle, projection
+from . import boundaries, editing, fields, lifecycle, measurements, projection
 
-__all__ = ["boundaries", "editing", "fields", "lifecycle", "projection"]
+__all__ = ["boundaries", "editing", "fields", "lifecycle", "measurements", "projection"]

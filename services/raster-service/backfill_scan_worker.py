@@ -48,7 +48,7 @@ from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21
 
 from shared.owner_calls import owner_db
 
-imagery = import_module("services.sahool-platform.owner_commands.imagery")
+imagery = import_module("services.sahool-platform.api.raster_service_client")
 
 
 logger = logging.getLogger("raster-service.backfill_scan_worker")

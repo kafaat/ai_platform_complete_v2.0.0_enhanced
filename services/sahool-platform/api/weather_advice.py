@@ -20,12 +20,12 @@ import json
 from uuid import NAMESPACE_URL, uuid5
 
 from core.crop_cards.loader import crop_diseases
+from core.data_quality import measurement
 
 # H5 — تصحيح ملوحة محافظ: نُعيد استخدام رياضيّات Maas-Hoffman من نواة FAO-56
 # (مصدر واحد للحقيقة) وعتبة الملوحة المتوسّطة الموحّدة من core.thresholds.
 # لا نُعيد كتابة الصيغة هنا، ولا نضيف غسيلاً (لا مصدر موثوق لـECw).
 from core.engines.fao56 import salinity_stress_ks as _salinity_stress_ks
-from core.observation_quality import measurement
 from core.season_phenology import resolve_crop_id
 from core.thresholds import SALINITY_MODERATE_ECE as _SALINITY_MODERATE_ECE
 from fastapi import HTTPException

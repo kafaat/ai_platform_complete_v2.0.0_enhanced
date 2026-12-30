@@ -17,7 +17,7 @@ from client_address import client_ip
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 from session_tokens import consume_reset_token
 
-identity = import_module("services.sahool-platform.owner_commands.identity")
+identity = import_module("services.sahool-platform.core.identity")
 
 
 router = APIRouter()

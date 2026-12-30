@@ -29,6 +29,7 @@ RLS مُطبَّق عبر الاتّصال المُمرَّر (لا فلترة t
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Any
 
 from api.field_aggregate import FieldState
@@ -57,3 +58,19 @@ async def load_state(conn: Any, field_id: str) -> FieldState:
         has_active_season=active is not None,
         active_season_id=(active["season_id"] if active is not None else None),
     )
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# In-process commands shipped from field-management-service.
+#
+# Use the caller's transaction and RLS role throughout. Splitting field mutation,
+# revision, event and idempotency receipt across network calls would lose atomicity.
+# ────────────────────────────────────────────────────────────────────────────
+
+_owner = import_module("services.field-management-service.field_commands")
+fields = _owner.fields
+boundaries = _owner.boundaries
+editing = _owner.editing
+lifecycle = _owner.lifecycle
+measurements = _owner.measurements
+projection = _owner.projection

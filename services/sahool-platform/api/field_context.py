@@ -33,7 +33,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from api.field_owner import fields as field_commands
+from api.field_aggregate_ports import fields as field_commands
 from shared.owner_calls import owner_db
 
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).

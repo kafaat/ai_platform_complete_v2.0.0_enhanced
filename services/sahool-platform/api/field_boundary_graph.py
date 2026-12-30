@@ -1,6 +1,6 @@
 """Preserve public graph helpers for existing callers of the field owner."""
 
-from api.field_owner import boundaries
+from api.field_aggregate_ports import boundaries
 
 adjacency_sql = boundaries.adjacency_sql
 rebuild_graph_for_tenant = boundaries.rebuild_graph_for_tenant

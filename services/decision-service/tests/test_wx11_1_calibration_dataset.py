@@ -33,9 +33,9 @@ def test_bff_proves_authoritative_dataset():
     handler = ROUTER.split("async def read_calibration_dataset_boundary(", 1)[1].split(
         "class ModelEvaluationRunRequest", 1
     )[0]
-    assert "from api.decision_access import calibration_response" in handler
+    assert "from api.decision_lineage import calibration_response" in handler
     assert "return await calibration_response(" in handler
-    verification = (ROOT / "services/sahool-platform/api/decision_access.py").read_text()
+    verification = (ROOT / "services/sahool-platform/api/decision_lineage.py").read_text()
     assert "did not prove an authoritative calibration dataset" in verification
     assert "async def get_calibration_dataset" in CLIENT
 

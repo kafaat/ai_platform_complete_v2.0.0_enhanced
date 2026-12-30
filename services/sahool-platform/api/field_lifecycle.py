@@ -26,7 +26,7 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from api.field_owner import lifecycle as commands
+from api.field_aggregate_ports import lifecycle as commands
 from shared.owner_calls import owner_db
 
 if TYPE_CHECKING:

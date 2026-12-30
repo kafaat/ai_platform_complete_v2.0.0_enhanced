@@ -115,7 +115,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/chat_proxy_reference.py",
         "api/command_dispatcher.py",
         "api/controller_edge_adapter.py",
-        "api/field_aggregate_ports.py",
         "api/field_boundary_contracts.py",
         "api/field_boundary_pipeline.py",
         "api/field_runtime_cohesion.py",
@@ -163,7 +162,6 @@ INHERITED_UNREACHABLE = frozenset(
         "core/historical_onboarding.py",
         "core/human_feedback_learning.py",
         "core/hybrid_rag_retrieval.py",
-        "core/identity.py",
         "core/implementation_verification.py",
         "core/kc_to_fao56_bridge.py",
         "core/kg_autoseed.py",
@@ -529,7 +527,7 @@ def embedded_command_roots(files: dict[str, Path]) -> set[str]:
                     continue
                 for rel in _called_platform_imports(consumer, files):
                     path = "services/sahool-platform/" + rel
-                    if rel.startswith("owner_commands/") and f"COPY {path} /app/{path}" in lines:
+                    if f"COPY {path} /app/{path}" in lines:
                         roots.add(rel)
     return roots
 
@@ -546,7 +544,9 @@ def projection_cli_roots(files: dict[str, Path]) -> set[str]:
     source = ROOT / command
     if not source.is_file() or "asyncio.run(main())" not in source.read_text(encoding="utf-8"):
         return set()
-    return _called_platform_imports(source, files) & {"workers/projection_fixture_store.py"}
+    return _called_platform_imports(source, files) & {
+        "workers/canonical_execution_learning_worker.py"
+    }
 
 
 def _closure(seeds: set[str], edges: dict[str, set[str]]) -> set[str]:

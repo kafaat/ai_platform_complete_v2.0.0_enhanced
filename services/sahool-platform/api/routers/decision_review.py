@@ -14,7 +14,11 @@ from pydantic import Field
 
 from api import farm_scope
 from api.api_models import (
+    DispatchAuthorizationRequest,
+    ExecutionOutcomeVerificationRequest,
+    ExecutionPlanRequest,
     KeepsUndeclaredKeys,
+    LearningAttributionRequest,
     ModelActivationRequest,
     ModelActivationReview,
     ModelEvaluationRunRequest,
@@ -22,14 +26,8 @@ from api.api_models import (
     RegistryActivationClaim,
     RegistryActivationReceipt,
     RegistryRollbackCommand,
-    refuse_unbound_advice,
-)
-from api.decision_execution_inputs import (
-    DispatchAuthorizationRequest,
-    ExecutionOutcomeVerificationRequest,
-    ExecutionPlanRequest,
-    LearningAttributionRequest,
     project_execution_reviews,
+    refuse_unbound_advice,
 )
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
@@ -87,7 +85,7 @@ async def get_decision_review_queue(
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
     if workflow in ("activation", "model_release"):
-        from api.activation_queue import read_activation_queue
+        from api.decision_lineage import read_activation_queue
 
         if field_id is not None or season_id is not None:
             raise HTTPException(422, "activation review has no field filter")
@@ -498,7 +496,7 @@ async def read_calibration_dataset_boundary(
         )
     except HTTPException as exc:
         _reraise(exc, "decision-service calibration dataset unavailable")
-    from api.decision_access import calibration_response
+    from api.decision_lineage import calibration_response
 
     if ("model_history" in result or "owner_release" in result) and (
         not user.tenant_id or result.get("tenant_id") != str(user.tenant_id)

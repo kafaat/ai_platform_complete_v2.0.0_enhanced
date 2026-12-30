@@ -16288,6 +16288,7 @@
           "field_indicators",
           "field_lifecycle",
           "field_lifecycle_transitions",
+          "field_measurement_events",
           "field_state",
           "field_task_event_outbox",
           "field_tasks",
@@ -17452,9 +17453,7 @@
           "farm_ledger_parties",
           "feature_definitions_runtime",
           "feature_lineage_registry",
-          "field_connector_events",
           "field_irrigation_source_assignments",
-          "field_measurement_events",
           "gis_collaboration_events",
           "gis_collaboration_sessions",
           "global_gis_release_gate",
@@ -18511,7 +18510,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "4b6996d1a0f120ed345a4446057ff9d3cb6d80e373ab0256f1b73752f94d489d",
+  "fingerprint": "0ed3110adf5eccac00e57fa6d975f94dc4f916459433db679ff02dafd7ed6a58",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18565,16 +18564,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1702,
+      "edge_count": 1693,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 1039,
+        "READS": 1032,
         "ROUTES_TO": 88,
-        "WRITES": 500
+        "WRITES": 498
       }
     },
     "u3_wiring_ownership": {

@@ -18,9 +18,7 @@ INVITES_PATH = ROOT / "services/auth/routers/invitations.py"
 USERS = USERS_PATH.read_text(encoding="utf-8")
 DENIALS = DENIALS_PATH.read_text(encoding="utf-8")
 INVITES = INVITES_PATH.read_text(encoding="utf-8")
-IDENTITY = (ROOT / "services/sahool-platform/owner_commands/identity.py").read_text(
-    encoding="utf-8"
-)
+IDENTITY = (ROOT / "services/sahool-platform/core/identity.py").read_text(encoding="utf-8")
 
 
 def _function(source, name):
@@ -69,7 +67,7 @@ def test_users_list_has_tenant_predicate():
 
 def test_privileged_role_mutation_rejected():
     assert "not main.is_inviteable_role(role)" in USERS
-    assert 'identity = import_module("services.sahool-platform.owner_commands.identity")' in USERS
+    assert 'identity = import_module("services.sahool-platform.core.identity")' in USERS
     for name, update, scope in (
         ("change_role", "UPDATE users SET role=$1", "WHERE id=$2 AND tenant_id=$3::uuid"),
         ("deactivate", "UPDATE users SET active=FALSE", "WHERE id=$1 AND tenant_id=$2::uuid"),
@@ -96,7 +94,7 @@ def test_denial_endpoint_only_returns_tenant_records():
 
 
 def test_invitation_consumption_is_atomic():
-    assert 'identity = import_module("services.sahool-platform.owner_commands.identity")' in INVITES
+    assert 'identity = import_module("services.sahool-platform.core.identity")' in INVITES
     body = _function(INVITES, "accept_invitation")
     tree = ast.parse(body)
     transaction = next(

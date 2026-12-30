@@ -147,21 +147,19 @@ def test_notification_delivery_sql_is_private_to_one_platform_importer():
             if any(part in "/" + rel for part in mod._SKIP_PARTS):
                 continue
             source = file.read_text(encoding="utf-8")
-            if "notification_attempt_store" not in source:
+            if "alert_delivery" not in source:
                 continue
-            for node in ast.walk(ast.parse(source)):
+            tree = ast.parse(source)
+            for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):
                     names = {n.name for n in node.names}
-                    if (node.module or "").split(".")[-1] == "notification_attempt_store":
+                    if (node.module or "").split(".")[-1] == "alert_delivery":
                         if names & (statements | {"*"}):
                             importers.add(rel)
-                    elif "notification_attempt_store" in names:
-                        importers.add(rel)
-                elif isinstance(node, ast.Import):
-                    if any(
-                        n.name.split(".")[-1] == "notification_attempt_store" for n in node.names
-                    ):
-                        importers.add(rel)
+                # The module also holds the delivery logic, so a module import counts
+                # only when the statement is reached through it.
+                elif isinstance(node, ast.Attribute) and node.attr in statements:
+                    importers.add(rel)
     assert importers == {"services/sahool-platform/api/routers/notifications.py"}
 
     # Any additional measured writer must restore the ordinary conflict assessment.

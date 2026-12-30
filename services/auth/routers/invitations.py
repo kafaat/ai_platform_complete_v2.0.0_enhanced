@@ -24,7 +24,7 @@ from routers.users import _validate_team_actor
 
 from shared.owner_calls import owner_db
 
-identity = import_module("services.sahool-platform.owner_commands.identity")
+identity = import_module("services.sahool-platform.core.identity")
 
 
 router = APIRouter()

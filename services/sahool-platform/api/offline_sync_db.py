@@ -30,7 +30,7 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from api.field_owner import fields as field_commands
+from api.field_aggregate_ports import fields as field_commands
 
 if TYPE_CHECKING:  # pragma: no cover - نوعيّ فقط
     import asyncpg

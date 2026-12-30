@@ -13,6 +13,7 @@ import {
 } from '../../lib/recommendationsLifecycle';
 import { typedNumber } from '../../lib/typedNumber';
 import { T } from '../ds';
+import Unread from './Unread';
 
 // أنماط مدخلات موحّدة — نفس لغة DecisionInsightPanel (حدود شعريّة + سطح داكن).
 const inputStyle = { border: `1px solid ${T.line}`, background: 'rgba(2,6,23,.5)', color: T.ink } as const;
@@ -105,14 +106,14 @@ export default function RecommendationsLifecyclePanel() {
         <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
           <Cpu className="w-4 h-4 text-emerald-300" aria-hidden="true" /> محرّكات التوصيات
           <span className="text-[11px] font-normal" style={{ color: T.faint }}>
-            · فعّال {enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.data?.engines?.length ?? '—'}
+            · فعّال {enginesQ.isError ? '—' : enginesQ.data?.effective_enabled?.length ?? '—'} من {enginesQ.isError ? '—' : enginesQ.data?.engines?.length ?? '—'}
           </span>
         </div>
         {enginesQ.isLoading ? (
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
         ) : enginesQ.isError ? (
           <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>تعذّرت القراءة — {mutationErrorText(enginesQ.error)}</div>
-        ) : enginesQ.data?.disabled ? (
+        ) : enginesQ.isPending ? <Unread what="محرّكات التوصيات" /> : enginesQ.data?.disabled ? (
           <DisabledNote what="كتالوج المحرّكات" />
         ) : (enginesQ.data?.engines ?? []).length === 0 ? (
           <div className="text-[11px]" style={{ color: T.muted }}>لا محرّكات في السجلّ.</div>
@@ -157,7 +158,7 @@ export default function RecommendationsLifecyclePanel() {
           <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
         ) : profilesQ.isError ? (
           <div className="text-[11px]" role="status" style={{ color: '#fdba74' }}>تعذّرت القراءة — {mutationErrorText(profilesQ.error)}</div>
-        ) : profilesQ.data?.disabled ? (
+        ) : profilesQ.isPending ? <Unread what="طبقات القدرة" /> : profilesQ.data?.disabled ? (
           <DisabledNote what="مرجع طبقات القدرة" />
         ) : (
           <div className="flex flex-col gap-1.5 text-[11px]" style={{ color: T.muted }}>

@@ -105,7 +105,7 @@ def test_the_persisted_chain_runs_through_a_real_route_not_a_helper():
     files = _module_files()
     edges = _import_graph(files)
     route = "api/routers/recommendations.py"
-    reader = "api/recommendation_evidence.py"
+    reader = "api/field_readiness.py"
     assert reader in edges[route]
     assert "api/agronomic_state_consumers.py" in edges[reader]
     # An import alone cannot prove that an HTTP handler still calls the reader.

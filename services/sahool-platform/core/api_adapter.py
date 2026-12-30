@@ -40,7 +40,7 @@ from dataclasses import asdict, dataclass, field
 
 from core.canonical_schemas import UserSchema
 from core.internal_orchestrator import orchestrate_recommendation
-from core.water_assessment import WaterAssessment
+from core.irrigation_water_analysis import WaterAssessment
 
 logger = logging.getLogger(__name__)
 

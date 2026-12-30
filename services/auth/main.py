@@ -52,7 +52,7 @@ from shared.security.cors_policy import parse_cors_origins
 from shared.security.jwt_key_validation import validate_rsa_key_pair
 from shared.startup_retry import retry_startup_connect
 
-identity = import_module("services.sahool-platform.owner_commands.identity")
+identity = import_module("services.sahool-platform.core.identity")
 
 
 # تسجيل JSON يهرّب الاقتباسات والعربية، مع fallback عند غياب الحزمة المشتركة.

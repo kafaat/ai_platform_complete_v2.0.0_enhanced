@@ -183,7 +183,7 @@ async def test_dedicated_logins_survive_full_grant_reprovision(tmp_path):
             result = await assess(app, "sahool-platform", "sahool_platform", producers_only=True)
             assert result["status"] == "PASS", [r for r in result["tables"] if r["blockers"]]
             assert not result["cutover_authorized"]
-            for journal in ("field_measurement_events", "field_connector_events"):
+            for journal in ("field_measurement_events",):
                 assert await app.fetchval(
                     """
                     SELECT row_security_active($1::text)

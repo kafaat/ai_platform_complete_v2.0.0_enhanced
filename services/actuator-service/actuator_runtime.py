@@ -61,7 +61,7 @@ from shared.security.token_revocation import (
 )
 from shared.startup_retry import retry_startup_connect
 
-automation = import_module("services.sahool-platform.owner_commands.automation")
+automation = import_module("services.sahool-platform.core.automation_ledger")
 
 
 # The pure delivery state machine lives next to this file; make the service directory

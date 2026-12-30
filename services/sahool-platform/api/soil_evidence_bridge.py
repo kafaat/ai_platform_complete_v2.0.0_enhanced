@@ -380,7 +380,7 @@ async def forward_observation(
     أنّ قراءتَه لم تبلغ قراراً — وهو ما كان غائباً فصار الصمتُ نجاحاً.
     """
     if property_name == "soil_temperature":
-        from core.measurement_catalog import normalize_values
+        from core.sensor_intake import normalize_values
 
         # Keep the raw ping in device_telemetry. Never infer a temperature unit or
         # send an impossible value into the soil owner's profile projection.

@@ -14,7 +14,7 @@ _PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 if str(_PLATFORM) not in sys.path:
     sys.path.insert(0, str(_PLATFORM))
 
-from core import measurement_catalog as m  # noqa: E402
+from core import sensor_intake as m  # noqa: E402
 
 from shared.contracts.soil.moisture_policy import DYNAMIC_PROPERTY_TTL_S  # noqa: E402
 

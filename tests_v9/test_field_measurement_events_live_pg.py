@@ -312,6 +312,44 @@ def test_scope_change_and_role_revocation_block_replay_and_leakage(monkeypatch):
     asyncio.run(run())
 
 
+def test_the_journal_answers_for_one_season_and_one_farm(monkeypatch):
+    """A setting outlives a redrawn field, never its season; the reader's scope is not enough."""
+
+    async def run():
+        async with scenario(monkeypatch) as (client, db, actor, field, season):
+            from api.field_aggregate_ports import measurements
+
+            view = await workspace(client, field)
+            await send(client, command(view, "C2", "configure", mode="disabled"))
+            farm = await db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", field)
+
+            async def modes(season_id, farm_id):
+                rows = await measurements.journal(
+                    db, actor.tenant_id, field, season_id, farm_id, "another boundary"
+                )
+                return [(row["code"], row["mode"]) for row in rows]
+
+            assert await modes(season, farm) == [("C2", "disabled")]
+            assert await modes(str(uuid4()), farm) == []
+            assert await modes(season, str(uuid4())) == await modes(season, None) == []
+
+    asyncio.run(run())
+
+
+def test_the_journal_is_written_only_inside_the_callers_transaction(monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform")
+    )
+    from api.field_aggregate_ports import measurements
+
+    class NoTransaction:
+        def is_in_transaction(self):
+            return False
+
+    with pytest.raises(RuntimeError, match="measurement_journal_requires_transaction"):
+        asyncio.run(measurements.append(NoTransaction()))
+
+
 def test_specialty_required_even_for_an_independent_owner_when_enabled(monkeypatch):
     async def run():
         monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
@@ -358,9 +396,9 @@ def test_all_51_channels_roundtrip_and_only_field_facts_reach_decision_context(m
     async def run():
         monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
         async with scenario(monkeypatch) as (client, db, actor, field, season):
+            from api.field_readiness import advisor_field_facts, context_for_field
             from api.platform_runtime import tenant_connection
-            from api.recommendation_context_loader import read_field_inputs
-            from api.recommendation_evidence import advisor_field_facts, context_for_field
+            from api.recommendations_hub import read_field_inputs
             from test_measurement_catalog import SAMPLES
 
             prior = SAMPLES["FK1"]
@@ -466,6 +504,63 @@ def test_granted_worker_records_and_granted_specialist_reviews_only_in_scope(mon
     asyncio.run(run())
 
 
+def test_the_platform_login_writes_the_journal_only_through_its_owner(monkeypatch):
+    """With the owner routines installed the login has no INSERT on the journal of the field service."""
+
+    async def run():
+        import asyncpg
+        from test_guarded_irrigation_calibration_live_pg import _seedable_connection
+
+        from scripts.staging import writer_cutover as cut
+
+        async with scenario(monkeypatch, connection=_seedable_connection) as (
+            client,
+            db,
+            actor,
+            field,
+            _,
+        ):
+            # Roles, routines and grants disappear with the outer transaction.
+            for login in cut.LOGINS.values():
+                if not await db.fetchval("SELECT to_regrole($1) IS NOT NULL", login):
+                    await db.execute(f"CREATE ROLE {login} LOGIN NOINHERIT NOBYPASSRLS")
+            login = cut.LOGINS["sahool-platform"]
+            ops = cut.records()
+            owner = next(
+                op["definer"] for op in ops.values() if op["table"] == "field_measurement_events"
+            )
+            await db.execute(f"CREATE SCHEMA IF NOT EXISTS {cut.SCHEMA}")
+            await db.execute(f"GRANT USAGE ON SCHEMA public, {cut.SCHEMA} TO {login}")
+            await cut._install_group(
+                db, owner, {k: v for k, v in ops.items() if v["definer"] == owner}
+            )
+            await db.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {login}")
+            await db.execute(f"GRANT UPDATE ON seasons TO {login}")
+            await db.execute(
+                f"REVOKE INSERT, UPDATE, DELETE ON field_measurement_events FROM {login}"
+            )
+            await db.execute(f"SET LOCAL ROLE {login}")
+            monkeypatch.setenv("SAHOOL_OWNER_CALLS", "legacy")
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with db.transaction():
+                    await db.execute("INSERT INTO field_measurement_events DEFAULT VALUES")
+
+            monkeypatch.setenv("SAHOOL_OWNER_CALLS", "required")
+            view = await workspace(client, field)
+            item = submission(view, "S1", {"value": 21})
+            await send(client, item)
+            await send(client, item)
+            view = await workspace(client, field)
+            await send(client, review(view, item), 403)
+            actor.user_id = str(uuid4())
+            await send(client, review(await workspace(client, field), item))
+            stored = (await workspace(client, field))["stored"]["S1"]
+            assert stored["approved"]["id"] == item["request_id"]
+            assert await db.fetchval("SELECT count(*) FROM field_measurement_events") == 2
+
+    asyncio.run(run())
+
+
 def test_old_request_shapes_stay_on_their_original_paths(monkeypatch):
     async def run():
         async with scenario(monkeypatch) as (_, _, actor, field, _):
@@ -509,7 +604,8 @@ async def test_context_change_during_weather_stops_projection(monkeypatch):
     from unittest.mock import AsyncMock
 
     async with scenario(monkeypatch) as (client, db, _actor, field, season):
-        from api import field_state_projection, recommendation_context_loader
+        from api import field_state_projection
+        from api import recommendations_hub as recommendation_context_loader
 
         async def close_season(*args):
             result = await db.execute(

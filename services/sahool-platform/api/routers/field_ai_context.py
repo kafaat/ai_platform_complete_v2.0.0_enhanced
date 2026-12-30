@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from api import field_context as context_reads
 from api import freshness_store, lab_store
 from api.field_context import _optional_outcomes, _source_provenance
+from api.field_readiness import advisor_field_facts
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
@@ -32,7 +33,6 @@ from api.raster_service_client import (
     observed_indicator_product,
     zoning_grid_metadata,
 )
-from api.recommendation_evidence import advisor_field_facts
 from api.routers.field_workspace_weather import read_operation_windows
 from api.soil_hydraulic_client import read_reclamation_context
 from api.weather_service_client import summarize_weather_history

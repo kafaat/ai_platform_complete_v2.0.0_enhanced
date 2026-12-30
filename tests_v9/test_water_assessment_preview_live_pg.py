@@ -127,7 +127,7 @@ async def test_non_executing_water_preview_changes_with_the_measurement(monkeypa
                         "operational_allowed": False,
                     }
                     assert "rec_id" not in data
-                from api import recommendation_evidence
+                from api import field_readiness as recommendation_evidence
 
                 async def unrelated_source(*args, **kwargs):
                     return {"field_id": "unrelated-field", "enforced": False}

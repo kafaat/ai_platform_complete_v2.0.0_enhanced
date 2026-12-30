@@ -627,14 +627,9 @@ tables:
     writers: [field-management-service]
     readers: [sahool-platform]
     source: "migrations/v10_command_store_lifecycle.sql"
-  field_connector_events:
-    owner: sahool-platform
-    writers: [sahool-platform]
-    readers: []
-    source: "migrations/v340_field_connector_events.sql"
   field_measurement_events:
-    owner: sahool-platform
-    writers: [sahool-platform]
+    owner: field-management-service
+    writers: [field-management-service]
     readers: []
     source: "migrations/v348_field_measurement_events.sql"
   field_state:

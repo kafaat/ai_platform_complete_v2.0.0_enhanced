@@ -867,9 +867,9 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["agronomist", "field_scout", "farmer", "sensor", "calendar"])
 async def test_p1_is_reserved_for_a_qualified_agronomist_observation(projection_db, source):
+    from api.field_readiness import read_evidence
     from api.persisted_canonical_repositories import load_agronomic_context
-    from api.recommendation_context_loader import read_field_inputs
-    from api.recommendation_evidence import read_evidence
+    from api.recommendations_hub import read_field_inputs
     from core.canonical_schemas import UserRole, UserSchema
 
     admin, pool = projection_db

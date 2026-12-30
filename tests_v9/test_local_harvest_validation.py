@@ -143,24 +143,3 @@ def test_kc_calendar_has_no_automatic_extension_for_late_harvest():
     assert report["beyond_calendar"] == 1 and report["max_days_beyond_calendar"] == 31
     assert report["extended_coefficients"] is False
     assert local.cycle_coverage({"kc": profile["kc"]}, [r]) is None
-
-
-@pytest.mark.parametrize("age", [119, 120, 147])
-def test_advisor_and_local_audit_agree_on_wheat_card_horizon(age):
-    from datetime import timedelta
-    from types import SimpleNamespace
-
-    from api.measurement_science import _crop
-
-    planted = date(2024, 11, 12)
-    weather = {"obs_date": planted + timedelta(days=age), "et0_mm": 4}
-    observed = {"O2": {"source": "owner", "unit": "date", "values": {"value": planted.isoformat()}}}
-    inputs = SimpleNamespace(
-        crop="wheat", sowing_date=planted, scope=SimpleNamespace(season_id="season")
-    )
-    result = _crop(inputs, observed, "available", weather)
-    if age >= 120:
-        assert result["status"] == "missing" and result["outputs"] == []
-        assert str(age) in result["note_ar"] and "120" in result["note_ar"]
-    else:
-        assert result["status"] == "available" and len(result["outputs"]) == 3

@@ -30,13 +30,13 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field, ValidationError
 
-from api.alert_models import _ALERT_SEVERITIES
-from api.api_models import NotificationPreferences
-from api.notification_attempt_store import (
+from api.alert_delivery import (
     CLAIM_SQL,
     ENSURE_ROW_SQL,
     REPORT_SQL,
 )
+from api.alert_models import _ALERT_SEVERITIES
+from api.api_models import NotificationPreferences
 from api.platform_runtime import (
     _NOTIF_EVENT_TYPES,
     _PREF_SELECT_COLS,
