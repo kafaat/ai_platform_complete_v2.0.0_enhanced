@@ -1119,7 +1119,7 @@
       "returns": [],
       "sql": "\n        UPDATE automation_rules\n            SET last_triggered = NOW(),\n            today_run_count = CASE\n                WHEN last_reset_date >= $3::date THEN today_run_count + 1\n                ELSE 1 END,\n            last_reset_date = GREATEST(last_reset_date, $3::date)\n        WHERE rule_id = $1 AND tenant_id = $2::uuid\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/automation.py::record_trigger"
+        "services/sahool-platform/core/automation_ledger.py::record_trigger"
       ]
     },
     "op_616e15646dddef4ed310989866bd1a77463e0600fb53d367": {
@@ -1131,7 +1131,7 @@
       "returns": [],
       "sql": "\n        INSERT INTO users (email, password_hash, full_name, role, tenant_id)\n        VALUES ('admin@sahool.ye', $1, 'مدير النظام', 'admin', gen_random_uuid())\n        ON CONFLICT (email) DO NOTHING\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::ensure_admin"
+        "services/sahool-platform/core/identity.py::ensure_admin"
       ]
     },
     "op_a2529c63fe4474e750dc96db7e146bf2abe2fbfbb67b1129": {
@@ -1149,7 +1149,7 @@
       "returns": [],
       "sql": "\n        INSERT INTO mfa_audit_events (user_id, actor_user_id, tenant_id, event, outcome, ip_hash, request_id)\n          VALUES ($1,$2,$3,$4,$5,$6,$7)\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::append_audit"
+        "services/sahool-platform/core/identity.py::append_audit"
       ]
     },
     "op_7a2f6aba81344eddbe90029b395aeeda4294c8c1d76f37b9": {
@@ -1161,7 +1161,7 @@
       "returns": [],
       "sql": "\n        DELETE FROM mfa_recovery_codes WHERE user_id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::remove_recovery_codes"
+        "services/sahool-platform/core/identity.py::remove_recovery_codes"
       ]
     },
     "op_8543bf0e86755075f7bd7ae318f819de1cddc6da72d6739c": {
@@ -1179,7 +1179,7 @@
       ],
       "sql": "\n        UPDATE mfa_recovery_codes SET used_at=NOW()\n          WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL\n          RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::consume_recovery_code"
+        "services/sahool-platform/core/identity.py::consume_recovery_code"
       ]
     },
     "op_da58dd43b65330bcd79eb0a5e49d07f8a54f33944395e56b": {
@@ -1198,7 +1198,7 @@
       ],
       "sql": "\n        UPDATE users SET mfa_failed_attempts = mfa_failed_attempts + 1,\n          mfa_locked_until = CASE     WHEN mfa_failed_attempts + 1 >= $2     THEN NOW() + make_interval(mins => $3) ELSE mfa_locked_until END\n          WHERE id = $1\n          RETURNING (mfa_failed_attempts >= $2 AND mfa_locked_until IS NOT NULL)\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::increment_failure"
+        "services/sahool-platform/core/identity.py::increment_failure"
       ]
     },
     "op_a2572e7b7e3917aa02aac0e1c3a6824f706c1535eb2a24d9": {
@@ -1211,7 +1211,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_failed_attempts=0,\n          mfa_locked_until=NULL, mfa_last_verified_at=NOW(),\n          encrypted_mfa_secret=$1, mfa_secret=NULL\n          WHERE id=$2\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::verified_and_migrated"
+        "services/sahool-platform/core/identity.py::verified_and_migrated"
       ]
     },
     "op_4a78eecd7ad2f8785466cc840ac6827134e8604baa059665": {
@@ -1223,7 +1223,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_failed_attempts=0, mfa_locked_until=NULL, mfa_last_verified_at=NOW() WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::verified"
+        "services/sahool-platform/core/identity.py::verified"
       ]
     },
     "op_e0327bed40e46740d23f23018d325c918164c274a801f5c5": {
@@ -1236,7 +1236,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_last_totp_step=$1\n          WHERE id=$2\n          AND (mfa_last_totp_step IS NULL OR mfa_last_totp_step < $1)\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::consume_step"
+        "services/sahool-platform/core/identity.py::consume_step"
       ]
     },
     "op_a39f67e4df44ff5cb68f7015c8f70dcdca77a5e62f8d7cd6": {
@@ -1248,7 +1248,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET verified_email=TRUE, updated_at=NOW() WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::verify_email"
+        "services/sahool-platform/core/identity.py::verify_email"
       ]
     },
     "op_3e9dbda4f4f2c34bf3a3ee838ca128170d8ecf985f2ef957": {
@@ -1290,7 +1290,7 @@
       ],
       "sql": "\n        INSERT INTO invitations\n            (token, email, tenant_id, role, invited_by, status, expires_at)\n        VALUES ($1, $2, $3, $4, $5, 'pending', $6)\n        RETURNING id, email, role, tenant_id, expires_at, created_at\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::invite"
+        "services/sahool-platform/core/identity.py::invite"
       ]
     },
     "op_91fc328ca59e63695af5e6b71eedfa7d7eecf1910e781ba2": {
@@ -1327,7 +1327,7 @@
       ],
       "sql": "\n        INSERT INTO users (email, password_hash, full_name, role, tenant_id)\n        VALUES ($1, $2, $3, $4, $5)\n        RETURNING id, email, role, full_name, tenant_id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::create_invited_user"
+        "services/sahool-platform/core/identity.py::create_invited_user"
       ]
     },
     "op_c06ca3e4c161413384d2f5814185bc2dedd8d0c15510f877": {
@@ -1345,7 +1345,7 @@
       ],
       "sql": "\n        UPDATE invitations SET status='accepted', accepted_at=$1 WHERE id=$2 AND status='pending' RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::accept_invitation"
+        "services/sahool-platform/core/identity.py::accept_invitation"
       ]
     },
     "op_06bdd2c5906eef6797a67e16bbadd12c0c5e42783b3df52a": {
@@ -1363,7 +1363,7 @@
       ],
       "sql": "\n        UPDATE invitations SET status='revoked'\n        WHERE id=$1 AND tenant_id=$2 AND status='pending'\n        RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::revoke_invitation"
+        "services/sahool-platform/core/identity.py::revoke_invitation"
       ]
     },
     "op_689987ca1b89d1bc6e995683831b0d2406beb9210e466bb9": {
@@ -1409,7 +1409,7 @@
       ],
       "sql": "\n        UPDATE users SET encrypted_mfa_secret=$1, mfa_secret=NULL, mfa_enabled=FALSE, updated_at=NOW()\n          WHERE id=$2 AND active=TRUE AND mfa_enabled=FALSE\n          AND (NOT $3::boolean OR (password_hash IS NOT DISTINCT FROM $4\n          AND role IS NOT DISTINCT FROM $5 AND tenant_id IS NOT DISTINCT FROM $6))\n          RETURNING id, password_hash, role, tenant_id, active, mfa_enabled, encrypted_mfa_secret\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::begin_enrollment"
+        "services/sahool-platform/core/identity.py::begin_enrollment"
       ]
     },
     "op_226c02ba5a437158499033e2fa3456ae011ccc36c6db8a93": {
@@ -1427,7 +1427,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_enabled=TRUE,\n          mfa_enabled_at=NOW(), mfa_failed_attempts=0,\n          mfa_locked_until=NULL,\n          encrypted_mfa_secret=$1, mfa_secret=NULL, updated_at=NOW()\n          WHERE id=$2 AND active=TRUE AND mfa_enabled=FALSE\n          AND mfa_secret IS NOT DISTINCT FROM $3\n          AND (NOT $4::boolean OR (password_hash IS NOT DISTINCT FROM $5\n          AND role IS NOT DISTINCT FROM $6 AND tenant_id IS NOT DISTINCT FROM $7))\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::activate_legacy"
+        "services/sahool-platform/core/identity.py::activate_legacy"
       ]
     },
     "op_09e2a1ff210312ecb18244e28481a844118e7b8371244af7": {
@@ -1444,7 +1444,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_enabled=TRUE,\n          mfa_enabled_at=NOW(), mfa_failed_attempts=0,\n          mfa_locked_until=NULL, updated_at=NOW()\n          WHERE id=$1 AND active=TRUE AND mfa_enabled=FALSE\n          AND encrypted_mfa_secret IS NOT DISTINCT FROM $2\n          AND (NOT $3::boolean OR (password_hash IS NOT DISTINCT FROM $4\n          AND role IS NOT DISTINCT FROM $5 AND tenant_id IS NOT DISTINCT FROM $6))\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::activate"
+        "services/sahool-platform/core/identity.py::activate"
       ]
     },
     "op_965a1309222dbf11a1d7f0753788a7f138ca7ba42a90708d": {
@@ -1458,7 +1458,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET mfa_enabled=FALSE, mfa_secret=NULL,\n          encrypted_mfa_secret=NULL, mfa_failed_attempts=0,\n          mfa_locked_until=NULL, updated_at=NOW()\n        WHERE id=$1 AND active=TRUE AND mfa_enabled=TRUE\n          AND encrypted_mfa_secret IS NOT DISTINCT FROM $2\n          AND mfa_secret IS NOT DISTINCT FROM $3\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::disable_mfa"
+        "services/sahool-platform/core/identity.py::disable_mfa"
       ]
     },
     "op_d21a12fbc4e6f8d527e1b2479cdbe5c9e2347a9a798efb73": {
@@ -1471,7 +1471,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET password_hash=$1, updated_at=NOW() WHERE id=$2\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::set_password"
+        "services/sahool-platform/core/identity.py::set_password"
       ]
     },
     "op_7af2b1067c0328356516b76c398a9b6c27b1617cef9909a0": {
@@ -1506,7 +1506,7 @@
       ],
       "sql": "\n        INSERT INTO users (email, password_hash, full_name, role)\n        VALUES ($1, $2, $3, 'owner')\n        RETURNING id, email, role, full_name, tenant_id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::register_founder"
+        "services/sahool-platform/core/identity.py::register_founder"
       ]
     },
     "op_47468d16bb7f997d6fa2bdd44f3a138bbf29de822f05d2dc": {
@@ -1533,7 +1533,7 @@
       ],
       "sql": "\n        UPDATE users SET role=$1\n          WHERE id=$2 AND tenant_id=$3::uuid\n          AND role NOT IN ('owner','admin')\n          RETURNING id, email, role\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::change_role"
+        "services/sahool-platform/core/identity.py::change_role"
       ]
     },
     "op_be2dc2d98afb29cf37927cb912c980e10695c2e9a9c3c04f": {
@@ -1546,7 +1546,7 @@
       "returns": [],
       "sql": "\n        UPDATE users SET active=FALSE\n          WHERE id=$1 AND tenant_id=$2::uuid\n          AND role NOT IN ('owner','admin') AND active=TRUE\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::deactivate"
+        "services/sahool-platform/core/identity.py::deactivate"
       ]
     },
     "op_a29aef3d75a49484e44576884b54d5c23025184f8b6780fa": {
@@ -1560,7 +1560,7 @@
       "returns": [],
       "sql": "\n            INSERT INTO mfa_recovery_codes (user_id, tenant_id, code_hash)\n            VALUES ($1,$2,$3)\n            ",
       "calls": [
-        "services/sahool-platform/owner_commands/identity.py::rotate_codes"
+        "services/sahool-platform/core/identity.py::rotate_codes"
       ]
     },
     "op_e6e7b834694a5a716716aed4b2d1587a25de8e837b38cede": {
@@ -1572,7 +1572,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status='searching',cdse_retry_due_at=now(),updated_at=now() WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::start_search"
+        "services/sahool-platform/api/raster_service_client.py::start_search"
       ]
     },
     "op_4ae3b21fbe0e3cf161c07c920e775d044c24a11032f59a58": {
@@ -1586,7 +1586,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status='queued', months_scanned=$2, scenes_selected=$3, updated_at=now()\n          WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::finish_search"
+        "services/sahool-platform/api/raster_service_client.py::finish_search"
       ]
     },
     "op_371a893dc7cfe842dce280e7f33b92f536e2fde3b6550414": {
@@ -1598,7 +1598,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status='processing', updated_at=now() WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::start_processing"
+        "services/sahool-platform/api/raster_service_client.py::start_processing"
       ]
     },
     "op_652808a3c12756080458f20f547a5f325479457ac2b102e8": {
@@ -1612,7 +1612,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET idempotency_key=$3\n          WHERE tenant_id=$1::uuid AND idempotency_key=$2\n          AND NOT EXISTS (SELECT 1 FROM backfill_run_items b2\n          WHERE b2.tenant_id=$1::uuid AND b2.idempotency_key=$3)\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::migrate_item_key"
+        "services/sahool-platform/api/raster_service_client.py::migrate_item_key"
       ]
     },
     "op_a95e920733ba1ba3b9fd3ba0e412dcf56673af11b6b6a970": {
@@ -1637,7 +1637,7 @@
       ],
       "sql": "\n        INSERT INTO backfill_run_items (\n            run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,\n            provider, idempotency_key, status\n        ) VALUES ($1, $2::uuid, $3, $4, $5, $6::text::date, $9, $7, $8)\n        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING\n        RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::enqueue_item"
+        "services/sahool-platform/api/raster_service_client.py::enqueue_item"
       ]
     },
     "op_2c739154888c940b397fe286a72ac519a88b4abf10d3b4a3": {
@@ -1651,7 +1651,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='skipped',processed_at=now(),error=NULL\n          WHERE tenant_id=$1::uuid AND idempotency_key=$2 AND run_id=$3\n          AND status IN ('queued','processing')\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::skip_ready_item"
+        "services/sahool-platform/api/raster_service_client.py::skip_ready_item"
       ]
     },
     "op_7677af934fda23f0a17767bfa5e3b5e5961cd733598d4dca": {
@@ -1671,7 +1671,7 @@
       ],
       "sql": "\n        UPDATE backfill_run_items\n           SET run_id=$1, status='queued', job_id=NULL, error=NULL,\n               processed_at=NULL\n         WHERE tenant_id=$2::uuid AND idempotency_key=$3\n           AND (run_id=$1 OR status IN ('failed','skipped','persisted'))\n           AND (error IS NULL OR NOT starts_with(error, $4))\n         RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::retry_item"
+        "services/sahool-platform/api/raster_service_client.py::retry_item"
       ]
     },
     "op_28a1e7a463c34a33b08619b817669f4e4e6defce09a3a043": {
@@ -1684,7 +1684,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::start_item"
+        "services/sahool-platform/api/raster_service_client.py::start_item"
       ]
     },
     "op_e11e0098e58f4c459b7f4e168b2dec884916c03529817fb0": {
@@ -1698,7 +1698,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status=$2, processed_at=now(), error=$3 WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::finish_item"
+        "services/sahool-platform/api/raster_service_client.py::finish_item"
       ]
     },
     "op_7d3c6e06124f65b3888381638197af35e29fac32d1d71166": {
@@ -1715,7 +1715,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, items_failed=$5, items_skipped=$6, updated_at=now()\n          WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::finish_scan"
+        "services/sahool-platform/api/raster_service_client.py::finish_scan"
       ]
     },
     "op_dcddd6fdec1d57d38893ad3df9d2ec09c53acdf619b4b5af": {
@@ -1727,7 +1727,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::skip_scene"
+        "services/sahool-platform/api/raster_service_client.py::skip_scene"
       ]
     },
     "op_6a0677d7ac036e110d7bae8fd81647c88ce03160230af29b": {
@@ -1740,7 +1740,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='failed', processed_at=now(), error=$2 WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::fail_scene"
+        "services/sahool-platform/api/raster_service_client.py::fail_scene"
       ]
     },
     "op_05e15953952691eaa483762a65f9794af18602604144eb1d": {
@@ -1758,7 +1758,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, items_failed=$5, items_skipped=$6, scenes_selected=$7, months_scanned=1, updated_at=now()\n          WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::finish_scene"
+        "services/sahool-platform/api/raster_service_client.py::finish_scene"
       ]
     },
     "op_b6da73725639a633ae3757d996c39632d3364fb12a02b6cb": {
@@ -1771,7 +1771,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET cdse_scene_plan=$2::jsonb WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::save_plan"
+        "services/sahool-platform/api/raster_service_client.py::save_plan"
       ]
     },
     "op_193a995df806acdb92d1d74dc0113920ed5acaddf92f28d4": {
@@ -1784,7 +1784,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='failed', processed_at=now(), error=$2\n          WHERE run_id=$1\n          AND status IN ('queued','processing')\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::fail_pending_items"
+        "services/sahool-platform/api/raster_service_client.py::fail_pending_items"
       ]
     },
     "op_788936a41626439cee148f1730bf046e4e73402d49aaeb8c": {
@@ -1797,7 +1797,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_runs SET status='failed', error=$2, cdse_retry_due_at=NULL, updated_at=now(),\n                jobs_scheduled=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL),\n                items_failed=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='failed'),\n                items_persisted=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='persisted'),\n                items_skipped=(SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND status='skipped') WHERE id=$1\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::fail_run"
+        "services/sahool-platform/api/raster_service_client.py::fail_run"
       ]
     },
     "op_16de8f8810aa57d346945c042e3acdacb79b9fbaffccc289": {
@@ -1818,7 +1818,7 @@
       ],
       "sql": "\n        UPDATE backfill_runs SET status='retry_wait', error=$2,\n                    cdse_retry_started_at=COALESCE(cdse_retry_started_at,now()), cdse_retry_attempts=cdse_retry_attempts+1,\n                    cdse_retry_due_at=now()+make_interval(secs=>$3), updated_at=now(),\n                    cdse_scene_plan=COALESCE(cdse_scene_plan,$5::jsonb)\n                    WHERE id=$1 AND now()+make_interval(secs=>$3) <= COALESCE(cdse_retry_started_at,now())+make_interval(secs=>$4)\n                    RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::defer_run"
+        "services/sahool-platform/api/raster_service_client.py::defer_run"
       ]
     },
     "op_3c6daee95f68f1ae4d9aca2787aea9bb08f4a7333490c94f": {
@@ -1831,7 +1831,7 @@
       "returns": [],
       "sql": "\n        UPDATE backfill_run_items SET status='queued', error=$2 WHERE run_id=$1 AND status='processing'\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::reset_items"
+        "services/sahool-platform/api/raster_service_client.py::reset_items"
       ]
     },
     "op_c8fa3a41030f426715ba1d72e5b08f238b19e1981ce8a9e1": {
@@ -1851,7 +1851,7 @@
       "returns": [],
       "sql": "\n        INSERT INTO stac_item_registry (\n            tenant_id, scene_id, collection, captured_at, bbox,\n            cloud_pct, quality_score, assets, raw_item\n        ) VALUES (\n            $1::uuid, $2, $3, $4::text::timestamptz, $5::jsonb,\n            $6, $7, COALESCE($8::jsonb, '{}'::jsonb), COALESCE($9::jsonb, '{}'::jsonb)\n        )\n        ON CONFLICT (tenant_id, scene_id)\n        DO UPDATE SET\n            collection = EXCLUDED.collection,\n            captured_at = EXCLUDED.captured_at,\n            bbox = EXCLUDED.bbox,\n            cloud_pct = EXCLUDED.cloud_pct,\n            quality_score = EXCLUDED.quality_score,\n            assets = EXCLUDED.assets,\n            raw_item = EXCLUDED.raw_item\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::record_scene"
+        "services/sahool-platform/api/raster_service_client.py::record_scene"
       ]
     },
     "op_f739b3b7e0837990723bf2eee69ff9c07d6d14c056d58885": {
@@ -1882,7 +1882,7 @@
       ],
       "sql": "\n        INSERT INTO backfill_runs (\n            tenant_id, field_id, preset, from_date, to_date, months, indices,\n            max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,\n            limit_per_month, source, run_kind, status, cdse_scene_plan\n        ) VALUES (\n            $1::uuid, $2, $3, $4::text::date, $5::text::date, $6, COALESCE($7::jsonb, '[]'::jsonb),\n            $8, $9, $10::jsonb, $11, $12, $13, $14, 'planned', $15::jsonb\n        )\n        RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::plan_backfill"
+        "services/sahool-platform/api/raster_service_client.py::plan_backfill"
       ]
     },
     "op_d66b09fb2b40fd2ce4258a682bdb0369d33d0d68f932bc57": {
@@ -1907,7 +1907,7 @@
       ],
       "sql": "\n        INSERT INTO backfill_runs (\n            tenant_id, field_id, preset, from_date, to_date, months, indices,\n            max_cloud_pct, geometry_revision, clip_polygon_geojson, apply_cloud_mask,\n            limit_per_month, source, run_kind, status, cdse_scene_plan\n        ) VALUES (\n            $1::uuid, $2, 'single_scene', $3::text::date, $3::text::date, 1,\n            COALESCE($4::jsonb, '[]'::jsonb), $5, $6, $7::jsonb, $8, 1, 'sentinel-2',\n            'single_scene', 'planned', $9::jsonb\n        )\n        RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::plan_single_scene"
+        "services/sahool-platform/api/raster_service_client.py::plan_single_scene"
       ]
     },
     "op_1248c0d63fcc59c534470509bb5ea3953a1299d39f2d41c6": {
@@ -1927,7 +1927,7 @@
       ],
       "sql": "\n        UPDATE backfill_run_items SET run_id=$1, status='queued', job_id=NULL, error=NULL, processed_at=NULL\n          WHERE tenant_id=$2::uuid AND idempotency_key=$3\n          AND (error IS NULL OR NOT starts_with(error, $4))\n          RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::reclaim_scene"
+        "services/sahool-platform/api/raster_service_client.py::reclaim_scene"
       ]
     },
     "op_80e3bb8ceca534f5ee3f6f23ea04cf4cfa6cf65d08e04c8c": {
@@ -1939,7 +1939,7 @@
       "returns": [],
       "sql": "\n        DELETE FROM backfill_runs\n          WHERE id=$1 AND run_kind='single_scene'\n          AND NOT EXISTS (SELECT 1 FROM backfill_run_items\n          WHERE run_id=$1)\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::drop_empty_plan"
+        "services/sahool-platform/api/raster_service_client.py::drop_empty_plan"
       ]
     },
     "op_1819d5763df772d62b8979b853838c3d5e5bf54244fc79d2": {
@@ -1963,7 +1963,7 @@
       ],
       "sql": "\n        INSERT INTO backfill_run_items (\n            run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,\n            provider, idempotency_key, status\n        ) VALUES ($1, $2::uuid, $3, $4, $5, $6::text::date, $7, $8, 'queued')\n        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING\n        RETURNING id\n        ",
       "calls": [
-        "services/sahool-platform/owner_commands/imagery.py::enqueue_scene"
+        "services/sahool-platform/api/raster_service_client.py::enqueue_scene"
       ]
     },
     "op_534a3cafca14eeaf0a673fc2a6753846f11e717d84d095c7": {
@@ -2493,7 +2493,7 @@
       ],
       "sql": "SELECT 1 FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
       "calls": [
-        "services/sahool-platform/api/measurement_store.py::record_measurement",
+        "services/sahool-platform/api/field_readiness.py::record_measurement",
         "services/sahool-platform/api/harvest_models.py::take_lock"
       ]
     },

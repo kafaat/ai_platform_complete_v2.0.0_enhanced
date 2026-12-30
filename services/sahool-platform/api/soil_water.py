@@ -17,10 +17,10 @@ TAW لكلّ متر يُقرأ من ``core.engines.fao56`` (المصدر الو�
 from __future__ import annotations
 
 from core.engines.fao56 import taw_mm_per_m_for_texture
-from core.water_assessment import (
+from core.irrigation_water_analysis import (
     available_water_fraction as available_water_fraction,
 )
-from core.water_assessment import (
+from core.irrigation_water_analysis import (
     irrigation_due_by_soil as irrigation_due_by_soil,
 )
 

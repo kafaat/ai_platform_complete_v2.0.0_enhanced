@@ -35,7 +35,7 @@ from api.api_models import (
     ZonesRouteRequest,
 )
 from api.farm_scope import person_uuid, refuse_ungranted_write, require_workspace_link
-from api.field_owner import editing
+from api.field_aggregate_ports import editing
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from api.seed_and_practices import sowing_depth_spatial_advisory

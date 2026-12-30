@@ -26,7 +26,7 @@ from datetime import UTC, date, datetime
 
 from core.salinity_policy import critical_beside, critical_ece_ar, ece_label, surface_evidence_ar
 
-from api.field_owner import projection
+from api.field_aggregate_ports import projection
 from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 from .boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD

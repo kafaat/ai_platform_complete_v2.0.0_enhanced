@@ -358,9 +358,9 @@ def test_all_51_channels_roundtrip_and_only_field_facts_reach_decision_context(m
     async def run():
         monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
         async with scenario(monkeypatch) as (client, db, actor, field, season):
+            from api.field_readiness import advisor_field_facts, context_for_field
             from api.platform_runtime import tenant_connection
-            from api.recommendation_context_loader import read_field_inputs
-            from api.recommendation_evidence import advisor_field_facts, context_for_field
+            from api.recommendations_hub import read_field_inputs
             from test_measurement_catalog import SAMPLES
 
             prior = SAMPLES["FK1"]
@@ -566,7 +566,8 @@ async def test_context_change_during_weather_stops_projection(monkeypatch):
     from unittest.mock import AsyncMock
 
     async with scenario(monkeypatch) as (client, db, _actor, field, season):
-        from api import field_state_projection, recommendation_context_loader
+        from api import field_state_projection
+        from api import recommendations_hub as recommendation_context_loader
 
         async def close_season(*args):
             result = await db.execute(

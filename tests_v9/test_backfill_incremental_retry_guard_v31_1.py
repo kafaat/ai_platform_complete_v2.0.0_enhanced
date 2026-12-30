@@ -48,7 +48,7 @@ def test_conflict_reattaches_and_requeues_unready_items():
     owner = (
         Path(__file__).resolve().parents[1]
         / "services"
-        / "sahool-platform/owner_commands/imagery.py"
+        / "sahool-platform/api/raster_service_client.py"
     ).read_text(encoding="utf-8")
     assert "ON CONFLICT (tenant_id, idempotency_key) DO NOTHING" in owner
     # ... but a conflict must recover the row and reset it to queued rather than

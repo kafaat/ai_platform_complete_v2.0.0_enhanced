@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from api import recommendation_context_loader as loader
+from api import recommendations_hub as loader
 from api.recommendations_hub import RecommendationContext, evaluate_recommendations
 from fastapi import HTTPException
 

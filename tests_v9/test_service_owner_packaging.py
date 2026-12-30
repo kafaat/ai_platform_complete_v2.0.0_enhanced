@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     ("caller", "exports"),
     [
-        ("auth", {"sahool-platform.owner_commands.identity": "register_founder"}),
-        ("actuator-service", {"sahool-platform.owner_commands.automation": "record_trigger"}),
+        ("auth", {"sahool-platform.core.identity": "register_founder"}),
+        ("actuator-service", {"sahool-platform.core.automation_ledger": "record_trigger"}),
         (
             "raster-service",
             {
-                "sahool-platform.owner_commands.imagery": "record_scene",
+                "sahool-platform.api.raster_service_client": "record_scene",
                 "field-management-service.owner_commands.geometry_versions": "append_version",
             },
         ),

@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from api.field_owner import boundaries
+from api.field_aggregate_ports import boundaries
 
 logger = logging.getLogger("sahool.spatial_sync")
 

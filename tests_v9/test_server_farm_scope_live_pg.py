@@ -956,7 +956,7 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
 
 def test_grant_revoked_during_weather_is_rechecked_even_without_the_rls_switch(monkeypatch):
     async def case(_main, live):
-        from api import recommendation_context_loader as loader
+        from api import recommendations_hub as loader
         from api.routers import fields
         from fastapi import HTTPException
 

@@ -49,7 +49,7 @@ def _values(analysis):
 
 
 def _offline(monkeypatch):
-    from api import recommendation_context_loader
+    from api import recommendations_hub as recommendation_context_loader
 
     monkeypatch.setattr(
         recommendation_context_loader,

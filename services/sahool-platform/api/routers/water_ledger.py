@@ -35,6 +35,7 @@ from pydantic import Field, model_validator
 
 from api import platform_runtime
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
+from api.canonical_well_capability import list_measurement_sources
 from api.idempotency import _idem_key
 from api.irrigation_source_binding import (
     RegisterWaterSource,
@@ -64,7 +65,6 @@ from api.water_ledger_compute import (
     takes_new_day,
 )
 from api.water_ledger_inputs import BOOKED_WATER_OF_DAY_SQL
-from api.water_quality_review import list_measurement_sources
 
 logger = logging.getLogger(__name__)
 

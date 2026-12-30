@@ -3082,10 +3082,10 @@ def test_legacy_source_under_scope_keeps_its_digest_and_checks_new_project_field
 
 def test_recommendation_uses_current_certified_ph_without_changing_actuation_or_granting_ec():
     async def case(client, admin, act, seed, read):
+        from api.field_readiness import read_evidence
         from api.irrigation_runtime_orchestrator import _current_salinity_proof
         from api.platform_runtime import tenant_connection
-        from api.recommendation_context_loader import read_field_inputs
-        from api.recommendation_evidence import read_evidence
+        from api.recommendations_hub import read_field_inputs
         from core.canonical_schemas import UserRole, UserSchema
 
         tenant, actor, source, field, _ = await _review_setup(admin, act, seed)

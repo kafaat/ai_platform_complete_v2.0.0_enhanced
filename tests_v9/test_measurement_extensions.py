@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from api import measurement_science as science
+from api import field_readiness as science
 from core.canonical_field_state import DecisionScopeMismatch
 
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
@@ -79,7 +79,7 @@ async def test_scope_errors_propagate_and_bad_math_is_local(monkeypatch):
     def fail(observed):
         raise ArithmeticError()
 
-    monkeypatch.setattr(science, "_soil", fail)
+    monkeypatch.setattr(science, "_soil_capacity", fail)
     rows = await run({"I3": sources("dS/m", 1.1)})
     assert rows["soil_water_capacity"]["status"] == "invalid"
     assert rows["water_ec"]["status"] == "available"
@@ -87,6 +87,6 @@ async def test_scope_errors_propagate_and_bad_math_is_local(monkeypatch):
     def reject(observed):
         raise DecisionScopeMismatch("wrong_scope")
 
-    monkeypatch.setattr(science, "_soil", reject)
+    monkeypatch.setattr(science, "_soil_capacity", reject)
     with pytest.raises(DecisionScopeMismatch):
         await run({})

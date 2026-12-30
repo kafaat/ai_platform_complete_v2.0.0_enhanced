@@ -1060,7 +1060,7 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
         if not configured and not bad:
             return
     await require_gis_link(conn, user, field, "gis_edit")
-    from api.field_owner import editing
+    from api.field_aggregate_ports import editing
 
     if not acquiring and not await editing.has_active_lock(
         conn, str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id)

@@ -9,7 +9,7 @@
       "runtime": "actuator-service",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/automation.py"
+        "services/sahool-platform/core/automation_ledger.py"
       ]
     },
     {
@@ -17,7 +17,7 @@
       "runtime": "raster-service",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/imagery.py"
+        "services/sahool-platform/api/raster_service_client.py"
       ]
     },
     {
@@ -25,7 +25,7 @@
       "runtime": "raster-service",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/imagery.py"
+        "services/sahool-platform/api/raster_service_client.py"
       ]
     },
     {
@@ -161,7 +161,7 @@
       "runtime": "auth",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/identity.py"
+        "services/sahool-platform/core/identity.py"
       ]
     },
     {
@@ -177,7 +177,7 @@
       "runtime": "auth",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/identity.py"
+        "services/sahool-platform/core/identity.py"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "runtime": "auth",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/identity.py"
+        "services/sahool-platform/core/identity.py"
       ]
     },
     {
@@ -241,7 +241,7 @@
       "runtime": "raster-service",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/imagery.py"
+        "services/sahool-platform/api/raster_service_client.py"
       ]
     },
     {
@@ -249,7 +249,7 @@
       "runtime": "auth",
       "owner": "sahool-platform",
       "commands": [
-        "services/sahool-platform/owner_commands/identity.py"
+        "services/sahool-platform/core/identity.py"
       ]
     },
     {

@@ -15,7 +15,7 @@ _PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 if str(_PLATFORM) not in sys.path:
     sys.path.insert(0, str(_PLATFORM))
 
-from api import measurement_science as science  # noqa: E402
+from api import field_readiness as science  # noqa: E402
 from core.canonical_field_state import DecisionScopeMismatch  # noqa: E402
 
 # FAO Irrigation and Drainage Paper 56, example 18 (Brussels, 6 July).
@@ -98,16 +98,18 @@ def test_policy_scope_and_no_silent_loam_or_percent_fallback():
     assert all(a["status"] == "disabled" for a in _run(enabled={"disease"}).values())
     with pytest.raises(DecisionScopeMismatch):
         _run(season="changed")
-    missing_class = science._soil({"S8": _fact("%", sand_pct=15, clay_pct=30, silt_pct=55)})
+    missing_class = science._soil_capacity(
+        {"S8": _fact("%", sand_pct=15, clay_pct=30, silt_pct=55)}
+    )
     assert missing_class["status"] == "unavailable"
     assert set(_values(missing_class)) == {"texture"}
     clay = _fact("%", sand_pct=30, clay_pct=45, silt_pct=25)
-    soil = science._soil(
+    soil = science._soil_capacity(
         {"S8": clay, "S1": _fact("%", "auto", value=20), "S9": _fact("cm", "manual", value=True)}
     )
     assert _values(soil)["capacity_per_m"] == 140
     assert "profile_capacity_mm" not in _values(soil) and "vwc_minus_fc" not in _values(soil)
-    assert science._soil({"S8": {**clay, "source": "manual"}})["status"] == "invalid"
+    assert science._soil_capacity({"S8": {**clay, "source": "manual"}})["status"] == "invalid"
     assert (
         science._irrigation({"I1": _fact("m3", "manual", value=0), "O5": _fact("ha", value=0)})[
             "outputs"

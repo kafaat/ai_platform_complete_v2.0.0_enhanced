@@ -21,7 +21,14 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from shared.owner_calls import owner_db
+
+if TYPE_CHECKING:
+    from asyncpg import Connection
 
 # الحالات الممكنة لتشغيل واحد
 Status = str  # "ok" | "partial" | "error"
@@ -187,3 +194,27 @@ class RunLedger:
 
 # مفردة وحيدة للتطبيق — تتشاركها حلقة الجدولة ونقطة القراءة
 LEDGER = RunLedger()
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Keep the farm-local day monotonic when concurrent rule runs report completion.
+# ────────────────────────────────────────────────────────────────────────────
+
+
+async def record_trigger(
+    conn: Connection, rule_id: UUID | str, tenant_id: UUID | str, day: date
+) -> str:
+    return await owner_db(conn).execute(
+        """
+        UPDATE automation_rules
+            SET last_triggered = NOW(),
+            today_run_count = CASE
+                WHEN last_reset_date >= $3::date THEN today_run_count + 1
+                ELSE 1 END,
+            last_reset_date = GREATEST(last_reset_date, $3::date)
+        WHERE rule_id = $1 AND tenant_id = $2::uuid
+        """,
+        rule_id,
+        tenant_id,
+        day,
+    )

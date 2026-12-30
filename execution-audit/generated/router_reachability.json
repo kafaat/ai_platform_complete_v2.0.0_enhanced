@@ -1018,7 +1018,7 @@
     },
     {
       "kind": "router",
-      "line": 47,
+      "line": 45,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -1441,7 +1441,7 @@
     },
     {
       "kind": "router",
-      "line": 67,
+      "line": 68,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
       "route_count": 10,
@@ -2605,7 +2605,7 @@
     },
     {
       "expression": "decision_review.router",
-      "line": 313,
+      "line": 296,
       "module": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
       "prefix": null,
       "resolved": false,
@@ -2623,7 +2623,7 @@
     },
     {
       "expression": "router",
-      "line": 1072,
+      "line": 1282,
       "module": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "prefix": null,
       "resolved": false,
@@ -2632,7 +2632,7 @@
     },
     {
       "expression": "router",
-      "line": 1668,
+      "line": 1878,
       "module": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "prefix": null,
       "resolved": false,
@@ -3648,7 +3648,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "4e390d5021cdf3786ae34544f627f27f377d1b98ffe7dea1b0430def82b00dba",
+  "inventory_sha256": "526a1b70c30f8971c919c2d4ad68b4ca51b3c5e903e187c8bae309ab0955c5f2",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4454,7 +4454,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 47,
+      "line": 45,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -4924,7 +4924,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 67,
+      "line": 68,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
       "route_count": 10,
@@ -6090,7 +6090,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
-      "line": 313,
+      "line": 296,
       "module": "services.decision-service.tests.test_advice_dispatch_boundary_pg16",
       "source": null,
       "target_expression": "decision_review.router"
@@ -6106,7 +6106,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-      "line": 1072,
+      "line": 1282,
       "module": "services.decision-service.tests.test_wx10_10_dispatch_authorization",
       "source": null,
       "target_expression": "router"
@@ -6114,7 +6114,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
-      "line": 1668,
+      "line": 1878,
       "module": "services.decision-service.tests.test_wx10_10_dispatch_authorization",
       "source": null,
       "target_expression": "router"

@@ -3276,7 +3276,7 @@
         },
         {
           "type": "repository",
-          "path": "services/sahool-platform/api/water_quality_review.py"
+          "path": "services/sahool-platform/api/canonical_well_capability.py"
         }
       ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",

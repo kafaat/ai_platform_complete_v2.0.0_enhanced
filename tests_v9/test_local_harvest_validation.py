@@ -150,7 +150,7 @@ def test_advisor_and_local_audit_agree_on_wheat_card_horizon(age):
     from datetime import timedelta
     from types import SimpleNamespace
 
-    from api.measurement_science import _crop
+    from api.field_readiness import _crop
 
     planted = date(2024, 11, 12)
     weather = {"obs_date": planted + timedelta(days=age), "et0_mm": 4}

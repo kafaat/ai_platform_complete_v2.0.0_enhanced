@@ -18,7 +18,7 @@ from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from session_tokens import ORIGINAL_METHOD_HEADER, refuse_unknown_revocation
 
-identity = import_module("services.sahool-platform.owner_commands.identity")
+identity = import_module("services.sahool-platform.core.identity")
 
 
 router = APIRouter()

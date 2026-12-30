@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pytest
 import validate_observations as gate
 from core.canonical_field_state import DecisionScope
-from core.observation_quality import field_observations
+from core.data_quality import field_observations
 
 DAY = date(2026, 1, 2)
 SCOPE = DecisionScope("tenant", "farm", "field", "season", "material", "policy")
@@ -100,7 +100,7 @@ def test_wrong_scope_is_rejected(mismatch):
 
 
 def test_every_matrix_code_has_a_reader_and_only_observed_values_count():
-    from core.observation_quality import OBSERVATION_READERS
+    from core.data_quality import OBSERVATION_READERS
 
     data = accepted()
     report = gate.validate(data)

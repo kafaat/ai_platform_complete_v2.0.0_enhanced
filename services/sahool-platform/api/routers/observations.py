@@ -26,8 +26,8 @@ from pydantic import BeforeValidator
 
 from api import farm_scope
 from api.api_models import ObservationRequest
+from api.field_readiness import MeasurementRequest, record_measurement
 from api.irrigation_observations import TaskIrrigationObservationRequest
-from api.measurement_store import MeasurementRequest, record_measurement
 from api.platform_runtime import (
     _OFFLINE_QUEUE,
     _db_unavailable,

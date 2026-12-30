@@ -197,7 +197,7 @@ async def test_alias_and_plugin_leases_are_separate_from_the_producer():
 
 
 async def test_spatial_write_cas_and_rollback_on_second_statement():
-    from api.field_owner import boundaries, fields, projection
+    from api.field_aggregate_ports import boundaries, fields, projection
 
     async with isolated() as db:
         tenant, field = str(uuid4()), "fld_" + uuid4().hex[:12]

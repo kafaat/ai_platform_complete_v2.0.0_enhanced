@@ -53,6 +53,7 @@ from core.guardrails import (
     PonytailIntent,
     RecommendationPonytail,
 )
+from core.irrigation_water_analysis import WaterAssessment
 from core.recommendation_bridge import (
     ContextPipelineError,
     EnrichedRecommendation,
@@ -61,7 +62,6 @@ from core.recommendation_bridge import (
     enforce_pipeline,
 )
 from core.recommendation_engine import Recommendation, generate_recommendation
-from core.water_assessment import WaterAssessment
 
 # GUARDRAIL-FLAGS-FILE-NOT-IN-ANY-IMAGE-01: كان الاستيراد من `config/` داخل `try/except`
 # بافتراضاتٍ صامتة — و`config/` لا تنسخه صورةُ المنصّة، فكانت الراياتُ افتراضاتٍ لا تُقلَب في

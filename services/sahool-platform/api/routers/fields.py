@@ -52,6 +52,7 @@ from api.api_models import (
 )
 from api.command_store import CommandStore
 from api.farm_scope import ON_VISIBLE_ROTATION
+from api.field_aggregate_ports import fields as field_commands
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
@@ -92,7 +93,6 @@ from api.field_models import (
     read_field_list,
     reject_future_performed_on,
 )
-from api.field_owner import fields as field_commands
 
 # تُستورَد هذه الرموز هنا مباشرةً بعد نقل المعالِجات من api.main.
 from api.field_timeline import assemble_timeline
@@ -1087,7 +1087,7 @@ async def get_field_workspace(
 
     try:
         if section == "measurements":
-            from api.measurement_store import read_measurement_workspace
+            from api.field_readiness import read_measurement_workspace
 
             return await read_measurement_workspace(field_id, user)
         async with tenant_connection(user) as conn:
@@ -2666,10 +2666,9 @@ async def field_recommendations(
 
     from core.canonical_field_state import _digest
 
+    from api.field_readiness import apply_field_facts, context_for_field
     from api.field_state_projection import recompute_field_state
-    from api.recommendation_context_loader import load_weather, read_field_inputs
-    from api.recommendation_evidence import apply_field_facts, context_for_field
-    from api.recommendations_hub import evaluate_recommendations
+    from api.recommendations_hub import evaluate_recommendations, load_weather, read_field_inputs
 
     try:
         async with tenant_connection(user) as conn:

@@ -13,7 +13,7 @@ from cdse_client import CdseCatalogError
 from cdse_recovery_tasks import checkpoint
 from fastapi import HTTPException
 
-imagery = import_module("services.sahool-platform.owner_commands.imagery")
+imagery = import_module("services.sahool-platform.api.raster_service_client")
 
 
 # Six-hour provider maintenance fits within this fixed outage horizon. At most

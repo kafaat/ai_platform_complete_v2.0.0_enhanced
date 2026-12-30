@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 
 import yaml
-from core.measurement_catalog import load_matrix
-from core.observation_quality import CONTEXT_ONLY, OBSERVATION_READERS, FieldObservations
+from core.data_quality import CONTEXT_ONLY, OBSERVATION_READERS, FieldObservations
+from core.sensor_intake import load_matrix
 
 CORE = Path(__file__).parent / "core"
 MATRIX = CORE / "observation_matrix.yaml"

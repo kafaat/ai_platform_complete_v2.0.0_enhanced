@@ -22,7 +22,7 @@ from importlib import import_module
 
 from shared.owner_calls import owner_db
 
-imagery = import_module("services.sahool-platform.owner_commands.imagery")
+imagery = import_module("services.sahool-platform.api.raster_service_client")
 geometry_versions = import_module(
     "services.field-management-service.owner_commands.geometry_versions"
 )

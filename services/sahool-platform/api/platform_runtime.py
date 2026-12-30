@@ -47,13 +47,13 @@ from api.api_models import (
 )
 from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.farm_scope import load_farm_scope
+from api.field_aggregate_ports import fields as field_commands
 from api.field_context import (
     _field_weather_context,
     _historical_rain_3d_mm,
     _latest_soil_moisture,
     alert_rain_context,
 )
-from api.field_owner import fields as field_commands
 from api.manual_converter import ApplicationMethod, EquipmentSpec
 from api.prescriptions import PrescriptionGenerator
 from api.trueup import TrueUpEngine

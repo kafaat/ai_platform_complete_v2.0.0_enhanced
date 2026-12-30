@@ -255,7 +255,7 @@
       "sha256": "ec869a4e878dbc0df2cd279a7adcaedf3c78dfd95c601e46f15da821804e4901"
     },
     {
-      "path": "services/sahool-platform/core/platform_caller.py",
+      "path": "shared/owner_calls.py",
       "sha256": "685604a25e8d358da415b119def2b8f645299de2c231ef6828171ea2445a7921"
     },
     {
