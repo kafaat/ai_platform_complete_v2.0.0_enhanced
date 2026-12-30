@@ -885,13 +885,17 @@ async def _changed_plantings(conn, scope, plantings, *, lock) -> bool:
     return False
 
 
+async def _lock_expenses(conn, tenant, refs):
+    """Farms share an expense, so whoever changes its shares or relies on them waits for the others."""
+    for ref in sorted(set(refs)):
+        await take_lock(
+            conn, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", f"nursery:{tenant}:{ref}"
+        )
+
+
 async def _shared_expense_left(conn, tenant, line, *, adding=False):
     """What is left of one documented expense, over every farm of the tenant it is shared by."""
     if adding:
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))",
-            f"nursery:{tenant}:{line.get('pool_ref') or line['source_ref']}",
-        )
         # One invoice is charged whole or in shares, not both.
         other = "source_ref" if line.get("pool_ref") else "pool_ref"
         if await conn.fetchval(
@@ -992,8 +996,10 @@ async def _nursery_preconditions(conn, scope, state, req, body, raw, actor, at):
         await _hydrate_tray(conn, scope, state, body.tray_id)
     if kind in nursery.ON_THE_LOT:
         lot = body.inventory_batch_id if kind == "sow" else state["inventory_batch_id"]
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"nursery:{scope[0]}:{lot}"
+        await take_lock(
+            conn,
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            f"nursery:{scope[0]}:{lot}",
         )
     if kind in {"release", "dispatch", "clear_hold"}:
         if kind != "dispatch":
@@ -1013,6 +1019,15 @@ async def _nursery_preconditions(conn, scope, state, req, body, raw, actor, at):
             for row in state.get("measurements", {}).values()
         ):
             raise HTTPException(409, "withdrawn_evidence")
+    if kind in {"cost", "void_line", "close"}:
+        lines = state.get("economics", {}).get("costs", [])
+        if kind == "cost":
+            lines = [raw]
+        elif kind == "void_line":
+            lines = [line for line in lines if line["source_ref"] == body.line_ref]
+        await _lock_expenses(
+            conn, scope[0], [line.get("pool_ref") or line["source_ref"] for line in lines]
+        )
     if kind == "cost":
         await _shared_expense_left(conn, scope[0], raw, adding=True)
     if kind == "close" and any(

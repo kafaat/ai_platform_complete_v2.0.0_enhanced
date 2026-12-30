@@ -79,28 +79,31 @@ class Nursery:
             _today() + timedelta(days=90),
         )
 
-    async def planted(self, i, quantity, batch, farm=None):
-        await self.db.execute(
-            "INSERT INTO fields(field_id,name,tenant_id,farm_id) VALUES($1,$1,$2,$3)",
-            self.of(f"f{i}"),
-            self.tenant,
-            farm or self.farm,
-        )
-        await self.db.execute(
-            """INSERT INTO seasons(season_id,field_id,tenant_id,crops,status)
-               VALUES($1,$2,$3,'[]'::jsonb,'active')""",
-            self.of(f"s{i}"),
-            self.of(f"f{i}"),
-            self.tenant,
-        )
+    async def planted(self, i, quantity, batch, farm=None, field=None):
+        """Planting activity ``i``, in its own field unless ``field`` names an earlier one."""
+        place = field or i
+        if not field:
+            await self.db.execute(
+                "INSERT INTO fields(field_id,name,tenant_id,farm_id) VALUES($1,$1,$2,$3)",
+                self.of(f"f{i}"),
+                self.tenant,
+                farm or self.farm,
+            )
+            await self.db.execute(
+                """INSERT INTO seasons(season_id,field_id,tenant_id,crops,status)
+                   VALUES($1,$2,$3,'[]'::jsonb,'active')""",
+                self.of(f"s{i}"),
+                self.of(f"f{i}"),
+                self.tenant,
+            )
         await self.db.execute(
             """INSERT INTO activities(activity_id,tenant_id,field_id,season_id,activity_type,details,
                                       performed_on,status)
                VALUES($1,$2,$3,$4,'planting',$5::jsonb,$6,'done')""",
             self.of(f"act{i}"),
             self.tenant,
-            self.of(f"f{i}"),
-            self.of(f"s{i}"),
+            self.of(f"f{place}"),
+            self.of(f"s{place}"),
             json.dumps({"unit": "seedlings", "quantity": quantity, "nursery_batch_id": batch}),
             _today(),
         )
@@ -225,7 +228,7 @@ class Nursery:
             batch,
         )
 
-    async def transplant(self, i, quantity, **kw):
+    async def transplant(self, i, quantity, refused=None, **changes):
         body = {
             "shipment_id": "A",
             "planting_id": f"P{i}",
@@ -233,8 +236,9 @@ class Nursery:
             "season_id": self.of(f"s{i}"),
             "quantity": quantity,
             "evidence_ref": self.of(f"act{i}"),
+            **changes,
         }
-        return await self.send("transplant", body, **kw)
+        return await self.send("transplant", body, refused=refused)
 
     async def stock(self, lot=None):
         return int(
@@ -698,6 +702,67 @@ async def test_a_corrected_planting_is_adopted_and_nothing_else_is_blocked(nurse
     state = (await n.read())["state"]
     assert (state["planted"], state["established"], state["field_lost"]) == (340, 310, 30)
     assert "planting_evidence_changed" not in (await n.read())["gaps"]
+
+
+async def test_a_corrected_replacement_is_adopted_and_the_shipment_goes_on(nursery):
+    n = nursery
+    await n.delivered(quantity=500)
+    await n.planted(3, 10, "B1", field=1)
+    await n.planted(4, 30, "B1")
+    await n.transplant(1, 440)
+    await n.send("census", {"planting_id": "P1", "quantity": 420, "evidence_ref": "n1"})
+    first = {"replacement_for": "P1", "field_id": n.of("f1"), "season_id": n.of("s1")}
+    await n.transplant(3, 10, **first)
+    await n.corrected(3, quantity=8)
+    # A changed planting of the same shipment stops the next one until it is adopted.
+    await n.transplant(4, 30, refused=(409, "planting_evidence_changed"))
+    adopt = {"planting_id": "P3", "evidence_ref": "typed wrongly"}
+    await n.send("reconcile_planting", adopt)
+    state = (await n.read())["state"]
+    assert (state["planted"], state["plantings"]["P1"]["replaced"]) == (448, 8)
+    # Its day cannot be before the plants came, whoever says so.
+    await n.corrected(3, performed_on=_today() - timedelta(days=40))
+    refused = await n.raw(n.body("reconcile_planting", {**adopt, "evidence_ref": "too early"}))
+    assert refused.status_code == 409 and "replacement_before_census" in refused.text
+    await n.corrected(3, performed_on=_today(), status="cancelled")
+    await n.send("reconcile_planting", {**adopt, "evidence_ref": "cancelled"})
+    state = (await n.read())["state"]
+    assert (state["planted"], state["plantings"]["P1"]["replaced"]) == (440, 0)
+    await n.transplant(4, 30)
+
+
+async def test_farms_wait_for_each_other_on_the_same_invoice_and_the_same_seed(
+    nursery, monkeypatch
+):
+    from api import idempotency
+
+    n = nursery
+    monkeypatch.setattr(idempotency, "LOCK_WAIT_S", 0.2)
+    share = {"category": "media", "currency": "YER", "pool_ref": "invoice", "pool_amount": "100"}
+    await n.sown("B1")
+    await n.send("cost", {**share, "source_ref": "c1", "amount": "60"})
+    busy = [
+        n.body("cost", {**share, "source_ref": "c2", "amount": "40"}),
+        n.body("void_line", {"line_ref": "c1", "reason": "typed twice"}),
+        n.body("close", {"costs_confirmed": True}),
+    ]
+    seed = n.body("sow", n.seeds(ref="other"), "B2", n.farm2)
+    for lock, held, waiting in (
+        (2, "invoice", busy),
+        (0, n.lot, [seed]),
+    ):
+        async with n.db.transaction():
+            await n.db.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))",
+                f"nursery:{n.tenant}:{held}",
+                lock,
+            )
+            for payload in waiting:
+                answer = await n.raw(payload)
+                assert answer.status_code == 503, (payload["kind"], answer.text)
+                assert "write_in_progress" in answer.text
+    assert (await n.raw(seed)).status_code == 201
+    assert (await n.raw(busy[1])).status_code == 201
 
 
 async def test_history_is_kept_by_the_database_itself(nursery):

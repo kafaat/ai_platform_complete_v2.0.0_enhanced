@@ -319,10 +319,15 @@ def _reconcile_planting(
         ).days
         counted = age < 0 or age > (planting.get("census_window_days") or age)
         planting["census_age_days"] = age
-    if (change and planting.get("replacement_for")) or (
-        (change or counted) and planting["replaced"]
-    ):
+    if (change or counted) and planting["replaced"]:
         raise ValueError("replacement_depends_on_planting")
+    # Plants that replaced others give their places back, or take more of those still empty.
+    original = state["plantings"].get(planting.get("replacement_for"))
+    if original and change > 0:
+        if original["established"] is None:
+            raise ValueError("replacement_requires_census")
+        if change > original["quantity"] - original["established"] - original["replaced"]:
+            raise ValueError("replacement_exceeds_vacancies")
     shipment = state["shipments"][planting["shipment_id"]]
     if change > shipment["accepted"] - shipment["planted"]:
         raise ValueError("planting_exceeds_accepted")
@@ -335,6 +340,8 @@ def _reconcile_planting(
             "performed_on": planting.get("performed_on"),
         }
     )
+    if original:
+        original["replaced"] += change
     shipment["planted"] += change
     state["planted"] += change
     planting.update(now, withdrawn=record is None)

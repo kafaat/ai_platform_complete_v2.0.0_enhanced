@@ -656,9 +656,28 @@ def test_a_planting_others_replaced_plants_in_is_not_changed_under_them():
     for record in (recorded(55), None):
         with pytest.raises(ValueError, match="replacement_depends_on_planting"):
             adopt(state, record, day=16)
-    state["plantings"]["R"]["performed_on"] = (START + timedelta(days=15)).date().isoformat()
-    with pytest.raises(ValueError, match="replacement_depends_on_planting"):
-        adopt(state, None, day=16, planting="R")
+    # The replacement itself is corrected, and its places in the first planting follow it.
+    day = (START + timedelta(days=15)).date().isoformat()
+    state["plantings"]["R"]["performed_on"] = day
+    now = {"quantity": 3, "performed_on": day, "activity_version": 2}
+    adopt(state, now, day=16, planting="R")
+    first = state["plantings"]["A"]
+    assert (first["replaced"], state["planted"]) == (3, 83)
+    # Five of the first planting's places are empty, not six.
+    with pytest.raises(ValueError, match="replacement_exceeds_vacancies"):
+        adopt(state, {**now, "quantity": 6}, day=16, planting="R")
+    assert (first["replaced"], state["planted"]) == (3, 83)
+    adopt(state, {**now, "quantity": 5}, day=16, planting="R")
+    assert (first["replaced"], state["planted"]) == (5, 85)
+    adopt(state, None, day=16, planting="R")
+    assert (first["replaced"], state["planted"]) == (0, 80)
+    # Nobody's plants stand in it now, so the first planting can be corrected again.
+    adopt(state, recorded(55), day=17)
+    assert (first["quantity"], state["planted"]) == (55, 85)
+    # Its new count is not known yet, so nobody can say how many places the replacement had.
+    state["shipments"]["sh"]["accepted"] += 5
+    with pytest.raises(ValueError, match="replacement_requires_census"):
+        adopt(state, now, day=17, planting="R")
 
 
 def test_days_are_the_farms_own_and_an_unknown_zone_stays_utc():
