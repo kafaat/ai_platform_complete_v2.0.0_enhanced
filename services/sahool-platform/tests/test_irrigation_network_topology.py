@@ -165,3 +165,31 @@ def test_screen_requires_unambiguous_selected_paths(boundary, links, expected):
     assert len(calls) == (1 if expected == 200 else 0)
     if expected == 422:
         assert "selected" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("node", "values"),
+    [
+        (1, {"kind": "Zone"}),
+        (1, {"demand_m3": -50}),
+        (1, {"demand_m3": "NaN"}),
+        (1, {"min_pressure_bar": "Infinity"}),
+        (0, {"capacity_m3": "Infinity"}),
+        (0, {"capacity_m3": -1}),
+    ],
+)
+def test_a_value_the_screen_cannot_judge_is_refused_not_read_as_zero(boundary, node, values):
+    client, calls = boundary
+    payload = _payload()
+    payload["nodes"][node].update(values)
+    assert client.post(URL, json=payload).status_code == 422
+    assert not calls
+
+
+def test_the_request_accepts_every_kind_the_screen_knows(boundary):
+    from api.irrigation_network import _KINDS
+
+    client, _ = boundary
+    for kind in _KINDS:
+        payload = {"nodes": [{"node_id": "n", "kind": kind, "demand_m3": 0}], "edges": []}
+        assert client.post(URL, json=payload).status_code == 200, kind

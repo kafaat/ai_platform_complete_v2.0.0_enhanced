@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+from typing import Annotated, Literal
 
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
@@ -32,14 +33,19 @@ def _irrigation_network_enabled() -> bool:
     return os.getenv("FEATURE_IRRIGATION_NETWORK", "").strip().lower() in _TRUTHY
 
 
+# A negative, infinite or not-a-number quantity would be read as a known zero demand.
+Quantity = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class NetworkNodeModel(BaseModel):
     node_id: str
-    kind: str  # well|pump|filter|fertilizer|main_line|submain|valve|zone
-    capacity_m3: float | None = None
-    max_throughput_m3: float | None = None
-    max_pressure_bar: float | None = None
-    min_pressure_bar: float | None = None
-    demand_m3: float | None = None
+    # A misspelled zone would otherwise be left out of the answer without a word.
+    kind: Literal["well", "pump", "filter", "fertilizer", "main_line", "submain", "valve", "zone"]
+    capacity_m3: Quantity | None = None
+    max_throughput_m3: Quantity | None = None
+    max_pressure_bar: Quantity | None = None
+    min_pressure_bar: Quantity | None = None
+    demand_m3: Quantity | None = None
 
 
 class NetworkEdgeModel(BaseModel):

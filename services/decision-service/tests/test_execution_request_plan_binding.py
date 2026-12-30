@@ -558,7 +558,9 @@ def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
 
     def platform(request):
         signed = claim_check.proof(request.headers["X-Tenant-Assertion"], forged != "answer")
-        return httpx.Response(200, json={"allowed": True, "proof": forged or signed})
+        # "answer": the platform's own signature of a refusal, replayed as a grant.
+        proof = "proof" if forged == "proof" else signed
+        return httpx.Response(200, json={"allowed": True, "proof": proof})
 
     client = httpx.AsyncClient
     monkeypatch.setattr(
