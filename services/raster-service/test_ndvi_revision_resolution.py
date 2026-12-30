@@ -449,6 +449,8 @@ def test_local_ndvi_grid_reuse_binds_pixels_tenant_and_metadata(monkeypatch, tmp
         finally:
             rt._REQ_TENANT.reset(token)
 
+    # A layer that no database row stands behind: with one configured it would be asked for.
+    monkeypatch.setattr("db_persist.DATABASE_URL", "")
     monkeypatch.setattr(rasterio, "open", spy)
     monkeypatch.setattr(rt, "_resolve_field_layer", resolve)
     write(0.25)

@@ -10,6 +10,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 import db_persist
+import field_pixel
 import ndvi_batch
 import ndvi_revision
 import pytest
@@ -526,7 +527,7 @@ def test_missing_s3_pixel_only_shows_confirmed_same_scene(store, monkeypatch, ca
         if case == "bucket_down":
             raise object_store.StoreUnavailable()
 
-    monkeypatch.setattr(fields, "_read_index_pixel", sample)
+    monkeypatch.setattr(field_pixel, "_read_index_pixel", sample)
     monkeypatch.setattr(object_store, "require_image_bucket", bucket)
     if expected == 200:
         point = asyncio.run(pixel(field))

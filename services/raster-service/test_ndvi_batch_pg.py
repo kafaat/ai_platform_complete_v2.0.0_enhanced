@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import asyncpg
 import db_persist
+import field_pixel
 import ndvi_batch
 import ndvi_revision
 import numpy as np
@@ -881,7 +882,7 @@ def test_withdrawal_between_read_and_answer(tmp_path, monkeypatch, route):
                 seen.append(changed)
             return result
 
-        for module in (runtime, fields, observability):
+        for module in (runtime, fields, field_pixel, observability):
             monkeypatch.setattr(module, "run_raster_io", read_then_withdraw)
 
         async def query():
