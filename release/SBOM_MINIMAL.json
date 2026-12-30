@@ -47385,7 +47385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "946dc4862751ea6cd59092fb7189720cf092ccfcff688690237a744c62f37fbe"
+          "content": "0cec2788d92f8ba1d769ddb27b88ba87ee0d21f4aec22f0924fe6f99180e025a"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -47475,7 +47475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "724f3d41a3ad5a391e29d742d284933fbef4d260c35771405d043bfc9254fee8"
+          "content": "7d3b84836ee15f47e1f1eb78338ffbe4e30ed7d3093485302fae7d8c844ecb0a"
         }
       ],
       "name": "services/supervisor-agent/test_skill_execution.py",

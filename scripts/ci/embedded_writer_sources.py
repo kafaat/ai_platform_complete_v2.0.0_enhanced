@@ -20,19 +20,31 @@ CONTRACT = "docs/architecture/embedded_writer_commands.json"
 FILENAME = "owner_sources.sha256"
 
 
-def _copied_alone(root: Path, runtime: str, name: str) -> bool:
-    """The runtime's image takes this one file, not the package around it."""
+def _files_copied_by_name(root: Path, runtime: str, package: Path) -> set[Path] | None:
+    """The files of a package that the runtime's image takes one by one.
+
+    None when it takes the package as a unit, or when a line can't be read with certainty:
+    hashing too much costs a needless deployment, too little hides a changed owner command.
+    """
     dockerfile = root / "services" / runtime / "Dockerfile"
     if not dockerfile.is_file():
-        return False
-    text = re.sub(r"\\\n", " ", dockerfile.read_text(encoding="utf-8"))
-    sources = {
-        source.rstrip("/")
-        for line in re.findall(r"^COPY\s+(.+)$", text, re.MULTILINE)
-        for source in line.split()[:-1]
-    }
-    around = {parent.as_posix() for parent in Path(name).parents}
-    return name in sources and not sources & around
+        return None
+    text = re.sub(r"^\s*#.*\n?", "", dockerfile.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    text = re.sub(r"\\[ \t]*\n", " ", text)
+    if re.search(r"--mount=\S*type=bind", text):
+        return None
+    named = set()
+    for line in re.findall(r"^\s*(?:COPY|ADD)\s+(.+)$", text, re.MULTILINE | re.IGNORECASE):
+        if re.search(r"--from=|[][*?$\"'<]", line):
+            return None
+        words = [word for word in line.split() if not word.startswith("--")]
+        for source in words[:-1]:
+            path = (root / source.lstrip("/")).resolve()
+            if path == package or path in package.parents:
+                return None
+            if path.is_relative_to(package):
+                named.update(path.rglob("*.py") if path.is_dir() else {path})
+    return named
 
 
 def manifests(root: Path = ROOT) -> dict[Path, str]:
@@ -52,8 +64,11 @@ def manifests(root: Path = ROOT) -> dict[Path, str]:
             by_runtime[runtime].add(path)
             # A package copied as a unit brings its initializers and helpers without
             # their own SQL. Namespace folders, and files the image copies by name, don't.
-            if (path.parent / "__init__.py").is_file() and not _copied_alone(root, runtime, name):
-                by_runtime[runtime].update(path.parent.rglob("*.py"))
+            if (path.parent / "__init__.py").is_file():
+                named = _files_copied_by_name(root, runtime, path.parent)
+                if named is None or path not in named:
+                    named = set(path.parent.rglob("*.py"))
+                by_runtime[runtime].update(named)
     return {
         root / "services" / runtime / FILENAME: "".join(
             f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(root).as_posix()}\n"
