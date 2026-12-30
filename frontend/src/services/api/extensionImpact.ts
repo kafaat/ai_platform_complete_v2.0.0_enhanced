@@ -130,7 +130,11 @@ export async function submitExtension(
     field_id: fieldId, season_id: seasonId, expected_revision: revision, event_id: eventId,
     extension,
   }, { expectedAuthScope, signal, headers: { 'Idempotency-Key': eventId } });
-  if (response.data?.event_id !== eventId || response.data.revision !== revision + 1) {
+  // A withdrawal is accepted from an outdated page, so its receipt may be further on.
+  const saved = response.data?.revision;
+  const withdrawal = extension.kind === 'consent' && !extension.grant;
+  if (response.data?.event_id !== eventId
+    || !(withdrawal ? Number.isSafeInteger(saved) && saved > revision : saved === revision + 1)) {
     throw new Error('Missing extension receipt');
   }
 }

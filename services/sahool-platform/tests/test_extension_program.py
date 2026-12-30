@@ -758,7 +758,15 @@ async def test_extension_http_live(monkeypatch):
                 expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
             )
             await post("owner", body(9, "consent", **again), 403)
+            # Only a withdrawal may come from an outdated page.
+            for revision in (8, 10):
+                refused = await post("farmer", body(revision, "consent", **again), 409)
+                assert refused["detail"] == "stale_revision"
             await post("farmer", body(9, "consent", **again))
+            await read("reviewer")
+            someone_else = withdrawal | {"reviewer_id": "bystander"}
+            refused = await post("farmer", body(10, "consent", **someone_else), 409)
+            assert refused["detail"] == "consent_not_found"
             await read("reviewer")
             await post("owner", body(10, "consent", **withdrawal))
             await read("reviewer", 403)

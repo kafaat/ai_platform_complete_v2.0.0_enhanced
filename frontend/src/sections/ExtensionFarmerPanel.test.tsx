@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
 import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api/client';
-import type { FarmerRecord } from '../services/api/extensionImpact';
+import { submitExtension, type FarmerRecord } from '../services/api/extensionImpact';
 import ExtensionFarmerPanel from './ExtensionFarmerPanel';
 
 const row: FarmerRecord = {
@@ -168,6 +168,17 @@ it('grants time-limited review and revokes only the active reviewer returned by 
     extension:{kind:'consent', reviewer_id:'47', purpose:'impact_review', grant:false},
   });
 });
+
+it.each([[false,7,true],[false,4,false],[true,7,false],[true,5,true]])(
+  'a receipt further on than the page is for a withdrawal alone (grant=%s, receipt %i)', async (grant, revision, taken) => {
+    const expires_at = new Date(Date.now()+86400000).toISOString();
+    vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({data:{revision,event_id:body.event_id}}));
+    const consent = {kind:'consent' as const, reviewer_id:'47', purpose:'impact_review' as const};
+    const sent = submitExtension({fieldId:'plot',seasonId:'s1',expectedAuthScope:'x',signal:new AbortController().signal}, 4,
+      grant ? {...consent,grant:true,expires_at} : {...consent,grant:false});
+    if (taken) await expect(sent).resolves.toBeUndefined();
+    else await expect(sent).rejects.toThrow('Missing extension receipt');
+  });
 
 it.each(['field','season','tenant'])('clears task and consent forms after a %s switch', async key => {
   const {view,get,post} = open();
