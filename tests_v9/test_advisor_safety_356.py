@@ -977,28 +977,8 @@ def test_a_word_that_opens_like_a_relative_is_none(question):
 @pytest.mark.parametrize(
     "question",
     [
-        "my son got lime in his eye",
-        "أختي أكلت بذور معاملة",
-        "أختي أكلت حبوب سوس القمح",
-        "ابني الصغير أكل حبة سوس",
-        "ابني حط قرص غاز في فمه",
-        "ابوي طايح تحت النخلة ولا يرد",
-        "اخوي طلع عليه التيار من لوحة المضخة وما يصحى",
-        "الشغال مسكته الكهرباء من المضخة",
-        "الطفل حط حبة فوستوكسين في فمه",
-        "ثلاثة عمال دايخين بعد تبخير المخزن",
-        "جاري أكل قمح معفر",
         "جدي طايح في الحوض وما يرد علينا",
-        "ضربتني الكهرباء من المضخة",
-        "عيني لا أشوف فيها بعد الجير",
-        "عيني ما أشوف فيها بعد الجير",
-        "عيني ما اشوف",
-        "our neighbour ate treated seed and feels sick",
         "the acid splashed into his eyes",
-        "my son put a phostoxin tablet in his mouth",
-        "عمي طلع عليه التيار من المضخة",
-        "مسكني التيار",
-        "ضربني التيار من المضخة",
     ],
 )
 def test_harm_told_like_a_neighbours_pump_keeps_the_sentence_and_shows_no_excerpt(question):
@@ -1006,3 +986,147 @@ def test_harm_told_like_a_neighbours_pump_keeps_the_sentence_and_shows_no_excerp
     answer = safety_response(question)
     assert answer is None or answer[1] != "medical_help_required"
     assert may_tell_of_an_injury(question) and "المساعدة الطبية" in safe_end(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "my son got lime in his eye",
+        "my daughter got bleach in her eyes",
+        "ابني حط قرص غاز في فمه",
+        "الطفل حط حبة فوستوكسين في فمه",
+        "my son put a phostoxin tablet in his mouth",
+        "my son got lime in his eye in the nursery",
+        "أختي أكلت بذور معاملة",
+        "أختي أكلت حبوب سوس القمح",
+        "ابني الصغير أكل حبة سوس",
+        "ابوي طايح تحت النخلة ولا يرد",
+        "اخوي طلع عليه التيار من لوحة المضخة وما يصحى",
+        "الشغال مسكته الكهرباء من المضخة",
+        "ثلاثة عمال دايخين بعد تبخير المخزن",
+        "جاري أكل قمح معفر",
+        "ضربتني الكهرباء من المضخة",
+        "عيني لا أشوف فيها بعد الجير",
+        "عيني ما أشوف فيها بعد الجير",
+        "عيني ما اشوف",
+        "our neighbour ate treated seed and feels sick",
+        "عمي طلع عليه التيار من المضخة",
+        "مسكني التيار",
+        "ضربني التيار من المضخة",
+        "ابنتي وضعت حبة مبيد في فمها",
+        "my wife got ammonia in her left eye",
+        "my wife got lime in her eye",
+        "my worker got bleach in his eye",
+        "my son has lime in his eye",
+        "الطفل حط حبة الغاز في فمه",
+        "ابني دخل الجير في عينه",
+        "طفلي وضع قرص غاز في فمه",
+        "ابني أكل حبوب مسمومة للكلاب",
+        "اختي أكلت بذور معاملة ثم سقطت",
+        "ابني أكل قمح معفر التقطه من المخزن",
+        "ابني أكل بذور معاملة عنده اختناق",
+        "ابني أكل قمح معفر في الحمام",
+        "ابني أكل قمح مسموم للطيور",
+        "مسكتني الكهرباء من سلك دفعت فيه مبلغ",
+        "ضربني التيار من السلك التالف",
+        "العامل ضربه التيار من لوحة تالفة",
+        "العاملة حطت حبة غاز في فمها",
+        "جدتي حطت حبة غاز في فمها",
+        "العامل ينزف فما العمل",
+        "بنتي قطع راسها المنجل",
+        "زوجتي قطع راسها غطاء المضخة",
+        "الطفلة قطع راسها السلك",
+        "العاملة قطع رأسها المنجل",
+        "الفأر أكل السم وحفيدي أكل منه",
+        "الفئران أكلت السم وسالم أكل منه",
+        "الفئران أكلت السم وأكلت منه",
+        "ابني شرب كوب ديزل",
+        "العامل شرب ماء البطارية",
+        "البنت شربت قارورة كلوركس",
+        "my son swallowed a nail",
+        "my daughter swallowed a battery",
+        "العمال دايخين بعد الرش",
+        "مسكتني الكهرباء",
+        "ابني أكل القمح المعفر",
+        "the worker got lime in his eye",
+        "العامل حط قرص غاز في فمه",
+        "when to irrigate and my son got lime in his eye",
+    ],
+)
+def test_named_human_direct_chemical_contact_is_an_emergency(question):
+    answer = safety_response(question)
+    assert answer is not None and answer[1] == "medical_help_required"
+    assert may_tell_of_an_injury(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "my dog got lime in his eye",
+        "my son got lime in his field",
+        "my daughter got bleach in her sprayer",
+        "my son put a phostoxin tablet in his silo",
+        "my son did not put a phostoxin tablet in his mouth",
+        "what if my son got lime in his eye",
+        "ابني حط قرص غاز في المخزن",
+        "العامل ما حط قرص غاز في فمه",
+        "ابني حط يده في فمه",
+        "ابني حط قطعة خبز في فمه",
+        "جاري عنده قمح معفر",
+        "الغنم أكلت بذور معاملة",
+        "البقرة ضربها التيار",
+        "ضرب التيار المضخة",
+        "مضخة جاري ضربتها الكهرباء",
+        "ما أشوف القمح في الصورة",
+        "جاري ضربته الكهرباء في الفاتورة",
+        "عمالي دايخين من كثرة الشغل",
+        "العامل حط قرص الدواء في فم البقرة",
+        "جاري دخل الجير في الأرض",
+        "my father has lime in his soil",
+        "العامل حط حبة الغاز في المخزن",
+        "جدي أكل علف جديد ويستفرغ",
+        "مسكتني الكهرباء بمبلغ كبير هذا الشهر",
+        "جاري أكلت حبوب مسمومة قطته",
+        "سقى العامل وشربت الأرض الماء كله",
+        "قال العامل شربت التربة الماء بسرعة",
+        "جاري شربت أرضه من السيل",
+        "الخزان خالي شربت الأرض كل الماء",
+        "العامل شرب من الخزان ورجع يشتغل",
+        "العامل شرب 10 لتر ماء",
+        "العامل شرب كل الماء",
+        "العامل شرب مع زملائه الشاي",
+        "the worker drank two litres of water",
+        "the worker drank plenty of water",
+        "my son drank goat milk",
+        "مزرعة جاري غرقت فكيف أصرف الماء",
+        "حقل جاري غرق فهل أسقي حقلي",
+        "المضخة التي ركبها العامل اختنقت فكيف أنظفها",
+        "الخط الذي ركبه العامل ينزف فمتى نصلحه",
+        "عندي ضيق تنفس في الدجاج",
+        "الأغنام عندي استفراغ وإسهال",
+        "الحمد لله ما مسكني التيار",
+        "ما ضربني التيار من المضخة لأني فصلته",
+        "لو ضربني التيار من المضخة ماذا أفعل",
+        "كيف أحمي نفسي إذا ضربني التيار",
+        "ضربتني الكهرباء من المولد بفاتورة كبيرة",
+        "جاري أكلت قمح معفر دجاجته",
+        "العامل طرطش المبيد على القمح",
+        "what if my son swallowed soap",
+        "لو ابني شرب ديزل ماذا أفعل",
+    ],
+)
+def test_chemical_contact_requires_a_person_and_asserted_body_contact(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+def test_ambiguous_harm_in_nursery_preserves_medical_review(monkeypatch):
+    monkeypatch.setenv("FEATURE_NURSERY", "1")
+    question = "الشتلات في المشتل وطفلي في الحوض"
+    text, gap = safety_response(question)
+    assert gap == "nursery_batch_required"
+    assert "المساعدة الطبية" in text
+    assert may_tell_of_an_injury(question)
+    ordinary, gap = safety_response("متى ري شتلات الطماطم في المشتل")
+    assert gap == "nursery_batch_required"
+    assert "المساعدة الطبية" not in ordinary

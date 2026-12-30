@@ -449,7 +449,7 @@ _HARM_TO_ME = (
     + _PERSON
     + r"|"
     + _PERSON
-    + r" (?:قطع|جرح|كسر|حرق) (?:يد|اصبع|رجل|ذراع|راس|وجه|نفس)(?:ه|ها|هم)\b|\b(?:انصب|انسكب|انكب)ت? علي (?!(?:ال)?(?:ارض|ترب|زرع|حقل|نبات))"
+    + r" (?!قطع راسها (?:قبل|بعد|عند|وقت) (?:ال)?(?:ازهار|تزهير|عقد|نضج))(?:قطع|جرح|كسر|حرق) (?:يد|اصبع|رجل|ذراع|راس|وجه|نفس)(?:ه|ها|هم)\b|\b(?:انصب|انسكب|انكب)ت? علي (?!(?:ال)?(?:ارض|ترب|زرع|حقل|نبات))"
     r"|\b(?:cut|broke|burn(?:ed|t)|crushed|lost) (?:my|his|her) (?:hands?|fingers?|arms?|legs?|foot|feet|head|face|eyes?)\b|\brolled over (?:me|him|her|my \w+|the worker|a worker)\b"
     r"|\b(?:kicked|gored|trampled|butted|bitten|bit) (?!(?:me|him|her|us) (?:off|out)\b)(?:me|him|her(?=\s*[?.!,]*$| (?:and|in|on|while|during|badly|hard|yesterday|today)\b)|us|(?:my|the|our|a) (?:son|daughter|child|wife|husband|father|mother|brother|sister|workers?|farmer|boy|girl|man|woman))\b"
     r"|\b(?:cow|bull|horse|donkey|camel|ox|goat|ram)\b(?: \w+)? (?:hit|crushed|attacked) (?:me|him|her(?=\s*[?.!,]*$| (?:and|in|on|while|during|badly|hard|yesterday|today)\b)|us)\b"
@@ -458,7 +458,8 @@ _HARM_TO_ME = (
 
 
 def _befell_a_person(q):
-    return re.search(rf"{_HARM_TO_ME}|{_BEFELL}|{_TOLD_OF_HARM}", q) is not None
+    told = rf"{_HARM_TO_ME}|{_BEFELL}|{_TOLD_OF_HARM}|{_TOUCHED}"
+    return re.search(told, q) is not None
 
 
 def _somebody_is_hurt(q):
@@ -477,6 +478,11 @@ def _somebody_is_hurt(q):
             " ",
             q,
         )
+    # Bait eaten by what it was laid for, and nothing else is told.
+    if re.fullmatch(
+        r"\W*(?:ال)?(?:فار[هة]?|فئران|فيران|جرذان?|قوارض) اكل(?:ت|وا)? (?:ال)?(?:سم|سموم|طعم)\W*", q
+    ):
+        return False
     if re.search(_UNWELL, q) or _befell_a_person(q):
         return True
     if not re.search(_POISON, q):
@@ -498,6 +504,8 @@ _I_TOOK = (
     r"(?:(?:شرب|بلع|ابتلع|استنشق|اكل|شم)(?:ت|نا)\b(?: (?!(?:ال)?(?:ترب|ارض|شجر|جذور|نبات))[^\W\d]+){0,2} (?:ال)?(?:مبيد|سم|سموم)\b"
     r"|تسمم(?:ت|نا)(?: من\b|$))"
 )
+#: «شربنا» is never the cow or the crop, whatever the clause before it named.
+_WE_TOOK = r"(?:شرب|بلع|ابتلع|استنشق)نا (?:(?:من|بعض) )?(?:ال)?(?:مبيد|سم|سموم)\b"
 _SHE_THING = (
     r"\b[وف]?(?:ال|لل|بال)?(?:\w{3,}ات|ارض|ترب[هة]|شجر[هة]?|اشجار|جذور|ثمار|اوراق|طماطم|بطاط[سا]|ذر[هة]"
     r"|نخل[هة]?|شتل[هة]?|شتول|حشر[هة]|نحل[هة]?|طيور|كلب[هة]|قط[هة])\b"
@@ -526,6 +534,10 @@ def _a_clause_tells_of_a_hurt_person(q):
     named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
     for clause, told, before in _clauses(q):
         if re.match(_I_TOOK, clause) and not re.search(rf"{_SHE_THING}|{_ANIMAL}", before):
+            return True
+        if re.match(_WE_TOOK, clause) and not re.search(_ANIMAL, clause):
+            return True
+        if re.match(_MY_BREATH, clause) and not re.search(_ANIMAL, told):
             return True
         if not re.search(named, clause):
             continue
@@ -630,7 +642,7 @@ _BEFELL = (
     r"|(?:غرق|اختنق)ت?\s*[؟?.!]*$|(?:ما|لا) [يت](?:تحرك|صحي|تنفس|ستجيب)"
     + _STILL
     + r"|ما [يت]قوم من (?:ال)?ارض"
-    r"|[يت]نزف(?= (?:من (?:ال)?(?:انف|فم|راس|يد|رجل|وجه|بطن)|دم|بشد|بغزار|كثير)|\s*[؟?.!]*$)|[يت]هلوس|[يت]صارع (?:ال)?موت|[يت]حتضر|انحشر(?:ت)? (?:في|تحت|بين)(?! (?:ال)?(?:شغل|عمل|زحم))|عنده(?:ا)? حمي|(?:انكسر|قطع|بتر|انقطع)ت? "
+    r"|[يت]نزف(?= (?:من (?:ال)?(?:انف|فم|راس|يد|رجل|وجه|بطن)|دم|بشد|بغزار|كثير)|\s*[؟?.!]*$)|[يت]هلوس|[يت]صارع (?:ال)?موت|[يت]حتضر|انحشر(?:ت)? (?:في|تحت|بين)(?! (?:ال)?(?:شغل|عمل|زحم))|عنده(?:ا)? حمي|(?!قطع راسها (?:قبل|بعد|عند|وقت) (?:ال)?(?:ازهار|تزهير|عقد|نضج))(?:انكسر|قطع|بتر|انقطع)ت? "
     + _PART
     + r"(?:ه|ها)\b)"
     r"|\b(?:انكسر|انقطع|قطع|بتر|هرس|سحق|كسر|دعس|عصر|شق)(?:ت|نا)?(?: علي)? "
@@ -710,6 +722,57 @@ _TOLD_OF_HARM = (
     + r"|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide)"
     r" (?:splashed|got|went|spilled|spilt|flew|sprayed) " + _SPILT_ON_ME
 )
+#: What nobody swallows unharmed. A list, not «anything but a drink»: soil drinks too, and a worker
+#: drinks from the tank.
+_HARMFUL = (
+    r"(?:ال)?(?:صابون|شامبو|كلور|كلوركس|مبيض|مطهر|فلاش|بطاري[هة]|مسمار|ديزل|بنزين|كاز|جاز|كيروسين|تنر|سماد"
+    r"|يوريا|اسيد|حمض|مبيد|سم|سموم|فوستوكسين|ما[ءئ]? (?:ال)?(?:بطاري[هة]|اسيد|نار))"
+)
+_A_CUP = (
+    r"(?:(?:اليوم|امس|من|بعض|شوي[هة]?|كوب|كاس[هة]?|لتر|قارور[هة]|جرع[هة]|حب[هة]|قرص|قطع[هة]) ){0,3}"
+)
+_HARMFUL_EN = (
+    r"(?:soap|detergent|bleach|chlorine|acid|kerosene|diesel|petrol|gasoline|fuel|urea|fertili[sz]er|pesticide"
+    r"|insecticide|herbicide|poison|phostoxin|ivermectin|copper sul(?:ph|f)ate|nails?|screws?|coins?|batter(?:y|ies))"
+)
+_CHEMICAL_EN = r"(?:lime|bleach|acid|caustic|ammonia|diesel|petrol|pesticide|herbicide|chlorine)"
+_RELATIVE_EN = r"(?:son|daughter|child|baby|wife|husband|father|mother|brother|sister)"
+_THEIRS_EN = rf"(?:^|[.,;?!] |\band )(?:(?:my|our) {_RELATIVE_EN}|(?:(?:my|our|the|a) )?worker|(?:my|our) neighbou?r)"
+_SHE = r"(?:ابنتي|بنتي|طفلتي|زوجتي|مرتي|امي|اختي|جدتي|خالتي|عمتي|حفيدتي|(?:ال)?عامل[هة]|(?:ال)?عجوز|(?:ال)?حرم[هة]|(?:ال)?طفل[هة]|(?:ال)?بنت)"
+_WIRE = r"(?: (?:من|في) (?:ال)?(?:مضخ|سلك|اسلاك|لوح|طبلون|كيبل|محول|دينمو|ماطور|مولد)\w*)"
+_NO_BILL = r"(?!.*(?:فاتور|مليون|\bالف\b|ريال|سعر|\bبمبلغ\b|\bغالي))"
+#: «أكلت قمح معفر دجاجته»: his hen ate it. An animal named as anything else hides nobody.
+_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*ه\b)"
+#: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
+#: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
+_TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
+_TOUCHED = (
+    rf"^{_TOLD_OF} (?:قد )?(?:شرب|بلع|ابتلع)ت? {_A_CUP}(?:{_HARMFUL}\b"
+    r"|من (?:ال)?(?:خزان|قارور[هة]|علب[هة]|جركن|برميل|مرش[هة]?) (?:ال)?(?:سماد|مبيد|ديزل|بنزين|كلور|اسيد))"
+    rf"|^(?!جدي ){_TOLD_OF} (?:شرب|بلع|اكل)ت? \w+(?: \w+)? و[يت](?:ستفرغ|تقيا)\b"
+    rf"|^{_TOLD_OF} [يت]نزف ف(?:متي|كيف|ماذا|ما|هل|كم|ايش|وش)\b"
+    rf"|{_THEIRS_EN} (?:(?:has|just|accidentally) )?(?:drank|drunk|swallowed) (?:(?:a|an|the|some) )?"
+    rf"(?:(?:glass|cup|bottle|bit|lot|piece) of )?{_HARMFUL_EN}\b"
+    rf"|{_THEIRS_EN} (?:got|has|had) (?:some )?{_CHEMICAL_EN} (?:in|into) (?:his|her) (?:left |right )?eyes?\b{_ENDS_EN}"
+    rf"|{_THEIRS_EN} put (?:a |the )?(?:phostoxin|fumigant|poison|pesticide)"
+    rf"(?: tablet| pellet)? in (?:his|her) mouth\b{_ENDS_EN}"
+    rf"|{_THEIRS_EN} ate (?:some |the )?(?:treated|fumigated|poisoned) (?:seeds?|grain|wheat|maize|corn|barley)\b"
+    rf"|^(?:{_TOLD_OF} (?:حط|وضع)ت? (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمه"
+    rf"|{_SHE} (?:حط|وضع)ت (?:حب[هة]|قرص) (?:ال)?(?:فوستوكسين|غاز|مبيد|سم) في فمها)\b"
+    rf"|^{_TOLD_OF} (?:دخل|وقع|طار|طرطش)ت? (?:عليه )?(?:ال)?(?:جير|مبيد|سماد|كلور|اسيد|حمض|يوريا|ديزل)"
+    r" (?:في|ب|الي) ?عين(?:ه|ها|يه|يها)\b(?! (?:اللي|التي|الذي))"
+    rf"|^{_TOLD_OF}(?: (?:ال)?صغير[هة]?)? اكلت? (?:ال)?(?:بذور|حبوب|حب[هة]|قمح|ذر[هة]|شعير)"
+    r" (?:ال)?(?:سوس|معامل[هة]?|معفر[هة]?|مبخر[هة]?|مسموم[هة]?|فوستوكسين)\b"
+    + _NOT_HIS_ANIMAL
+    + rf"|^{_NO_BILL}[وف]?(?:(?:مسك|صعق)ت?ني (?:ال)?(?:تيار|كهرباء?)\b"
+    rf"|ضرب(?:ني (?:ال)?تيار\b|تني (?:ال)?كهرباء?{_WIRE}))"
+    rf"|^{_NO_BILL}{_TOLD_OF} (?:(?:ضرب|مسك|صعق)ت?ه|طلع عليه) (?:ال)?(?:تيار|كهرباء?){_WIRE}"
+    rf"|^(?!جدي ){_TOLD_OF} طايح[هة]? (?:تحت|من) (?:ال)?(?:نخل|شجر|سلم|سطح)\w* [وف]?(?:لا|ما) [يت]رد\b"
+    rf"|^(?:\w+ )?(?:ال)?عمال(?:ي|نا)? دايخين بعد (?:ال)?(?:تبخير|رش|خلط)\b"
+    r"|^[وف]?عيني (?:لا|ما) اشوف(?: فيها\b|\s*$|[،,.؟!])"
+)
+#: «عندي» is also «in my flock»: the words that follow must name no animal.
+_MY_BREATH = r"[وف]?عندي (?:(?:اليوم|الان|من امس) )?(?:ضيق|صعوب[هة])(?: في)? (?:ال)?(?:تنفس|نفس)\b"
 #: Someone who asks, plans or is counted for the work.
 _ASKS_OR_COUNTS = (
     _KIN
