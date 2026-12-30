@@ -128,11 +128,15 @@ class RemoteSensingSkill:
                 requested != "latest" and day != requested
             ):
                 return unavailable
-            if overview and not (
-                acquired is not None
+            provenance_bound = (
+                day is not None
+                and bool(tenant_id)
                 and ndvi_data.get("field_id") == field_id
                 and ndvi_data.get("tenant_id") == tenant_id
                 and ndvi_data.get("index") == "ndvi"
+            )
+            if overview and not (
+                provenance_bound
                 and ndvi_data.get("real_data") is True
                 and ndvi_data.get("quality_gate_passed") is True
                 and ndvi_data.get("source") == "raster-service"
@@ -156,15 +160,16 @@ class RemoteSensingSkill:
             ):
                 return unavailable
 
-            # Legacy observations may lack a gate. Keep the measurement visible
-            # while withholding the cover classification and all causal advice.
+            # Legacy observations may lack a gate or provenance. Keep the reading
+            # visible without attributing a cover classification to that field.
             mean_ndvi = float(mean_ndvi)
             if (
-                gate is not True
+                not provenance_bound
+                or gate is not True
                 or ndvi_data.get("real_data") is not True
                 or ndvi_data.get("source") != "raster-service"
             ):
-                health = "قراءة فقط، لم تتأكد جودة المشهد أو مصدر القياس."
+                health = "قراءة فقط، لم يكتمل توثيق هوية الحقل أو تاريخ المشاهدة أو جودتها أو مصدر القياس."
             elif mean_ndvi < 0.2:
                 health = "غطاء نباتي منخفض جداً أو تربة مكشوفة في المشهد"
             elif mean_ndvi < 0.4:
@@ -177,6 +182,9 @@ class RemoteSensingSkill:
                 health = "غطاء نباتي كثيف جداً (قد يقترب NDVI من التشبّع)"
             observation_note = (
                 "ملاحظة رصديّة من متوسّط NDVI للحقل فقط، وليست توصية ري أو حصاد. "
+                if provenance_bound
+                else "قراءة NDVI غير مكتملة التوثيق، لا تُنسب إلى الحقل كمشاهدة مؤكدة، وليست توصية ري أو حصاد. "
+            ) + (
                 "يحتاج تحقّقاً ميدانياً، مع سياق المرحلة والرطوبة (مرحلة النموّ ورطوبة التربة) "
                 "وجودة المشهد، قبل أيّ قرار."
             )
