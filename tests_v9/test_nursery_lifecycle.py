@@ -302,6 +302,21 @@ def test_clear_hold_does_not_issue_new_stock_or_allow_self_approval():
     assert state["released"] == state["available"] == 0 and state["hold"] is None
 
 
+def test_the_same_name_in_capitals_reviews_neither_a_release_nor_a_hold():
+    review = "independent_review_required"
+    # Who sowed, who counted the seedlings, who counted a loss, and who set the hold.
+    state = batch()
+    event(state, "germinate", actor="grower", quantity=100, uniform=100)
+    event(state, "loss", actor="counter", quantity=5, reason="damage")
+    for actor in ("OPERATOR", "Grower", "COUNTER"):
+        refused(state, review, "release", actor=actor, quantity=90)
+    event(state, "hold", actor="guard", reason="review")
+    for actor in ("OPERATOR", "Grower", "COUNTER", "Guard"):
+        refused(state, review, "clear_hold", actor=actor)
+    event(state, "clear_hold", actor="reviewer")
+    event(state, "release", actor="reviewer", quantity=90)
+
+
 def test_late_planting_report_must_not_consume_tomorrows_receipt():
     def receipt(day):
         return {"arrived_on": (START + timedelta(days=day)).date().isoformat(), "accepted": 50}

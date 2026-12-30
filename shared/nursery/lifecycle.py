@@ -460,6 +460,11 @@ def apply(
     state["lifecycle_at"] = at.isoformat()
 
 
+def _one_of(actor: str, *people: str | None) -> bool:
+    """One person under two spellings of the same name is still one person."""
+    return actor.casefold() in {person.casefold() for person in people if person}
+
+
 def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
     stamp = at.isoformat()
     if isinstance(body, Sow):
@@ -491,7 +496,8 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
         hold = state["hold"]
         if not hold or state.get("seed_certificate_withdrawal"):
             raise ValueError("active_reviewable_hold_required")
-        if actor in (
+        if _one_of(
+            actor,
             state["sown_by"],
             state["germinated_by"],
             hold["by"],
@@ -574,7 +580,8 @@ def _transition(state: dict, body: BaseModel, actor: str, at: datetime) -> None:
         if body.quantity > state["available"]:
             raise ValueError("quantity_exceeds_available")
         if isinstance(body, Release):
-            if actor in (
+            if _one_of(
+                actor,
                 state["sown_by"],
                 state["germinated_by"],
                 state.get("last_loss_by"),
