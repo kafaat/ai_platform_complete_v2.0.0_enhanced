@@ -1,17 +1,17 @@
 {
-  "manifest_entries": 328,
+  "manifest_entries": 329,
   "manifest_missing_count": 0,
   "policies": 262,
   "policy_declarations": 262,
   "production_certified": false,
-  "rls_enabled": 251,
-  "rls_forced": 234,
+  "rls_enabled": 252,
+  "rls_forced": 235,
   "runtime_verified": false,
-  "sql_files": 391,
+  "sql_files": 393,
   "surviving_policies": 255,
-  "tables": 382,
+  "tables": 383,
   "tenant_column_unknown": 0,
   "tenant_rls_gaps": 138,
-  "tenant_tables": 365,
+  "tenant_tables": 366,
   "unlisted_sql_count": 0
 }
