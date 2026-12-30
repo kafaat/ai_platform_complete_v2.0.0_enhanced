@@ -22,11 +22,7 @@ def digest(data):
 
 
 def binary(mask, shape):
-    if (
-        not isinstance(mask, np.ndarray)
-        or mask.dtype != np.bool_
-        or mask.shape != shape
-    ):
+    if not isinstance(mask, np.ndarray) or mask.dtype != np.bool_ or mask.shape != shape:
         raise ValueError("expected boolean mask on original grid")
     return mask
 
@@ -187,9 +183,7 @@ def save(packet, target: Path):
     if digest(png) != report["mask_sha256"]:
         raise ValueError("mask changed")
     with (
-        open(
-            target, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)
-        ) as stream,
+        open(target, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream,
         ZipFile(stream, "w") as archive,
     ):
         archive.writestr("mask.png", png)

@@ -129,10 +129,7 @@ def _features(image: Image.Image) -> np.ndarray:
     red, green, blue = rgb.transpose(2, 0, 1)
     columns = [np.ones_like(red), red, green, blue, 2 * green - red - blue]
     for radius in (2, 8):
-        context = (
-            np.asarray(image.filter(ImageFilter.BoxBlur(radius)), dtype=np.float32)
-            / 255
-        )
+        context = np.asarray(image.filter(ImageFilter.BoxBlur(radius)), dtype=np.float32) / 255
         columns.extend(context.transpose(2, 0, 1))
     return np.stack(columns, axis=-1)
 
@@ -186,10 +183,8 @@ def train(manifest: Path) -> dict:
     limit = max(1, min(4096, 250_000 // sum(row["split"] == "train" for row in rows)))
     for image, target in examples("train"):
         sample = rng.choice(target.size, min(target.size, limit), replace=False)
-        batches.append(
-            (_features(image).reshape(-1, 11)[sample], target.ravel()[sample])
-        )
-    x, y = map(np.concatenate, zip(*batches))
+        batches.append((_features(image).reshape(-1, 11)[sample], target.ravel()[sample]))
+    x, y = map(np.concatenate, zip(*batches, strict=True))
     if not (np.any(y > 0.5) and np.any(y < 0.5)):
         raise ValueError("both training classes required after sampling")
     weights = np.zeros(x.shape[1], dtype=np.float32)

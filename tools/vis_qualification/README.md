@@ -95,14 +95,20 @@ Open PR file inventories checked for direct collisions (none). No branch importe
 - #2116 @ 02ea30b4fde4f498d086b82b5d0f1900d78b1970 (42 paths)
 - #2094 @ 2dac7aecf69395be5277ff515cce0d4a978dbf8e (71 paths)
 
+CPU end-to-end rerun with the four synthetic datasets from test_vis_training.py,
+using both command-line entry points. Foreground pixels equalled the sum of
+exported polygon pixels in every case. Field 425, pivot 377, wheat cover 580,
+emergence gap 187. These are fixture counts, not field quality metrics.
+Initial CI lint E402 and B905 corrected. Local checks use the repository ruff.toml.
+
 ## SHA-256
 
 ```
-ab5091257e97a7789cacf455708203efa0778b4fa2ece1459962ee9aac715873  tools/vis_qualification/evidence.py
-24c4f478272448b288654faa0c3c64eeb0b0659eb09766287b57af6e48928765  tools/vis_qualification/models.py
-d90d216f0c9233fab94eac6c78c78d70b17ee27c783355b2cb7997d0bd3a88ae  tools/vis_qualification/run.py
-e6ab24bf29ddf8503f0041a014dc288a48b714bcbcdc3f02ac0570f8ee57fc08  tools/vis_qualification/training.py
-98305e2cf08b1379cd27b1565d70f21ead5963dff01dab58348bf9cc5fc2ceb8  tests_v9/test_vis_evidence.py
-c56031b0e59e9121b1005ba905c9a329c9c24a65dca879f2d0ba7bc637be9b6e  tests_v9/test_vis_models.py
+a3d98a11c00901a178c0a9ec4ce12c1c09f672a63a5839d50ce4fc6aa606cfa7  tools/vis_qualification/evidence.py
+e1bc9b4d9d556fdd67ec95b9ee07d2e6dd5aedcdadfbcf5c5d2e5ae9916872c0  tools/vis_qualification/models.py
+26d79239adf4cafb6b58f47ccf501ab27e6b1b71b0b71a02f93d0463a7269f1f  tools/vis_qualification/run.py
+afbb9454538feaebadf34233950ec329d01088b0ec2caedfb4ae41e8f25162bb  tools/vis_qualification/training.py
+4c4bcc903c8c906b4ec3cfb6877a4506838f6048740316b3e6ff7d3abf031e83  tests_v9/test_vis_evidence.py
+ee26db12aedabbc4ab6fc7c4f846bca509059d98011212a35c6a2ea30056936d  tests_v9/test_vis_models.py
 86a22872dc19d80e7798885f2c4d0cf3ea80aeaed7fec8ac571855199188f259  tests_v9/test_vis_training.py
 ```

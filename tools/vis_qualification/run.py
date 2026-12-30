@@ -40,9 +40,7 @@ def run(scope, image, metadata, model, checkpoint, expected, prompt, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--scope", nargs=3, required=True, metavar=("TENANT", "FIELD", "SEASON")
-    )
+    parser.add_argument("--scope", nargs=3, required=True, metavar=("TENANT", "FIELD", "SEASON"))
     parser.add_argument("--model", choices=(*models.MODELS, "student"), required=True)
     for name in ("image", "metadata", "checkpoint", "output"):
         parser.add_argument("--" + name, type=Path, required=True)

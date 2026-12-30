@@ -41,9 +41,7 @@ def _checkpoint_digest(model: str, root: Path) -> str:
             if not isinstance(config, dict) or "auto_map" in config:
                 raise ValueError("native model configuration required")
             if path.name == "config.json":
-                expected = {"sam3": "sam3", "wevisone-4b": "qwen3_vl"}.get(
-                    model, "molmo3"
-                )
+                expected = {"sam3": "sam3", "wevisone-4b": "qwen3_vl"}.get(model, "molmo3")
                 if config.get("model_type") != expected:
                     raise ValueError("wrong checkpoint family")
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
@@ -109,12 +107,8 @@ class Segmenter:
     def __init__(self, model: str, checkpoint: Path):
         root = Path(checkpoint).resolve()
         self.digest = _checkpoint_digest(model, root)
-        if any(
-            os.getenv(key) != "1" for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
-        ):
-            raise RuntimeError(
-                "start the worker with HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1"
-            )
+        if any(os.getenv(key) != "1" for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")):
+            raise RuntimeError("start the worker with HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1")
         import torch
         from huggingface_hub.constants import HF_HUB_OFFLINE
 
@@ -127,9 +121,7 @@ class Segmenter:
         if model == "wevisone-4b":
             from wevisone_vl import WeVisOneVL
 
-            self.network = WeVisOneVL(
-                str(root), backend="transformers", device=self.device
-            )
+            self.network = WeVisOneVL(str(root), backend="transformers", device=self.device)
             network = self.network.model
         else:
             from transformers import (
@@ -161,9 +153,7 @@ class Segmenter:
         if self.model == "wevisone-4b":
             return self.network.predict(image, task="segmentation", query=prompt).masks
         if self.model == "sam3":
-            batch = self.processor(images=image, text=prompt, return_tensors="pt").to(
-                self.device
-            )
+            batch = self.processor(images=image, text=prompt, return_tensors="pt").to(self.device)
             return self.processor.post_process_instance_segmentation(
                 self.network(**batch),
                 threshold=0.5,
@@ -173,11 +163,7 @@ class Segmenter:
         return _molmo(self.network, self.processor, image, prompt)
 
     def predict(self, image: Image.Image, prompt: str) -> dict:
-        if (
-            not isinstance(image, Image.Image)
-            or not isinstance(prompt, str)
-            or not prompt.strip()
-        ):
+        if not isinstance(image, Image.Image) or not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("expected a PIL image and a target phrase")
         import torch
 

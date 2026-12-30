@@ -1,5 +1,6 @@
 """VIS-03..06/18 protocol tests with tiny doubles. No model quality claims."""
 
+import importlib
 import json
 import sys
 from contextlib import nullcontext
@@ -10,7 +11,7 @@ import pytest
 
 np = pytest.importorskip("numpy")
 Image = pytest.importorskip("PIL.Image")
-from tools.vis_qualification import models
+models = importlib.import_module("tools.vis_qualification.models")
 
 pytestmark = pytest.mark.unit
 
@@ -70,9 +71,7 @@ def test_inference_protocol(monkeypatch, tmp_path, name):
     gpu.current_device.return_value = 0
     gpu.max_memory_allocated.return_value = 42
     gpu.get_device_name.return_value = "mock"
-    monkeypatch.setitem(
-        sys.modules, "torch", SimpleNamespace(cuda=gpu, inference_mode=nullcontext)
-    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=gpu, inference_mode=nullcontext))
     monkeypatch.setitem(
         sys.modules, "huggingface_hub.constants", SimpleNamespace(HF_HUB_OFFLINE=True)
     )
@@ -106,12 +105,8 @@ def test_inference_protocol(monkeypatch, tmp_path, name):
     masks = [np.array([[0.3, 0.6]])]
     network.predict.return_value = SimpleNamespace(masks=masks)
     processor.post_process_instance_segmentation.return_value = [{"masks": masks}]
-    network.generate.return_value = SimpleNamespace(
-        sequences=np.array([[1, 2, 3]]), grounding=[{}]
-    )
-    processor.post_process_grounding.return_value = [
-        [{"type": "segmentation", "masks": masks}]
-    ]
+    network.generate.return_value = SimpleNamespace(sequences=np.array([[1, 2, 3]]), grounding=[{}])
+    processor.post_process_grounding.return_value = [[{"type": "segmentation", "masks": masks}]]
     family = {"sam3": "sam3", "wevisone-4b": "qwen3_vl"}.get(name, "molmo3")
     snapshot(tmp_path, family)
     if name == "wevisone-4b":

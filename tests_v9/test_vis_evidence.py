@@ -82,9 +82,7 @@ def test_abstain():
     assert a[0]["status"] == "CONFLICT"
     assert ev.change(a, packet(2)) == {"status": "UNKNOWN"}
     assert (
-        ev.observe(*tile(), scope, [], model="m", revision="r", prompt="field")[0][
-            "status"
-        ]
+        ev.observe(*tile(), scope, [], model="m", revision="r", prompt="field")[0]["status"]
         == "UNKNOWN"
     )
 
