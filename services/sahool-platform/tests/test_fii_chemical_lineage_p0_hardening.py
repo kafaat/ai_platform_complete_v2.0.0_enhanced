@@ -154,3 +154,20 @@ def test_resolver_raising_any_exception_becomes_validation_unavailable(monkeypat
     r = audit_chemical_lineage(resolver=Boom(), **_base(boundary=ChemicalBoundary.SUBMIT))
     assert ViolationCode.VALIDATION_UNAVAILABLE.value in _codes(r)
     assert not r.validated
+
+
+def test_a_transport_error_never_carries_its_headers_into_the_answer(monkeypatch):
+    """The client may quote the refused header, with the service token, in its error."""
+    import httpx
+
+    from shared.governance import chemical_lineage
+
+    def refuse(_url, *, headers, timeout):
+        raise httpx.LocalProtocolError(f"Illegal header value {headers['X-Agent-Token']!r}")
+
+    monkeypatch.setenv("DIAGNOSIS_SERVICE_URL", "http://diagnosis.invalid")
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "CANARY-token")
+    monkeypatch.setattr(httpx, "get", refuse)
+    with pytest.raises(chemical_lineage.ResolverUnavailable) as refused:
+        chemical_lineage.HttpDiagnosisResolver().resolve(tenant_id="t", diagnosis_ref="d")
+    assert str(refused.value) == "diagnosis owner request failed: LocalProtocolError"
