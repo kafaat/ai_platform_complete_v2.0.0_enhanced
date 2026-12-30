@@ -41385,7 +41385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "04239fd1f0fa441df8f7e627185d2ba4ec097666aa1aee51977ca868b5e74a5c"
+          "content": "f301cf18a80163cb41c921a221e8289b7c4824cf82272ed03c9c8847234de284"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_rules.py",
