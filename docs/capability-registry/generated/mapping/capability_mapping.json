@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9046,
+    "files_scanned": 9050,
     "files_by_kind": {
       "backend": 1407,
       "database": 464,
       "governance": 92,
       "mobile": 442,
       "other": 2494,
-      "tests": 3343,
-      "web": 804
+      "tests": 3344,
+      "web": 807
     },
-    "unmapped_artifacts": 4297,
+    "unmapped_artifacts": 4301,
     "ambiguous_artifacts": 360,
     "files_by_reading": {
       "python_functional": 4990,
-      "raw": 4056
+      "raw": 4060
     },
     "test_dependency_files": 2626,
     "test_dependency_edges": 9738,
@@ -16228,15 +16228,15 @@
           "score": 20
         },
         {
-          "value": "TASKDATA.xml @ services/sahool-platform/api/routers/prescriptions.py:598",
+          "value": "TASKDATA.xml @ services/sahool-platform/api/routers/prescriptions.py:635",
           "score": 20
         },
         {
-          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:444",
+          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:458",
           "score": 20
         },
         {
-          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:552",
+          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:588",
           "score": 20
         },
         {
@@ -43159,6 +43159,14 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/sections/PrescriptionExportPanel.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/PrescriptionExportPanel.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/sections/PushTokenReadOnly.static.test.ts",
       "kind": "tests"
     },
@@ -43565,6 +43573,14 @@
     {
       "path": "frontend/src/services/api/platformConsumers.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/services/api/prescriptionExports.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/services/api/prescriptionExports.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/services/api/remoteSensingWorkspace.ts",
