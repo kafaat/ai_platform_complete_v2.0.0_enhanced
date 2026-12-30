@@ -103,23 +103,13 @@ async def _load_linked_historical_inputs(
     # The canonical source remains the clipped field COGs in raster-service.
     from api.raster_service_client import (
         get_field_timeseries,
-        timeseries_point_to_vegetation_row,
+        season_vegetation_rows,
     )
 
-    start_iso = start.isoformat() if start is not None else None
-    end_iso = end.isoformat() if end is not None else None
     points = await get_field_timeseries(
         field_id, tenant_id=tenant_id, index="ndvi", start=start, end=end
     )
-    vegetation = [
-        timeseries_point_to_vegetation_row(point, field_id=field_id)
-        for point in points
-        if (
-            (day := str(point.get("datetime") or "")[:10])
-            and (start_iso is None or day >= start_iso)
-            and (end_iso is None or day <= end_iso)
-        )
-    ]
+    vegetation = season_vegetation_rows(points, field_id, start, end)
     return record, crop, events, harvest, vegetation, pending_auto_link_id
 
 
@@ -405,7 +395,7 @@ async def simulate_season_endpoint(
             window_start=start,
         )
     )
-    window_warnings = list(window.warnings_ar())
+    window_warnings = [*window.warnings_ar(), *vegetation.warnings_ar()]
     irrigation_coverage = historical_context["quality"]["irrigation_coverage"]
     if irrigation_coverage["event_count"] and not irrigation_coverage["complete"]:
         window_warnings.append("قياسات الري غير مكتملة. لم يُستخدم المجموع الجزئي في المحاكاة.")

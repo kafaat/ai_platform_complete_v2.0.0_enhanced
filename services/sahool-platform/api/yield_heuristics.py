@@ -1205,6 +1205,10 @@ async def collect_server_evidence(
                 "server_source": SOURCE_UNKNOWN,
             }
         )
+    if unread := getattr(ndvi_points, "unread_days", ()):
+        evidence.warnings.append(f"season_images_unread:{len(unread)}")
+    if getattr(ndvi_points, "older_left_out", False):
+        evidence.warnings.append("season_images_older_than_read_limit_left_out")
     if loaded.events_truncated:
         evidence.warnings.append(f"season_events_truncated_oldest_dropped:{MAX_SEASON_EVENTS}")
     if loaded.pins_truncated:

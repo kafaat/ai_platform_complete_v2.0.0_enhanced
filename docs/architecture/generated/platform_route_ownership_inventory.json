@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "757388beb43504c019fcda9c887203549584293de81eba90f2d1c4ae76824d00",
+  "inventory_sha256": "00850c3a0fb36d55cc6a20aac60338e3ada2d4d829ebc283e22c3bf2257c3978",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "60a02388f0a23980aa76596e3f2571ff6662dec901913e1deceafbcb1a47bc47",
+  "map_sha256": "0d7caa478ef059be033afa692f32843ef3f421c6a99c00f218cc321e2d3f8db8",
   "routes": [
     {
       "classification": null,
@@ -2227,7 +2227,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/seasons.py",
       "function": "field_season_state_endpoint",
-      "line": 593,
+      "line": 583,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",
@@ -7519,7 +7519,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/seasons.py",
       "function": "simulate_season_endpoint",
-      "line": 143,
+      "line": 133,
       "method": "POST",
       "owner": "agriai-engine",
       "owner_type": "decision-compute",

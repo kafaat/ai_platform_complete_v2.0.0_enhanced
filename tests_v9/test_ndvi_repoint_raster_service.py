@@ -118,4 +118,5 @@ def test_router_no_longer_selects_from_ndvi_timeseries(router):
     )
     # Canonical path: the allowlisted facade helper is imported and used.
     assert "get_field_timeseries" in text
-    assert "timeseries_point_to_vegetation_row" in text
+    # ``season_vegetation_rows`` maps each point with the same helper.
+    assert "timeseries_point_to_vegetation_row" in text or "season_vegetation_rows" in text

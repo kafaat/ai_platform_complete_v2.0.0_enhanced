@@ -252,6 +252,50 @@ async def get_available_dates(
     )
 
 
+class FieldPoints(list):
+    """The points of a field, or their rows, and the days of the same period nobody read.
+
+    A list for whoever only computes. Whoever states a result over the period also says which of
+    its images are not in it: ``unread_days`` could not be read, ``older_left_out`` tells that
+    raster examined only the newest dates of the period."""
+
+    def __init__(self, items=(), *, unread_days=(), older_left_out=False):
+        super().__init__(items)
+        self.unread_days = tuple(sorted(unread_days))
+        self.older_left_out = older_left_out
+
+    def warnings_ar(self) -> list[str]:
+        said = []
+        if self.unread_days:
+            days = "، ".join(self.unread_days[:5]) + (
+                " وغيرها" if len(self.unread_days) > 5 else ""
+            )
+            said.append(
+                f"تعذّرت قراءة صور من هذه الفترة (عددها {len(self.unread_days)}: {days})، "
+                "فالنتيجة محسوبة بدونها."
+            )
+        if self.older_left_out:
+            said.append("صور هذه الفترة أكثر من حدّ القراءة، فقُرئ أحدثها ولم تُحسب الأقدم.")
+        return said
+
+
+def season_vegetation_rows(
+    points: list[dict[str, Any]], field_id: str, start: date_type | None, end: date_type | None
+) -> FieldPoints:
+    """The canonical rows of the points inside the inclusive window, with what was not read."""
+    first = start.isoformat() if start is not None else ""
+    last = end.isoformat() if end is not None else "9999-12-31"
+    return FieldPoints(
+        (
+            timeseries_point_to_vegetation_row(point, field_id=field_id)
+            for point in points
+            if (day := str(point.get("datetime") or "")[:10]) and first <= day <= last
+        ),
+        unread_days=getattr(points, "unread_days", ()),
+        older_left_out=getattr(points, "older_left_out", False),
+    )
+
+
 def timeseries_point_to_vegetation_row(
     point: Mapping[str, Any],
     *,
@@ -328,7 +372,7 @@ async def _read_field_timeseries(
     drone_images: bool,
     start: date_type | None = None,
     end: date_type | None = None,
-) -> list[dict[str, Any]]:
+) -> FieldPoints:
     params: dict[str, Any] = {"index": index}
     if dates:
         params["dates"] = dates
@@ -351,7 +395,7 @@ async def _read_field_timeseries(
             and "points" in data
             and points is None
         ):
-            return []
+            return FieldPoints()
         raise ValueError("invalid raster response")
     selected = [
         p
@@ -360,6 +404,9 @@ async def _read_field_timeseries(
         and p.get("quality_gate_passed") is not False
         and (drone_images or not p.get("drone_image"))
     ]
+    gaps = data.get("unreadable_dates", [])
+    whole = isinstance(gaps, list) and all(isinstance(d, str) for d in gaps)
+    unread = {d[:10] for d in gaps} if whole else set()
     if start or end:
         # Keep the season boundary even when a rolling upgrade leaves an older provider in use.
         def in_window(day):
@@ -372,14 +419,19 @@ async def _read_field_timeseries(
         if any(not isinstance(p, dict) or not p.get("datetime") for p in points):
             raise ValueError("invalid raster point")
         selected = [p for p in selected if in_window(str(p["datetime"])[:10])]
-        gaps = data.get("unreadable_dates", [])
-        if not isinstance(gaps, list) or not all(isinstance(d, str) for d in gaps):
+        if not whole:
             raise ValueError("invalid raster gaps")
-        if gaps:
+        unread = {day for day in unread if in_window(day)}
+        if unread:
             newest = max((str(p["datetime"])[:10] for p in selected), default="")
-            if any(in_window(day) and day >= newest for day in gaps):
+            if max(unread) >= newest:
                 raise _raster_outage("raster_image_unreadable")
-    return selected
+    window = data.get("window")
+    return FieldPoints(
+        selected,
+        unread_days=unread,
+        older_left_out=isinstance(window, dict) and window.get("truncated") is True,
+    )
 
 
 async def get_field_timeseries(
@@ -397,6 +449,8 @@ async def get_field_timeseries(
 
     The bounds are inclusive. Raster ranks days inside that window before examining any
     pixels. A failure at either boundary must not be hidden by a newer image outside it.
+    The answer is a :class:`FieldPoints`: an older image of the period that could not be read
+    does not stop the reading, and is named in it.
     """
     _check_raster_header()
     try:

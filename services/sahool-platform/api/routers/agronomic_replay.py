@@ -100,6 +100,7 @@ async def agronomic_replay_endpoint(
         if exc.status_code != 503:
             raise
         ndvi_points, reason = [], exc.detail
+    unread_days = list(getattr(ndvi_points, "unread_days", ()))
     ndvi_points.sort(key=lambda p: str(p.get("datetime") or ""), reverse=True)
     ndvi = [
         timeseries_point_to_vegetation_row(point, field_id=field_id)
@@ -238,5 +239,7 @@ async def agronomic_replay_endpoint(
     }
     if reason:
         out["source_status"]["ndvi"]["reason_code"] = reason
+    if unread_days:  # images of the field that are not in the track
+        out["source_status"]["ndvi"]["unread_days"] = unread_days
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذه الإعادة (RLS)
     return out
