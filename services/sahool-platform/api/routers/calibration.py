@@ -26,10 +26,12 @@ from api.api_models import (
 )
 from api.calibration import all_regions, apply_region_override, get_calibration, normalize_region
 from api.calibration_ingest import (
+    GuardedIrrigationCalibrationRequest,
     IrrigationCalibrationRequest,
     _json_value,
     consume_stress_review,
     evidence_digest,
+    guarded_irrigation_calibration,
     irrigation_calibration_effect,
     irrigation_calibration_scope,
     record_irrigation_calibration,
@@ -730,12 +732,14 @@ async def _raw_state(conn, user, region, field_id):
 @router.post("/api/v1/calibration/fields/{field_id}/irrigation-raw")
 async def change_field_irrigation_calibration(
     field_id: str,
-    req: IrrigationCalibrationRequest,
+    req: IrrigationCalibrationRequest | GuardedIrrigationCalibrationRequest,
     user: UserSchema = Depends(require_permission(Permission.CALIBRATION_RUN)),
 ):
-    """Record the reviewer's activation or revocation for the current growing stage."""
+    """Preview or record the reviewer's activation or revocation for the current growing stage."""
     try:
         async with tenant_connection(user) as conn:
+            if isinstance(req, GuardedIrrigationCalibrationRequest):
+                return await guarded_irrigation_calibration(conn, user, field_id, req)
             scope, season, crop = await _raw_context(conn, user, field_id)
             out = await record_irrigation_calibration(
                 conn, str(user.tenant_id), str(user.user_id), scope, req

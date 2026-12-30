@@ -138,6 +138,20 @@ async def test_a_key_is_bound_to_its_operation_type():
     assert "fld_secret" not in str(e.value.detail)
 
 
+async def test_another_actor_of_same_tenant_cannot_read_completed_or_pending_result():
+    from api.command_store import CommandStatus
+
+    store = _Store()
+    row = _stored(store, command_type="field.create", payload={"request_digest": "d" * 64})
+    row.actor_id = "u2"
+    for status in (CommandStatus.SUCCEEDED, CommandStatus.PENDING):
+        row.status = status
+        with pytest.raises(HTTPException) as other:
+            await _call(store, _never())
+        assert other.value.status_code == 409
+        assert other.value.detail["reason"] == "payload_mismatch"
+
+
 async def test_a_foreign_tenant_reads_exactly_like_a_payload_mismatch():
     store = _Store()
     _stored(store, command_type="field.create", payload={"request_digest": "d" * 64})

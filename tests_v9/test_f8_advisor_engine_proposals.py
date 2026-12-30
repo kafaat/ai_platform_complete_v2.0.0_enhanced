@@ -138,7 +138,7 @@ def platform_review(review_mod, rows, *, tenant=TENANT, field=FIELD):
 
 
 # ── The chat path (failing-first: before F8 there is no engine_proposals in the response) ──
-def _chat(monkeypatch, platform_reply, seen):
+def _chat(monkeypatch, platform_reply, seen, *, receipt=None):
     real = _REAL_ASYNC_CLIENT
 
     def transport(request):
@@ -157,7 +157,7 @@ def _chat(monkeypatch, platform_reply, seen):
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=state()))
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: False)
     monkeypatch.setattr(
-        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True})
+        runtime, "_record_ai_advice_event", AsyncMock(return_value=receipt or {"persisted": True})
     )
     from fastapi.testclient import TestClient
 
@@ -176,7 +176,20 @@ def test_chat_shows_a_stored_owner_proposal_for_specialist_review(monkeypatch, r
     monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "true")
     seen: list = []
     row = stored_row()
-    body = _chat(monkeypatch, platform_review(review_mod, [row]), seen)
+    current = platform_review(review_mod, [row])
+    current["engine_proposals"]["verified_specialty"] = "irrigation"
+    body = _chat(
+        monkeypatch,
+        current,
+        seen,
+        receipt={
+            "persisted": True,
+            "status": "recorded",
+            "receipt_id": str(uuid.uuid4()),
+            "entity_id": FIELD,
+            "event_type": "ai.suggestion.generated",
+        },
+    )
     review = body["engine_proposals"]
     assert review["enabled"] is True and review["read_only"] is True, review
     assert review["requires_human_review"] is True
@@ -345,6 +358,9 @@ def test_client_drops_another_tenants_or_unreviewable_proposal(review_mod):
             proposals=[theirs, approved, no_review, expired, mine],
         )
     }
+    unverified = client.accept_review(payload, tenant_id=TENANT, field_id=FIELD, now=now)
+    assert unverified["proposals"] == [] and unverified["sources_checked"] == []
+    payload["engine_proposals"]["verified_specialty"] = "irrigation"
     out = client.accept_review(payload, tenant_id=TENANT, field_id=FIELD, now=now)
     assert [p["proposal_id"] for p in out["proposals"]] == [mine["proposal_id"]]
     assert set(out["reason_codes"]) == {"owner_proposal_contract_invalid", "owner_proposal_expired"}
@@ -406,3 +422,40 @@ async def test_client_reads_nothing_for_the_voice_channel(monkeypatch):
         voice_read_only=True,
     )
     assert out["proposals"] == [] and out["reason_codes"] == ["voice_read_only_excluded"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        {"persisted": False},
+        {"entity_id": "other"},
+        {"receipt_id": None},
+        {"receipt_id": "unknown"},
+        {"status": "unconfirmed"},
+        {"event_type": "recommendation.created"},
+    ],
+)
+def test_specialist_schedule_is_withheld_without_a_matching_advice_receipt(
+    monkeypatch, review_mod, fault
+):
+    monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "true")
+    row = stored_row()
+    current = platform_review(review_mod, [row])
+    current["engine_proposals"]["verified_specialty"] = "irrigation"
+    body = _chat(
+        monkeypatch,
+        current,
+        [],
+        receipt={
+            "persisted": True,
+            "status": "recorded",
+            "receipt_id": str(uuid.uuid4()),
+            "entity_id": FIELD,
+            "event_type": "ai.suggestion.generated",
+            **fault,
+        },
+    )
+    assert body["engine_proposals"]["reason_codes"] == ["advice_receipt_unconfirmed"]
+    assert body["engine_proposals"]["proposals"] == []
+    assert row["schedule_id"] not in json.dumps(body)
+    assert body.get("answer_ar")

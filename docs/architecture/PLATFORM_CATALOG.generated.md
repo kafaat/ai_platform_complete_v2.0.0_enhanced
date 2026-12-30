@@ -3,13 +3,13 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `350dd6ee3673c606a5500e2ac31e8a7cd50eb40207b1c3c287a24596f2d07015`
+- fingerprint: `4b6996d1a0f120ed345a4446057ff9d3cb6d80e373ab0256f1b73752f94d489d`
 - components: **37** (backend: 33)
 - route rows: **1214** → unique method/path: **1090**
 - capabilities (derived, uncurated): **861**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
-- UI waivers pending U4 classification: **39**
+- UI waivers pending U4 classification: **37**
 
 ## Components
 
@@ -39,9 +39,9 @@
 | raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 16 | True |
 | raster-tiler-service | service | remote-sensing-truth | — | 0 | True |
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
-| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |
+| realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session, sahool-xiaozhi | 0 | True |
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
-| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 202 | True |
+| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 204 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
 | scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 24 | True |
 | soil-service | service | soil | sahool-soil-service | 34 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1678**
-- S2 relations: CALLS=67, CONSUMES=4, EMITS=3, READS=988, ROUTES_TO=86, WRITES=530
+- ARCH-S2 dependency truth: `PASS` — edges **1702**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=1039, ROUTES_TO=88, WRITES=500
 
 ## Governance gates (U3/U4)
 

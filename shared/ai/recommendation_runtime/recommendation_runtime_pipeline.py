@@ -64,6 +64,7 @@ class RecommendationRuntimePipeline:
         context: dict[str, Any],
         recommendation_engine: Any,
         intent: str = "general",
+        preview_only: bool = False,
     ) -> RuntimePipelineResult:
         self.tenant_validator.validate(tenant_id, context)
         runtime_metrics.inc("recommendation_runtime_requests_total")
@@ -76,6 +77,10 @@ class RecommendationRuntimePipeline:
 
         recommendation = recommendation_engine(prepared)
         self.tenant_validator.validate(tenant_id, recommendation)
+
+        if preview_only:
+            # Diagnostics do not create an issued recommendation or a review obligation.
+            return RuntimePipelineResult("preview", recommendation, None, 0)
 
         rec_id = str(recommendation.get("id", "runtime-rec"))
         await self.event_publisher.publish(

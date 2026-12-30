@@ -100,34 +100,34 @@ async def _connect():
     return await asyncpg.connect(DATABASE_URL, statement_cache_size=0)
 
 
+def _observation(row) -> dict[str, Any]:
+    """asyncpg returns JSONB as JSON text. Expose numeric readings as numbers."""
+    item = dict(row)
+    if isinstance(item["value"], str):
+        item["value"] = json.loads(item["value"])
+    return item
+
+
+def _normalize(raw: dict[str, Any], *, grouped: bool) -> dict[str, Any]:
+    """Reject invalid readings before projection with stable error codes.
+    Never include submitted values or identifiers in the error detail.
+    """
+    from observation_mapping import normalize_observation
+
+    try:
+        return normalize_observation(raw, grouped=grouped)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
 def _normalize_odk(raw: dict[str, Any]) -> dict[str, Any]:
-    """تعيين v1 (مُصدَّر، أدنى): field_id + خاصّية/قيمة رصد. لا اختلاق: ما غاب يبقى غائباً."""
-    out: dict[str, Any] = {}
-    fid = raw.get("field_id") or raw.get("fieldId")
-    if isinstance(fid, str) and fid.strip():
-        out["field_id"] = fid.strip()
-    for k in ("observed_property", "value", "note", "observed_at"):
-        if k in raw:
-            out[k] = raw[k]
-    return out
+    """ODK v1 keys are at the root."""
+    return _normalize(raw, grouped=False)
 
 
 def _normalize_kobo(raw: dict[str, Any]) -> dict[str, Any]:
-    """تعيين Kobo v1: نفس الحقول، مع دعم مفاتيح Kobo المسطّحة بالمجموعة (group/field_id)."""
-    out: dict[str, Any] = {}
-    fid = raw.get("field_id") or raw.get("fieldId")
-    if not (isinstance(fid, str) and fid.strip()):
-        # Kobo يسطّح المجموعات بـ"/": ابحث عن مفتاح ينتهي بـ.../field_id
-        for k, v in raw.items():
-            if k.endswith("/field_id") and isinstance(v, str) and v.strip():
-                fid = v
-                break
-    if isinstance(fid, str) and fid.strip():
-        out["field_id"] = fid.strip()
-    for k in ("observed_property", "value", "note", "observed_at"):
-        if k in raw:
-            out[k] = raw[k]
-    return out
+    """Kobo v1 flattens groups using slash-separated keys."""
+    return _normalize(raw, grouped=True)
 
 
 async def _resolve_source(token_hash: str) -> dict[str, Any] | None:
@@ -313,7 +313,7 @@ async def read_external_observations(
         raise HTTPException(status_code=503, detail="observations store unavailable") from exc
     finally:
         await conn.close()
-    return {"observations": [dict(r) for r in rows], "count": len(rows)}
+    return {"observations": [_observation(r) for r in rows], "count": len(rows)}
 
 
 def _instance_for_raw_ref(raw: dict[str, Any], provider_kind: str) -> str:
@@ -347,7 +347,7 @@ async def _handle_submission(raw: Any, token: str | None, provider_kind: str) ->
         raise
     except Exception as exc:  # noqa: BLE001 — DB error ⇒ 503, never 500
         raise HTTPException(status_code=503, detail="ingest source registry unavailable") from exc
-    if source is None:
+    if source is None or source["provider"] != provider_kind:
         raise HTTPException(status_code=403, detail="unknown or disabled ingest source")
 
     tenant_id: UUID = source["tenant_id"]

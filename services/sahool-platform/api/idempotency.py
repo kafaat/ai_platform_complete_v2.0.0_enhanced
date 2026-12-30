@@ -98,8 +98,12 @@ async def short_lock_waits(conn) -> AsyncIterator[None]:
 async def take_lock(conn, sql: str, *args) -> None:
     """Run the locking statement ``sql`` under :func:`short_lock_waits`. Other statements keep
     their own limit."""
+    from shared.owner_calls import owner_db
+
     async with short_lock_waits(conn):
-        await conn.execute(sql, *args)
+        # PostgreSQL requires UPDATE privileges for row locks, including FOR KEY SHARE.
+        executor = owner_db(conn) if "FROM fields " in sql else conn
+        await executor.execute(sql, *args)
 
 
 def retention_days() -> int:
@@ -259,7 +263,9 @@ async def _idempotent(
     if existing is None or not _same_tenant(existing.tenant_id, tenant_id):
         raise _conflict(REASON_PAYLOAD_MISMATCH, _MSG_PAYLOAD_MISMATCH)
     # D4: المفتاح مربوطٌ بنوع العمليّة أيضاً — مفتاح «إنشاء حقل» لا يُعيد ناتجه لـ«إنشاء موسم».
-    if existing.command_type != command_type:
+    # A command key is not a bearer token. Preserve existing digests and compare
+    # the authenticated actor already stored on every command before any replay.
+    if existing.command_type != command_type or str(existing.actor_id) != str(actor_id):
         raise _conflict(REASON_PAYLOAD_MISMATCH, _MSG_PAYLOAD_MISMATCH)
     # U06/T6: البصمة تُقارَن دائماً؛ صفٌّ قديم بلا بصمة لا يُعامَل إعادةً صادقة (Copilot #1001).
     stored = (existing.payload or {}).get("request_digest")

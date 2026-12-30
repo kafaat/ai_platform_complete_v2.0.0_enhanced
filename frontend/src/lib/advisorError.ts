@@ -24,7 +24,8 @@ function pickReasonCode(data: unknown): string | null {
     // Only a code-shaped string: never echo free text or a stack trace into the chat.
     if (typeof v === 'string' && REASON_CODE.test(v)) return v;
     if (v && typeof v === 'object') {
-      const inner = (v as Record<string, unknown>).reason_code;
+      const detail = v as Record<string, unknown>;
+      const inner = detail.reason_code ?? detail.code;
       if (typeof inner === 'string' && REASON_CODE.test(inner)) return inner;
     }
   }
@@ -45,6 +46,10 @@ export function describeAdvisorFailure(err: unknown): AdvisorFailure {
   if (status === 401 || status === 403) {
     return { kind: 'auth', status, reasonCode,
       messageAr: 'انتهت الجلسة أو لا تملك صلاحيّة المستشار. سجّل الدخول ثمّ أعد المحاولة.' };
+  }
+  if (status === 422 && reasonCode === 'imagery_date_required') {
+    return { kind: 'rejected', status, reasonCode,
+      messageAr: 'حدّد تاريخ الصورة المقصودة ثم أعد السؤال. إذا لم يظهر تاريخ، اطرح سؤالًا مستقلًا عن الحقل.' };
   }
   if (status === 504 || e.code === 'ECONNABORTED') {
     return { kind: 'timeout', status, reasonCode,

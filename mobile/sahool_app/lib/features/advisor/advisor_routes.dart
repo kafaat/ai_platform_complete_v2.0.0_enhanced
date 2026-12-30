@@ -35,6 +35,7 @@ final FeatureModule advisorFeature = FeatureModule(
       builder: (_, args) => AdvisorScreen(
         fieldId: args['field_id'],
         fieldName: args['field_name'],
+        selectedImageryDate: args['selected_imagery_date'],
       ),
     ),
     AppRoute(

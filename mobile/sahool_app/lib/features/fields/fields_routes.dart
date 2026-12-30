@@ -6,6 +6,7 @@
 // اختبارات CI خارج التطبيق. الاسم القديم 'field_workspace' يبقى اسماً بديلاً لأنّ
 // بطاقات الحقول تدفعه بـpushNamed('field_workspace', arguments: id|Map).
 import 'package:flutter/material.dart';
+import 'package:sahool_app/core/permissions/permissions.dart';
 import 'package:sahool_app/core/routing/app_route.dart';
 import 'package:sahool_app/screens/field_workspace_screen.dart';
 
@@ -33,7 +34,7 @@ final FeatureModule fieldsFeature = FeatureModule(
       path: FieldsRoutes.create,
       titleAr: 'إضافة حقل',
       icon: Icons.add_location_alt_outlined,
-      allowedRoles: RouteRoles.editors,
+      allowedRoles: fieldCreationRoles,
       builder: (_, _) => const FieldCreateWizard(),
     ),
     AppRoute(

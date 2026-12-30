@@ -28,12 +28,16 @@ from __future__ import annotations
 
 import os
 import secrets
+from importlib import import_module
 from typing import Annotated
 
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from session_tokens import session_tenant_id
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 router = APIRouter()
 
@@ -82,12 +86,8 @@ async def provision_tenant(
         try:
             # tenant_id يُترَك للافتراضيّ gen_random_uuid ⇒ مستأجِر جديد معزول
             # (نفس نمط register). الدور 'owner' مكتوب نصّاً هنا (لا من العميل).
-            row = await conn.fetchrow(
-                """
-                INSERT INTO users (email, password_hash, full_name, role)
-                VALUES ($1, $2, $3, 'owner')
-                RETURNING id, email, role, full_name, tenant_id
-                """,
+            row = await identity.register_founder(
+                conn,
                 req.owner_email,
                 hashed,
                 req.owner_full_name,

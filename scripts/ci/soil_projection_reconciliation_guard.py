@@ -7,6 +7,7 @@ required = [
     "migrations/v157_soil_projection_jobs_reconciliation.sql",
     "services/soil-service/projection_jobs.py",
     "scripts/soil/reconcile_historical.py",
+    "services/soil-service/historical_reconciliation.py",
     "services/soil-service/test_soil_projection_jobs.py",
 ]
 for rel in required:

@@ -30,7 +30,13 @@ def test_dataset_uses_verified_attribution_lineage_only():
 def test_bff_proves_authoritative_dataset():
     assert "/api/v1/learning/calibration-dataset" in ROUTER
     assert "Permission.DECISION_LEARNING_ATTRIBUTE" in ROUTER
-    assert "did not prove an authoritative calibration dataset" in ROUTER
+    handler = ROUTER.split("async def read_calibration_dataset_boundary(", 1)[1].split(
+        "class ModelEvaluationRunRequest", 1
+    )[0]
+    assert "from api.decision_access import calibration_response" in handler
+    assert "return await calibration_response(" in handler
+    verification = (ROOT / "services/sahool-platform/api/decision_access.py").read_text()
+    assert "did not prove an authoritative calibration dataset" in verification
     assert "async def get_calibration_dataset" in CLIENT
 
 

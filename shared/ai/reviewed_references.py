@@ -39,6 +39,39 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
     The operator supplies the original excerpt, not approval or citation authority.
     The server gets scope from the field owner and approval records from its image.
     """
+    return _checked_chunks(raw, tenant_id, scope, shipped_approvals())
+
+
+def inspect_candidate(raw: bytes, tenant_id: str, scope: dict, manifest: dict) -> dict:
+    """Offline only. Neither the writer nor the advisor accepts candidate records."""
+    from shared.ai.reference_approvals import index_approvals
+    from shared.ai.structured_advisory import digest
+
+    existing = shipped_approvals()
+    if existing is None:
+        raise ValueError("invalid_approval_manifest")
+    proposed = index_approvals(manifest)
+    chunks = _checked_chunks(raw, tenant_id, scope, proposed)
+    current = set(existing)
+    changed = {k for k in current & set(proposed) if proposed[k] != existing[k]}
+    matches = {(x["metadata"]["content_digest"], x["metadata"]["source_revision"]) for x in chunks}
+    # Explicitly surface changes outside the supplied review scope. A single
+    # field's payload can never qualify a whole multi-scope manifest.
+    return {
+        "excerpts": len(chunks),
+        "crop_id": chunks[0]["metadata"]["crop"],
+        "candidate_digest": digest(manifest),
+        "candidate_records": len(proposed),
+        "added": len(set(proposed) - current),
+        "changed": len(changed),
+        "removed": len(current - set(proposed)),
+        "unexamined_additions_or_changes": len(((set(proposed) - current) | changed) - matches),
+        "reviewer_authenticated": False,
+        "authority": "none",
+    }
+
+
+def _checked_chunks(raw, tenant_id, scope, approvals):
     if tenant_id in {"__global__", "__seed_quarantine__"} or not re.fullmatch(
         r"[A-Za-z0-9_-]{1,64}", tenant_id
     ):
@@ -46,7 +79,6 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
     field_id = scope.get("field_id") or ""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", field_id):
         raise ValueError("reference_field_required")
-    approvals = shipped_approvals()
     if approvals is None:
         raise ValueError("invalid_approval_manifest")
     if not approvals:

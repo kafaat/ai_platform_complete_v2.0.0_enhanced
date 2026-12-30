@@ -1,7 +1,7 @@
 // SAHOOL — features/more/presentation/more_screen.dart
 // «المزيد»: كلّ الوحدات التي ليست في شريط التنقّل، مجمّعة بأقسام. القائمة لا
 // تُكتب هنا: تُبنى من مداخل MenuEntry في ملفّات مسارات الميزات وتُرشَّح بالدور
-// (AppRoute.allowedRoles — مثل البيانات المرجعيّة والوثائق للإدارة فقط). ميزة
+// (AppRoute.allowedRoles). فتح شاشة القراءة لا يمنح إضافة سجلّات. ميزة
 // جديدة تظهر هنا بإضافة `menu:` إلى مسارها، دون تعديل هذا الملفّ. هذه الشاشة
 // تصمّم العرض فقط: رأس الحساب، بطاقة لكلّ قسم بأيقونته، وعناصر بارتفاع ≥56dp.
 import 'package:flutter/material.dart';
@@ -44,7 +44,7 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = router ?? AppRouter.instance;
-    final viewerRole = role ?? normalizeRole(currentRole());
+    final viewerRole = role ?? knownTenantRole(currentRole());
     final menu = r.menuFor(viewerRole);
     final p = profile ?? AuthService.instance.userProfile;
     final name = (p?['full_name'] ?? p?['name_ar'])?.toString().trim();
@@ -66,7 +66,7 @@ class MoreScreen extends StatelessWidget {
               children: [
                 _AccountHeader(
                   name: (name == null || name.isEmpty) ? 'حسابي' : name,
-                  roleLabel: _roleAr[viewerRole] ?? viewerRole.name,
+                  roleLabel: _roleAr[viewerRole] ?? 'دور غير معروف',
                   onTap: canOpenProfile
                       ? () => context.openRoute<void>(_kProfilePath)
                       : null,

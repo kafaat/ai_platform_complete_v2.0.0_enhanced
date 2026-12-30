@@ -172,18 +172,15 @@ def test_the_refusal_is_answered_not_swallowed_into_the_legacy_fallback() -> Non
     assert "Exception" in names[1:], names
 
 
-def test_the_refusal_precondition_still_holds() -> None:
-    """The refusal exists because the engine has no input for the canonical state.
-
-    If ``orchestrate_recommendation`` or the adapter gains one, this goes red: pass the
-    state to it in ``_runtime_engine`` and lift the refusal in the same change.
-    """
+def test_canonical_assessment_has_a_separate_server_only_input() -> None:
     from core import api_adapter
     from core.internal_orchestrator import orchestrate_recommendation
 
-    assert "canonical_field_state" not in inspect.signature(orchestrate_recommendation).parameters
-    assert "canonical_field_state" not in inspect.getsource(
-        api_adapter.handle_recommendation_request
+    assert "canonical_field_state" in inspect.signature(orchestrate_recommendation).parameters
+    source = inspect.getsource(api_adapter.handle_recommendation_request)
+    assert "canonical_field_state=req.canonical_field_state" in source
+    assert 'payload.get("canonical_field_state")' not in source, (
+        "A caller cannot provide the server-owned state used to authorize a recommendation."
     )
 
 

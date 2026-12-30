@@ -221,3 +221,51 @@ def test_the_inherited_list_is_real_platform_modules_in_the_baseline():
     ghosts = sorted(m for m in guard.INHERITED_UNREACHABLE if m not in files or m not in baseline)
     assert not ghosts, ghosts
     assert not guard.INHERITED_UNREACHABLE & guard.FROZEN_UNREACHABLE
+
+
+def test_embedded_commands_need_the_real_package_and_a_called_export(tmp_path, monkeypatch):
+    guard = _load()
+    files = guard.platform_modules()
+    assert guard.embedded_command_roots(files) == {
+        "owner_commands/automation.py",
+        "owner_commands/identity.py",
+        "owner_commands/imagery.py",
+    }
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    package = tmp_path / "services/auth"
+    package.mkdir(parents=True)
+    compose = tmp_path / "docker-compose.v9.yml"
+    compose.write_text(
+        "services:\n  auth:\n    build: {context: ., dockerfile: services/auth/Dockerfile}\n",
+        encoding="utf-8",
+    )
+    launcher = package / "main.py"
+    bind = 'from importlib import import_module\nidentity = import_module("services.sahool-platform.owner_commands.identity")\n'
+    launcher.write_text(bind, encoding="utf-8")
+    dockerfile = package / "Dockerfile"
+    cmd = 'COPY services/auth/main.py /app/main.py\nCMD ["uvicorn", "main:app"]\n'
+    rel = "services/sahool-platform/owner_commands/identity.py"
+    dockerfile.write_text(f"COPY {rel} /app/{rel}\n" + cmd, encoding="utf-8")
+    assert guard.embedded_command_roots(files) == set()
+    launcher.write_text(bind + "identity.not_an_export()\n", encoding="utf-8")
+    assert guard.embedded_command_roots(files) == set()
+    launcher.write_text(bind + "identity.ensure_admin(db, password_hash)\n", encoding="utf-8")
+    assert guard.embedded_command_roots(files) == {"owner_commands/identity.py"}
+    dockerfile.write_text(cmd, encoding="utf-8")
+    assert guard.embedded_command_roots(files) == set()
+
+
+def test_projection_store_requires_an_invoked_live_gate(tmp_path, monkeypatch):
+    guard = _load()
+    files = guard.platform_modules()
+    expected = {"workers/projection_fixture_store.py"}
+    assert guard.projection_cli_roots(files) == expected
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    gate = tmp_path / "scripts/e2e/run_canonical_execution_learning_live_gate.sh"
+    gate.parent.mkdir(parents=True)
+    command = "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
+    (tmp_path / command).write_text((ROOT / command).read_text(encoding="utf-8"), encoding="utf-8")
+    gate.write_text(f"# python {command} --ignored\n", encoding="utf-8")
+    assert guard.projection_cli_roots(files) == set()
+    gate.write_text(f"python {command} --run\n", encoding="utf-8")
+    assert guard.projection_cli_roots(files) == expected

@@ -63,6 +63,18 @@ class EngineRecommendationCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (rec.requiresReview)
+            Text(
+              'تحتاج التوصية إلى مراجعة بشرية قبل قبولها.',
+              style: context.textStyles.bodyMedium?.copyWith(color: t.warning),
+            ),
+          if (rec.delivered && !rec.canFollowUp)
+            Text(
+              rec.persisted == false
+                  ? 'صدرت التوصية ولم تُحفظ. المتابعة غير متاحة.'
+                  : 'لم يتأكد حفظ سجل التوصية. المتابعة غير متاحة.',
+              style: context.textStyles.bodyMedium?.copyWith(color: t.warning),
+            ),
           if (rec.headline != null) ...[
             const SizedBox(height: SahoolSpacing.sm),
             SelectableText(

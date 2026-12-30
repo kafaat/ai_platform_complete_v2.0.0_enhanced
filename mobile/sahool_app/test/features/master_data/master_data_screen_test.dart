@@ -1,5 +1,5 @@
 // البيانات المرجعيّة: الفئة تُغيَّر بشريحة وتُجلب بمعاملها، 409 يعرض تفصيل الخادم
-// داخل الورقة، والإضافة لأدوار الإدارة فقط مع مفتاح idempotency.
+// داخل الورقة، والإضافة للمالك والمدير والمهندس الزراعي مع مفتاح idempotency.
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +36,29 @@ void main() {
     await tester.pumpAndSettle();
     return adapter;
   }
+
+  for (final role in ['worker', 'viewer']) {
+    testWidgets('record read catalog for $role uses only GET', (tester) async {
+      final adapter = await pump(tester, (o) async {
+        final cat = o.queryParameters['category'];
+        return FakeReply(200, [
+          {'md_id': 'md_$cat', 'code': 'c-$cat', 'name_ar': 'قائمة $cat'},
+        ]);
+      }, role: role);
+      expect(find.text('للقراءة فقط'), findsOneWidget);
+      expect(find.text('إضافة عنصر'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('md_cat:fertilizer')));
+      await tester.pumpAndSettle();
+      expect(find.text('قائمة fertilizer'), findsOneWidget);
+      expect(adapter.requests.map((r) => r.method), ['GET', 'GET']);
+      expect(find.text('إضافة عنصر'), findsNothing);
+    });
+  }
+
+  testWidgets('صلاحية المهندس الزراعي لإضافة سجل', (tester) async {
+    await pump(tester, (_) async => const FakeReply(200, []), role: 'agronomist');
+    expect(find.text('إضافة عنصر'), findsOneWidget);
+  });
 
   testWidgets('تبديل الفئة يجلبها بمعاملها', (tester) async {
     final adapter = await pump(tester, (o) async {

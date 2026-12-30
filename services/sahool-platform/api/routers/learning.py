@@ -289,6 +289,7 @@ class LearningProposalReview(BaseModel):
     decision: Literal["accept", "reject"]
     reason: str = Field(min_length=1, max_length=2000)
     # مرشَّحٌ مجمَّع يحمل ``pool_digest`` في دليله: الاعتمادُ يُسمّي البصمةَ التي رآها المراجِع.
+    reviewed_proposal_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     reviewed_pool_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
@@ -323,7 +324,12 @@ async def list_governed_learning_proposals(
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قائمة مرشَّحات التعلّم", e) from e
-    return {"items": items, "count": len(items), "read_only": True}
+    return {
+        "tenant_id": str(user.tenant_id),
+        "items": items,
+        "count": len(items),
+        "read_only": True,
+    }
 
 
 @router.post("/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review")
@@ -349,6 +355,7 @@ async def review_governed_learning_proposal(
                 reviewed_by=str(user.user_id),
                 tenant_id=str(user.tenant_id),
                 reviewed_pool_digest=req.reviewed_pool_digest,
+                reviewed_proposal_digest=req.reviewed_proposal_digest,
                 expected_digest=req.expected_digest,
             )
     except LookupError as e:

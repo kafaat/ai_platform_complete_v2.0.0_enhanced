@@ -120,7 +120,10 @@ def _all_sources():
 #                                 (``sahool-local-ai-rag:8000``), i.e. through that lock.
 #   staging/ingest_approved_references.py posts a reviewed bundle to that same upload
 #   endpoint through loopback inside the single local-ai-rag container.
+#   staging/advisor_profile_lab.py only launches private, local, disposable services.
+#   Its only ingest goes to a new loopback process with a fresh synthetic collection.
 _INGEST_CALLERS = [
+    "scripts/staging/advisor_profile_lab.py",
     "scripts/staging/ingest_approved_references.py",
     "scripts/staging/rag_fixture_probe.py",
     "services/local-ai-rag/main.py",
@@ -133,6 +136,36 @@ def test_only_local_ai_rag_calls_the_canonical_ingest():
         "a second writer of rag-retrieval /v1/ingest bypasses local-ai-rag's per-document "
         "serialisation (RAG-INGEST-CROSS-REPLICA-PUBLICATION-NOT-COORDINATED-01): " + str(writers)
     )
+
+
+def test_profile_lab_cannot_ingest_into_a_serving_collection_or_remote_endpoint():
+    path = ROOT / "scripts/staging/advisor_profile_lab.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    definitions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    start = ast.unparse(definitions["start"])
+    verify = ast.unparse(definitions["verify"])
+    assert "listener.bind(('127.0.0.1', 0))" in start
+    assert "baseline = start(stack, client, 'rag-retrieval', config)" in verify
+    assert "raw = 'sahool_lab_' + uuid4().hex" in verify
+    assert "'QDRANT_COLLECTION': raw" in verify
+    assert "ingest_url = lab_ingest_origin(baseline, config) + '/v1/ingest'" in verify
+    assert verify.count("/v1/ingest") == 1 and "client.post(ingest_url," in verify
+    # Run only the isolated destination checks without importing Qdrant or starting a service.
+    checks = [definitions[name] for name in ("require", "lab_ingest_origin")]
+    ns = {"re": re, "LabHold": ValueError}
+    exec(compile(ast.Module(checks, []), str(path), "exec"), ns)  # noqa: S102
+    validate = ns["lab_ingest_origin"]
+    local = "http://127.0.0.1:62221"
+    config = {"QDRANT_URL": "http://127.0.0.1:61100", "QDRANT_COLLECTION": "sahool_lab_" + "a" * 32}
+    assert validate(local, config) == local
+    for origin, changes in [
+        ("http://sahool-rag-retrieval:8000", {}),
+        ("http://127.0.0.1:1@remote", {}),
+        (local, {"QDRANT_URL": "http://sahool-qdrant:6333"}),
+        (local, {"QDRANT_COLLECTION": "serving"}),
+    ]:
+        with pytest.raises(ValueError, match="private_synthetic_collection_required"):
+            validate(origin, {**config, **changes})
 
 
 def test_the_reviewed_uploader_cannot_write_to_rag_retrieval_directly():

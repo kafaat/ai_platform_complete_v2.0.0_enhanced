@@ -8,7 +8,11 @@ FastAPI or connecting to external services.
 
 from __future__ import annotations
 
+# A section of the existing overview is a query selection on the composite
+# route. Specialized façades below must still be absent from routers.fields.
+FIELD_WORKSPACE_OVERVIEW = "GET /api/v1/fields/{field_id}/workspace"
 FIELD_WORKSPACE_ROUTE_OWNERSHIP: dict[str, str] = {
+    f"{FIELD_WORKSPACE_OVERVIEW}?section=measurements": "api.routers.fields",
     "GET /api/v1/fields/{field_id}/readiness": "api.routers.field_readiness",
     "GET /api/v1/fields/{field_id}/data-completeness": "api.routers.field_completeness",
     "GET /api/v1/fields/{field_id}/priority-queue": "api.routers.field_priority_queue",

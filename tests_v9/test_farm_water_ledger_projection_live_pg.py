@@ -34,6 +34,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests_v9.platform_test_login import create_platform_test_login
+
 pytestmark = [pytest.mark.integration]
 
 _CERTIFICATION_REQUIRED = os.getenv("FARM_WATER_LEDGER_CERTIFICATION_REQUIRED") == "1"
@@ -121,7 +123,8 @@ class Live:
         main, self.ops, self.ledger_router, self.workers, weather = _platform()
         self.admin = await asyncpg.connect(_ADMIN_DSN)
         self.admin_pool = await asyncpg.create_pool(_ADMIN_DSN, min_size=1, max_size=2)
-        self.app_pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=2)
+        app_dsn, self.cleanup_login = await create_platform_test_login(_APP_DSN)
+        self.app_pool = await asyncpg.create_pool(app_dsn, min_size=1, max_size=2)
         role = await self.app_pool.fetchval("SELECT current_user")
         flags = await self.admin.fetchrow(
             "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1", role
@@ -204,6 +207,7 @@ class Live:
                     )
         finally:
             await self.app_pool.close()
+            await self.cleanup_login()
             await self.admin_pool.close()
             await self.admin.close()
 

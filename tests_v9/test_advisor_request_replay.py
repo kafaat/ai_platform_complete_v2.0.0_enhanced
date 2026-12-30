@@ -1432,3 +1432,79 @@ async def test_cached_soil_answer_requires_current_owner_evidence(advisor, monke
         assert "15.668" not in second.text and "reclamation_evidence" not in second.text
     # An altered block is refused before its digest is shown to the owner, who would accept it.
     assert len(audit) == 1 and checks == ([] if current == "altered" else [current])
+
+
+async def test_specialist_data_is_not_a_replayable_advisor_receipt(monkeypatch, advisor):
+    client, redis, audit, _ = advisor
+
+    async def reviewed(*args, save_agent_tool_audit, **kwargs):
+        save_agent_tool_audit({"field_id": FIELD})
+        return {
+            "field_id": FIELD,
+            "text": "field summary",
+            "engine_proposals": {
+                "enabled": True,
+                "verified_specialty": "irrigation",
+                "proposals": [{"source": "sensitive-schedule"}],
+            },
+        }
+
+    monkeypatch.setattr(main, "_build_evidence_response_runtime", reviewed)
+    first = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert "sensitive-schedule" in first.text
+    assert "sensitive-schedule" not in str(redis.records)
+    replay = await client.post("/v1/chat", headers=HEADERS, json=REQUEST)
+    assert replay.json() == {"field_id": FIELD, "text": "field summary"}
+    assert len(audit) == 1
+    assert advisor_request._without_specialist_records(first.json()) == replay.json()
+
+
+@pytest.mark.parametrize(
+    ("route", "question"),
+    [
+        ("chat", "وَمَاذَا عَنِ الثَّانِيَةِ؟"),
+        ("explain", "قارن بالصورة الثانية"),
+        ("query", "والصورة السابقة؟"),
+        ("recommend", "How about the other one?"),
+        ("chat", "Compare with the previous image."),
+    ],
+)
+@pytest.mark.parametrize("keyed", [False, True])
+async def test_ambiguous_imagery_needs_a_day_before_any_work(advisor, route, question, keyed):
+    client, redis, audit, checks = advisor
+    headers = HEADERS if keyed else {"X-Tenant-Id": TENANT}
+    body = {**REQUEST, "question": question}
+    path = f"/v1/{route}"
+    denied = await client.post(path, headers=headers, json={**body, "tenant_id": OTHER_TENANT})
+    assert denied.status_code == 403
+    response = await client.post(path, headers=headers, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "imagery_date_required"
+    invalid = await client.post(
+        path, headers=headers, json={**body, "selected_imagery_date": "2025-02-29"}
+    )
+    assert invalid.status_code == 422
+    assert not redis.records and not audit and not checks
+    corrected = await client.post(
+        path, headers=headers, json={**body, "selected_imagery_date": "2024-02-29"}
+    )
+    assert corrected.status_code == 200
+    assert len(audit) == 1
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "متى الجرعة الثانية؟",
+        "وماذا عن الرية الثانية؟",
+        "What about the second crop?",
+        "ما وضع صور الحقل؟",
+    ],
+)
+async def test_named_subject_does_not_require_imagery(advisor, question):
+    client, _, audit, _ = advisor
+    response = await client.post(
+        "/v1/chat", headers=HEADERS, json={**REQUEST, "question": question}
+    )
+    assert response.status_code == 200
+    assert len(audit) == 1

@@ -47,6 +47,8 @@ export function matchingRelease(data: Dataset) {
   if (!r || !r.evaluation || !r.policy || !r.owner_reference || !r.holdout || !data.count ||
       r.feature_set_id !== data.feature_set_id || r.evaluation.dataset_count !== data.count ||
       !Array.isArray(data.model_history) || !data.dataset_fingerprint ||
+      !/^[a-f0-9]{64}$/.test(r.evaluation.candidate_artifact_digest) ||
+      !/^[a-f0-9]{64}$/.test(data.dataset_fingerprint) ||
       r.evaluation.dataset_fingerprint !== data.dataset_fingerprint) return null;
   return r;
 }
@@ -66,6 +68,7 @@ export async function decidePromotion(ctx: InspectionScope, row: ModelRecord, r:
   assertInspectionSession(ctx);
   await kongApi.post('/api/v1/learning/promotion-decisions', {
     ...r.policy, evaluation_run_id: row.evaluation_run_id,
+    metadata: { expected_candidate_digest: r.evaluation.candidate_artifact_digest },
     idempotency_key: JSON.stringify(['promote', row.evaluation_run_id, r.policy.policy_version]),
   }, { expectedAuthScope: ctx.authScope });
 }
@@ -76,6 +79,7 @@ export async function submitActivation(ctx: InspectionScope, row: ModelRecord, r
       !row.promotion_decision_id) throw new Error('promotion_unconfirmed');
   await kongApi.post('/api/v1/learning/activation-requests', {
     promotion_decision_id: row.promotion_decision_id, target_environment: r.target_environment,
+    metadata: { expected_candidate_digest: r.evaluation.candidate_artifact_digest },
     idempotency_key: JSON.stringify(['activate', row.promotion_decision_id, r.target_environment]),
   }, { expectedAuthScope: ctx.authScope });
 }
@@ -89,6 +93,7 @@ export async function reviewActivation(ctx: InspectionScope, row: ModelRecord, r
   }
   await kongApi.post(`/api/v1/learning/activation-requests/${encodeURIComponent(row.activation_request_id)}/review`, {
     review_decision: decision, review_reason: reason.trim(),
+    metadata: { expected_candidate_digest: r.evaluation.candidate_artifact_digest, expected_target_environment: r.target_environment },
     ...(decision === 'approved' ? { registry_alias: r.registry_alias, previous_artifact_uri: r.previous_artifact_uri,
       previous_artifact_digest: r.previous_artifact_digest } : {}),
     idempotency_key: JSON.stringify(['activation-review', row.activation_request_id]),

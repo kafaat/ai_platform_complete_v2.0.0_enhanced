@@ -24,6 +24,7 @@ from api.boundary_models import (
     BoundaryScoreRequest,
 )
 from api.farm_scope import on_visible_field, refuse_ungranted_field
+from api.field_owner import boundaries
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -62,12 +63,7 @@ async def review_field_boundary(
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, field_id, _NO_BOUNDARY)
-            updated = await conn.fetchval(
-                "UPDATE field_boundaries SET review_status = $1 "
-                "WHERE field_id = $2 RETURNING field_id",
-                req.review_status,
-                field_id,
-            )
+            updated = await boundaries.review(conn, field_id, req.review_status)
             if updated is None:
                 raise HTTPException(
                     status_code=404,
@@ -156,16 +152,8 @@ async def score_field_boundary(
 
             # تحديث واحد: confidence_score دائماً؛ source_type عند إرساله؛ و
             # review_status='needs_edit' فقط عند التوصية (COALESCE يُبقي الموجود وإلّا).
-            updated = await conn.fetchval(
-                "UPDATE field_boundaries SET "
-                "confidence_score = $1, "
-                "source_type = COALESCE($2, source_type), "
-                "review_status = COALESCE($3, review_status) "
-                "WHERE field_id = $4 RETURNING field_id",
-                confidence,
-                req.source_type,
-                new_review_status,
-                field_id,
+            updated = await boundaries.score(
+                conn, field_id, confidence, req.source_type, new_review_status
             )
             if updated is None:
                 raise HTTPException(
@@ -218,15 +206,7 @@ async def clean_field_boundary(
                     detail=_NO_BOUNDARY,
                 )
             # التنظيف الحتميّ في عبارة واحدة، مع إرجاع الحالة بعد التحديث.
-            after = await conn.fetchrow(
-                "UPDATE field_boundaries "
-                "SET geom = sahool_clean_boundary_geom(geom, $2) "
-                "WHERE field_id = $1 AND geom IS NOT NULL "
-                "RETURNING ST_NPoints(geom) AS vertex_count_after, "
-                "ST_IsValid(geom) AS is_valid_after",
-                field_id,
-                req.tolerance_m,
-            )
+            after = await boundaries.clean(conn, field_id, req.tolerance_m)
             # geom كانت NULL (لا تحديث) — لا حدّ هندسيّ قابل للتنظيف.
             if after is None:
                 raise HTTPException(

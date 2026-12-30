@@ -25,6 +25,7 @@ from core.crop_cards.loader import crop_diseases
 # (مصدر واحد للحقيقة) وعتبة الملوحة المتوسّطة الموحّدة من core.thresholds.
 # لا نُعيد كتابة الصيغة هنا، ولا نضيف غسيلاً (لا مصدر موثوق لـECw).
 from core.engines.fao56 import salinity_stress_ks as _salinity_stress_ks
+from core.observation_quality import measurement
 from core.season_phenology import resolve_crop_id
 from core.thresholds import SALINITY_MODERATE_ECE as _SALINITY_MODERATE_ECE
 from fastapi import HTTPException
@@ -103,14 +104,15 @@ def complete_rain_total(
     missing: list[int] = []
     values: list[float] = []
     for index in range(expected_count):
-        value = readings[index] if index < len(readings) else None
+        value = measurement(readings[index], minimum=0) if index < len(readings) else None
         if value is None:
             missing.append(index)
         else:
             values.append(value)
     if missing:
         return None, missing
-    return sum(values), []
+    total = measurement(sum(values), minimum=0)
+    return (total, []) if total is not None else (None, list(range(expected_count)))
 
 
 def precipitation_incomplete_detail(*, context: str, missing_intervals: list[int]) -> dict:

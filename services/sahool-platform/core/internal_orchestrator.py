@@ -61,6 +61,7 @@ from core.recommendation_bridge import (
     enforce_pipeline,
 )
 from core.recommendation_engine import Recommendation, generate_recommendation
+from core.water_assessment import WaterAssessment
 
 # GUARDRAIL-FLAGS-FILE-NOT-IN-ANY-IMAGE-01: كان الاستيراد من `config/` داخل `try/except`
 # بافتراضاتٍ صامتة — و`config/` لا تنسخه صورةُ المنصّة، فكانت الراياتُ افتراضاتٍ لا تُقلَب في
@@ -125,7 +126,8 @@ def _field_state_snapshot_from_inputs(
     return FieldStateSnapshot(
         irrigation_state=irrigation_state,
         weather_state=weather_state,
-        satellite_state=current_indicators or None,
+        # Historical comparison features are not authenticated imagery products.
+        satellite_state=None,
         lab_state=(validation or {}).get("lab_state"),
         confidence=confidence,
     )
@@ -139,7 +141,7 @@ def _evidence_from_inputs(
     return EvidenceSummary(
         has_lab=bool(validation.get("has_lab") or lab_state),
         has_weather=bool(irrigation is not None or validation.get("has_weather")),
-        has_satellite=bool(current_indicators),
+        has_satellite=False,
         has_rag=False,
         has_kg=False,
     )
@@ -170,6 +172,7 @@ def orchestrate_recommendation(
     crop: str,
     # مدخلات generate_recommendation (V1):
     validation: dict,
+    canonical_field_state: WaterAssessment | None = None,
     irrigation=None,
     suitability=None,
     zone_factor: float | None = None,
@@ -248,6 +251,9 @@ def orchestrate_recommendation(
         input_snapshot=current_indicators or {},
     )
 
+    if validation.get("facts_id"):
+        provenance["facts_id"] = validation["facts_id"]
+
     # 4. PONYTAIL GUARDRAIL GATE — optional runtime gate with legacy fallback.
     # The flag defaults OFF, so existing production paths remain stable until CI enables it.
     if ENABLE_PONYTAIL_GUARDRAILS:
@@ -303,9 +309,17 @@ def orchestrate_recommendation(
         )
 
     # 6. ASSEMBLE — التوصية المُغنّاة
+    base = v1_result.to_log_dict()
+    if canonical_field_state is not None:
+        base["water_assessment"] = canonical_field_state.summary(
+            tenant_id=tenant_id, field_id=field_id, crop=crop
+        )
+        base["requires_review"] = True
+        base["operational_allowed"] = False
+        provenance["canonical_state_digest"] = canonical_field_state.state_digest
     enriched = EnrichedRecommendation(
         rec_id=rec_id,
-        base_recommendation=v1_result.to_log_dict(),
+        base_recommendation=base,
         cross_reference=cross_ref,
         provenance=provenance,
         auth_decision=asdict(auth_decision),

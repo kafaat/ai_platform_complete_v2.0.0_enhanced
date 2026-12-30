@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider, onlineManager, type UseQueryResult } 
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
-import { useDecisionAgronomicEvidence, useDecisionReviewQueue, usePendingAgentApprovals, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
+import { useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useDecisionAgronomicEvidence, useDecisionReviewQueue, usePendingAgentApprovals, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
 import { useAuthStore } from './useAuth';
 
 function setSession(tenant: string, token: string, account = 17, role = 'agronomist') {
@@ -34,6 +34,10 @@ afterEach(() => {
 });
 
 const cases: { name: string; useRead: () => UseQueryResult<unknown>; endpoint: string }[] = [
+  { name: 'dispatch queue', useRead: () => useDispatchQueue(), endpoint: '/api/v1/decision/dispatch/queue' },
+  { name: 'dispatch decisions', useRead: () => useDispatchDecisions(), endpoint: '/api/v1/decision/dispatch/decisions' },
+  { name: 'dispatch ledger', useRead: () => useDecisionLedger(), endpoint: '/api/v1/decision/ledger' },
+  { name: 'dispatch policies', useRead: () => useDecisionPolicies(), endpoint: '/api/v1/decision/policies' },
   { name: 'review queue', useRead: () => useDecisionReviewQueue(), endpoint: '/api/v1/decisions/review-queue' },
   { name: 'agronomic evidence', useRead: () => useDecisionAgronomicEvidence('decision-1'), endpoint: '/api/v1/decisions/decision-1/agronomic-evidence' },
 ];

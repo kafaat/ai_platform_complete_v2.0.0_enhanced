@@ -158,7 +158,7 @@ export default function FarmMapOverview() {
                 النقر على الحقل يثبّت الاختيار المشترك لكل الشاشات. استخدم الأزرار للانتقال بسياق الحقل نفسه.
               </div>
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={() => navigate('/fields/workspace', { state: { fieldId: selected.id } })} className="rounded-lg border border-cyan-700 px-2 py-1 text-[11px] text-ops-info hover:bg-cyan-600/10">مساحة العمل</button>
+                <button onClick={() => navigate(`/fields/${encodeURIComponent(selected.id)}/workspace`)} className="rounded-lg border border-cyan-700 px-2 py-1 text-[11px] text-ops-info hover:bg-cyan-600/10">مساحة العمل</button>
                 <button onClick={() => navigate('/health/satellite', { state: { fieldId: selected.id, source: 'farm-map' } })} className="rounded-lg border border-cyan-700 px-2 py-1 text-[11px] text-ops-info hover:bg-cyan-600/10">الأقمار</button>
                 <button onClick={() => navigate('/health/lab-sampling', { state: { fieldId: selected.id } })} className="rounded-lg border border-cyan-700 px-2 py-1 text-[11px] text-ops-info hover:bg-cyan-600/10">العينات</button>
                 <button onClick={() => navigate('/irrigation/plan', { state: { fieldId: selected.id } })} className="rounded-lg border border-cyan-700 px-2 py-1 text-[11px] text-ops-info hover:bg-cyan-600/10">خطة الري</button>

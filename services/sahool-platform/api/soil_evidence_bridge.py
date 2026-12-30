@@ -206,7 +206,7 @@ async def publish_soil_lab_evidence(
 
 #: الخصائصُ التي لها مستهلكٌ زراعيٌّ مقيسٌ يقرأ `soil_observations`. غيرُها يبقى نبضةَ
 #: صحّةِ جهازٍ ولا يُحوَّل — فالتحويلُ بلا قارئٍ يصنع مساراً ثانياً ميّتاً.
-AGRONOMIC_PROPERTIES = frozenset({"soil_moisture"})
+AGRONOMIC_PROPERTIES = frozenset({"soil_moisture", "soil_temperature"})
 
 _TIMEOUT_SECONDS = 8.0
 
@@ -307,9 +307,9 @@ def build_observation(
     ``observed_at_declared=False`` يعني أنّ اللحظةَ وقتُ وصولٍ عيّنه الخادم: يُقال في الأثر،
     ويصير ``message_id`` (إن وُجد) هويّةَ المفتاح بدلها.
 
-    لا ``quality_status``: العقدُ يُنزِل قراءةَ الحسّاس إلى ``uncalibrated`` عمداً، و
-    ``calibration_id`` المُعلَن من الجهاز يُحفَظ أثراً لا يرفع الجودة (لا تحقّقَ منه هنا)؛
-    فالثقةُ ثقةُ قراءةٍ غيرِ معايَرة. والعمقُ يُرسَل حين يُعلَن فقط — غيابُه يُبقي افتراضَ العقد.
+    يضع العقد رطوبة التربة تلقائياً في فئة ``uncalibrated``، ونعيّنها صراحةً لحرارة
+    التربة لأنّ العقد يفترض قبول الحرارة عند غياب الجودة. معرّف المعايرة القادم من
+    الجهاز يبقى مرجعاً يحتاج إلى تحقّق المالك. ويُرسَل العمق فقط عند إعلانه.
     """
     body: dict[str, Any] = {
         "tenant_id": tenant_id,
@@ -332,6 +332,8 @@ def build_observation(
         ),
         "provenance": {"ingest_path": "platform.devices.telemetry", "device_id": device_id},
     }
+    if property_name == "soil_temperature":
+        body["quality_status"] = "uncalibrated"
     body["provenance"]["depth_declared"] = depth_from_cm is not None and depth_to_cm is not None
     if telemetry_received_at is not None:
         body["provenance"]["telemetry_received_at"] = telemetry_received_at.astimezone(
@@ -377,6 +379,17 @@ async def forward_observation(
     الردُّ يحمل `reached` و`reason`؛ و`reason` يظهر في ردّ النقطة كي يعلم الدافعُ
     أنّ قراءتَه لم تبلغ قراراً — وهو ما كان غائباً فصار الصمتُ نجاحاً.
     """
+    if property_name == "soil_temperature":
+        from core.measurement_catalog import normalize_values
+
+        # Keep the raw ping in device_telemetry. Never infer a temperature unit or
+        # send an impossible value into the soil owner's profile projection.
+        if unit not in ("degC", "°C"):
+            return {"reached": False, "reason": "soil_temperature_unit_required"}
+        try:
+            normalize_values("S2", {"value": value})
+        except (ValueError, OverflowError):
+            return {"reached": False, "reason": "soil_temperature_invalid"}
     token = _token()
     if not token:
         return {"reached": False, "reason": "service_token_unset"}

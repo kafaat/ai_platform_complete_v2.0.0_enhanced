@@ -1,0 +1,13 @@
+# Optional overlay. Populate a private directory with the shadow ledger BEFORE activation.
+# Mount the directory so atomic replacement is visible without a container restart.
+services:
+  sahool-ai-agronomist:
+    environment:
+      ADVISOR_RAG_ROLLOUT_FILE: /run/sahool-rag-release/ledger.json
+    volumes:
+      - type: bind
+        source: ${ADVISOR_RAG_RELEASE_DIR:?set a private release directory}
+        target: /run/sahool-rag-release
+        read_only: true
+        bind:
+          create_host_path: false

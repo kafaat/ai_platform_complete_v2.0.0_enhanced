@@ -16,7 +16,7 @@ row-level-security policy scoped to that role rejects every new row. Both raise 
 fault for a request whose tenant comes from the caller's own token, so the answer is 503.
 
 Runs in the shared Integration step (``TEST_DATABASE_URL``, migrated by the manifest; the
-superuser there creates the throwaway restricted role). That step sets
+test owner in TEST_DATABASE_ADMIN_URL creates the throwaway restricted role). That step sets
 ``FIELD_GEOMETRY_CERTIFICATION_REQUIRED=1``, so an unreachable or unmigrated database fails the
 module instead of turning it into a green skip. Without the switch (a developer machine with no
 database) every case is skipped, and the skip says why.
@@ -54,6 +54,9 @@ PLATFORM = ROOT / "services" / "sahool-platform"
 DSN = os.getenv(
     "TEST_DATABASE_URL", "postgresql://sahool_test:test_password@127.0.0.1:5433/sahool_test"
 )
+
+
+ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", DSN)
 
 
 def _square(lon0: float, lat0: float, side: float = 0.01) -> dict:
@@ -104,7 +107,7 @@ def _database_or_declared_skip():
 def _platform():
     if str(PLATFORM) not in sys.path:
         sys.path.insert(0, str(PLATFORM))
-    import api.main as main
+    import api.platform_runtime as main
     from api.routers import fields
 
     return main, fields
@@ -128,20 +131,22 @@ class Live:
         self.role = f"ga_rls_{uuid.uuid4().hex[:10]}"
 
     async def __aenter__(self):
-        self.owner = await asyncpg.connect(DSN)
+        self.owner = await asyncpg.connect(ADMIN_DSN)
         await self.owner.execute(
             f'CREATE ROLE "{self.role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
             f'GRANT USAGE ON SCHEMA public TO "{self.role}";'
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{self.role}";'
             f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{self.role}";'
+            f'GRANT EXECUTE ON FUNCTION public.weather_register_cell(text,float8,float8,text) TO "{self.role}";'
             f'GRANT sahool_r27_call_platform TO "{self.role}";'
         )
         role = self.role
 
         async def setup(conn):
             await conn.execute(f'SET ROLE "{role}"')
+            assert await conn.fetchval("SELECT row_security_active('field_geometry_history')")
 
-        self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=3, setup=setup)
+        self.pool = await asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=3, setup=setup)
         await self.owner.execute(
             "INSERT INTO fields (field_id, name, tenant_id, geometry) "
             "VALUES ($1, $2, $3::uuid, $4::jsonb)",
@@ -402,6 +407,9 @@ def test_a_refused_history_insert_fails_the_create_instead_of_dropping_it(monkey
                     FieldCreateRequest(name=name, geometry=EAST), _user(live.tenant_a)
                 )
             assert caught.value.status_code == 503
+            # A different missing fixture grant must not satisfy this test.
+            assert isinstance(caught.value.__cause__, asyncpg.InsufficientPrivilegeError)
+            assert "field_geometry_history" in str(caught.value.__cause__)
             assert await _fields_named(live, name) == 0
         finally:
             await _drop_named(live, name)
@@ -439,6 +447,9 @@ def test_a_refused_history_insert_fails_the_merge_and_keeps_both_sources(monkeyp
                     idem=None,
                 )
             assert caught.value.status_code == 503
+            # A different missing fixture grant must not satisfy this test.
+            assert isinstance(caught.value.__cause__, asyncpg.InsufficientPrivilegeError)
+            assert "field_geometry_history" in str(caught.value.__cause__)
             sources = await live.owner.fetchval(
                 "SELECT COUNT(*) FROM fields WHERE field_id = ANY($1::text[])",
                 [live.field_id, east_id],

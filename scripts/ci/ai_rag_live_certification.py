@@ -660,6 +660,7 @@ def certify(
             hybrid_chunk_ids=hybrid_rows[:5],
             # Bind every ranked result without storing the private excerpts.
             annotations_sha256=advisory_digest(rows),
+            profile_sha256=_sha256_digest(hybrid.body.get("profile_sha256")),
             ranking_trace=rankings[:5],
         )
         if hybrid_ok

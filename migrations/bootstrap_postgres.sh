@@ -287,6 +287,8 @@ WHERE left(r.rolname, 11) = 'sahool_r27_'
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, :'app_role')
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+   OR r.rolname IN ('sahool_agriai_learning_owner', 'sahool_weather_registration_owner', 'sahool_weather_cache_owner',
+       'sahool_farm_ledger_owner', 'sahool_erp_intake_owner', 'sahool_device_intake_owner')
 \gexec
 SQL
 echo "  ✓ الدور $APP_ROLE جاهز (NOSUPERUSER NOBYPASSRLS) + admin_boundaries SELECT-only (A7) + season_records لا-DELETE (v201)"

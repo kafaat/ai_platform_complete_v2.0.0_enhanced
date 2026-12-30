@@ -27,6 +27,7 @@ from fastapi import HTTPException
 from api.api_models import OutcomeRecordRequest
 from api.event_bus import EventSource
 from api.farm_scope import on_visible_field
+from shared.owner_calls import owner_db
 
 # عتبة نسبة النجاح التي تحت‌ها تُقترَح مراجعة المعايرة. ⚠ تقديريّة.
 _LOW_SUCCESS_THRESHOLD = 0.6
@@ -499,6 +500,7 @@ async def record_learning_proposal_review(
     reviewed_by: str,
     tenant_id: str,
     reviewed_pool_digest: str | None = None,
+    reviewed_proposal_digest: str | None = None,
     expected_digest: str | None = None,
 ) -> dict:
     """يسجّل قرار المراجِع على مرشَّحٍ واحد داخل معاملة المستأجِر ولا يطبّقه (``applied: False``).
@@ -515,6 +517,13 @@ async def record_learning_proposal_review(
     row = await conn.fetchrow(_LOCK_SQL[kind], proposal_id)
     if row is None:
         raise LookupError("LEARNING_PROPOSAL_NOT_FOUND")
+    # Check the value displayed to the reviewer under the same lock as the
+    # transition, including a replay. A pool digest describes different evidence.
+    if (
+        reviewed_proposal_digest is not None
+        and reviewed_proposal_digest != (row["digest"] or "").strip()
+    ):
+        raise ValueError("LEARNING_PROPOSAL_DIGEST_MISMATCH")
     if expected_digest is not None and expected_digest != (row["digest"] or "").strip():
         raise ValueError("LEARNING_PROPOSAL_CHANGED_DURING_REVIEW")
     current = row["status"]
@@ -523,6 +532,7 @@ async def record_learning_proposal_review(
             raise ValueError(f"CANDIDATE_ALREADY_REVIEWED:{current}")
         return {
             **_proposal_item(kind, row),
+            "tenant_id": tenant_id,
             "decision": decision,
             "applied": False,
             "idempotent_replay": True,
@@ -585,6 +595,7 @@ async def record_learning_proposal_review(
     )
     return {
         **item,
+        "tenant_id": tenant_id,
         "decision": decision,
         "reason": reason,
         "applied": False,
@@ -1290,7 +1301,7 @@ async def require_outcome_farm(conn, user, field_id, issued_farm=None, *, readin
     from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 
     await require_server_farm_scope(conn, user)
-    field = await conn.fetchrow(
+    field = await owner_db(conn).fetchrow(
         "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
         str(user.tenant_id),
         field_id,

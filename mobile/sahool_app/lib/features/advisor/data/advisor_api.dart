@@ -11,7 +11,7 @@
 // - POST /api/v1/pest-escalation/run: الخادم يستأنف بنفس workflow_id (مخزن دائم)،
 //   فالمفتاح مشتقّ منه ومن نوع الخطوة.
 // - POST /api/ai-agronomist/chat: مفتاح السؤال ثابت عند تفعيل إعادة الطلب.
-// طلب توصية لحقل يُرسل بلا مفتاح. إعادة محاولة المحادثة من واجهتها فقط.
+// - POST /api/v1/recommendations/for-field: مفتاح واحد لطلب المحرّك وإعادته اليدوية.
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -19,6 +19,7 @@ import 'package:sahool_app/core/network/api_client.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
+import 'package:sahool_app/features/advisor/data/advisor_imagery.dart';
 import 'package:sahool_app/services/api_service.dart';
 
 /// مهلة المستشار (= ما يمرّره ApiService.askAgent، ومهلة البوّابة).
@@ -60,23 +61,56 @@ class AdvisorApi {
   Future<Map<String, dynamic>> askAgent(
     String query, {
     String? fieldId,
+    String? selectedImageryDate,
     IdempotencyKey? idempotencyKey,
     int? expectedSessionGeneration,
   }) => ApiService.instance.askAgent(
     query,
     fieldId: fieldId,
+    selectedImageryDate: selectedImageryDate,
     idempotencyKey: idempotencyKey,
     expectedSessionGeneration: expectedSessionGeneration,
     client: _client,
   );
+
+  /// قراءة عند اختيار التاريخ فقط. لا يرسل التطبيق حزمة الحقل إلى المحادثة.
+  Future<List<String>> imageryDays({
+    required String fieldId,
+    required String tenantId,
+    required int expectedSessionGeneration,
+    required DateTime now,
+  }) async {
+    final pack = asJsonMap(
+      await _client.send(
+        'GET',
+        '/api/v1/fields/${Uri.encodeComponent(fieldId)}/ai-context-pack',
+        query: const {
+          'days': 730,
+          'include_imagery': true,
+          'include_weather': false,
+          'include_events': false,
+        },
+        expectedSessionGeneration: expectedSessionGeneration,
+        extra: const {kDisableTransientRetryExtra: true},
+      ),
+    );
+    return advisorImageryDays(
+      pack,
+      fieldId: fieldId,
+      tenantId: tenantId,
+      now: now,
+    );
+  }
 
   /// العمود الموحَّد لتوصيات الحقل (ريّ/تسميد/أمراض/حصاد) —
   /// GET /api/v1/fields/{id}/recommendations (fields.py). 503 ⇒ لا توصية أمكن
   /// توليدها (الخادم يقول السبب في detail).
   Future<Map<String, dynamic>> getFieldRecommendations(String fieldId) async =>
       asJsonMap(
-        await _client.get(
+        await _client.send(
+          'GET',
           '/api/v1/fields/${Uri.encodeComponent(fieldId)}/recommendations',
+          expectedSessionGeneration: sessionGeneration,
         ),
       );
 
@@ -84,6 +118,7 @@ class AdvisorApi {
   /// يبني «شهادة الجودة» بنفسه. التوصية المحجوبة (422/403 بجسم delivered=false
   /// وreason_ar) نتيجةٌ صادقة لا عطل، فتُعاد كما هي ليعرض الـUI سببها.
   Future<Map<String, dynamic>> requestRecommendationForField({
+    required IdempotencyKey idempotencyKey,
     required String fieldId,
     required String crop,
     String farmId = '',
@@ -91,8 +126,12 @@ class AdvisorApi {
   }) async {
     try {
       return asJsonMap(
-        await _client.post(
+        await _client.send(
+          'POST',
           '/api/v1/recommendations/for-field',
+          idempotencyKey: idempotencyKey,
+          expectedSessionGeneration: sessionGeneration,
+          extra: const {kDisableTransientRetryExtra: true},
           data: {
             'field_id': fieldId,
             'farm_id': farmId,
@@ -104,7 +143,14 @@ class AdvisorApi {
       );
     } on ApiException catch (e) {
       final body = serverBody(e);
-      if (body != null && body['delivered'] == false) return body;
+      if ((e.statusCode == 422 || e.statusCode == 403) &&
+          body != null &&
+          body['delivered'] == false &&
+          body['reason_ar'] is String &&
+          (body['reason_ar'] as String).trim().isNotEmpty &&
+          body['detail'] == null) {
+        return body;
+      }
       throw _withServerArabic(e, body);
     }
   }
@@ -209,6 +255,14 @@ class AdvisorApi {
     );
     return asJsonMap(r);
   }
+}
+
+/// Distinguish a 503 with no eligible result from a transport outage.
+String? recommendationFailureReason(ApiException error) {
+  final cause = error.cause;
+  if (error.statusCode != 503 || cause is! DioException) return null;
+  final values = cause.response?.headers['x-recommendation-reason'];
+  return values != null && values.length == 1 ? values.single : null;
 }
 
 /// جسم استجابة الخطأ كما أرسله الخادم (إن كان كائناً).

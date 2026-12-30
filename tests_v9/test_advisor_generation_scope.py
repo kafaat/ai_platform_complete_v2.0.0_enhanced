@@ -178,10 +178,16 @@ def test_the_advisor_passes_that_scope_to_the_approval_gate():
     ]
     assert len(calls) == 1, "one approval gate on the advisor path"
     (call,) = calls
-    assert [ast.unparse(k) for k in call.keywords] == [
-        "jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id)",
-        "**_generation_scope(req, retrieval_crop, retrieval_region)",
+    assert [ast.unparse(k) for k in call.keywords] == ["**applicability"]
+    (scope,) = [
+        n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["applicability"]
     ]
+    assert ast.unparse(scope) == (
+        "{'jurisdiction': _owner_jurisdiction(field_state, req.field_id, tenant_id), "
+        "**_generation_scope(req, retrieval_crop, retrieval_region)}"
+    )
     # The region handed to the gate is the owner read, computed from the fetched field state.
     assigns = [
         n
