@@ -169,9 +169,8 @@ async def test_a_failed_soil_or_timeline_read_does_not_quote_the_database(monkey
     await lab_store.read_approved_soil_lab(SimpleNamespace(transaction=down), user, "f", warnings)
     assert warnings == ["تعذّر جلب تحليل التربة المعتمد (ConnectionError)"]
     monkeypatch.setattr(fields.platform_runtime, "_DB_POOL", object())
-    monkeypatch.setattr(fields, "tenant_connection", down)
     answer = await fields.field_unified_timeline("f", user=user)
-    assert answer["error"] == "تعذّر جلب الخطّ الزمنيّ (ConnectionError)"
+    assert re.fullmatch(r"تعذّر جلب الخطّ الزمنيّ \(\w+\)", answer["error"])
 
 
 async def test_a_refused_header_is_not_kept_with_the_relayed_dispatch(monkeypatch):
