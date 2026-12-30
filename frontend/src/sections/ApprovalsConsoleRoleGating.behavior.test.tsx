@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
+import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
 import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -17,14 +18,6 @@ const reviewPath = '/api/v1/decisions/review-queue';
 const pendingPath = '/api/ai-agronomist/approvals/pending';
 const candidate = { decision_id: 'cand-1', decision_type: 'irrigation', candidate_lineage_id: 'lin-1' };
 
-function session(role: string, tenant = 'A', id = 17, token: string | null = 'test-token') {
-  const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
-  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-  sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
-  if (token) sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
-  else sessionStorage.removeItem(STORAGE_KEYS.accessToken);
-  useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
-}
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><ApprovalsConsolePage /></MemoryRouter></QueryClientProvider>);
@@ -43,7 +36,7 @@ beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  sessionStorage.clear();
+  clearSessionStorage();
   useAuthStore.setState(useAuthStore.getInitialState());
 });
 
@@ -74,7 +67,8 @@ describe('approvals console role gating', () => {
     onlineManager.setOnline(false);
     try {
       show();
-      expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(3);
+      expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(2);
+      expect(screen.getByText('قراءة القرارات معلّقة حتى عودة الاتصال.')).toBeInTheDocument();
       for (const empty of [/لا توجد مرشّحات/, /لا طلبات معلّقة/, /لا قرارات منتظِرة/]) expect(screen.queryByText(empty)).toBeNull();
       expect(screen.getByText('قرارات التوزيع المنتظِرة موافقة').textContent).toContain('· —');
       expect(read).not.toHaveBeenCalled();
@@ -103,6 +97,15 @@ describe('approvals console role gating', () => {
     expect(screen.getByLabelText('سبب مراجعة cand-1')).toHaveValue('سبب الهوية الأولى');
     act(() => session('owner', 'B', 19));
     expect(await screen.findByLabelText('سبب مراجعة cand-1')).toHaveValue('');
+  });
+
+  it('does not report an empty dispatch queue when the stored tenant does not match', async () => {
+    const read = network(); session('owner');
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'B');
+    show();
+    await screen.findByText(/تعذّر التحقق من جلسة قراءة القرارات/);
+    expect(paths(read)).not.toContain(dispatchPath);
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
   });
 
   it('does not read pending approvals before the session has an authenticated identity', async () => {

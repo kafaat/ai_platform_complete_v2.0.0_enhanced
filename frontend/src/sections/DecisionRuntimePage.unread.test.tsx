@@ -25,10 +25,18 @@ beforeEach(() => {
 });
 afterEach(() => { onlineManager.setOnline(true); vi.restoreAllMocks(); sessionStorage.clear(); });
 
-it.each(['another stored tenant', 'no connection'])('never calls an unread list empty: %s', async (why) => {
+it('says that the session was not verified, and calls no list empty, when another tenant is stored', async () => {
   const read = vi.spyOn(kongApi, 'get').mockResolvedValue({ data: {} });
-  if (why === 'no connection') onlineManager.setOnline(false);
-  else sessionStorage.setItem('sahool_tenant_id', 'B');
+  sessionStorage.setItem('sahool_tenant_id', 'B');
+  show();
+  expect(await screen.findByText(/تعذّر التحقق من جلسة قراءة القرارات/)).toBeInTheDocument();
+  for (const text of EMPTY) expect(screen.queryByText(text)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('never calls an unread list empty without a connection', async () => {
+  const read = vi.spyOn(kongApi, 'get').mockResolvedValue({ data: {} });
+  onlineManager.setOnline(false);
   show();
   expect(await screen.findAllByText(/^لم تُقرأ/)).toHaveLength(4);
   for (const text of EMPTY) expect(screen.queryByText(text)).toBeNull();
