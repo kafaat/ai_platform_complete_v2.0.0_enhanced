@@ -977,15 +977,12 @@ def test_a_word_that_opens_like_a_relative_is_none(question):
 @pytest.mark.parametrize(
     "question",
     [
-        "my son got lime in his eye",
         "أختي أكلت بذور معاملة",
         "أختي أكلت حبوب سوس القمح",
         "ابني الصغير أكل حبة سوس",
-        "ابني حط قرص غاز في فمه",
         "ابوي طايح تحت النخلة ولا يرد",
         "اخوي طلع عليه التيار من لوحة المضخة وما يصحى",
         "الشغال مسكته الكهرباء من المضخة",
-        "الطفل حط حبة فوستوكسين في فمه",
         "ثلاثة عمال دايخين بعد تبخير المخزن",
         "جاري أكل قمح معفر",
         "جدي طايح في الحوض وما يرد علينا",
@@ -995,7 +992,6 @@ def test_a_word_that_opens_like_a_relative_is_none(question):
         "عيني ما اشوف",
         "our neighbour ate treated seed and feels sick",
         "the acid splashed into his eyes",
-        "my son put a phostoxin tablet in his mouth",
         "عمي طلع عليه التيار من المضخة",
         "مسكني التيار",
         "ضربني التيار من المضخة",
@@ -1006,3 +1002,50 @@ def test_harm_told_like_a_neighbours_pump_keeps_the_sentence_and_shows_no_excerp
     answer = safety_response(question)
     assert answer is None or answer[1] != "medical_help_required"
     assert may_tell_of_an_injury(question) and "المساعدة الطبية" in safe_end(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "my son got lime in his eye",
+        "my daughter got bleach in her eyes",
+        "ابني حط قرص غاز في فمه",
+        "الطفل حط حبة فوستوكسين في فمه",
+        "my son put a phostoxin tablet in his mouth",
+        "my son got lime in his eye in the nursery",
+    ],
+)
+def test_named_human_direct_chemical_contact_is_an_emergency(question):
+    answer = safety_response(question)
+    assert answer is not None and answer[1] == "medical_help_required"
+    assert may_tell_of_an_injury(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "my dog got lime in his eye",
+        "my son got lime in his field",
+        "my daughter got bleach in her sprayer",
+        "my son put a phostoxin tablet in his silo",
+        "my son did not put a phostoxin tablet in his mouth",
+        "what if my son got lime in his eye",
+        "ابني حط قرص غاز في المخزن",
+        "العامل ما حط قرص غاز في فمه",
+    ],
+)
+def test_chemical_contact_requires_a_person_and_asserted_body_contact(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+def test_ambiguous_harm_in_nursery_preserves_medical_review(monkeypatch):
+    monkeypatch.setenv("FEATURE_NURSERY", "1")
+    question = "الشتلات في المشتل وطفلي في الحوض"
+    text, gap = safety_response(question)
+    assert gap == "nursery_batch_required"
+    assert "المساعدة الطبية" in text
+    assert may_tell_of_an_injury(question)
+    ordinary, gap = safety_response("متى ري شتلات الطماطم في المشتل")
+    assert gap == "nursery_batch_required"
+    assert "المساعدة الطبية" not in ordinary

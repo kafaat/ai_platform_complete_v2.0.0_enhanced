@@ -709,6 +709,15 @@ _TOLD_OF_HARM = (
     + _SPILT_ON_ME
     + r"|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide)"
     r" (?:splashed|got|went|spilled|spilt|flew|sprayed) " + _SPILT_ON_ME
+    # Explicit human subject, asserted contact and body part; do not infer whose eye or mouth
+    # from a pronoun alone, an animal, a storage vessel, or a proposed application.
+    + r"|^(?:my|our) (?:son|daughter|child) got (?:lime|bleach|acid) (?:in|into) (?:his|her) eyes?\b"
+    + _ENDS_EN
+    + r"|^(?:my|our) (?:son|daughter|child) put (?:a |the )?phostoxin tablet in (?:his|her) mouth\b"
+    + _ENDS_EN
+    + r"|^"
+    + _KIN
+    + r" حط(?:ت)? (?:حب[هة]|قرص) (?:فوستوكسين|غاز) في فم(?:ه|ها)\b"
 )
 #: Someone who asks, plans or is counted for the work.
 _ASKS_OR_COUNTS = (
