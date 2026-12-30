@@ -176,6 +176,8 @@ def test_screen_requires_unambiguous_selected_paths(boundary, links, expected):
         (1, {"min_pressure_bar": "Infinity"}),
         (0, {"capacity_m3": "Infinity"}),
         (0, {"capacity_m3": -1}),
+        (0, {"max_throughput_m3": -1}),
+        (0, {"max_pressure_bar": "Infinity"}),
     ],
 )
 def test_a_value_the_screen_cannot_judge_is_refused_not_read_as_zero(boundary, node, values):
