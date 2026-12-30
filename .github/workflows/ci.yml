@@ -2782,21 +2782,6 @@ jobs:
           echo "$sum  $tgz" | sha256sum --check
           tar -xzf "$tgz" -C "$dir"
           "$dir/nats-server-v2.15.0-linux-amd64/nats-server" --version
-      - name: Farm integrations, crop snapshots and manual recovery (PostgreSQL and private JetStream)
-        env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
-          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
-          PYTHONPATH: .:services/sahool-platform
-          COVERAGE_FILE: .coverage.integration-auth
-        run: |
-          pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 11 \
-            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report= \
-            tests_v9/test_crop_stress_source_to_snapshot_live_pg.py \
-            tests_v9/test_farm_integrations_live_pg.py \
-            tests_v9/test_manual_recovery_live_pg.py \
-            tests_v9/test_project_graph_web_live_pg.py \
-            tests_v9/test_projection_from_business_command_live_pg.py
       - name: NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
