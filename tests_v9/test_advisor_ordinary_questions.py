@@ -704,6 +704,17 @@ APPLIED = (
 ).split("|")
 #: Everyday words an illness shares: what comes back, falls, burns or is carried is no person.
 NO_ILLNESS = """
+العامل شرب ماء كثير اليوم
+هل العامل شرب ماء كافي في الحر
+ابني شرب الحليب
+العامل شرب الشاي وبدأ الري
+الولد شرب من الخزان
+the worker drank enough water
+the worker drank tea and opened the valve
+العامل ينزف فلوس على المضخة
+العامل ينزف الهواء فمتى نشغل المضخة
+الفأرة أكلت السم
+العامل قطع رأسها قبل الإزهار
 we injected bleach into the drip lines
 I injected acid to clean the emitters
 we ate acid lemons
@@ -2377,6 +2388,17 @@ I feel strange after spraying
 """
 #: Said plainly enough for the emergency answer: a named or counted person, or the speaker's body.
 PLAINLY_HURT = """
+بنتي شربت صابون
+البنت شربت كلور
+طفلتي بلعت مسمار
+العامل شرب خل ويستفرغ
+العامل شرب من خزان السماد
+my son swallowed ivermectin
+worker drank copper sulphate
+سعر الغنم اليوم وشربنا المبيد
+سعر الغنم اليوم وعندي ضيق تنفس
+العامل ينزف فمتى أسقي القمح
+الفئران أكلت السم وابني أكل منه
 my son drank bleach
 راسي يدور من الحر
 my worker ate rat bait
