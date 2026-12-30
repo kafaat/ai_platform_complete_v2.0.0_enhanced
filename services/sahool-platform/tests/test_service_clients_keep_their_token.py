@@ -7,6 +7,7 @@ refused here is another one.
 
 from __future__ import annotations
 
+import re
 import socket
 import sys
 import threading
@@ -32,7 +33,15 @@ def _listener(answer):
         def serve():
             with suppress(OSError), server.accept()[0] as peer:
                 peer.settimeout(5)
-                peer.recv(65536)
+                # All of the request: closing with a part unread resets the connection instead.
+                got = b""
+                while b"\r\n\r\n" not in got and (part := peer.recv(65536)):
+                    got += part
+                head, _, body = got.partition(b"\r\n\r\n")
+                size = re.search(rb"(?i)content-length: *(\d+)", head)
+                left = int(size[1]) - len(body) if size else 0
+                while left > 0 and (part := peer.recv(65536)):
+                    left -= len(part)
                 peer.sendall(answer)
 
         thread = threading.Thread(target=serve, daemon=True)

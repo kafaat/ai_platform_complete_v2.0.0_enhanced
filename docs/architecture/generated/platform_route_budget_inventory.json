@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "0b19280bcf3163ed6d00f3546e419a58040b6664563dcb0617898b503dbd6bfc",
+  "inventory_sha256": "c263e22daa4e5c89cfdd60ca54f03b94b1282dc2aab05f9773280fbee0b57a17",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "f906254c58655ed04ef36c9d83de037610012e83b33351f368ed8c0f8da1efef"
+    "policy_sha256": "e77d25fc11cc7f8bf57a43b7c77be528faef3f8ab34faf741e98ab533ada261e"
   },
   "routes": [
     {
@@ -1066,7 +1066,7 @@
     {
       "classification": "domain",
       "function": "field_ai_context_pack",
-      "line": 614,
+      "line": 624,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/ai-context-pack",
       "source": "api/routers/field_ai_context.py"

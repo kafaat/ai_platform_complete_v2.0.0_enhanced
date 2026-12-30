@@ -314,6 +314,9 @@ async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquis
             return None, None, f"{index}_grid: acquisition_mismatch"
         return grid, quality, None
     except Exception as exc:  # noqa: BLE001 — a raster outage never breaks the pack
+        # raster's 424 is one code for a field without an image and for an image it cannot read.
+        if getattr(exc, "status_code", None) == 424:
+            return None, None, f"{index}_grid: no_image_or_unread"
         return None, None, f"{index}_grid: unread ({type(exc).__name__})"
 
 
@@ -333,6 +336,13 @@ def _acquired_on(item: Any) -> date | None:
     except ValueError:
         return None
     return day if day.isoformat() == value[:10] else None
+
+
+def _no_scene_in_window(imagery: dict[str, Any]) -> bool | None:
+    """``None``: no day was found, but not every index was read."""
+    if imagery.get("total_dates"):
+        return False
+    return None if imagery.get("unread_indicators") else True
 
 
 async def _optional_imagery_timeline(
@@ -713,9 +723,7 @@ async def field_ai_context_pack(
             # تاريخُه فارغٌ عمليّاً. والنافذةُ نفسها تُعلَن كي لا يُقرأ الغياب مطلقاً.
             # و`include_imagery=False` **لم يُقَس** لا «غياب مُتحقَّق»: الافتراضيّ
             # الصفريّ كان سيُقرأ تحقّقاً فيُشغّل المستهلكُ تعبئةً بلا سبب ⇒ None صريحة.
-            "imagery_history_absent": (
-                int(imagery.get("total_dates", 0) or 0) == 0 if include_imagery else None
-            ),
+            "imagery_history_absent": (_no_scene_in_window(imagery) if include_imagery else None),
             "imagery_observed_window_days": days if include_imagery else None,
             "weather_history_available": bool(weather.get("available")),
             "evidence_freshness_score": round(

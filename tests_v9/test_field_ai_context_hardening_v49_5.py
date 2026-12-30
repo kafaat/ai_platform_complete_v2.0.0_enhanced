@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 pytestmark = pytest.mark.unit
 
@@ -132,7 +133,9 @@ async def test_images_that_could_not_be_read_are_not_told_as_no_images(monkeypat
         return {"dates": []}
 
     async def grid(*_args, **_kw):
-        raise ConnectionError("X-Agent-Token CANARY")
+        if failing:
+            raise ConnectionError("X-Agent-Token CANARY")
+        raise HTTPException(424, "X-Agent-Token CANARY")
 
     monkeypatch.setattr(field_ai_context, "get_available_dates", dates)
     monkeypatch.setattr(field_ai_context, "get_indicator_grid", grid)
@@ -145,12 +148,21 @@ async def test_images_that_could_not_be_read_are_not_told_as_no_images(monkeypat
     assert source["status"] == ("unavailable" if failing else "empty")
     assert source["total"] == count
     assert "CANARY" not in warning
+    assert ("ndvi_grid: no_image_or_unread" in warning) is not bool(failing)
+
+    absent = field_ai_context._no_scene_in_window(timeline)
+    assert absent is (None if failing else True)
+    assert field_ai_context._no_scene_in_window(timeline | {"total_dates": 1}) is False
 
     slim = field_context._context_slim_block("imagery_timeline", dict(timeline))
     assert slim["unread_indicators"] == timeline["unread_indicators"]
     pack = {"field_id": "field", "days": 730, "imagery_timeline": timeline}
     summary = field_context.summarize_field_context_ar(pack)
-    told = "\n".join(advisor._ai_context_memory_lines({"imagery_timeline": timeline}))
+    readiness = {"imagery_history_absent": absent}
+    told = "\n".join(
+        advisor._ai_context_memory_lines({"imagery_timeline": timeline, "readiness": readiness})
+    )
+    assert ("شغّل backfill" in told) is (unread == "none")
     for text in (summary, told):
         assert ("تعذّرت قراء" in text) is bool(failing)
         assert ("بلا صور" in text) is (unread == "all")
