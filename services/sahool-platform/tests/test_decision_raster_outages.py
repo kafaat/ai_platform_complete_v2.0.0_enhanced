@@ -61,8 +61,8 @@ async def test_decision_refuses_outage_without_revealing_the_cause(monkeypatch, 
     assert seen == [("/v1/fields/f/timeseries", TENANT)] * 2
 
 
-@pytest.mark.parametrize("source", ["catalogue", "ndvi", "ndmi"])
-async def test_season_scene_preserves_catalogue_and_both_index_outages(monkeypatch, source):
+@pytest.mark.parametrize("source", ["catalogue", "ndvi"])
+async def test_season_scene_preserves_catalogue_and_ndvi_outages(monkeypatch, source):
     async def answer(path, *, params, **kwargs):
         catalogue = path.endswith("/available-dates")
         if ("catalogue" if catalogue else params["index"]) == source:
@@ -75,6 +75,23 @@ async def test_season_scene_preserves_catalogue_and_both_index_outages(monkeypat
     with pytest.raises(HTTPException) as exc:
         await raster.season_state_scene("f", TENANT, START, END)
     assert (exc.value.status_code, exc.value.detail) == (503, "raster_lookup_failed")
+
+
+@pytest.mark.parametrize(
+    ("detail", "reason"),
+    [("raster_image_unreadable",) * 2, ("private store text", "raster_service_unavailable")],
+)
+async def test_an_unread_water_index_leaves_the_scene_standing(monkeypatch, detail, reason):
+    async def answer(path, *, params, **kwargs):
+        if path.endswith("/available-dates"):
+            return {"field_id": "f", "dates": [{"date": "2025-03-01", "has_cog": True}]}
+        if params["index"] == "ndmi":
+            raise HTTPException(503, {"detail": detail})
+        return {"points": [{"datetime": "2025-03-01", "scene_id": "s", "mean": 0.6}]}
+
+    monkeypatch.setattr(raster, "raster_get_json", answer)
+    scene = await raster.season_state_scene("f", TENANT, START, END)
+    assert (scene["mean"], scene["ndmi"], scene["ndmi_unavailable"]) == (0.6, None, reason)
 
 
 @pytest.mark.parametrize(

@@ -93,10 +93,12 @@ describe('SatellitePage', () => {
     st.grid = { ...grid(false), successor_unreadable: true };
     await show(<SatellitePage />);
     expect(screen.getByText(older)).toBeInTheDocument();
+    expect(screen.getByText(older)).toHaveStyle({ color: '#f0d68a' });
     cleanup();
     st.grid = grid(false);
     await show(<SatellitePage />);
     expect(screen.getByText(/شبكة المؤشّر المحفوظة/)).toBeInTheDocument();
+    expect(screen.getByText(/شبكة المؤشّر المحفوظة/)).toHaveStyle({ color: '#9fe6b4' });
     expect(screen.queryByText(older)).not.toBeInTheDocument();
   });
 

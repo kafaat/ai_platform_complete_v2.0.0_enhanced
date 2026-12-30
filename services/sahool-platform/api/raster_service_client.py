@@ -423,6 +423,7 @@ async def _read_field_timeseries(
             raise ValueError("invalid raster gaps")
         unread = {day for day in unread if in_window(day)}
         if unread:
+            # As raster itself judges NDVI: only a usable image makes an unread one "older".
             newest = max((str(p["datetime"])[:10] for p in selected), default="")
             if max(unread) >= newest:
                 raise _raster_outage("raster_image_unreadable")
@@ -1111,7 +1112,11 @@ def zoning_grid_metadata(quality: dict[str, Any]) -> dict[str, Any] | None:
 
 
 async def season_state_scene(field_id, tenant, start, end):
-    """Use one processed acquisition. Different scenes on the same day do not corroborate."""
+    """Use one processed acquisition. Different scenes on the same day do not corroborate.
+
+    An outage of the catalogue or of NDVI is raised. NDMI only adds to the scene: when it cannot
+    be read the scene stands without it, and ``ndmi_unavailable`` says why.
+    """
     import asyncio
     from datetime import datetime
 
@@ -1147,8 +1152,14 @@ async def season_state_scene(field_id, tenant, start, end):
                 field_id, tenant_id=tenant, index=index, dates=day, drone_images=True
             )
             for index in ("ndvi", "ndmi")
-        )
+        ),
+        return_exceptions=True,
     )
+    if isinstance(ndvi, BaseException):
+        raise ndvi
+    unread = {}
+    if isinstance(ndmi, BaseException):
+        unread, ndmi = {"ndmi_unavailable": _raster_reason(ndmi)}, []
     scene = next(
         (row for row in ndvi if row.get("datetime") == day and row.get("mean") is not None), None
     )
@@ -1168,7 +1179,7 @@ async def season_state_scene(field_id, tenant, start, end):
         ),
         {},
     )
-    return {**scene, "ndmi": water.get("mean")}
+    return {**scene, "ndmi": water.get("mean"), **unread}
 
 
 # ────────────────────────────────────────────────────────────────────────────

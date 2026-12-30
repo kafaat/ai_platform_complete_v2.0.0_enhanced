@@ -597,6 +597,7 @@ async def field_season_state_endpoint(
     بطاقة المحصول ثمّ توقّع ٧ أيّام (``gather_season_weather_inputs``)؛ تعذّر أيٍّ منها ⇒ None مُعلَن
     في ``weather_inputs.unavailable`` و``evidence_missing``. 404 إن غاب الموسم لهذا الحقل/المستأجِر؛
     القراءات التكميليّة best-effort (فشلها ⇒ None لا 500). 503 عند تعذّر القاعدة الأساسيّ.
+    ``imagery_unavailable`` يسمّي المؤشّر الذي تعذّرت قراءته وسببه؛ فارغٌ مع غياب الصورة ⇒ لا صورة.
     """
     from api.decision_sor_mode import get_platform_decision_sor_mode
     from api.field_season_projection import (
@@ -735,7 +736,13 @@ async def field_season_state_endpoint(
                 recommendation_outcomes = payload["recommendation_outcomes"]
         except (HTTPException, ValueError, TypeError):
             pass
-    scene = await _season_state_scene(field_id, tenant, start, as_of) if dated else {}
+    unread_imagery = {}
+    try:
+        scene = await _season_state_scene(field_id, tenant, start, as_of) if dated else {}
+    except HTTPException as exc:
+        scene, unread_imagery = {}, {"ndvi": str(exc.detail)}
+    if scene.get("ndmi_unavailable"):
+        unread_imagery = {"ndmi": scene["ndmi_unavailable"]}
     first_crop = first_season_crop(srow["crops"])
     weather = await gather_season_weather_inputs(
         crop=first_crop,
@@ -776,6 +783,7 @@ async def field_season_state_endpoint(
     state["as_of"] = as_of.isoformat()
     state["weather_inputs"] = {k: v for k, v in weather.items() if k != "forecast_daily"}
     state["imagery_acquisition_date"] = scene.get("datetime")
+    state["imagery_unavailable"] = unread_imagery
     state["open_operations_basis"] = (
         "current_open_due_in_season" if open_tasks is not None else None
     )

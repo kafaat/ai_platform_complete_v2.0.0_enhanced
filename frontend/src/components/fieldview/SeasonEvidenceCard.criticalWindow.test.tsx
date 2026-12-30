@@ -208,3 +208,20 @@ describe('العتبة تُعلِن مصدرَها وحالة معايرتها',
     expect(screen.queryByText(/غير مُعايَرة محلّيّاً/)).not.toBeInTheDocument();
   });
 });
+
+describe('SeasonEvidenceCard — صورٌ تعذّرت قراءتها', () => {
+  it.each([
+    [{ ndvi: 'raster_lookup_failed' }, /تعذّرت قراءة صور الأقمار الآن/],
+    [{ ndmi: 'raster_image_unreadable' }, /تعذّرت قراءة مؤشّر رطوبة النبات/],
+    [{}, null],
+    [undefined, null],
+  ])('يقولها ويُبقي بقيّة الحالة: %j', (imagery_unavailable, told) => {
+    useFieldSeasonState.mockReturnValue({
+      data: state({ imagery_unavailable, water_deficit_7d_mm: 7 }), isLoading: false, isError: false,
+    });
+    render(<SeasonEvidenceCard fieldId="f1" seasonId="s1" />);
+    expect(screen.getByText(/عجز 7ي 7 مم/)).toBeInTheDocument();
+    if (told) expect(screen.getByRole('status')).toHaveTextContent(told);
+    else expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});

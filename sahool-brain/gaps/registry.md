@@ -13156,3 +13156,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## DOK-CONTROL-TREATED-IN-PRIOR-SEASON-01 — تدخلٌ قُبل في الموسم السابق للحقل الضابط لا يمنع المقارنة
 
 - **الحالة:** open — منخفضة. يفحص `_check_untreated` في `services/sahool-platform/api/execution_feedback.py` الموسمَ الحاليّ المقارَن وحده. فضابطٌ عولج في موسم الأساس يُقبل، فيختلف تغيّره عن حقلٍ لم يُعالَج. وُجدت في مراجعة مستقلّة للفرع `claude/control-any-season-20261230`، وهي قائمة قبله. السجلّ مطفأ افتراضيّاً.
+
+## CHANGE-NOTE-CALLS-AN-UNREAD-IMAGE-MISSING-01 — ملاحظةُ خريطة التغيّر تقول «لا صورة» لصورةٍ تعذّرت قراءتها
+
+- **الحالة:** open — منخفضة. وجدتها المراجعة المستقلّة لـPR 2275 في 2026-12-30، وهي كذلك على main.
+- **المصدر:** مسار `/change` في `services/raster-service/routers/fields.py`: يعيد `unreadable_dates`، ونصُّ `note` يبقى «لا COG» ويطلب `/process`، والويب يعرض `note` وحده.
+- **الإصلاح المطلوب:** نصٌّ آخر حين تكون الصورة موجودةً ولم تُقرأ.
