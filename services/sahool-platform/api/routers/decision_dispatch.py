@@ -6,6 +6,7 @@ import hashlib
 import json as _json
 import logging
 import os
+import re
 from typing import Annotated
 
 from core.actuator_command import build_actuator_command
@@ -14,6 +15,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.cross_domain_optimization import optimize_irrigation
 from core.decision_dispatch import DispatchDecision, evaluate_dispatch
+from core.dispatch_notification import KNOWN_ACTIONS
 from core.execution_ledger_entry import normalize_outcome
 from core.guardrails import check_guardrails
 from core.tenant_audit import AUDIT
@@ -247,16 +249,39 @@ class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
 logger = logging.getLogger(__name__)
 
 
-def _audit_retirement(user, action: str, status: int, req: DispatchExecuteRequest | None = None):
-    """Keep refusals in the tenant denial log, without retaining any command or free text."""
+_FIELD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}")  # fields.field_id is varchar(50)
+
+
+def _audit_retirement(
+    user,
+    action: str,
+    status: int,
+    code: str,
+    req: DispatchExecuteRequest | None = None,
+    field_id: str | None = None,
+):
+    """Keep refusals in the tenant denial log, without retaining any command or free text.
+
+    The field is the one the request names: a refusal comes before anybody checks that it exists
+    or belongs to the caller. Text that is no field number or no known operation is only said to
+    be that, never kept.
+    """
     if user is None:
         return
-    detail = {"status_code": status, "executed": False}
+    detail = {"status_code": status, "reason_code": code, "executed": False}
+    field_id = field_id or (req.field_id if req is not None else None)
+    if field_id:
+        readable = _FIELD_ID.fullmatch(field_id) is not None
+        detail["requested_field_id"] = field_id if readable else "unreadable"
     if req is not None:
+        known = req.action_type in KNOWN_ACTIONS
+        detail["operation"] = req.action_type if known else "unlisted"
         try:
             ref = f"{user.tenant_id}\0{req.recommendation_id}"
             detail["recommendation_digest"] = hashlib.sha256(ref.encode()).hexdigest()
-            detail["preview_state"] = evaluate_dispatch_endpoint(req, user)["state"]
+            preview = _preview_decision(req)
+            detail["preview_state"] = preview.state.value
+            detail["blocked_by"] = preview.halt_breaches
         except Exception as exc:  # noqa: BLE001
             logger.warning("retired dispatch preview unavailable: %s", type(exc).__name__)
     try:
@@ -280,7 +305,7 @@ async def execute_dispatch_endpoint(
 ) -> dict:
     """مسار متقاعد. تُحفظ الإحالة السابقة للعملاء بعد الانتقال إلى مالك القرار."""
     if not _dispatch_enabled():
-        _audit_retirement(user, "execute", 404)
+        _audit_retirement(user, "execute", 404, "dispatch_disabled", req)
         raise HTTPException(
             status_code=404,
             detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH).",
@@ -291,11 +316,12 @@ async def execute_dispatch_endpoint(
         # kill-switch/queue behavior that the simple decision-service mirror endpoint cannot
         # preserve. Do not synthesize a lossy cutover. Governed execution must use the canonical
         # execution-plan → dispatch-authorization → execution-request chain instead.
-        _audit_retirement(user, "execute", 409)
+        code = "legacy_dispatch_writer_retired_after_decision_sor_cutover"
+        _audit_retirement(user, "execute", 409, code, req)
         raise HTTPException(
             status_code=409,
             detail={
-                "code": "legacy_dispatch_writer_retired_after_decision_sor_cutover",
+                "code": code,
                 "required_path": "decision-service governed execution chain",
             },
         )
@@ -315,9 +341,9 @@ async def execute_dispatch_endpoint(
                     ).to_dict()
                 except ValueError as exc:
                     detail["command_error"] = str(exc)
-        _audit_retirement(user, "execute", 409, req)
+        _audit_retirement(user, "execute", 409, detail["code"], req)
         raise HTTPException(status_code=409, detail=detail)
-    _audit_retirement(user, "execute", 410, req)
+    _audit_retirement(user, "execute", 410, "legacy_dispatch_retired", req)
     raise HTTPException(status_code=410, detail={"code": "legacy_dispatch_retired"})
 
 
@@ -331,9 +357,9 @@ async def consume_dispatch_queue(
 ) -> dict:
     """لا استهلاك ولا إخطار. تبقى الصفوف التاريخية بحالتها المحفوظة."""
     if not _dispatch_enabled():
-        _audit_retirement(user, "consume", 404)
+        _audit_retirement(user, "consume", 404, "dispatch_disabled", field_id=field_id)
         raise HTTPException(status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة.")
-    _audit_retirement(user, "consume", 410)
+    _audit_retirement(user, "consume", 410, "legacy_consumer_retired", field_id=field_id)
     raise HTTPException(status_code=410, detail={"code": "legacy_consumer_retired"})
 
 
@@ -440,20 +466,22 @@ async def record_execution_outcome(
 ) -> dict:
     """يُثبت المشغّل نتيجة طلب موثّق عبر verify-outcome."""
     if not _dispatch_enabled():
-        _audit_retirement(user, "ledger", 404)
+        _audit_retirement(user, "ledger", 404, "dispatch_disabled")
         raise HTTPException(status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة.")
     if req is not None:
         try:
             await refuse_unbound_advice(req)
         except HTTPException as exc:
-            _audit_retirement(user, "ledger", exc.status_code)
+            named = exc.detail if isinstance(exc.detail, dict) else {}
+            code = named.get("code", "advice_refused")
+            _audit_retirement(user, "ledger", exc.status_code, code)
             raise
         try:
             normalize_outcome(req.outcome)
         except ValueError as exc:
-            _audit_retirement(user, "ledger", 400)
+            _audit_retirement(user, "ledger", 400, "outcome_unknown")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _audit_retirement(user, "ledger", 410)
+    _audit_retirement(user, "ledger", 410, "legacy_ledger_retired")
     raise HTTPException(status_code=410, detail={"code": "legacy_ledger_retired"})
 
 

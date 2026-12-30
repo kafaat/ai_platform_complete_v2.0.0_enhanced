@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "102f9174f4db3a84b09af5dffc8eceb74d0fcfe0de7ee6082e5d74c7e8e5ce94",
+  "inventory_sha256": "924d0b0015f92559f61e2059a229f49cf29fdbe1f2f7adb80efd70648d15bce6",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "a4e480684e5ba0bc9ebca7ffd37452302f25af5b77c33c7e4ae90042fcbbd7b6"
+    "policy_sha256": "02330d7e3ef3256dd7382acdf2c7a8c1ae4824f7f47a6b2acff494aa0f1d0ea3"
   },
   "routes": [
     {
@@ -610,7 +610,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_decisions",
-      "line": 340,
+      "line": 366,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
       "source": "api/routers/decision_dispatch.py"
@@ -618,7 +618,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_queue",
-      "line": 375,
+      "line": 401,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
       "source": "api/routers/decision_dispatch.py"
@@ -666,7 +666,7 @@
     {
       "classification": "domain",
       "function": "list_execution_ledger",
-      "line": 460,
+      "line": 488,
       "method": "GET",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -3154,7 +3154,7 @@
     {
       "classification": "domain",
       "function": "consume_dispatch_queue",
-      "line": 324,
+      "line": 350,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/consume",
       "source": "api/routers/decision_dispatch.py"
@@ -3162,7 +3162,7 @@
     {
       "classification": "domain",
       "function": "evaluate_dispatch_endpoint",
-      "line": 214,
+      "line": 216,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/evaluate",
       "source": "api/routers/decision_dispatch.py"
@@ -3170,7 +3170,7 @@
     {
       "classification": "domain",
       "function": "execute_dispatch_endpoint",
-      "line": 276,
+      "line": 301,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/execute",
       "source": "api/routers/decision_dispatch.py"
@@ -3178,7 +3178,7 @@
     {
       "classification": "domain",
       "function": "record_execution_outcome",
-      "line": 436,
+      "line": 462,
       "method": "POST",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -3210,7 +3210,7 @@
     {
       "classification": "domain",
       "function": "unified_decision_endpoint",
-      "line": 120,
+      "line": 122,
       "method": "POST",
       "path": "/api/v1/decision/unified",
       "source": "api/routers/decision_dispatch.py"

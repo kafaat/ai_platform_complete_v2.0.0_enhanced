@@ -432,9 +432,10 @@ async def test_retired_handlers_keep_valid_legacy_requests_read_only(monkeypatch
 @pytest.mark.parametrize(
     "extra,expected",
     [
-        ({"pesticide_phi_satisfied": False}, "blocked"),
+        ({"pesticide_phi_satisfied": False, "action_type": "spray"}, "blocked"),
         ({"risk_level": "HIGH"}, "pending_approval"),
         ({"risk_level": "LOW"}, "ready"),
+        ({"field_id": "private-field 12", "action_type": "private-action"}, "ready"),
     ],
 )
 async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra, expected):
@@ -452,7 +453,7 @@ async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra
         "recommendation_id": "private-recommendation",
         "action_type": "irrigation",
         "risk_level": "LOW",
-        "field_id": "private-field",
+        "field_id": "field-7",
         "device_id": "private-device",
         "command": "open_valve",
         "params": {"token": "private-token"},
@@ -469,6 +470,11 @@ async def test_retired_execute_keeps_a_redacted_tenant_denial(monkeypatch, extra
     assert record["detail"]["preview_state"] == expected
     assert record["detail"]["status_code"] == 409 and record["detail"]["executed"] is False
     assert len(record["detail"]["recommendation_digest"]) == 64
+    assert record["detail"]["reason_code"] == exc.value.detail["code"]
+    assert record["detail"]["blocked_by"] == (["pesticide_phi"] if expected == "blocked" else [])
+    readable = "field_id" not in extra
+    assert record["detail"]["requested_field_id"] == ("field-7" if readable else "unreadable")
+    assert record["detail"]["operation"] == (body["action_type"] if readable else "unlisted")
     (pending,) = queued
     tenant, args = denial_row(pending)
     assert tenant == str(_USER.tenant_id) and args[0] == "denial:retired_dispatch"
@@ -488,7 +494,7 @@ async def test_each_retired_path_leaves_a_record_of_its_refusal(monkeypatch):
             route.execute_dispatch_endpoint,
             {"req": route.DispatchExecuteRequest(**_req().model_dump())},
         ),
-        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1}),
+        (route.consume_dispatch_queue, {"channel": "sms", "limit": 1, "field_id": "field-8"}),
         (
             route.record_execution_outcome,
             {"req": route.LedgerRecordRequest(decision_id="disp_1", outcome="executed")},
@@ -500,6 +506,30 @@ async def test_each_retired_path_leaves_a_record_of_its_refusal(monkeypatch):
     kept = audit.recent(tenant_id=str(_USER.tenant_id))
     assert sorted(r["action"] for r in kept) == ["consume", "execute", "ledger"]
     assert all(r["detail"]["status_code"] == 410 for r in kept)
+    assert {r["action"]: r["detail"]["reason_code"] for r in kept} == {
+        "execute": "legacy_dispatch_retired",
+        "consume": "legacy_consumer_retired",
+        "ledger": "legacy_ledger_retired",
+    }
+    consumed = next(r for r in kept if r["action"] == "consume")
+    assert consumed["detail"]["requested_field_id"] == "field-8"
+
+
+async def test_a_refusal_while_the_feature_is_off_names_its_field_and_reason(monkeypatch):
+    from api.routers import decision_dispatch as route
+    from core.tenant_audit import TenantAuditLog
+
+    audit = TenantAuditLog()
+    monkeypatch.setattr(route, "AUDIT", audit)
+    monkeypatch.delenv("SAHOOL_DECISION_DISPATCH", raising=False)
+    req = route.DispatchExecuteRequest(**{**_req().model_dump(), "field_id": "field-9"})
+    with pytest.raises(HTTPException) as refusal:
+        await route.execute_dispatch_endpoint(req, _USER)
+    assert refusal.value.status_code == 404
+    (record,) = audit.recent(tenant_id=str(_USER.tenant_id))
+    assert record["detail"]["reason_code"] == "dispatch_disabled"
+    assert record["detail"]["requested_field_id"] == "field-9"
+    assert record["detail"]["operation"] == req.action_type
 
 
 async def test_retirement_survives_an_audit_outage(monkeypatch):

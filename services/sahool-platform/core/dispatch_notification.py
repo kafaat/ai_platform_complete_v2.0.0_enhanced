@@ -28,6 +28,7 @@ _ACTION_TITLE_AR = {
     "fertilize": "إجراء تسميد مطلوب",
     "reduce_water": "خفض كمّيّة الماء",
 }
+KNOWN_ACTIONS = frozenset(_ACTION_TITLE_AR)
 
 # إلحاح الإخطار من مستوى مخاطر القرار (مرآة لشدّة التنبيهات info/warning/critical).
 _RISK_SEVERITY = {"LOW": "info", "MEDIUM": "warning", "HIGH": "critical", "CRITICAL": "critical"}
