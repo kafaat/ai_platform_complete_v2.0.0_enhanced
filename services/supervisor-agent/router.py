@@ -17,10 +17,11 @@ MAX_ROUTED_QUERY_CHARS = 4096
 # A crop may name the field («حقل القمح»); the report says that the crop was not checked.
 _FIELD_CROPS = (
     "قمح شعير ذرة دخن سمسم قطن طماطم بطاطس بصل ثوم فول فاصوليا فاصولياء لوبيا عدس حلبة"
-    " بازلاء برسيم بطيخ شمام خيار فلفل باذنجان بامية"
+    " بازلاء برسيم بطيخ شمام خيار فلفل باذنجان بامية بن قات عنب كوسة بطاطا"
 ).split()
 _FIELDS = ["حقل", "حقلي", "حقلنا", "الحقل"]
 _FIELDS += [f"حقل {article}{crop}" for article in ("", "ال") for crop in _FIELD_CROPS]
+_FIELDS += ["حقل ذرة رفيعة", "حقل الذرة الرفيعة"]
 _FIELD_OVERVIEW = {
     f"كيف {verb}حال {field}".replace("ة", "ه") for verb in ("", "هو ") for field in _FIELDS
 }
