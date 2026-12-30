@@ -1,5 +1,5 @@
 {
-  "edge_count": 1693,
+  "edge_count": 1698,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3019,6 +3019,16 @@
       "relation": "READS",
       "resource": "db://user_specialty_events",
       "to": "db://user_specialty_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://activities",
+      "to": "db://activities",
       "to_kind": "resource"
     },
     {
@@ -6682,6 +6692,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_batches",
+      "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/inventory.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6699,6 +6719,16 @@
       "relation": "READS",
       "resource": "db://inventory_batches",
       "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_items",
+      "to": "db://inventory_items",
       "to_kind": "resource"
     },
     {
@@ -7979,6 +8009,16 @@
       "relation": "READS",
       "resource": "db://notification_preferences",
       "to": "db://notification_preferences",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://nursery_events",
+      "to": "db://nursery_events",
       "to_kind": "resource"
     },
     {
@@ -15192,6 +15232,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://nursery_events",
+      "to": "db://nursery_events",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -16950,9 +17000,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1032,
+    "READS": 1036,
     "ROUTES_TO": 88,
-    "WRITES": 498
+    "WRITES": 499
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -16967,8 +17017,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1533,
-      "resolved": 1530,
+      "observed": 1538,
+      "resolved": 1535,
       "unresolved_component_paths": 0
     }
   }

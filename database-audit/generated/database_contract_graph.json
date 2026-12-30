@@ -328,6 +328,7 @@
       "v347_field_lifecycle_season_identity.sql",
       "v348_field_measurement_events.sql",
       "v349_weather_overlay_evidence.sql",
+      "v351_nursery_events.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9855,6 +9856,7 @@
       "v346_device_owner_commands.sql",
       "v347_field_lifecycle_season_identity.sql",
       "v348_field_measurement_events.sql",
+      "v351_nursery_events.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9931,6 +9933,7 @@
       "v347_field_lifecycle_season_identity.down.sql",
       "v348_field_measurement_events.down.sql",
       "v349_weather_overlay_evidence.down.sql",
+      "v351_nursery_events.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10269,6 +10272,7 @@
       "v347_field_lifecycle_season_identity.sql",
       "v348_field_measurement_events.sql",
       "v349_weather_overlay_evidence.sql",
+      "v351_nursery_events.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10454,26 +10458,27 @@
       "v347_field_lifecycle_season_identity.down.sql",
       "v348_field_measurement_events.down.sql",
       "v349_weather_overlay_evidence.down.sql",
+      "v351_nursery_events.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 328,
+    "manifest_entries": 329,
     "manifest_missing_count": 0,
     "policies": 262,
     "policy_declarations": 262,
     "production_certified": false,
-    "rls_enabled": 251,
-    "rls_forced": 234,
+    "rls_enabled": 252,
+    "rls_forced": 235,
     "runtime_verified": false,
-    "sql_files": 391,
+    "sql_files": 393,
     "surviving_policies": 255,
-    "tables": 382,
+    "tables": 383,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 365,
+    "tenant_tables": 366,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -12776,6 +12781,7 @@
   "tables": [
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -17828,6 +17834,7 @@
     {
       "code_readers": [
         "services/mcp_servers/market_db_authz.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
@@ -17861,6 +17868,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
@@ -20765,6 +20773,37 @@
       ],
       "tenant_id_add_declarations": [],
       "tenant_rls_gap": true,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py"
+      ],
+      "created_in": "v351_nursery_events.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 326,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "nursery_events",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 4,
+          "source": "v351_nursery_events.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
       "write_policy_with_check": false
     },
     {

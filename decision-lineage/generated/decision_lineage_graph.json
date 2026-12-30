@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1159,
+      "evidence_count": 1166,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -140,6 +140,8 @@
         "migrations/v348_field_measurement_events.sql",
         "migrations/v349_weather_overlay_evidence.down.sql",
         "migrations/v349_weather_overlay_evidence.sql",
+        "migrations/v351_nursery_events.down.sql",
+        "migrations/v351_nursery_events.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -1045,6 +1047,7 @@
         "services/supervisor-agent/skills/market_skill.py",
         "services/supervisor-agent/skills/remote_sensing_skill.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
+        "services/supervisor-agent/test_graceful_degradation.py",
         "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
         "services/supervisor-agent/test_skill_execution.py",
@@ -1186,6 +1189,10 @@
         "shared/knowledge/providers.py",
         "shared/mlops/agronomic_candidate.py",
         "shared/mlops/runtime.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/economics.py",
+        "shared/nursery/lifecycle.py",
+        "shared/nursery/measurements.py",
         "shared/observation_time.py",
         "shared/precision_agriculture/__init__.py",
         "shared/precision_agriculture/fertigation_plan.py",
@@ -1209,7 +1216,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 728,
+      "evidence_count": 730,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1957,6 +1964,8 @@
         "shared/mlops/agronomic_candidate.py",
         "shared/mlops/runtime.py",
         "shared/notification_consumers.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/economics.py",
         "shared/precision_agriculture/fertigation_plan.py",
         "shared/precision_agriculture/rtk_survey.py",
         "shared/precision_agriculture/sowing_depth_zones.py",
@@ -2275,7 +2284,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 619,
+      "evidence_count": 623,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2911,6 +2920,10 @@
         "shared/marketplace_ecosystem_phase12.py",
         "shared/marketplace_plugin_runtime.py",
         "shared/mlops/agronomic_candidate.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/commands.py",
+        "shared/nursery/lifecycle.py",
+        "shared/nursery/measurements.py",
         "shared/open_meteo_policy.py",
         "shared/owner_calls.py",
         "shared/precision_agriculture/nutrient_units.py",
@@ -3773,7 +3786,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 579,
+      "evidence_count": 584,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3839,6 +3852,7 @@
         "migrations/v337_device_measurement_identity.down.sql",
         "migrations/v337_device_measurement_identity.sql",
         "migrations/v346_device_owner_commands.sql",
+        "migrations/v351_nursery_events.sql",
         "migrations/v46_lifecycle_event_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
@@ -4018,6 +4032,7 @@
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/evidence_registry.py",
         "services/sahool-platform/api/farm_economics.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/feature_registry.py",
         "services/sahool-platform/api/field_context.py",
@@ -4372,6 +4387,9 @@
         "shared/nats_stream_contract.py",
         "shared/notification_consumers.py",
         "shared/notification_delivery_state.py",
+        "shared/nursery/advice.py",
+        "shared/nursery/commands.py",
+        "shared/nursery/measurements.py",
         "shared/precision_agriculture/test_phase6_intelligence.py",
         "shared/security/gateway_deps.py",
         "shared/security/service_tenant_assertion.py",
@@ -4489,8 +4507,8 @@
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_cdse_processing.py"
       ],
-      "source_evidence_count": 1159,
-      "target_evidence_count": 728,
+      "source_evidence_count": 1166,
+      "target_evidence_count": 730,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4601,7 +4619,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/agro_intelligence.py"
       ],
-      "source_evidence_count": 728,
+      "source_evidence_count": 730,
       "target_evidence_count": 276,
       "static_supported": true,
       "runtime_verified": false
@@ -4714,7 +4732,7 @@
         "services/sahool-platform/tests/test_crop_decision_bridge.py"
       ],
       "source_evidence_count": 276,
-      "target_evidence_count": 619,
+      "target_evidence_count": 623,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4784,7 +4802,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 619,
+      "source_evidence_count": 623,
       "target_evidence_count": 83,
       "static_supported": true,
       "runtime_verified": false
@@ -5080,7 +5098,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 89,
-      "target_evidence_count": 579,
+      "target_evidence_count": 584,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5090,5 +5108,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "d1afbc2ca337993d6a940552e29508b8b771dca8a8cda4734b194469dc770078"
+  "content_sha256": "8eb668b6586881e5b16830cdb4ed38244cfbcbbf615f4e8f74c785b606290071"
 }

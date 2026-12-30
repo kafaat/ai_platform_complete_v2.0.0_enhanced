@@ -27,7 +27,7 @@
         "services/ai_agronomist"
       ],
       "kind": "service",
-      "incoming": 1,
+      "incoming": 2,
       "outgoing": 10,
       "orphan": false
     },
@@ -1020,7 +1020,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 8,
+      "outgoing": 9,
       "orphan": false
     },
     {
@@ -2591,6 +2591,12 @@
       "source": "supervisor-agent",
       "target": "ai-agronomist",
       "kind": "code-reference",
+      "evidence": "services/supervisor-agent/routers/agent.py"
+    },
+    {
+      "source": "supervisor-agent",
+      "target": "ai-agronomist",
+      "kind": "code-reference",
       "evidence": "services/supervisor-agent/skills/advisory_skill.py"
     },
     {
@@ -2699,12 +2705,12 @@
   "cycles": [],
   "summary": {
     "nodes": 126,
-    "edges": 270,
+    "edges": 271,
     "orphans": 7,
     "cycles": 0,
-    "code_edges": 67,
+    "code_edges": 68,
     "contract_edges": 25,
     "compose_edges": 178
   },
-  "content_sha256": "7767b6fce12f54044ad0113f2c82d2e949bf2cb0e80b017af449d17c632a6c66"
+  "content_sha256": "35c8d5efe30d5d3e0a655d83e0e01aa82122c14edc17efb38cdd0617383b128d"
 }
