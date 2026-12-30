@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          ref: df335aa4f24b866c31281a6cce51c968f83a51af
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -49,10 +49,10 @@ jobs:
               assert "AssertionError" in (case.find("failure").text or "")
               assert case.find("error") is None and case.find("skipped") is None
           PY
-          git checkout --detach f8c705ac57314475cbc9574a0d5f797b6ee42b23
-          test "$(git rev-parse HEAD)" = f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          git checkout --detach df335aa4f24b866c31281a6cce51c968f83a51af
+          test "$(git rev-parse HEAD)" = df335aa4f24b866c31281a6cce51c968f83a51af
           test "$(git hash-object services/soil-service/compliance_engine.py)" = 00b9d7e1f76d6c3ba5c217f683ced3704426c67a
-          test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = ae0773e3a28d3cf594d29f609e648b1943d13dfb
+          test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = 2cb21eacb1693e32c832b59ac865bed7b4df6518
           python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$E/green.xml" 2>&1 | tee "$E/green.log"
           python - "$E/green.xml" <<'PY'
           import sys
@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           E="$RUNNER_TEMP/standards-window-evidence"
-          test "$(git rev-parse HEAD)" = f8c705ac57314475cbc9574a0d5f797b6ee42b23
+          test "$(git rev-parse HEAD)" = df335aa4f24b866c31281a6cce51c968f83a51af
           bash scripts/ci/regenerate_all_generated.sh 2>&1 | tee "$E/regenerate.log"
           python scripts/ci/integration_runtime_governance_closure.py --check 2>&1 | tee "$E/closure.log"
           git diff --check
