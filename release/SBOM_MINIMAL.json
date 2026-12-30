@@ -1265,7 +1265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5351483e78037467cb6d194bb58bf70d424633ff303945c4ba4e05a1de4637e"
+          "content": "e1ff85b3509d5ce29e445e8bbda1ffd0ab16df877d5b68ec475876bef5fc7982"
         }
       ],
       "name": "frontend/src/components/decision/DecisionDeepPanel.dispatch.test.tsx",
@@ -7295,7 +7295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62f3e18503dae48305da86795457bbf51bcc88126e2af0e56fc9b2d206e619aa"
+          "content": "98dc9047c3e70fa20859b30542e28156235c896229d58f637885122a811628c8"
         }
       ],
       "name": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
@@ -7405,7 +7405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "104945e0e72861e6a6fb88ae8af3352fd7dbc3660750bc4bdf8cb1909a5c2ade"
+          "content": "0b25659618eb60ebcbf42abf39e5de5f393db5819858a57b5e35b170ca9f9088"
         }
       ],
       "name": "frontend/src/sections/ApprovalsConsoleRoleGating.behavior.test.tsx",
@@ -10965,7 +10965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c4ab684edaa96fe4856498a1024a26392e749598753fd2ebb9093e5cb081fde2"
+          "content": "adfb491dff12702940a858abc298cd4282e541034bf6c21809fcc9eac4aeae5c"
         }
       ],
       "name": "frontend/src/test/fixtures/decisionSession.ts",
