@@ -242,7 +242,7 @@ def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
         if _mentions_chemical(tokens) or _chemical_positions(tokens, wo_type):
             if not _positive_chemical_text(value, wo_type):
                 return False
-        elif _is_negated(tokens) or _keyword_type(tokens) is not None:
+        elif _is_negated(tokens) or any(_keyword_type([token]) is not None for token in tokens):
             return False
     return declared == wo_type or any(_positive_chemical_text(value, wo_type) for value in texts)
 

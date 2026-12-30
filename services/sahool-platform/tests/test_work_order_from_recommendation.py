@@ -397,6 +397,7 @@ def test_a_stored_recommendation_authorizes_only_the_chemical_type_it_asks_for(
         ({"wo_type": "spraying", "title": "فحص الحقل قبل الرش"}, False),
         ({"wo_type": "spraying", "title": "Spraying isn't needed"}, False),
         ({"wo_type": "spraying", "action": "irrigate 30 mm"}, False),
+        ({"wo_type": "spraying", "action": "irrigate then harvest"}, False),
         ({"wo_type": "spraying", "title": "رش مبيد دون رش آخر"}, False),
         ({"wo_type": "spraying", "title": "رش مبيد، لكن لا ترش"}, False),
         ({"wo_type": "spraying", "action": "irrigate", "title": "spray fungicide"}, False),
