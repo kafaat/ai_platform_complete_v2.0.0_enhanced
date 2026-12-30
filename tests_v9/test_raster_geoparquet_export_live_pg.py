@@ -173,7 +173,9 @@ def test_export_route_preserves_null_geometry_and_tenant_assets(monkeypatch, tmp
     from tests_v9 import service_module
 
     service_module.purge_generic_modules()
-    sys.modules.pop("db_persist", None)
+    # monkeypatch puts the module other tests already hold back afterwards: a bare pop makes the
+    # next `import db_persist` take whichever service comes first on sys.path.
+    monkeypatch.delitem(sys.modules, "db_persist", raising=False)
     raster = _ROOT / "services" / "raster-service"
     monkeypatch.syspath_prepend(str(_ROOT))
     monkeypatch.syspath_prepend(str(raster))
