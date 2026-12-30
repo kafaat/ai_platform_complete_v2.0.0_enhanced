@@ -29,7 +29,13 @@ GENERATION_STATUSES = (
     "advisor_rejected",
     "not_reported",
 )
-_SYSTEM_NOTICE_TYPES = frozenset({"unavailable", "governance_pending", "error", "degraded"})
+#: A person is hurt: the fixed answer to call for help.
+MEDICAL_HELP = "medical_help_required"
+_SYSTEM_NOTICE_TYPES = frozenset(
+    {"unavailable", "governance_pending", "error", "degraded", MEDICAL_HELP}
+)
+# Its line must not tell the farmer to wait for a reviewer.
+_MEDICAL_NOTE_AR = "نصّ سلامة ثابت وليس نصيحة زراعيّة. اطلب المساعدة الآن ولا تنتظر مراجعة."
 
 _SOURCE_AR = {
     "template": "قالب نصّي ثابت بلا مصدر مُراجَع",
@@ -100,5 +106,9 @@ def answer_provenance(
         "intent_confidence": intent_confidence,
         "text_source": source,
         "generation_status": status,
-        "provenance_note_ar": provenance_note_ar(source, status),
+        "provenance_note_ar": (
+            _MEDICAL_NOTE_AR
+            if result.get("type") == MEDICAL_HELP
+            else provenance_note_ar(source, status)
+        ),
     }

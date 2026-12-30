@@ -28,7 +28,8 @@ def _load(name: str, path: Path):
     return mod
 
 
-def test_missing_token_beats_malformed_body(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def generic_context(monkeypatch):
     import shared
 
     # Match the MCP image's merged shared package before importing real adapters.
@@ -36,8 +37,11 @@ def test_missing_token_beats_malformed_body(monkeypatch: pytest.MonkeyPatch) -> 
     _load("shared.oauth_middleware", MCP / "shared/oauth_middleware.py")
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     monkeypatch.setenv("MCP_SERVICE", "field")
-    mod = _load("_mcp_auth_first_generic_context", MCP / "generic_context_server.py")
-    client = TestClient(mod.app)
+    return _load("_mcp_auth_first_generic_context", MCP / "generic_context_server.py")
+
+
+def test_missing_token_beats_malformed_body(generic_context) -> None:
+    client = TestClient(generic_context.app)
     response = client.post(
         "/v1/mcp/tools/call",
         content=b'{"name":',
@@ -46,9 +50,8 @@ def test_missing_token_beats_malformed_body(monkeypatch: pytest.MonkeyPatch) -> 
     assert response.status_code == 401, response.text
 
 
-def test_missing_token_beats_schema_validation() -> None:
-    mod = sys.modules["_mcp_auth_first_generic_context"]
-    response = TestClient(mod.app).post("/v1/mcp/tools/call", json={})
+def test_missing_token_beats_schema_validation(generic_context) -> None:
+    response = TestClient(generic_context.app).post("/v1/mcp/tools/call", json={})
     assert response.status_code == 401, response.text
 
 

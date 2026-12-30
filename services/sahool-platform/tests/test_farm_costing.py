@@ -1,3 +1,4 @@
+import pytest
 from core.farm_costing import (
     ActualCostLine,
     AllocationMethod,
@@ -38,6 +39,41 @@ def test_indirect_cost_allocation_per_hectare():
     )
     assert allocated["field-a"]["administration"] == 100
     assert allocated["field-b"]["administration"] == 200
+
+
+def test_allocation_requires_one_currency_and_distinct_ids():
+    units = [ProductionUnitBasis("a", area_ha=1)]
+    pool = IndirectCostPool("1", "rent", 100, AllocationMethod.PER_HECTARE)
+    usd = IndirectCostPool("2", "rent", 10, AllocationMethod.PER_HECTARE, "USD")
+    with pytest.raises(ValueError, match="currency"):
+        allocate_indirect_costs([pool, usd], units)
+    with pytest.raises(ValueError, match="duplicate"):
+        allocate_indirect_costs([pool, pool], units)
+    with pytest.raises(ValueError, match="duplicate"):
+        allocate_indirect_costs([pool], units * 2)
+
+
+@pytest.mark.parametrize("basis", [None, 0, -1, float("nan"), float("inf")])
+def test_allocation_never_drops_unassigned_costs(basis):
+    pool = IndirectCostPool("1", "rent", 100, AllocationMethod.PER_HECTARE)
+    with pytest.raises(ValueError, match="basis"):
+        allocate_indirect_costs([pool], [ProductionUnitBasis("a", area_ha=basis)])
+
+
+@pytest.mark.parametrize("shares", [{"a": 80, "b": 80}, {"a": 80}, {"c": 100}, {"a": -1, "b": 101}])
+def test_manual_allocation_requires_balance_and_registered_units(shares):
+    pool = IndirectCostPool("1", "rent", 100, AllocationMethod.MANUAL, manual_allocations=shares)
+    with pytest.raises(ValueError, match="allocation"):
+        allocate_indirect_costs([pool], [ProductionUnitBasis("a"), ProductionUnitBasis("b")])
+
+
+def test_manual_allocation_preserves_fractional_amounts():
+    pool = IndirectCostPool(
+        "1", "rent", 0.3, AllocationMethod.MANUAL, manual_allocations={"a": 0.1, "b": 0.2}
+    )
+    assert allocate_indirect_costs(
+        [pool], [ProductionUnitBasis("a"), ProductionUnitBasis("b")]
+    ) == {"a": {"rent": 0.1}, "b": {"rent": 0.2}}
 
 
 def test_profitability_and_erp_projection_are_summaries_not_double_entry():

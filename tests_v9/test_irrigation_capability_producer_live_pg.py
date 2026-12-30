@@ -17,6 +17,7 @@ from api.canonical_irrigation_capability_graph import irrigation_capability_grap
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
+    load_certified_energy_loads,
     publish_irrigation_capability_graph,
     revalidate_persisted_irrigation_graph,
 )
@@ -168,11 +169,74 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                         await other.execute(change)
             finally:
                 await other.close()
+            # R07: another restricted owner connection must not lock a load for
+            # modification while its certified inputs are being consumed.
+            peer = await asyncpg.connect(
+                _DSN,
+                user=role,
+                password=password,
+                server_settings={"search_path": f"{schema}, public"},
+            )
+            try:
+                with pytest.raises(asyncpg.LockNotAvailableError):
+                    async with peer.transaction():
+                        await peer.execute(
+                            "SELECT set_config('app.current_tenant',$1,true)", str(tenant)
+                        )
+                        await peer.fetchval(
+                            "SELECT id FROM irrigation_energy_loads WHERE id=$1 FOR UPDATE NOWAIT",
+                            pump_load,
+                        )
+            finally:
+                await peer.close()
             with pytest.raises(CapabilityInputsUnavailable):
                 await _synthetic_solar_grid(db, tenant, wrong_project, energy, first_hour, 2)
             await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
             with pytest.raises(CapabilityInputsUnavailable):
                 await _synthetic_solar_grid(db, tenant, project, energy, first_hour, 2)
+        # Positive control: the same lock succeeds after the producer transaction
+        # ends, so a missing row or inaccessible tenant cannot explain the refusal.
+        peer = await asyncpg.connect(
+            _DSN,
+            user=role,
+            password=password,
+            server_settings={"search_path": f"{schema}, public"},
+        )
+        try:
+            async with peer.transaction():
+                await peer.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+                assert (
+                    await peer.fetchval(
+                        "SELECT id FROM irrigation_energy_loads WHERE id=$1 FOR UPDATE NOWAIT",
+                        pump_load,
+                    )
+                    == pump_load
+                )
+        finally:
+            await peer.close()
+
+        # R01: check the certified-load reader itself, before any product digest
+        # comparison can mask the missing-evidence rejection.
+        async with db.transaction():
+            await db.execute(f"SET LOCAL ROLE {role}")
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+            scope = dict(tenant_id=tenant, project_id=project, energy_system_id=energy)
+            assert len(await load_certified_energy_loads(db, **scope)) == 2
+            assert (
+                await db.execute(
+                    "UPDATE irrigation_energy_loads SET evidence_digest=NULL WHERE id=$1",
+                    machine_load,
+                )
+                == "UPDATE 1"
+            )
+            with pytest.raises(CapabilityInputsUnavailable):
+                await load_certified_energy_loads(db, **scope)
+            await db.execute(
+                "UPDATE irrigation_energy_loads SET evidence_digest=$1 WHERE id=$2",
+                "b" * 64,
+                machine_load,
+            )
+            assert len(await load_certified_energy_loads(db, **scope)) == 2
         rows = [
             (
                 "well",

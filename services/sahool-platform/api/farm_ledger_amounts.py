@@ -1,4 +1,4 @@
-"""Farm-ledger amount validation, tenant scope, and posted expense totals."""
+"""Farm-ledger amount validation, tenant scope, posted expense totals and nursery batches."""
 
 import hashlib
 import json
@@ -6,11 +6,13 @@ import os
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from math import isfinite
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core import farm_operations_ledger as ledger_core
+from core.authorization import Permission
 from fastapi import HTTPException
 from pydantic import (
     BaseModel,
@@ -22,6 +24,15 @@ from pydantic import (
     model_validator,
 )
 
+from api.command_store import CommandStore
+from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+from api.feature_registry import is_enabled
+from api.idempotency import _idempotent, take_lock
+from shared.ai.structured_advisory import digest
+from shared.nursery import commands as nursery
+from shared.nursery import economics, lifecycle, measurements
+from shared.nursery.advice import advice
+from shared.nursery.commands import NurseryCommand
 from shared.owner_calls import owner_db
 from shared.refused_request import short_faults
 
@@ -634,3 +645,537 @@ def _excluded_book(rows, cur):
         if r["source"] == "book_excluded"
         or (r["source"] == "farm_ledger_entries" and r["currency"] != cur)
     )
+
+
+# ── Nursery batches ─────────────────────────────────────────────────────────────────────────
+# One immutable event per revision holds the command and the state after it. Sowing also deducts
+# the seed lot, and every command takes the ledger's own idempotency key, in the one transaction
+# of ``platform_runtime.tenant_connection``. The client chooses neither the actor, the tenant, the
+# clock nor the state. The rules themselves are in ``shared.nursery``.
+
+_NOT_VOIDED = """NOT EXISTS (SELECT 1 FROM nursery_events v WHERE v.tenant_id=e.tenant_id
+                      AND v.kind='void_line' AND v.payload->>'line_ref'=e.payload->>'source_ref')"""
+
+
+def nursery_enabled() -> bool:
+    return is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", ""))
+
+
+def _nursery_permission(kind):
+    if kind in nursery.REVIEW:
+        return Permission.DECISION_APPROVE
+    if kind in nursery.FINANCE:
+        return Permission.FINANCE_MANAGE
+    if kind in nursery.IN_THE_FIELD:
+        return Permission.FIELD_EDIT
+    return Permission.INVENTORY_MANAGE
+
+
+async def _nursery_farm(conn, user, farm, permission, *, write):
+    """The farm's time zone, once the caller may act on it.
+
+    Writers take turns on the farm: trays, defects and dispatches cross its batches. An advisory
+    lock, since a lock on the farm's row would hold up everybody who adds a field to it.
+    """
+    await require_server_farm_scope(conn, user)
+    if not allowed_on_server_farm(user, permission, farm):
+        raise HTTPException(403, "nursery_access_denied")
+    if write:
+        await take_lock(
+            conn,
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 3))",
+            f"nursery:{user.tenant_id}:{farm}",
+        )
+    row = await conn.fetchrow(
+        "SELECT timezone FROM farms WHERE tenant_id=$1::uuid AND farm_id=$2",
+        str(user.tenant_id),
+        farm,
+    )
+    if row is None:
+        raise HTTPException(404, "nursery_farm_not_found")
+    return row["timezone"]
+
+
+def _nursery_receipt(batch, revision, request_id):
+    return {
+        "batch_id": batch,
+        "revision": revision,
+        "request_id": str(request_id),
+        "persisted": True,
+    }
+
+
+async def _latest_nursery(conn, scope):
+    row = await conn.fetchrow(
+        """SELECT revision, snapshot FROM nursery_events
+           WHERE tenant_id=$1::uuid AND farm_id=$2 AND batch_id=$3
+           ORDER BY revision DESC LIMIT 1""",
+        *scope,
+    )
+    if row:
+        return row["revision"], json.loads(row["snapshot"])
+    return 0, dict(zip(("tenant_id", "farm_id", "batch_id"), scope, strict=True))
+
+
+async def _hydrate_tray(conn, scope, state, tray_id):
+    # Read the last move across batches, including retirement and sanitization.
+    item = await conn.fetchval(
+        """SELECT snapshot->'trays'->($3::text) FROM nursery_events
+           WHERE tenant_id=$1::uuid AND farm_id=$2
+             AND payload ? 'tray_id' AND payload->>'tray_id'=$3
+           ORDER BY event_id DESC LIMIT 1""",
+        *scope[:2],
+        tray_id,
+    )
+    if item:
+        state.setdefault("trays", {})[tray_id] = json.loads(item)
+
+
+async def _nursery_controls(conn, scope, state, at):
+    """The farm's open defects, withdrawn certificates and overdue checks for this batch."""
+    defects = await conn.fetch(
+        """SELECT payload->>'task' AS task,
+                  max(recorded_at) FILTER (WHERE payload->>'action'='damage') AS damaged,
+                  max(recorded_at) FILTER (WHERE payload->>'action'='repair') AS repaired
+           FROM nursery_events WHERE tenant_id=$1::uuid AND farm_id=$2 AND kind='maintenance'
+           GROUP BY batch_id, payload->>'task'""",
+        *scope[:2],
+    )
+    gaps = ["farm_damage"] if nursery.farm_defects(defects, state) else []
+    if await conn.fetchval(
+        """SELECT EXISTS(SELECT 1 FROM nursery_events
+              WHERE tenant_id=$1::uuid AND snapshot->>'inventory_batch_id'=$2 AND kind='withdraw_seed_certificate'
+              AND payload->>'certificate_ref'=$3)""",
+        scope[0],
+        state["inventory_batch_id"],
+        state["certificate_ref"],
+    ):
+        gaps.append("seed_certificate_withdrawn")
+    if date.fromisoformat(state["certificate_expiry"]) < lifecycle.local_day(state, at):
+        gaps.append("seed_certificate_expired")
+    if state.get("calibrations"):
+        revoked = await conn.fetch(
+            """SELECT DISTINCT payload->>'certificate_id' AS cert FROM nursery_events
+               WHERE tenant_id=$1::uuid AND farm_id=$2 AND kind='revoke_calibration'
+                 AND payload->>'certificate_id'=ANY($3::text[])""",
+            *scope[:2],
+            list(state["calibrations"]),
+        )
+        for row in revoked:
+            state["calibrations"][row["cert"]]["status"] = "revoked"
+    gaps.extend(measurements.release_gaps(state, at))
+    if (
+        state.get("review")
+        and state.get("released")
+        and at >= datetime.fromisoformat(state["review"]["valid_until"])
+    ):
+        gaps.append("inspection_required")
+    if gaps:
+        state["released"] = 0
+    return sorted(set(gaps))
+
+
+async def _check_seed_certificate(conn, tenant, body, batch):
+    # The caller already holds the tenant/lot lock. Serialize a certificate's
+    # first use on different lots too. A new review can change the grade,
+    # never the lot's identity. Quantities and sowing receipts vary by batch.
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+        f"nursery:{tenant}:{body.certificate_ref}",
+    )
+    receipt = {key: batch[key] for key in ("item_id", "unit", "supplier", "batch_code")}
+    receipt["expiry_date"] = batch["expiry_date"].isoformat()
+    lot = {"crop_id": body.crop_id, "variety_id": body.variety_id, "inventory_receipt": receipt}
+    certificate = body.model_dump(mode="json", exclude={"quantity", "evidence_ref"})
+    if await conn.fetchval(
+        """SELECT EXISTS (
+               SELECT 1 FROM nursery_events
+               WHERE tenant_id=$1::uuid AND kind='sow'
+                 AND ((payload->>'inventory_batch_id'=$2 AND NOT snapshot @> $3::jsonb)
+                   OR (payload->>'certificate_ref'=$4 AND NOT payload @> $5::jsonb))
+           )""",
+        tenant,
+        body.inventory_batch_id,
+        json.dumps(lot),
+        body.certificate_ref,
+        json.dumps(certificate, allow_nan=False),
+    ):
+        raise HTTPException(409, "seed_certificate_conflict")
+
+
+async def _seed_stock(conn, scope, body, state, at, key):
+    batch = await conn.fetchrow(
+        """SELECT b.item_id, b.batch_code, b.supplier, b.expiry_date, coalesce(b.unit,i.unit) AS unit
+           FROM inventory_batches b JOIN inventory_items i ON i.item_id=b.item_id AND i.tenant_id=b.tenant_id
+           WHERE b.tenant_id=$1::uuid AND b.batch_id=$2 AND i.category='seed'
+           AND b.received_at <= $3 AND b.expiry_date >= $3
+           AND btrim(b.supplier) <> '' AND btrim(b.batch_code) <> ''
+           FOR UPDATE OF b FOR SHARE OF i""",
+        scope[0],
+        body.inventory_batch_id,
+        lifecycle.local_day(state, at),
+    )
+    if not batch or batch["unit"] not in {"unit", "seed", "seeds"}:
+        raise HTTPException(409, "verified_counted_seed_lot_required")
+    await _check_seed_certificate(conn, scope[0], body, batch)
+    line = ledger_core.InventoryDeductionLine(
+        body.inventory_batch_id, batch["item_id"], batch["unit"], Decimal(body.quantity)
+    )
+    try:
+        (receipt,) = await ledger_core.apply_inventory_deduction(
+            conn, tenant_id=scope[0], operation_id=str(key), plan=[line]
+        )
+    except ledger_core.InventoryDeductionRefused as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return dict(
+        receipt,
+        batch_code=batch["batch_code"],
+        supplier=batch["supplier"],
+        expiry_date=batch["expiry_date"].isoformat(),
+    )
+
+
+async def _planting_record(conn, scope, planting, *, lock):
+    """What the field's own completed activity says of this planting now, or None.
+
+    It is an existing field activity, never another consumption of the original stock. Only a
+    whole count of this batch's seedlings is accepted.
+    """
+    row = await conn.fetchrow(
+        """SELECT a.version,a.details,a.input_journal,a.performed_on
+           FROM activities a JOIN fields f USING(tenant_id,field_id)
+           JOIN seasons s ON s.tenant_id=a.tenant_id AND s.field_id=a.field_id AND s.season_id=a.season_id
+           WHERE a.tenant_id=$1::uuid AND f.farm_id=$2 AND a.activity_id=$3
+             AND a.field_id=$4 AND a.season_id=$5 AND a.status='done' AND a.activity_type='planting'
+        """
+        + ("FOR SHARE OF a" if lock else ""),
+        *scope[:2],
+        planting["evidence_ref"],
+        planting["field_id"],
+        planting["season_id"],
+    )
+    if not row or row["performed_on"] is None:
+        return None
+    details, journal = json.loads(row["details"]), json.loads(row["input_journal"])
+    if not isinstance(details, dict) or type(details.get("quantity")) not in (int, float):
+        return None
+    count = details["quantity"]
+    if (
+        not isfinite(count)
+        or count != int(count)
+        or count <= 0
+        or details.get("unit") != "seedlings"
+        or details.get("nursery_batch_id") != scope[2]
+        or details.get("inventory_batch_id")
+        or any(item.get("inventory_batch_id") for item in journal if isinstance(item, dict))
+    ):
+        return None
+    return {
+        "quantity": int(count),
+        "performed_on": row["performed_on"].isoformat(),
+        "activity_version": row["version"],
+    }
+
+
+async def _changed_plantings(conn, scope, plantings, *, lock) -> bool:
+    for planting in plantings:
+        record = await _planting_record(conn, scope, planting, lock=lock)
+        if not nursery.same_planting(planting, record):
+            return True
+    return False
+
+
+async def _lock_expenses(conn, tenant, refs):
+    """Farms share an expense, so whoever changes its shares or relies on them waits for the others."""
+    for ref in sorted(set(refs)):
+        await take_lock(
+            conn, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", f"nursery:{tenant}:{ref}"
+        )
+
+
+async def _shared_expense_left(conn, tenant, line, *, adding=False):
+    """What is left of one documented expense, over every farm of the tenant it is shared by."""
+    if adding:
+        # One invoice is charged whole or in shares, not both.
+        other = "source_ref" if line.get("pool_ref") else "pool_ref"
+        if await conn.fetchval(
+            f"""SELECT EXISTS (SELECT 1 FROM nursery_events e
+                  WHERE e.tenant_id=$1::uuid AND e.kind='cost' AND {_NOT_VOIDED}
+                    AND e.payload->>'{other}'=$2
+                    AND (e.payload ? 'pool_ref') = $3)""",
+            tenant,
+            line.get("pool_ref") or line["source_ref"],
+            not line.get("pool_ref"),
+        ):
+            raise HTTPException(409, "expense_already_charged")
+        if not line.get("pool_ref"):
+            return None
+    rows = await conn.fetch(
+        f"""SELECT e.payload FROM nursery_events e
+            WHERE e.tenant_id=$1::uuid AND e.kind='cost' AND e.payload->>'pool_ref'=$2
+              AND {_NOT_VOIDED}""",
+        tenant,
+        line["pool_ref"],
+    )
+    charges = [json.loads(row["payload"]) for row in rows]
+    if adding:
+        charges.append(line)
+    try:
+        return economics.unallocated(line, charges)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+async def _shared_expenses(conn, tenant, state):
+    shared = {
+        line["pool_ref"]: line
+        for line in state.get("economics", {}).get("costs", [])
+        if line.get("pool_ref")
+    }
+    return {
+        ref: str(await _shared_expense_left(conn, tenant, line)) for ref, line in shared.items()
+    }
+
+
+async def append_nursery(conn, user, req: NurseryCommand, idem, *, deduct):
+    """Record one command of a nursery batch, in the caller's tenant transaction."""
+    if not idem:
+        raise HTTPException(428, "nursery_idempotency_key_required")
+    key = uuid.UUID(idem)
+    owner = nursery.OWNERS.get(req.kind)
+    if owner is None:
+        raise HTTPException(422, "unknown_nursery_command")
+    try:
+        body = owner.COMMANDS[req.kind].model_validate(req.body)
+    except ValidationError as exc:
+        raise HTTPException(422, "invalid_nursery_payload") from exc
+    actor = str(user.user_id)
+    scope = (str(user.tenant_id), req.farm_id, req.nursery_batch_id)
+    zone = await _nursery_farm(conn, user, scope[1], _nursery_permission(req.kind), write=True)
+    raw = body.model_dump(mode="json", exclude_none=True)
+
+    # Reserve the same key as every other farm operation in this transaction.
+    async def persist():
+        return await _record_nursery(conn, scope, actor, req, key, owner, body, raw, deduct, zone)
+
+    return await _idempotent(
+        CommandStore(None, conn=conn),
+        str(key),
+        persist,
+        command_type="farm_ledger.nursery.append",
+        actor_id=actor,
+        tenant_id=scope[0],
+        payload={"batch_id": scope[2]},
+        request_digest=digest([scope, actor, req.expected_revision, req.kind, raw]),
+    )
+
+
+async def _recorded_before(conn, scope, actor, req, key, raw):
+    previous = await conn.fetchrow(
+        """SELECT actor_id,farm_id,batch_id,revision,kind,payload FROM nursery_events
+           WHERE tenant_id=$1::uuid AND request_id=$2""",
+        scope[0],
+        key,
+    )
+    if previous and (
+        previous["actor_id"],
+        previous["farm_id"],
+        previous["batch_id"],
+        previous["revision"],
+        previous["kind"],
+        json.loads(previous["payload"]),
+    ) != (actor, *scope[1:], req.expected_revision + 1, req.kind, raw):
+        raise HTTPException(409, "nursery_idempotency_conflict")
+    return previous
+
+
+async def _nursery_preconditions(conn, scope, state, req, body, raw, actor, at):
+    """What the other batches, the lot, the expense and the field say before the command."""
+    kind = req.kind
+    if kind.startswith("tray_"):
+        await _hydrate_tray(conn, scope, state, body.tray_id)
+    if kind in nursery.ON_THE_LOT:
+        lot = body.inventory_batch_id if kind == "sow" else state["inventory_batch_id"]
+        await take_lock(
+            conn,
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            f"nursery:{scope[0]}:{lot}",
+        )
+    if kind in {"release", "dispatch", "clear_hold"}:
+        if kind != "dispatch":
+            state["released"] = 0
+        if gaps := await _nursery_controls(conn, scope, state, at):
+            raise HTTPException(409, {"reason": "nursery_inspection_incomplete", "gaps": gaps})
+        if kind != "dispatch" and not nursery.independent(state, actor):
+            raise HTTPException(409, "independent_review_required")
+    if kind in {"sale", "free"}:
+        # Plants are not handed to others on a hold or on withdrawn evidence. What was already
+        # delivered can still be kept by its grower, planted and closed.
+        if state.get("hold"):
+            raise HTTPException(409, "batch_on_hold")
+        gaps = await _nursery_controls(conn, scope, state, at)
+        if "seed_certificate_withdrawn" in gaps or any(
+            state["calibrations"][row["certificate_id"]]["status"] == "revoked"
+            for row in state.get("measurements", {}).values()
+        ):
+            raise HTTPException(409, "withdrawn_evidence")
+    if kind in {"cost", "void_line", "close"}:
+        lines = state.get("economics", {}).get("costs", [])
+        if kind == "cost":
+            lines = [raw]
+        elif kind == "void_line":
+            lines = [line for line in lines if line["source_ref"] == body.line_ref]
+        await _lock_expenses(
+            conn, scope[0], [line.get("pool_ref") or line["source_ref"] for line in lines]
+        )
+    if kind == "cost":
+        await _shared_expense_left(conn, scope[0], raw, adding=True)
+    if kind == "close" and any(
+        Decimal(left) for left in (await _shared_expenses(conn, scope[0], state)).values()
+    ):
+        raise HTTPException(409, "shared_expense_unallocated")
+    plantings = state.get("plantings", {})
+    concerned = []
+    if kind == "census":
+        concerned = [p for ref, p in plantings.items() if ref == body.planting_id]
+    if kind == "transplant":
+        concerned = [
+            p
+            for ref, p in plantings.items()
+            if p["shipment_id"] == body.shipment_id or ref == body.replacement_for
+        ]
+    if await _changed_plantings(conn, scope, concerned, lock=True):
+        raise HTTPException(409, "planting_evidence_changed")
+
+
+async def _record_nursery(conn, scope, actor, req, key, owner, body, raw, deduct, zone):
+    if previous := await _recorded_before(conn, scope, actor, req, key, raw):
+        return _nursery_receipt(scope[2], previous["revision"], key)
+    revision, state = await _latest_nursery(conn, scope)
+    if req.expected_revision != revision:
+        raise HTTPException(409, "nursery_revision_conflict")
+    at = (await conn.fetchval("SELECT clock_timestamp()")).astimezone(UTC)
+    if req.kind != "sow" and revision == 0:
+        raise HTTPException(409, "sow_first")
+    if req.kind == "sow" and not deduct:
+        raise HTTPException(409, "inventory_deduction_disabled")
+    state["timezone"] = zone
+    await _nursery_preconditions(conn, scope, state, req, body, raw, actor, at)
+    corrected = {}
+    if req.kind == "reconcile_planting":
+        planting = state.get("plantings", {}).get(body.planting_id)
+        corrected["record"] = planting and await _planting_record(conn, scope, planting, lock=True)
+    try:
+        owner.apply(state, req.kind, body, actor, at, **corrected)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+    if req.kind in {"release", "clear_hold"}:
+        state["review"] = {
+            "checklist": "NUR-11.v1",
+            "revision": revision,
+            "at": at.isoformat(),
+            "reviewer": actor,
+            "evidence_ref": body.evidence_ref,
+            "valid_until": (at + measurements.FRESHNESS).isoformat(),
+        }
+    if req.kind == "sow":
+        if "seed_certificate_withdrawn" in await _nursery_controls(conn, scope, state, at):
+            raise HTTPException(409, "seed_certificate_withdrawn")
+        state["inventory_receipt"] = await _seed_stock(conn, scope, body, state, at, key)
+    if req.kind in {"transplant", "reconcile_planting"}:
+        planting = state["plantings"][body.planting_id]
+        if req.kind == "transplant":
+            record = await _planting_record(conn, scope, planting, lock=True)
+            if not record or record["quantity"] != planting["quantity"]:
+                raise HTTPException(409, "planting_evidence_mismatch")
+            planting.update(record)
+        try:
+            lifecycle.validate_planting_dates(
+                state, planting["shipment_id"], lifecycle.local_day(state, at)
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    inserted = await conn.fetchval(
+        """INSERT INTO nursery_events (tenant_id,farm_id,batch_id,revision,request_id,
+                 actor_id,recorded_at,kind,payload,snapshot)
+           VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb)
+           ON CONFLICT DO NOTHING RETURNING revision""",
+        *scope,
+        revision + 1,
+        key,
+        actor,
+        at,
+        req.kind,
+        json.dumps(raw, allow_nan=False),
+        json.dumps(state, allow_nan=False),
+    )
+    # A conflict must abort the whole tenant transaction, including a sow deduction.
+    if not inserted:
+        raise HTTPException(409, "nursery_duplicate_reference")
+    return _nursery_receipt(scope[2], inserted, key)
+
+
+async def read_nursery(conn, user, farm, batch, compare_to=None):
+    """One batch: its state, what stands in its way, its evidence and, for finance, its costs."""
+    if not farm or not batch:
+        raise HTTPException(422, "farm_and_nursery_batch_required")
+    zone = await _nursery_farm(conn, user, farm, Permission.INVENTORY_VIEW, write=False)
+    finance = allowed_on_server_farm(user, Permission.FINANCE_MANAGE, farm)
+    if compare_to and not finance:
+        raise HTTPException(403, "nursery_finance_permission_required")
+    scope = (str(user.tenant_id), farm, batch)
+    revision, state = await _latest_nursery(conn, scope)
+    if not revision:
+        raise HTTPException(404, "nursery_batch_not_found")
+    state["timezone"] = zone
+    at = (await conn.fetchval("SELECT clock_timestamp()")).astimezone(UTC)
+    gaps = await _nursery_controls(conn, scope, state, at)
+    moved = await _changed_plantings(conn, scope, state.get("plantings", {}).values(), lock=False)
+    if moved:
+        gaps = sorted({*gaps, "planting_evidence_changed"})
+    metrics = economics.metrics(state) if finance else None
+    result = {
+        "revision": revision,
+        "state": state,
+        "gaps": gaps,
+        "advice": advice(state, at, gaps, metrics),
+    }
+    if finance:
+        if moved:  # a survival counted on a planting that is no longer recorded so
+            metrics["cost_per_established"] = None
+        result["metrics"] = metrics
+        result["unallocated_expenses"] = await _shared_expenses(conn, scope[0], state)
+    else:
+        state.pop("economics", None)
+    if compare_to:
+        other = (*scope[:2], compare_to)
+        other_revision, baseline = await _latest_nursery(conn, other)
+        if not other_revision:
+            raise HTTPException(404, "nursery_batch_not_found")
+        if moved or await _changed_plantings(
+            conn, other, baseline.get("plantings", {}).values(), lock=False
+        ):
+            raise HTTPException(409, "planting_evidence_changed")
+        try:
+            result["comparison"] = economics.compare(baseline, state)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        result["baseline_revision"] = other_revision
+    return result
+
+
+def nursery_or_operation(value, handler):
+    """The operations route takes a nursery command too, and only while that ledger is on.
+
+    With the ledger off nothing here looks at the body, so every answer stays as it was.
+    """
+    if not nursery_enabled() or not isinstance(value, dict) or "nursery_batch_id" not in value:
+        return handler(value)
+    try:
+        return NurseryCommand.model_validate(value)
+    except ValidationError as exc:
+        raise HTTPException(422, "invalid_nursery_command") from exc
+
+
+nursery_command = WrapValidator(nursery_or_operation)

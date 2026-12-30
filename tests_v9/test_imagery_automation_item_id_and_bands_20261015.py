@@ -22,6 +22,7 @@ async def test_stac_item_id_is_discovered_without_fabricated_multiband_cog(monke
     monkeypatch.syspath_prepend(str(CORE))
     from api import imagery_automation as mod
 
+    monkeypatch.syspath_prepend(str(CORE.parent / "raster-service"))
     # Run the real producer serializer: a hand-written consumer fixture could
     # silently preserve the very id/item_id mismatch this regression guards.
     spec = importlib.util.spec_from_file_location(

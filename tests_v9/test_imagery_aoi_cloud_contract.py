@@ -24,6 +24,12 @@ DB_PERSIST = ROOT / "services" / "raster-service" / "db_persist.py"
 ROUTE = ROOT / "services" / "raster-service" / "routers" / "fields.py"
 
 
+@pytest.fixture(autouse=True)
+def _raster_modules_are_importable(monkeypatch):
+    # The loaded file imports its siblings; no other test file has to add this path first.
+    monkeypatch.syspath_prepend(str(DB_PERSIST.parent))
+
+
 def test_available_dates_query_selects_aoi_cloud() -> None:
     sql = DB_PERSIST.read_text(encoding="utf-8")
     # The distinct-date query must return the AOI cloud alongside the scene cloud.

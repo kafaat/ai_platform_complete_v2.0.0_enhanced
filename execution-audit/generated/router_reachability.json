@@ -973,7 +973,7 @@
     },
     {
       "kind": "router",
-      "line": 30,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -1180,7 +1180,7 @@
     },
     {
       "kind": "router",
-      "line": 69,
+      "line": 75,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -2404,7 +2404,7 @@
     },
     {
       "kind": "router",
-      "line": 30,
+      "line": 32,
       "module": "services.supervisor-agent.routers.agent",
       "node_id": "services.supervisor-agent.routers.agent:router",
       "route_count": 5,
@@ -3648,7 +3648,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "c54433a563a5f4e4eee8d2f3bf4fb4572108073eff6e43e430e035125154b3d7",
+  "inventory_sha256": "dd83a55efb9291a109165fcffa1870b0111b8961c25f19eb319a5c403c91972a",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4404,7 +4404,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 30,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.decision_dispatch",
       "node_id": "services.sahool-platform.api.routers.decision_dispatch:router",
       "route_count": 8,
@@ -4634,7 +4634,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 69,
+      "line": 75,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -5914,7 +5914,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 30,
+      "line": 32,
       "module": "services.supervisor-agent.routers.agent",
       "node_id": "services.supervisor-agent.routers.agent:router",
       "route_count": 5,

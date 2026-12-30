@@ -11,11 +11,12 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 SCHEMA_VERSION = "canonical_energy_microgrid_capability.v1"
-PRODUCT_VERSION = "energy-microgrid-capability/1.1.0"
+PRODUCT_VERSION = "energy-microgrid-capability/1.2.0"
 ENERGY_REQUALIFICATION_REQUIRED = "canonical_energy_capability_requalification_required"
 ENERGY_VERSION_MISMATCH = "energy_capability_product_version_mismatch"
 
@@ -192,7 +193,7 @@ def build_canonical_energy_microgrid_capability(
     battery_chemistry: str | None = None
     battery_discharge_kw = 0.0
     battery_charge_kw = 0.0
-    _battery_usable_kwh = 0.0
+    battery_budget_units = 0
     battery_evidence_digest = None
     if battery:
         battery_chemistry = str(battery.get("chemistry") or "") or None
@@ -220,7 +221,30 @@ def build_canonical_energy_microgrid_capability(
             reserve_soc = max(reserve, minimum_soc)
             battery_discharge_kw = max(0.0, battery_discharge)
             battery_charge_kw = max(0.0, battery_charge)
-            _battery_usable_kwh = max(0.0, battery_usable)
+            # Nameplate usable capacity is not the energy presently deliverable on the AC
+            # bus above the protected reserve. Only a certified owner observation may supply
+            # that separate quantity, inclusive of conversion losses. Missing evidence does
+            # not make independent PV/grid/generator capacity unavailable.
+            available_ac = _num(battery.get("available_discharge_energy_kwh"))
+            digest = battery.get("evidence_digest")
+            if (
+                battery.get("certification_status") == "certified"
+                and isinstance(digest, str)
+                and len(digest) == 64
+                and all(c in "0123456789abcdef" for c in digest)
+                and 0 <= battery_soc_value <= 100
+                and 0 <= reserve <= 100
+                and 0 <= minimum_soc <= 100
+                and available_ac is not None
+                and 0 <= available_ac <= battery_usable
+                and battery_soc > reserve_soc
+            ):
+                # One-hour tranches, floored to the published six-decimal precision.
+                battery_budget_units = int(Decimal(str(available_ac)) * 1_000_000)
+            elif battery_discharge_kw > 0 and battery_soc > reserve_soc:
+                limitations.append(
+                    "battery discharge unavailable; certified AC energy above reserve required"
+                )
         if str(battery.get("bms_status") or "") not in {"normal", "ready"}:
             blockers.append("BATTERY_BMS_NOT_READY")
         temperature_c = _num(battery.get("temperature_c"))
@@ -305,6 +329,8 @@ def build_canonical_energy_microgrid_capability(
         blockers.append("HOURLY_SOLAR_FORECAST_REQUIRED")
 
     envelopes: list[dict[str, Any]] = []
+    remaining_battery_units = battery_budget_units
+    previous_hour: datetime | None = None
     for weather in weather_hours:
         hour_dt = _parse_time(weather.get("hour"))
         irradiance = _num(weather.get("solar_radiation_w_m2"))
@@ -316,6 +342,11 @@ def build_canonical_energy_microgrid_capability(
             blockers.append("GOVERNED_WEATHER_FORECAST_REQUIRED")
             continue
 
+        if previous_hour is not None and hour_dt - previous_hour < timedelta(hours=1):
+            blockers.append("NON_OVERLAPPING_ORDERED_ENERGY_HOURS_REQUIRED")
+            continue
+        previous_hour = hour_dt
+
         pv_available = _pv_power_kw(
             irradiance_w_m2=irradiance,
             ambient_temp_c=ambient,
@@ -324,7 +355,17 @@ def build_canonical_energy_microgrid_capability(
             temperature_coefficient_per_c=temp_coeff,
         )
         # The inverter is the AC bottleneck. Grid/generator are independent AC inputs.
-        renewable_continuous_kw = min(inverter_kw, pv_available + battery_discharge_kw)
+        # Reserve the maximum possible battery draw for the whole hour, not just a
+        # projected pump run. The same product cannot offer its initial battery
+        # energy repeatedly in successive windows. No forecast recharge is credited.
+        # This is a conservative envelope, not a reservation or dispatch.
+        discharge_headroom = max(0.0, min(battery_discharge_kw, inverter_kw - pv_available))
+        hour_battery_units = min(
+            remaining_battery_units, int(Decimal(str(discharge_headroom)) * 1_000_000)
+        )
+        remaining_battery_units -= hour_battery_units
+        hour_battery_kw = hour_battery_units / 1_000_000
+        renewable_continuous_kw = min(inverter_kw, pv_available + hour_battery_kw)
         maximum_continuous_kw = renewable_continuous_kw + generator_kw + grid_kw
         maximum_start_kva = max(inverter_peak_kva, generator_kva, grid_kva)
 
@@ -360,7 +401,7 @@ def build_canonical_energy_microgrid_capability(
             pv_available_kw=round(pv_available, 6),
             battery_soc_percent=round(battery_soc, 6),
             battery_charge_limit_kw=round(battery_charge_kw, 6),
-            battery_discharge_limit_kw=round(battery_discharge_kw, 6),
+            battery_discharge_limit_kw=hour_battery_kw,
             generator_available_kw=round(generator_kw, 6),
             grid_available_kw=round(grid_kw, 6),
             maximum_continuous_load_kw=round(maximum_continuous_kw, 6),
@@ -378,6 +419,7 @@ def build_canonical_energy_microgrid_capability(
     evidence = {
         "energy_system_digest": system.get("evidence_digest"),
         "battery_digest": battery_evidence_digest,
+        "battery_horizon_ac_budget_kwh": battery_budget_units / 1_000_000,
         "generator_digest": generator_digest,
         "grid_digest": grid_digest,
         "load_set_digest": energy_load_set_digest(loads),

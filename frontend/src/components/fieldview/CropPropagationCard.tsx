@@ -595,12 +595,14 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, expe
                 </label>
                 <LabeledInput id="seed-purity" label="النقاوة ٪" value={seedPurity} onChange={(v) => { setSeedPurity(v); setSeedSubmitted(false); }} type="number" width="w-14" placeholder="اختياريّ" />
                 <LabeledInput id="seed-germ" label="الإنبات ٪" value={seedGerm} onChange={(v) => { setSeedGerm(v); setSeedSubmitted(false); }} type="number" width="w-14" placeholder="اختياريّ" />
-                <button type="button" onClick={() => setSeedSubmitted(true)} className="text-[11px] px-2 py-0.5 rounded-lg font-semibold" style={{ border: `1px solid ${T.line}`, color: '#86efac', background: SUB_BG }}>قيّم المصدر</button>
+                <button type="button" onClick={() => { if (seedSubmitted) void seedQ.refetch(); else setSeedSubmitted(true); }} className="text-[11px] px-2 py-0.5 rounded-lg font-semibold" style={{ border: `1px solid ${T.line}`, color: '#86efac', background: SUB_BG }}>قيّم المصدر</button>
               </div>
               {!seedSubmitted ? (
                 <div className="text-[11px]" style={{ color: T.faint }}>حدّد الاعتماد (والنقاوة/الإنبات إن توفّرا من فحص) ثمّ قيّم.</div>
               ) : seedQ.isLoading ? (
                 <div className="text-[11px]" style={{ color: T.faint }}>جارٍ التقييم…</div>
+              ) : seedQ.isError ? (
+                <div role="alert" className="text-[11px]" style={{ color: '#fca5a5' }}>تعذّر تقييم المصدر. تأكّد أن النقاوة والإنبات بين صفر ومئة، ثم أعد المحاولة.</div>
               ) : disabledMsg(seedQ.data?.disabled) ?? (seedQ.data ? (
                 <div className="flex flex-col gap-1 rounded-lg border p-1.5" style={{ borderColor: T.line, background: SUB_BG }}>
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
