@@ -130,6 +130,9 @@ export default function RecommendationsLifecyclePanel() {
                     {engineCategoryLabel(e.category)}
                   </span>
                   <span className="font-mono" style={{ color: T.faint }}>{e.id}</span>
+                  {!!e.any_input?.length && (
+                    <span style={{ color: T.faint }}>أحد المدخلات المطلوبة · {e.any_input.join(' أو ')}</span>
+                  )}
                   {e.required_inputs.length > 0 && (
                     <span style={{ color: T.faint }}>مدخلات: {e.required_inputs.join('، ')}</span>
                   )}

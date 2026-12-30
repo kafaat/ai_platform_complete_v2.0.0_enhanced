@@ -295,3 +295,42 @@ def test_contract_has_no_stale_entry():
     assert not stale, (
         f"إدخالات بائتة في عقد الاستيراد المؤجَّل (أُعلِنت الحزمة أو زال الاستيراد): {stale} — أزِلها."
     )
+
+
+@pytest.mark.unit
+def test_weather_database_driver_is_declared_by_its_actual_consumers():
+    service = Path(ROOT) / "services/weather-service"
+    image = _read_requirements(service / "requirements.txt")
+    station = _read_requirements(service / "requirements-station.txt")
+    signal = _read_requirements(service.parent / "weather-signal-engine/requirements.txt")
+    assert re.search(r"(?m)^asyncpg[>=]", image)
+    assert re.search(r"(?m)^asyncpg==[0-9.]+$", station)
+    assert re.search(r"(?m)^asyncpg[>=]", signal)
+    # The grid importer and overlay worker share the weather image. Their driver
+    # must be installed there even though the HTTP entry point does not need it.
+    assert "weather-service:asyncpg" not in _contract()
+    for filename in ("grid_import.py", "overlay_worker.py", "overlay_writer.py"):
+        tree = ast.parse((service / filename).read_text(encoding="utf-8"))
+        assert any("asyncpg" in _module_names(node) for node in tree.body), filename
+    # The two archive CLIs keep their deferred imports and the owner stays type-only.
+    sites = _deferred_thirdparty_imports(str(service))["asyncpg"]
+    assert sorted(site.rsplit(":", 1)[0] for site in sites) == [
+        "services/weather-service/overlay_archive.py",
+        "services/weather-service/owner_commands/weather_signals.py",
+        "services/weather-service/station_archive.py",
+    ]
+    for filename in ("station_archive.py", "overlay_archive.py"):
+        tree = ast.parse((service / filename).read_text(encoding="utf-8"))
+        job = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "_run"
+        )
+        assert any(ast.unparse(node) == "import asyncpg" for node in job.body)
+    owner = ast.parse((service / "owner_commands/weather_signals.py").read_text(encoding="utf-8"))
+    assert any(
+        isinstance(node, ast.If)
+        and ast.unparse(node.test) == "TYPE_CHECKING"
+        and "from asyncpg import Connection" in ast.unparse(node)
+        for node in owner.body
+    )

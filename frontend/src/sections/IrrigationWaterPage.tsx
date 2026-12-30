@@ -19,6 +19,7 @@ import { waterRequestKey, WATER_SOURCE_OPTIONS, type WaterLabAnalysis, type Wate
 import { fieldRepresentativePoint } from '../lib/geo';
 import { today as localDate } from '../lib/harvestEntry';
 import { ErrorState } from '../components/StateViews';
+import WaterQualityPanel from './WaterQualityPanel';
 
 const IONS: { key: keyof WaterSampleInput; label: string; hint: string }[] = [
   { key: 'na',     label: 'الصوديوم Na',        hint: 'meq/L' },
@@ -241,6 +242,7 @@ export default function IrrigationWaterPage() {
           </div>
         </div>
       )}
+      <WaterQualityPanel />
     </div>
   );
 }

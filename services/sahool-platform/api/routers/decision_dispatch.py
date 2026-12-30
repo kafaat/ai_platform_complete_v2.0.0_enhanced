@@ -325,7 +325,9 @@ async def execute_dispatch_endpoint(
 async def consume_dispatch_queue(
     channel: str | None = None,
     limit: int = Query(20, ge=1, le=100),
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_REQUEST)),
+    user: UserSchema = Depends(require_permission(Permission.DECISION_DISPATCH_AUTHORIZE)),
+    decision_id: str | None = None,
+    field_id: str | None = None,
 ) -> dict:
     """لا استهلاك ولا إخطار. تبقى الصفوف التاريخية بحالتها المحفوظة."""
     if not _dispatch_enabled():
@@ -395,6 +397,7 @@ async def list_dispatch_queue(
         "count": len(rows),
         "queue_kind": "legacy_human_notifications",
         "legacy_writes_retired": True,
+        "selective_handoff": False,
     }
 
 

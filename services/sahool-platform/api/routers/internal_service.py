@@ -661,10 +661,11 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
     tenant_id = actor.tenant_id
     if not review.flag_enabled():
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
+    from api.decision_access import specialist_proposals
+
     try:
         async with platform_runtime.tenant_connection(actor) as conn:
-            await _check_field_access(conn, actor, field_id)
-            return await load_stored_engine_proposals(conn, tenant_id=tenant_id, field_id=field_id)
+            return await specialist_proposals(conn, actor, field_id, load_stored_engine_proposals)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
@@ -747,6 +748,7 @@ async def _compose_canonical(conn, *, tenant_id: str, field_id: str) -> dict:
     season_id = await load_active_season_id(conn, field_id=field_id)
 
     state = compose_canonical_field_state(
+        tenant_id=tenant_id,
         field_id=field_id,
         season_id=season_id,
         as_of_time=datetime.now(UTC).isoformat(),

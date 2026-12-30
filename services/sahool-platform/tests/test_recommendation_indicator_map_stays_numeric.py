@@ -97,8 +97,10 @@ def test_an_unavailable_canonical_read_still_records_an_explicit_limitation():
     route = source.split("async def recommendations_for_field(", 1)[1].split(
         '@router.get("/api/v1/recommendations/engines")', 1
     )[0]
-    assert route.count("_record_canonical_context(enriched, canonical_context)") == 2, (
-        "the failure path must record the context too, not fall through silently"
+    assert '"limitations": ["CANONICAL_CONTEXT_UNAVAILABLE"]' in route
+    assert route.count("_record_canonical_context(enriched, canonical_context)") == 1
+    assert route.index("_record_canonical_context(enriched") < route.index(
+        "await _persist_recommendation("
     )
 
 

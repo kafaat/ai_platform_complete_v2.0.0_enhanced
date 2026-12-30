@@ -15,12 +15,14 @@ import json
 import logging
 import os
 from collections.abc import Iterable
+from importlib import import_module
 from typing import Any
 
 import asyncpg
 
 from shared.broker_url import broker_unavailable, is_event_subject, valid_puback_sequence
 from shared.nats_stream_contract import STREAM_NAME
+from shared.owner_calls import owner_db
 from shared.runtime_worker_contracts import (
     RUNTIME_EVENT_ENVELOPE_COLUMNS,
     build_actuator_worker_action,
@@ -35,6 +37,10 @@ from shared.runtime_worker_contracts import (
     runtime_event_subject,
 )
 from shared.startup_retry import retry_startup_connect
+
+plugins = import_module("services.odoo-bridge.plugin_commands")
+
+models = import_module("services.agriai-engine.model_commands")
 
 Json = dict[str, Any]
 
@@ -89,6 +95,15 @@ def _worker_identity() -> str:
     return f"{os.getenv('HOSTNAME', 'worker')}:{os.getpid()}"
 
 
+def _platform_queue(table: str) -> None:
+    if table not in {
+        "runtime_event_outbox",
+        "marketplace_plugin_runtime_events",
+        "iot_command_dispatch",
+    }:
+        raise ValueError("queue_requires_owner_command")
+
+
 async def claim_batch(
     conn: Any,
     *,
@@ -106,6 +121,7 @@ async def claim_batch(
     ينتهي هذا حتّى تكون الصفوفُ خارج نطاق `where` — لأنّ `claim_token` صار غيرَ
     فارغ — فلا يلتقطها عاملٌ ثانٍ.
     """
+    _platform_queue(table)
     extra = list(params)
     lease_arg = len(extra) + 1
     by_arg = len(extra) + 2
@@ -143,6 +159,7 @@ async def finalize_claim(
     ``False`` تعني أنّ إجارتَنا انتهت وأعاد عاملٌ آخرُ المطالبة، فلا نكتب فوق
     عمله. وهي حالةٌ متوقَّعة لا خطأ: العملُ سيُنجَز مرّةً واحدة — بيد الآخر.
     """
+    _platform_queue(table)
     extra = list(params)
     id_arg = len(extra) + 1
     token_arg = len(extra) + 2
@@ -166,6 +183,7 @@ async def reclaim_expired(conn: Any, *, table: str) -> int:
     تصير قبراً لا إجارة. ولا يُلمَس ``status``: قد يكون العاملُ أتمّ عملَه ولم
     يُنهِ، فإعادةُ الحالة تُلغي ما وقع.
     """
+    _platform_queue(table)
     result = await conn.execute(
         f"""
         UPDATE {table}
@@ -482,21 +500,9 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
     executor_url = os.getenv("PLUGIN_EXECUTOR_URL")
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await reclaim_expired(conn, table="marketplace_plugin_execution_runs")
-            rows = await claim_batch(
-                conn,
-                table="marketplace_plugin_execution_runs",
-                columns=(
-                    "t.id, t.tenant_id, t.execution_id, t.decision, t.status, t.sandbox_policy"
-                ),
-                where="status IN ('planned','pending')",
-                # As with the events below: a batch of refused ones must not hold the others.
-                order_by=(
-                    "id = ANY($1::uuid[]),"
-                    " CASE WHEN id = ANY($1::uuid[]) THEN random() END, created_at"
-                ),
-                batch_size=batch_size,
-                params=(list(_REFUSED_EXECUTIONS),),
+            await plugins.reclaim_expired(conn)
+            rows = await plugins.claim_batch(
+                conn, _worker_identity(), _LEASE_SECONDS, batch_size, list(_REFUSED_EXECUTIONS)
             )
 
         outage = None
@@ -511,13 +517,8 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
             # كما في المُشغِّل: الإنهاءُ يسبق النشر، وCAS بوّابةٌ تمنع إرسالاً ثانياً.
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
-                owned = await finalize_claim(
-                    conn,
-                    table="marketplace_plugin_execution_runs",
-                    row_id=row["id"],
-                    claim_token=row["claim_token"],
-                    assignments="status=$1",
-                    params=(row["status"] if send and outage else action["status"],),
+                owned = await plugins.finalize_claim(
+                    conn, row, row["status"] if send and outage else action["status"]
                 )
             if owned and send and outage is None:
                 try:
@@ -546,14 +547,7 @@ async def run_plugin_once(pool: asyncpg.Pool, *, batch_size: int = 25) -> int:
                         )
                     async with conn.transaction():
                         await _set_tenant(conn, row["tenant_id"])
-                        await conn.execute(
-                            "UPDATE marketplace_plugin_execution_runs SET status=$1"
-                            " WHERE id=$2 AND status=$3 AND claim_token IS NULL AND tenant_id=$4",
-                            row["status"],
-                            row["id"],
-                            action["status"],
-                            row["tenant_id"],
-                        )
+                        await plugins.release_unsent(conn, row, action["status"])
 
         async with conn.transaction():
             await reclaim_expired(conn, table="marketplace_plugin_runtime_events")
@@ -636,16 +630,9 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
         # it is enabled. 'requested' ends the queue, not the promotion: the alias stays
         # pending_external_ack until an acknowledgement from the serving backend is recorded.
         async with conn.transaction():
-            await reclaim_expired(conn, table="model_promotion_history_runtime")
-            promotions = await claim_batch(
-                conn,
-                table="model_promotion_history_runtime",
-                columns=(
-                    "t.id, t.tenant_id, t.promotion_id, t.alias, t.decision, "
-                    "t.target_model_id, t.previous_model_id, t.created_at"
-                ),
-                where="status='pending'",
-                batch_size=batch_size,
+            await models.Promotions.reclaim_expired(conn)
+            promotions = await models.Promotions.claim_batch(
+                conn, _worker_identity(), _LEASE_SECONDS, batch_size
             )
 
         for row in promotions:
@@ -675,7 +662,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                         f"model-serving-alias:{row['tenant_id']}:{row['alias']}",
                     )
-                    current = await conn.fetchval(
+                    current = await owner_db(conn).fetchval(
                         "SELECT promotion_id FROM model_serving_aliases_runtime "
                         "WHERE tenant_id = $1 AND alias = $2 FOR UPDATE",
                         row["tenant_id"],
@@ -692,23 +679,12 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                             str(row["id"]),
                         )
                     if superseded_by is not None:
-                        await finalize_claim(
-                            conn,
-                            table="model_promotion_history_runtime",
-                            row_id=row["id"],
-                            claim_token=row["claim_token"],
-                            assignments="status=$1, status_reason=$2",
-                            params=("skipped", f"superseded_by:{superseded_by}"),
+                        await models.Promotions.finalize_claim(
+                            conn, row, "skipped", f"superseded_by:{superseded_by}"
                         )
                     else:
-                        await conn.execute(
-                            """
-                            INSERT INTO model_serving_aliases_runtime (tenant_id, alias, model_id, previous_model_id, promotion_id, status)
-                            VALUES ($1,$2,$3,$4,$5,'pending_external_ack')
-                            ON CONFLICT (tenant_id, alias) DO UPDATE SET
-                                model_id=EXCLUDED.model_id, previous_model_id=EXCLUDED.previous_model_id,
-                                promotion_id=EXCLUDED.promotion_id, status='pending_external_ack', updated_at=now()
-                            """,
+                        await models.stage_alias(
+                            conn,
                             row["tenant_id"],
                             row["alias"],
                             row["target_model_id"],
@@ -744,40 +720,22 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                     released = ("requested", None)
                 async with conn.transaction():
                     await _set_tenant(conn, row["tenant_id"])
-                    await finalize_claim(
-                        conn,
-                        table="model_promotion_history_runtime",
-                        row_id=row["id"],
-                        claim_token=row["claim_token"],
-                        assignments="status=$1, status_reason=$2",
-                        params=released,
-                    )
+                    await models.Promotions.finalize_claim(conn, row, *released)
             elif action["action"] != "request_serving_promotion":
                 async with conn.transaction():
-                    await finalize_claim(
+                    await _set_tenant(conn, row["tenant_id"])
+                    await models.Promotions.finalize_claim(
                         conn,
-                        table="model_promotion_history_runtime",
-                        row_id=row["id"],
-                        claim_token=row["claim_token"],
-                        assignments="status=$1, status_reason=$2",
-                        params=(
-                            "skipped" if action["action"] == "skip" else "blocked",
-                            action.get("reason"),
-                        ),
+                        row,
+                        "skipped" if action["action"] == "skip" else "blocked",
+                        action.get("reason"),
                     )
             processed += 1
 
         async with conn.transaction():
-            await reclaim_expired(conn, table="model_rollback_history_runtime")
-            rollbacks = await claim_batch(
-                conn,
-                table="model_rollback_history_runtime",
-                columns=(
-                    "t.id, t.tenant_id, t.rollback_id, t.alias, t.to_model_id, t.status,"
-                    " t.created_at"
-                ),
-                where="status IN ('planned','pending')",
-                batch_size=batch_size,
+            await models.Rollbacks.reclaim_expired(conn)
+            rollbacks = await models.Rollbacks.claim_batch(
+                conn, _worker_identity(), _LEASE_SECONDS, batch_size
             )
 
         for row in rollbacks:
@@ -839,14 +797,7 @@ async def run_model_registry_once(pool: asyncpg.Pool, *, batch_size: int = 25) -
                         )
             async with conn.transaction():
                 await _set_tenant(conn, row["tenant_id"])
-                await finalize_claim(
-                    conn,
-                    table="model_rollback_history_runtime",
-                    row_id=row["id"],
-                    claim_token=row["claim_token"],
-                    assignments="status=$1",
-                    params=(status,),
-                )
+                await models.Rollbacks.finalize_claim(conn, row, status)
             processed += 1
         if outage is not None:
             raise EventsHeldError(f"model requests held: {outage}") from outage

@@ -63,8 +63,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3842 → 3835: the season's sealed harvest is read by api.harvest_models.
     # 3835 → 3832: the newest ledger row is read by api.irrigation_state_guard.
     # 3832 → 3831: the season list asks about the farm once, in its own query.
-    # 3831 → 3816: imagery backfill joins the other request schemas in api.field_models.
-    "services/sahool-platform/api/routers/fields.py": 3816,
+    # 3831 → 3821 after extracting decision context and read-side guards.
+    # 3821 → 3814: move the overview query to field_context alongside measurement selection.
+    "services/sahool-platform/api/routers/fields.py": 3780,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -77,7 +78,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # through api.routers.tasks.
     # 2822 → 2783 (farm scope): the point-in-field check moved to api.weather_advice, beside the
     # other helpers of the two weather save routes.
-    "services/sahool-platform/api/routers/weather.py": 2779,
+    "services/sahool-platform/api/routers/weather.py": 2776,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -107,17 +108,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 930 → 929 (farm scope, ADR-0053): the two list filters share one rule in api.farm_scope.
     # 929 → 925: seasonal economic projection moved to api.farm_ledger_amounts.SeasonIncome.
     # 925 → 906: the summary's answer moved to core.farm_operations_ledger.summary_payload.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 906,
-    # 920 → 917: shared authoritative-response validation lives with the decision client.
-    # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
-    # tenant, uses that shared validation instead of an inline copy.
-    # 907 → 901: tenant-bound verified-outcome and learning-attribution proof reuse.
-    # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
-    # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
-    # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
-    # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
-    # 829 → 788: model governance contracts moved to api.api_models, below the 800-line ceiling.
+    # 906 → 868: move typed ledger writes behind the field-management v344 command.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 868,
+    # decision_review.py is now below the ceiling after extracting queue and input checks.
 }
 
 

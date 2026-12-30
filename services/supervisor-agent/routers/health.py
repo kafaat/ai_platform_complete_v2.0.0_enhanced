@@ -69,6 +69,6 @@ async def healthz_deps():
 @router.get("/runtime-identity")
 async def runtime_identity():
     """Immutable build identity emitted from image metadata."""
-    from shared.runtime_identity import load_build_identity
+    from shared.runtime_identity import http_build_identity as load_build_identity
 
     return load_build_identity("supervisor-agent")

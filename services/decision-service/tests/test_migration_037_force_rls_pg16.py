@@ -195,9 +195,9 @@ async def test_evidence_context_and_calibration_reads_return_the_tenants_rows(da
     await seed_calibration_task(database.admin, TENANT, "ci-decision-037", "ci-execution-037")
     await database.admin.execute(
         "INSERT INTO outcome_record(outcome_id,tenant_id,decision_id,success,verification_state,"
-        "evidence_snapshot_id,execution_request_id) "
+        "evidence_snapshot_id,execution_request_id,actual) "
         "VALUES('ci-outcome-037',$1::uuid,'ci-decision-037',true,'verified_success',"
-        "'ci-evidence-037','ci-execution-037')",
+        "'ci-evidence-037','ci-execution-037',jsonb_build_object('completed',true))",
         TENANT,
     )
     attribution = await persistence.create_learning_attribution(

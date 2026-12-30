@@ -39,7 +39,7 @@ class FarmMapScreen extends StatelessWidget {
   /// مزوّد بلاطات الأساس (اختبارات)؛ null ⇒ الشبكة.
   final TileProvider Function()? tileProviderFactory;
 
-  /// null ⇒ من دور الجلسة (canMutate).
+  /// null ⇒ من دور الجلسة (canCreateField).
   final bool? canAddField;
 
   @override
@@ -48,7 +48,7 @@ class FarmMapScreen extends StatelessWidget {
     child: _FarmMapView(
       packStore: packStore ?? OfflinePackStore.instance,
       tileProviderFactory: tileProviderFactory,
-      canAddField: canAddField ?? canMutate(currentRole()),
+      canAddField: canAddField ?? canCreateField(currentRole()),
     ),
   );
 }

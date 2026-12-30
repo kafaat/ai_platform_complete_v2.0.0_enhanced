@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 4881,
+      "line": 4879,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 5032,
+      "line": 5030,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -43,7 +43,7 @@
       "dynamic_expr": "inbox",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "consumer",
-      "line": 248,
+      "line": 266,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -55,7 +55,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "producer",
-      "line": 2084,
+      "line": 2088,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -115,7 +115,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "producer",
-      "line": 353,
+      "line": 371,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -187,7 +187,7 @@
       "dynamic_expr": "RecommendationEvent(tenant_id=tenant_id, field_id=field_id, recommendation_id=rec_id, event_type='created', payload={'intent': intent})",
       "file": "shared/ai/recommendation_runtime/recommendation_runtime_pipeline.py",
       "kind": "producer",
-      "line": 81,
+      "line": 86,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -199,7 +199,7 @@
       "dynamic_expr": "RecommendationEvent(tenant_id=tenant_id, field_id=field_id, recommendation_id=rec_id, event_type='review_required', payload={'review_id': review.review_id})",
       "file": "shared/ai/recommendation_runtime/recommendation_runtime_pipeline.py",
       "kind": "producer",
-      "line": 117,
+      "line": 122,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -399,7 +399,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 5034,
+          "line": 5032,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"
@@ -414,7 +414,7 @@
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
     "dynamic_contracts": 21,
-    "files_scanned": 1441,
+    "files_scanned": 1492,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

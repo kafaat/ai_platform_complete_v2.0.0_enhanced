@@ -312,7 +312,9 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
         await release.wait()
         return True
 
-    from shared.notification_delivery_state import CLAIM_SQL, ENSURE_ROW_SQL, REPORT_SQL
+    from importlib import import_module
+
+    owner = import_module("services.sahool-platform.api.notification_attempt_store")
 
     async def platform(tenant, action, body):
         """DW-01: the platform owns the receipt. Its claim and report statements run here as
@@ -322,8 +324,8 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
         async with pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
             if action == "claim":
-                await conn.execute(ENSURE_ROW_SQL, *scope, body.get("reason"))
-                row = await conn.fetchrow(CLAIM_SQL, *scope, 120)
+                await conn.execute(owner.ENSURE_ROW_SQL, *scope, body.get("reason"))
+                row = await conn.fetchrow(owner.CLAIM_SQL, *scope, 120)
                 if row is not None:
                     return {
                         "claimed": True,
@@ -337,7 +339,7 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
                 )
                 return {"claimed": False, "status": held["status"], "held": bool(held["held"])}
             row = await conn.fetchrow(
-                REPORT_SQL, *scope, body["claim_token"], body["status"], body["error"]
+                owner.REPORT_SQL, *scope, body["claim_token"], body["status"], body["error"]
             )
             assert row is not None, "the holder of the claim reports its outcome"
             return {"written": True, "status": row["status"]}

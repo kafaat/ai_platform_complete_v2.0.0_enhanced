@@ -105,6 +105,9 @@ services:
       # زوجُ TLS حاضرٌ وصالح قبل الإقلاع، أو لا إقلاع — بدل 31 إعادةَ تشغيلٍ على شهادةٍ غائبة.
       sahool-nginx-tls-init:
         condition: service_completed_successfully
+      sahool-xiaozhi:
+        condition: service_healthy
+        required: false  # optional xiaozhi profile, resolved dynamically by nginx
       sahool-platform:
         condition: service_healthy
       sahool-raster-service:
@@ -3930,6 +3933,53 @@ services:
     networks: [sahool-internal]
   # Experimental source/image target only; opt-in profile, feature stays disabled.
   # Enabling sessions requires a separate accepted deployment override and SFU proof.
+  # One process owns ephemeral, one-connection leases. No published device port.
+  sahool-xiaozhi:
+    profiles: [xiaozhi]
+    build:
+      context: .
+      dockerfile: services/realtime-session/Dockerfile.xiaozhi
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple/}
+    environment:
+      SAHOOL_XIAOZHI_ENABLED: ${SAHOOL_XIAOZHI_ENABLED:-0}
+      XIAOZHI_PUBLIC_WSS_URL: ${XIAOZHI_PUBLIC_WSS_URL:-}
+      XIAOZHI_TRUSTED_PROXY_IPS: ${XIAOZHI_TRUSTED_PROXY_IPS:-127.0.0.1}
+      PLATFORM_API_URL: http://sahool-platform:8000
+      REALTIME_AI_ORIGIN: ${REALTIME_AI_ORIGIN:-}
+      REALTIME_TTS_ORIGIN: ${REALTIME_TTS_ORIGIN:-}
+      REALTIME_TTS_PROVIDER: ${REALTIME_TTS_PROVIDER:-piper}
+      REALTIME_STT_MODEL_PATH: /models/whisper
+      REALTIME_STT_MODEL_SHA256: ${REALTIME_STT_MODEL_SHA256:-}
+      REALTIME_STT_BUNDLE_SHA256: ${REALTIME_STT_BUNDLE_SHA256:-}
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    expose: ['8011']
+    volumes:
+    - type: bind
+      source: ${XIAOZHI_MODEL_DIR:-./models/whisper}
+      target: /models/whisper
+      read_only: true
+      bind:
+        create_host_path: false
+    tmpfs:
+    - /tmp:size=128m,mode=1777
+    mem_limit: 4g
+    cpus: 2.0
+    pids_limit: 128
+    restart: 'no'
+    read_only: true
+    user: '10001:10001'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *id001
+    networks: [sahool-internal]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8011/readyz', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
   sahool-realtime-session:
     profiles: [realtime-foundation]
     build:

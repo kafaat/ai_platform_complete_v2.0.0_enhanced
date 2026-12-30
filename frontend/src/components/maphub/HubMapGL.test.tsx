@@ -43,7 +43,7 @@ vi.mock('maplibre-gl', () => {
     container: unknown;
     handlers: Record<string, Array<(...a: unknown[]) => void>> = {};
     constructor(opts: { container?: unknown }) {
-      if (!mockState.webglOk) throw new Error('WebGL2 context unavailable');
+      if (!mockState.webglOk) throw new Error('WebGL2 unavailable');
       this.container = opts?.container;
       mockState.mapInstances.push(this);
     }

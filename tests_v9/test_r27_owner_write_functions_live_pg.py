@@ -244,7 +244,14 @@ def template():
         conn = await asyncpg.connect(_dsn(name))
         try:
             for file in _manifest():
-                if file != V307:
+                # These later grants depend on v307. This template tests v307 removal too.
+                if file not in (
+                    V307,
+                    "v342_ml_owner_commands.sql",
+                    "v344_farm_ledger_commands.sql",
+                    "v345_erp_owner_commands.sql",
+                    "v346_device_owner_commands.sql",
+                ):
                     await conn.execute(_sql(file))
             assert (
                 await conn.fetchval("SELECT to_regprocedure('public.lease_reclaim_runs()')") is None

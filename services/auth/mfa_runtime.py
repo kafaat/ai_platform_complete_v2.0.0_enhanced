@@ -12,8 +12,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+from importlib import import_module
 
 import mfa_crypto
+
+from shared.owner_calls import owner_db
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
 
 
 def _main():
@@ -65,10 +70,8 @@ async def _emit_mfa_audit(
         return
     try:
         async with _main()._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO mfa_audit_events "
-                "(user_id, actor_user_id, tenant_id, event, outcome, ip_hash, request_id) "
-                "VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            await identity.append_audit(
+                conn,
                 user_id,
                 actor_user_id,
                 tenant_id,
@@ -86,17 +89,17 @@ async def _store_recovery_codes(user_id: int, tenant_id: object | None, codes: l
     if not _main()._pool:
         return
     async with _main()._acquire() as conn, conn.transaction():
-        # V29.6 — one transaction: a failed insert after the delete must not leave the
-        # user with zero recovery codes (all-or-nothing rotation).
-        await conn.execute("DELETE FROM mfa_recovery_codes WHERE user_id=$1", user_id)
-        for code in codes:
-            await conn.execute(
-                "INSERT INTO mfa_recovery_codes (user_id, tenant_id, code_hash) VALUES ($1,$2,$3) "
-                "ON CONFLICT (user_id, code_hash) DO NOTHING",
-                user_id,
-                tenant_id,
-                mfa_crypto.hash_recovery_code(code),
-            )
+        locked = await owner_db(conn).fetchval(
+            "SELECT id FROM users WHERE id=$1 AND tenant_id IS NOT DISTINCT FROM $2::uuid "
+            "AND active AND mfa_enabled FOR UPDATE",
+            user_id,
+            tenant_id,
+        )
+        if locked is None:
+            raise ValueError("mfa_profile_changed")
+        await identity.rotate_codes(
+            conn, user_id, tenant_id, [mfa_crypto.hash_recovery_code(code) for code in codes]
+        )
 
 
 async def _consume_recovery_code(user_id: int, code: str) -> bool:
@@ -104,9 +107,8 @@ async def _consume_recovery_code(user_id: int, code: str) -> bool:
     if not _main()._pool or not code:
         return False
     async with _main()._acquire() as conn:
-        marked = await conn.fetchval(
-            "UPDATE mfa_recovery_codes SET used_at=NOW() "
-            "WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING id",
+        marked = await identity.consume_recovery_code(
+            conn,
             user_id,
             mfa_crypto.hash_recovery_code(code),
         )
@@ -132,14 +134,8 @@ async def _register_mfa_failure(
         threshold = mfa_crypto.max_failed_attempts()
         minutes = mfa_crypto.lockout_minutes()
         async with _main()._acquire() as conn:
-            new_locked = await conn.fetchval(
-                "UPDATE users SET "
-                "  mfa_failed_attempts = mfa_failed_attempts + 1, "
-                "  mfa_locked_until = CASE "
-                "    WHEN mfa_failed_attempts + 1 >= $2 "
-                "    THEN NOW() + make_interval(mins => $3) ELSE mfa_locked_until END "
-                "WHERE id = $1 "
-                "RETURNING (mfa_failed_attempts >= $2 AND mfa_locked_until IS NOT NULL)",
+            new_locked = await identity.increment_failure(
+                conn,
                 user_id,
                 threshold,
                 minutes,
@@ -180,16 +176,14 @@ async def _mfa_reset_and_maybe_migrate(user_id: int, secret: str | None, *, migr
         return
     async with _main()._acquire() as conn:
         if enc:
-            await conn.execute(
-                "UPDATE users SET mfa_failed_attempts=0, mfa_locked_until=NULL, "
-                "mfa_last_verified_at=NOW(), encrypted_mfa_secret=$1, mfa_secret=NULL WHERE id=$2",
+            await identity.verified_and_migrated(
+                conn,
                 enc,
                 user_id,
             )
         else:
-            await conn.execute(
-                "UPDATE users SET mfa_failed_attempts=0, mfa_locked_until=NULL, "
-                "mfa_last_verified_at=NOW() WHERE id=$1",
+            await identity.verified(
+                conn,
                 user_id,
             )
 
@@ -207,9 +201,8 @@ async def _consume_totp_step(
     if step is None or not _main()._pool:
         return False
     async with _main()._acquire() as conn:
-        tag = await conn.execute(
-            "UPDATE users SET mfa_last_totp_step=$1 "
-            "WHERE id=$2 AND (mfa_last_totp_step IS NULL OR mfa_last_totp_step < $1)",
+        tag = await identity.consume_step(
+            conn,
             int(step),
             user_id,
         )
@@ -339,9 +332,8 @@ async def _verify_caller_mfa(
         return False
     # success: clear the lockout counters + audit.
     async with _main()._acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET mfa_failed_attempts=0, mfa_locked_until=NULL, "
-            "mfa_last_verified_at=NOW() WHERE id=$1",
+        await identity.verified(
+            conn,
             admin_user_id,
         )
     await _emit_mfa_audit(

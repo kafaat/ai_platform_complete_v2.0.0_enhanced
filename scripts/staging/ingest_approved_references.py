@@ -17,8 +17,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
 
 from scripts.runtime import v27_optional_services as runtime  # noqa: E402
-from shared.ai.reference_approvals import MANIFEST_PATH  # noqa: E402
-from shared.ai.reviewed_references import confirmed_receipts, reviewed_chunks  # noqa: E402
+from shared.ai.reference_approvals import MANIFEST_PATH, load_manifest  # noqa: E402
+from shared.ai.reviewed_references import (  # noqa: E402
+    confirmed_receipts,
+    inspect_candidate,
+    reviewed_chunks,
+)
 
 
 def _local_routes(service, env):
@@ -156,10 +160,17 @@ def main(argv=None):
     parser.add_argument("--payloads", type=Path, required=True)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument(
+        "--candidate-manifest",
+        type=Path,
+        help="Compare a proposed review register locally. No publication or modification.",
+    )
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     report = {"status": "BLOCKED", "certified": False, "publication_requested": args.apply}
     try:
+        if args.candidate_manifest and args.apply:
+            raise ValueError("candidate_publication_forbidden")
         raw = args.payloads.read_bytes()
         scope = {
             "field_id": args.field_id,
@@ -167,6 +178,18 @@ def main(argv=None):
             "region": args.region,
             "country": args.jurisdiction,
         }
+        if args.candidate_manifest:
+            report.update(
+                inspect_candidate(
+                    raw, args.tenant_id, scope, load_manifest(args.candidate_manifest)
+                )
+            )
+            report["bundle_sha256"] = hashlib.sha256(raw).hexdigest()
+            if report["removed"] or report["unexamined_additions_or_changes"]:
+                raise ValueError("separate_review_required")
+            report["status"] = "CANDIDATE_MATCHED"
+            print(json.dumps(report, sort_keys=True))
+            return 0
         chunks = reviewed_chunks(raw, args.tenant_id, scope)
         report.update(
             excerpts=len(chunks),

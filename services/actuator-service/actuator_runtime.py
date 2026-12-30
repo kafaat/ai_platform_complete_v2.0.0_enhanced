@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
+from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
@@ -59,6 +60,9 @@ from shared.security.token_revocation import (
     revocation_reason,
 )
 from shared.startup_retry import retry_startup_connect
+
+automation = import_module("services.sahool-platform.owner_commands.automation")
+
 
 # The pure delivery state machine lives next to this file; make the service directory
 # importable whichever way this module is loaded (uvicorn, spec_from_file_location, tests).
@@ -3117,14 +3121,8 @@ async def _run_rules(
                 if _pool:
                     async with _db() as conn, conn.transaction():
                         await _set_tenant(conn, tenant_id)  # AA-03: نفس سياق RLS للقراءة
-                        await conn.execute(
-                            """UPDATE automation_rules
-                                SET last_triggered = NOW(),
-                                    today_run_count = CASE
-                                        WHEN last_reset_date >= $3::date THEN today_run_count + 1
-                                        ELSE 1 END,
-                                    last_reset_date = GREATEST(last_reset_date, $3::date)
-                                WHERE rule_id = $1 AND tenant_id = $2::uuid""",
+                        await automation.record_trigger(
+                            conn,
                             row["rule_id"],
                             tenant_id,
                             day,

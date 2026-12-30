@@ -104,14 +104,31 @@ def test_the_persisted_chain_runs_through_a_real_route_not_a_helper():
     """The entry point must be a router, so the chain is reachable by a request."""
     files = _module_files()
     edges = _import_graph(files)
-    routers = {r for r in files if r.startswith("api/routers/")}
-    importers = {
-        rel for rel, targets in edges.items() if "api/agronomic_state_consumers.py" in targets
+    route = "api/routers/recommendations.py"
+    reader = "api/recommendation_evidence.py"
+    assert reader in edges[route]
+    assert "api/agronomic_state_consumers.py" in edges[reader]
+    # An import alone cannot prove that an HTTP handler still calls the reader.
+    handlers = {
+        node.name: ast.unparse(node)
+        for node in ast.parse(files[route].read_text()).body
+        if isinstance(node, ast.AsyncFunctionDef)
     }
-    assert importers & routers, (
-        "api/agronomic_state_consumers.py must be imported by a router; a chain whose "
-        "head is a plain module is not reachable by any request"
+    for name in ("recommendations", "recommendations_for_field"):
+        assert "await _issue_recommendation(" in handlers[name]
+    assert "await read_evidence(" in handlers["_issue_recommendation"]
+    reader_code = ast.parse(files[reader].read_text())
+    loop = next(
+        node
+        for node in ast.walk(reader_code)
+        if isinstance(node, ast.For) and ast.unparse(node.target) == "(key, consume)"
     )
+    assert {ast.unparse(pair.elts[1]) for pair in loop.iter.elts} == {
+        "consume_nutrient_ledger",
+        "consume_phenology_state",
+        "consume_salinity_state",
+    }
+    assert "consume(state, **options)" in ast.unparse(loop)
 
 
 def test_the_repository_layer_reads_persisted_state_rather_than_trusting_the_client():

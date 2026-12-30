@@ -14,6 +14,9 @@ import {
 import { httpStatusOf } from '../lib/decisionDeep';
 import { dispatchStateColor, dispatchStateLabel } from '../lib/decisionRuntime';
 import { T } from '../components/ds';
+import GovernedLearningPanel from './GovernedLearningPanel';
+import { ActivationReviewPanel } from './ModelReleasePanel';
+import { ExecutionReviewPanel } from './ExecutionReviewPanel';
 import DecisionPlanHistory from '../components/approvals/DecisionPlanHistory';
 import DecisionEvidencePanel from '../components/approvals/DecisionEvidencePanel';
 
@@ -115,6 +118,10 @@ function ApprovalsConsole() {
         <ShieldCheck className="w-5 h-5 text-sahool-green-dark" aria-hidden="true" /> كونسول الموافقات
       </h1>
 
+
+      <GovernedLearningPanel review />
+      <ActivationReviewPanel />
+      {management && <ExecutionReviewPanel workflow="authorization" />}
 
       {/* WX-10.8 — authoritative decision candidates */}
       {management && <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
