@@ -13,12 +13,17 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_CEILING, Decimal
+from itertools import pairwise
 from typing import Any
 
 from api.canonical_energy_microgrid_capability import (
+    BATTERY_OBSERVATION_EXPIRED,
+    BATTERY_SHARED_ALLOCATION_REQUIRED,
     ENERGY_REQUALIFICATION_REQUIRED,
     ENERGY_VERSION_MISMATCH,
+    battery_energy_evidence_current,
 )
 from api.canonical_energy_microgrid_capability import (
     PRODUCT_VERSION as ENERGY_PRODUCT_VERSION,
@@ -219,7 +224,10 @@ def _hourly_windows(
                     for code, failed in (
                         ("HYDRAULIC_POWER_EXCEEDS_ENERGY_WINDOW", not power_ok),
                         ("REQUIRED_ENERGY_LOAD_NOT_PERMITTED", not loads_ok),
-                        ("PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD", loads_ok and not pump_ok),
+                        (
+                            "PUMP_DEMAND_EXCEEDS_CERTIFIED_LOAD",
+                            loads_ok and not pump_ok,
+                        ),
                         ("CERTIFIED_LOAD_POWER_UNKNOWN", loads_ok and total_kw is None),
                         (
                             "JOINT_POWER_LIMIT_EXCEEDED",
@@ -231,6 +239,105 @@ def _hourly_windows(
             }
         )
     return windows
+
+
+def _strict_hour(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            return None
+        dt = dt.astimezone(UTC)
+        return dt if not (dt.minute or dt.second or dt.microsecond) else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _hex_digest(value: Any) -> bool:
+    return (
+        isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+    )
+
+
+def _battery_planning_evidence(
+    energy: dict[str, Any],
+    required: set[str],
+    pump_demand_kw: float,
+    minimum_well_rest_hours: float,
+) -> dict[str, Any] | None:
+    """Expose physical limits for a battery-only *recommendation*, not authority.
+
+    The conventional envelope's greedy tranches are left intact; a separately
+    held owner plan may allocate actual runtime to another hour. Never infer
+    physical capability from an exhausted tranche or infer a mixed-source plan.
+    """
+    evidence = energy.get("evidence") or {}
+    obs = evidence.get("battery_observation") or {}
+    profiles = evidence.get("load_profiles")
+    windows = energy.get("hourly_envelopes")
+    if (
+        not isinstance(profiles, dict)
+        or not required
+        or not isinstance(windows, list)
+        or not 1 <= len(windows) <= 24
+        or not isinstance(obs, dict)
+        or any(
+            not isinstance(w, dict)
+            or any(
+                _number(w.get(key)) != 0
+                for key in (
+                    "pv_available_kw",
+                    "grid_available_kw",
+                    "generator_available_kw",
+                )
+            )
+            for w in windows
+        )
+    ):
+        return None
+    hours = [_strict_hour(w.get("hour")) for w in windows]
+    if any(h is None for h in hours) or len(set(hours)) != len(hours):
+        return None
+    if hours != sorted(hours):
+        return None
+    selected = [profiles.get(key) for key in sorted(required)]
+    if any(not isinstance(row, dict) for row in selected):
+        return None
+    keys = (
+        "continuous_kw",
+        "starting_kva",
+        "minimum_runtime_minutes",
+        "minimum_off_minutes",
+    )
+    limits = [[_number(row.get(k)) for k in keys] for row in selected]
+    if any(any(v is None or v < 0 for v in row) or row[0] <= 0 or row[1] <= 0 for row in limits):
+        return None
+    pump = [
+        row for row, profile in zip(limits, selected) if profile.get("load_type") == "main_pump"
+    ]
+    discharge_kw = _number(obs.get("maximum_discharge_kw"))
+    inverter_kw = _number(energy.get("inverter_continuous_kw"))
+    inverter_kva = _number(energy.get("inverter_peak_kva"))
+    if (
+        len(pump) != 1
+        or pump[0][0] + 1e-5 < pump_demand_kw
+        or any(v is None or v <= 0 for v in (discharge_kw, inverter_kw, inverter_kva))
+    ):
+        return None
+    # Sum every required certified load, including the pivot and auxiliaries.
+    power = sum(Decimal(str(row[0])) for row in limits)
+    start = sum(Decimal(str(row[1])) for row in limits)
+    if power > Decimal(str(min(discharge_kw, inverter_kw))) or start > Decimal(str(inverter_kva)):
+        return None
+    return {
+        "source_mode": "battery_only",
+        "hours": [h.isoformat().replace("+00:00", "Z") for h in hours],
+        "required_total_power_kw": float(power),
+        "required_starting_kva": float(start),
+        "minimum_runtime_minutes": max(row[2] for row in limits),
+        "minimum_off_minutes": max(minimum_well_rest_hours * 60, *(row[3] for row in limits)),
+    }
 
 
 def build_canonical_irrigation_capability_graph(
@@ -285,6 +392,15 @@ def build_canonical_irrigation_capability_graph(
     if energy and energy.get("product_version") != ENERGY_PRODUCT_VERSION:
         source_errors["energy"] = [ENERGY_VERSION_MISMATCH]
         energy = {}
+    if energy and not battery_energy_evidence_current(
+        energy.get("evidence"),
+        tenant_id=tenant_id,
+        project_id=project_id,
+        energy_system_id=energy.get("energy_system_id"),
+        now=now,
+    ):
+        source_errors["energy"] = [BATTERY_OBSERVATION_EXPIRED]
+        energy = {}
 
     machine_id = str(machine.get("machine_id") or "")
     controller_input = scoped("controller", controller)
@@ -307,6 +423,11 @@ def build_canonical_irrigation_capability_graph(
 
     blockers: list[str] = []
     limitations: list[str] = []
+    if (
+        energy
+        and (_number((energy.get("evidence") or {}).get("battery_horizon_ac_budget_kwh")) or 0) > 0
+    ):
+        blockers.append(f"GRAPH_ENERGY::{BATTERY_SHARED_ALLOCATION_REQUIRED}")
     for name in REQUIRED_LINKS:
         state = links[name]
         if state["state"] != "available":
@@ -354,9 +475,20 @@ def build_canonical_irrigation_capability_graph(
         solver_power_kw=solver_power_kw,
         required_load_ids=required_loads,
     )
+    battery_planning = None
+    if (
+        energy
+        and (_number((energy.get("evidence") or {}).get("battery_horizon_ac_budget_kwh")) or 0) > 0
+    ):
+        battery_planning = _battery_planning_evidence(
+            energy,
+            required_loads,
+            max(hydraulic_power_kw or 0.0, solver_power_kw),
+            _number(well.get("minimum_rest_hours")) or 0.0,
+        )
     if not hourly_windows:
         blockers.append("GRAPH_ENERGY::NO_HOURLY_ENERGY_WINDOWS")
-    elif not any(window["operational"] for window in hourly_windows):
+    elif not any(window["operational"] for window in hourly_windows) and battery_planning is None:
         blockers.append("GRAPH_ENERGY::NO_FEASIBLE_OPERATING_WINDOW")
 
     weakest_link = next(
@@ -390,6 +522,16 @@ def build_canonical_irrigation_capability_graph(
         "sprinkler_capability_digest": sprinkler.get("capability_digest"),
         "energy_capability_digest": energy.get("capability_digest"),
         "energy_product_version": energy.get("product_version"),
+        "battery_energy_evidence": {
+            key: (energy.get("evidence") or {}).get(key)
+            for key in (
+                "battery_horizon_ac_budget_kwh",
+                "battery_digest",
+                "battery_observation",
+                "battery_observation_digest",
+            )
+        },
+        **({"shared_battery_planning": battery_planning} if battery_planning is not None else {}),
         "controller_capability_digest": controller_state.get("capability_digest"),
         "well_water_source_id": well.get("water_source_id"),
         "sprinkler_package_id": sprinkler.get("package_id"),
@@ -425,7 +567,8 @@ def build_canonical_irrigation_capability_graph(
         "terminal_pressure_bar": round(_number(hydraulic.get("terminal_pressure_bar")) or 0.0, 6),
         "maximum_daily_depth_mm": round(machine_depth, 6),
         "maximum_safe_depth_mm_event": round(
-            min(machine_depth, safe_event_depth) if machine_depth and safe_event_depth else 0.0, 6
+            min(machine_depth, safe_event_depth) if machine_depth and safe_event_depth else 0.0,
+            6,
         ),
         "runoff_safety_factor": round(_number(sprinkler.get("runoff_safety_factor")) or 0.0, 6),
         "specific_energy_kwh_m3": None if specific_energy is None else round(specific_energy, 8),
@@ -444,7 +587,9 @@ def build_canonical_irrigation_capability_graph(
     return CanonicalIrrigationCapabilityGraph(**base, capability_digest=_digest(base))
 
 
-def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
+def irrigation_capability_graph_blocker(
+    graph: dict[str, Any], *, now: datetime | None = None
+) -> str | None:
     """Reject saved graphs without versioned hydraulic and joint energy evidence."""
     if graph.get("status") != "verified" or graph.get("operational_eligible") is not True:
         return "canonical_irrigation_capability_graph_not_operational"
@@ -465,6 +610,18 @@ def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
         or len(energy_digest) != 64
     ):
         return ENERGY_REQUALIFICATION_REQUIRED
+    if not battery_energy_evidence_current(
+        evidence.get("battery_energy_evidence"),
+        tenant_id=graph.get("tenant_id"),
+        project_id=graph.get("project_id"),
+        energy_system_id=graph.get("energy_system_id"),
+        now=now,
+    ):
+        return BATTERY_OBSERVATION_EXPIRED
+    # Until an owner-controlled joint plan is wired, the field graph cannot
+    # reserve the shared physical battery balance. Offline planning stays possible.
+    if evidence["battery_energy_evidence"]["battery_horizon_ac_budget_kwh"] > 0:
+        return BATTERY_SHARED_ALLOCATION_REQUIRED
     return None
 
 
@@ -511,4 +668,261 @@ def irrigation_capability_graph_to_mpc_constraints(
         ],
         "weakest_link": data["weakest_link"],
         "irrigation_capability_digest": data["capability_digest"],
+    }
+
+
+def shared_battery_graph_candidate(graph: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """Only the allocation-only blocker may be deferred to the held-plan reader.
+
+    The persisted graph itself remains blocked and never grants dispatch eligibility.
+    """
+    evidence = graph.get("evidence")
+    if (
+        graph.get("status") != "blocked"
+        or graph.get("operational_eligible") is not False
+        or graph.get("blocking_reasons") != [f"GRAPH_ENERGY::{BATTERY_SHARED_ALLOCATION_REQUIRED}"]
+        or graph.get("product_version") != PRODUCT_VERSION
+        or not isinstance(evidence, dict)
+        or evidence.get("hydraulic_product_version") != HYDRAULIC_PRODUCT_VERSION
+        or evidence.get("energy_product_version") != ENERGY_PRODUCT_VERSION
+        or not all(
+            _hex_digest(evidence.get(key))
+            for key in ("hydraulic_capability_digest", "energy_capability_digest")
+        )
+        or not _hex_digest(graph.get("capability_digest"))
+        or not isinstance(evidence.get("shared_battery_planning"), dict)
+        or not isinstance(evidence.get("battery_energy_evidence"), dict)
+        or (_number(evidence["battery_energy_evidence"].get("battery_horizon_ac_budget_kwh")) or 0)
+        <= 0
+    ):
+        return False
+    # The orchestrator adds an alias for the original digest; exclude just that alias.
+    if (
+        "irrigation_capability_digest" in graph
+        and graph["irrigation_capability_digest"] != graph["capability_digest"]
+    ):
+        return False
+    if graph["capability_digest"] != _digest(
+        {
+            k: v
+            for k, v in graph.items()
+            if k not in ("capability_digest", "irrigation_capability_digest")
+        }
+    ):
+        return False
+    return battery_energy_evidence_current(
+        evidence["battery_energy_evidence"],
+        tenant_id=graph.get("tenant_id"),
+        project_id=graph.get("project_id"),
+        energy_system_id=graph.get("energy_system_id"),
+        now=now,
+    )
+
+
+def shared_battery_mpc_constraints(
+    graph: dict[str, Any],
+    receipt: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Join a verified owner-read reservation to this graph for recommendation only.
+
+    The caller must read the receipt in the server-owned transaction. This pure
+    adapter checks consistency; it cannot grant, reserve, or authenticate energy.
+    """
+    now = now or datetime.now(UTC)
+    if not shared_battery_graph_candidate(graph, now=now) or not isinstance(receipt, dict):
+        return None
+    evidence = graph["evidence"]
+    physical = evidence["shared_battery_planning"]
+    battery = evidence["battery_energy_evidence"]
+    obs = battery.get("battery_observation") or {}
+    scope = {
+        k: graph.get(k)
+        for k in (
+            "tenant_id",
+            "project_id",
+            "field_id",
+            "season_id",
+            "energy_system_id",
+        )
+    }
+    scope.update(
+        {
+            "battery_id": obs.get("battery_id"),
+            "energy_capability_digest": evidence.get("energy_capability_digest"),
+            "battery_observation_digest": battery.get("battery_observation_digest"),
+        }
+    )
+    if (
+        not all(isinstance(v, str) and v for v in scope.values())
+        or any(receipt.get(k) != v for k, v in scope.items())
+        or receipt.get("status") != "held"
+        or receipt.get("execution_allowed") is not False
+        or not all(_hex_digest(receipt.get(k)) for k in ("reservation_digest", "plan_digest"))
+    ):
+        return None
+    valid_until = receipt.get("valid_until")
+    try:
+        expiry = (
+            datetime.fromisoformat(valid_until) if isinstance(valid_until, str) else valid_until
+        )
+        observed_until = datetime.fromisoformat(obs["valid_until"])
+        observed_at = datetime.fromisoformat(obs["observed_at"])
+        max_age = _number(obs.get("maximum_age_seconds"))
+        if (
+            not isinstance(expiry, datetime)
+            or expiry.tzinfo is None
+            or expiry <= now
+            or observed_until.tzinfo is None
+            or observed_at.tzinfo is None
+            or max_age is None
+            or max_age <= 0
+            or expiry > min(observed_until, observed_at + timedelta(seconds=max_age))
+        ):
+            return None
+    except (ValueError, OverflowError, KeyError, TypeError):
+        return None
+    reserved = _number(receipt.get("reserved_kwh"))
+    budget = _number(battery.get("battery_horizon_ac_budget_kwh"))
+    total_kw = _number(physical.get("required_total_power_kw"))
+    start_kva = _number(physical.get("required_starting_kva"))
+    min_runtime = _number(physical.get("minimum_runtime_minutes"))
+    min_off = _number(physical.get("minimum_off_minutes"))
+    required = graph.get("required_energy_load_ids")
+    grants = receipt.get("actions")
+    if (
+        reserved is None
+        or budget is None
+        or not 0 < reserved <= budget
+        or total_kw is None
+        or total_kw <= 0
+        or start_kva is None
+        or start_kva <= 0
+        or min_runtime is None
+        or not 0 <= min_runtime <= 60
+        or min_off is None
+        or min_off < 0
+        or physical.get("source_mode") != "battery_only"
+        or not isinstance(required, list)
+        or not required
+        or not isinstance(grants, list)
+        or not 1 <= len(grants) <= 24
+    ):
+        return None
+    allowed_hours = {_strict_hour(h) for h in physical.get("hours", [])}
+    if not allowed_hours or None in allowed_hours:
+        return None
+    by_hour = {}
+    all_hours = {}
+    seen_requests = set()
+    charged = Decimal(0)
+    selected_charge = Decimal(0)
+    for grant in grants:
+        if not isinstance(grant, dict):
+            return None
+        hour = _strict_hour(grant.get("hour"))
+        runtime = grant.get("runtime_minutes")
+        available = _number(grant.get("battery_energy_kwh"))
+        power = _number(grant.get("expected_total_power_kw"))
+        request_id = grant.get("request_id")
+        if (
+            hour is None
+            or hour not in allowed_hours
+            or hour < now
+            or hour in all_hours
+            or not isinstance(request_id, str)
+            or not request_id
+            or request_id in seen_requests
+            or grant.get("field_id") != graph["field_id"]
+            or grant.get("season_id") != graph["season_id"]
+            or not isinstance(grant.get("required_load_ids"), list)
+            or not grant["required_load_ids"]
+            or not all(isinstance(load, str) and load for load in grant["required_load_ids"])
+            or len(set(grant["required_load_ids"])) != len(grant["required_load_ids"])
+            or type(runtime) is not int
+            or not 1 <= runtime <= 60
+            or hour + timedelta(minutes=runtime) > expiry
+            or available is None
+            or available <= 0
+            or power is None
+            or power <= 0
+        ):
+            return None
+        # The owner's rounded-up energy grant must cover every certified load for
+        # the reserved runtime; never count just hydraulic pump consumption.
+        cost = (Decimal(str(power)) * runtime / 60).quantize(
+            Decimal("0.000001"), rounding=ROUND_CEILING
+        )
+        if Decimal(str(available)) != cost:
+            return None
+        charged += cost
+        all_hours[hour] = runtime
+        seen_requests.add(request_id)
+        # Another pivot in the same owner-held plan contributes to total cost,
+        # but never becomes eligible in this machine's MPC.
+        if sorted(grant["required_load_ids"]) == sorted(required):
+            if runtime < max(1, min_runtime) or power != total_kw:
+                return None
+            selected_charge += cost
+            by_hour[hour] = {
+                "hour": hour.isoformat().replace("+00:00", "Z"),
+                "runtime_minutes": runtime,
+                "battery_energy_kwh": available,
+                "request_id": request_id,
+            }
+    if charged != Decimal(str(reserved)) or not by_hour:
+        return None
+    # The owner's replay verifies all certified shared pump off-times. Also
+    # enforce this machine's certified off-time conservatively across the grants.
+    for before, after in pairwise(sorted(all_hours)):
+        if (after - before).total_seconds() / 60 < all_hours[before] + min_off:
+            return None
+    ordered = sorted(by_hour)
+    allocation = {
+        **scope,
+        "valid_until": expiry.astimezone(UTC).isoformat(),
+        "reserved_kwh": float(selected_charge),
+        "plan_reserved_kwh": reserved,
+        "reservation_digest": receipt["reservation_digest"],
+        "plan_digest": receipt["plan_digest"],
+        "graph_digest": graph["capability_digest"],
+        "required_total_power_kw": total_kw,
+        "required_starting_kva": start_kva,
+        "minimum_runtime_minutes": min_runtime,
+        "minimum_off_minutes": min_off,
+        "required_load_ids": sorted(required),
+        "actions": [by_hour[h] for h in ordered],
+    }
+    allocation["allocation_digest"] = _digest(allocation)
+    windows = []
+    for window in graph.get("hourly_operating_windows") or []:
+        hour = _strict_hour(window.get("hour"))
+        if hour not in allowed_hours:
+            return None
+        grant = by_hour.get(hour)
+        # Denied hours retain their weather demand but provide no power.
+        windows.append(
+            {
+                **window,
+                "operational": grant is not None,
+                "permitted_load_ids": sorted(required) if grant else [],
+                "maximum_available_power_kw": total_kw if grant else 0.0,
+                "maximum_starting_kva": start_kva if grant else 0.0,
+                "reason_codes": [] if grant else ["BATTERY_HOUR_NOT_RESERVED"],
+            }
+        )
+    if sorted(_strict_hour(w["hour"]) for w in windows) != sorted(allowed_hours):
+        return None
+    # Do NOT modify the persisted graph or its digest. Only this in-memory solver
+    # view becomes available; every returned schedule remains recommendation-only.
+    return {
+        **graph,
+        "status": "available",
+        "operational_eligible": False,
+        "execution_allowed": False,
+        "recommendation_only": True,
+        "irrigation_capability_digest": graph["capability_digest"],
+        "hourly_operating_windows": windows,
+        "shared_battery_allocation": allocation,
     }

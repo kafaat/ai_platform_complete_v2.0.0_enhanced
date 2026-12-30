@@ -16,10 +16,12 @@ from functools import partial
 from typing import Any
 
 import asyncpg
-from fastapi import HTTPException
-
 from api.calibration_ingest import active_raw_activation
-from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
+from api.canonical_irrigation_capability_graph import (
+    irrigation_capability_graph_blocker,
+    shared_battery_graph_candidate,
+    shared_battery_mpc_constraints,
+)
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
@@ -34,6 +36,7 @@ from api.canonical_well_capability import (
 from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
+from api.irrigation_authoritative_reservation import read_shared_battery_reservation
 from api.irrigation_automatic_reservation import (
     automatic_reservation_blocker,
     automatic_reservation_enabled,
@@ -54,12 +57,16 @@ from api.irrigation_state_guard import (
     sealed_run_source,
 )
 from api.lab_store import soil_opening_blocker
-from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
+from api.persisted_canonical_repositories import (
+    decode_jsonb,
+    revalidate_persisted_irrigation_graph,
+)
 from api.platform_runtime import UserSchema, tenant_connection
 from api.water_decision_bridge import ledger_opening_blocker
 from api.water_ledger_auto import expert_fraction_version
 from api.water_ledger_compute import last_entry_day
 from api.weather_service_client import get_hourly_etc_product
+from fastapi import HTTPException
 from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
 from shared.agronomy.scheduled_depth import application_block
@@ -229,7 +236,8 @@ async def _latest_executability_gate(
             "execution_allowed": allowed,
             "valid_until": None if valid_until is None else valid_until.isoformat(),
             "blocking_reasons": _jsonb_reasons(
-                row["blocking_reasons"], column="irrigation_executability_gates.blocking_reasons"
+                row["blocking_reasons"],
+                column="irrigation_executability_gates.blocking_reasons",
             )
             + (["COMMISSIONING_CERTIFICATION_EXPIRED"] if expired else []),
             "executability_digest": str(row["executability_digest"]),
@@ -237,6 +245,48 @@ async def _latest_executability_gate(
         }
     )
     return payload
+
+
+async def _read_shared_battery_mpc_constraints(
+    conn, *, graph: dict[str, Any], tenant_id: str, field_id: str, season_id: str
+) -> dict[str, Any] | None:
+    # Only an owner-read held receipt can provide positive energy to this solver.
+    if not shared_battery_graph_candidate(graph):
+        return None
+    if any(
+        graph.get(k) != v
+        for k, v in (
+            ("tenant_id", tenant_id),
+            ("field_id", field_id),
+            ("season_id", season_id),
+        )
+    ):
+        return None
+    evidence = graph["evidence"]
+    battery = evidence["battery_energy_evidence"]
+    observation = battery.get("battery_observation") or {}
+    try:
+        reservation = await read_shared_battery_reservation(
+            conn,
+            tenant_id=tenant_id,
+            project_id=graph["project_id"],
+            field_id=field_id,
+            season_id=season_id,
+            energy_system_id=graph["energy_system_id"],
+            battery_id=observation["battery_id"],
+            energy_capability_digest=evidence["energy_capability_digest"],
+            battery_observation_digest=battery["battery_observation_digest"],
+        )
+    except (
+        asyncpg.PostgresError,
+        asyncpg.InterfaceError,
+        OSError,
+        TimeoutError,
+        ValueError,
+        KeyError,
+    ):
+        return None
+    return shared_battery_mpc_constraints(graph, reservation)
 
 
 async def _hourly_forecast(
@@ -513,6 +563,7 @@ async def _domain_changed_since_snapshot(
     capability_digest: str,
     executability_digest: Any,
     execution_allowed: bool,
+    recommendation_only_shared_battery: bool = False,
 ) -> list[str]:
     """Names of the domain facts that changed while the connection was released (PERF-09).
 
@@ -576,11 +627,18 @@ async def _domain_changed_since_snapshot(
         if (
             capability is None
             or current_capability != capability_digest
-            or irrigation_capability_graph_blocker(capability) is not None
+            or (
+                not shared_battery_graph_candidate(capability)
+                if recommendation_only_shared_battery
+                else irrigation_capability_graph_blocker(capability) is not None
+            )
         ):
             changed.append("irrigation_capability")
         gate = await _latest_executability_gate(
-            conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
+            conn,
+            field_id=field_id,
+            season_id=season_id,
+            capability_digest=capability_digest,
         )
         if (
             gate is None
@@ -747,7 +805,12 @@ async def automatic_irrigation_preopen(
                     dispatch_authorization_id=dispatch_authorization_id,
                     execution_plan_id=execution_plan_id,
                 )
-    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+    except (
+        asyncpg.PostgresError,
+        asyncpg.InterfaceError,
+        OSError,
+        TimeoutError,
+    ) as exc:
         raise HTTPException(503, "water_preopen_unavailable") from exc
     named = {
         "dispatch_authorization_id": dispatch_authorization_id,
@@ -840,7 +903,12 @@ async def water_quality_action_blocker(
             return "water_source_assignment_changes_in_horizon"
         end = now + timedelta(milliseconds=opening_duration_ms)
         well_reason = await aquifer_allocation_blocker(
-            conn, field_id, tenant_id=tenant_id, start=now, end=end, raise_on_read_error=True
+            conn,
+            field_id,
+            tenant_id=tenant_id,
+            start=now,
+            end=end,
+            raise_on_read_error=True,
         )
         check_source_transition = partial(
             source_assignment_transition_blocker,
@@ -931,17 +999,35 @@ async def orchestrate_irrigation_recommendation(
         capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
         if capability is None:
             return _blocked(
-                field_id=field_id, reason="canonical_irrigation_capability_graph_missing"
+                field_id=field_id,
+                reason="canonical_irrigation_capability_graph_missing",
             )
-        if graph_blocker := irrigation_capability_graph_blocker(capability):
+        shared_battery = shared_battery_graph_candidate(capability)
+        if (
+            graph_blocker := irrigation_capability_graph_blocker(capability)
+        ) and not shared_battery:
             return _blocked(field_id=field_id, reason=graph_blocker)
+        solver_capability = capability
+        if shared_battery:
+            solver_capability = await _read_shared_battery_mpc_constraints(
+                conn,
+                graph=capability,
+                tenant_id=tenant_id,
+                field_id=field_id,
+                season_id=season_id,
+            )
+            if solver_capability is None:
+                return _blocked(field_id=field_id, reason="shared_battery_reservation_required")
         capability_digest = str(
             capability.get("irrigation_capability_digest")
             or capability.get("capability_digest")
             or ""
         )
         gate = await _latest_executability_gate(
-            conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
+            conn,
+            field_id=field_id,
+            season_id=season_id,
+            capability_digest=capability_digest,
         )
     except _MalformedCanonicalRow as exc:
         return _blocked(
@@ -951,18 +1037,26 @@ async def orchestrate_irrigation_recommendation(
         )
     if gate is None:
         return _blocked(field_id=field_id, reason="commissioning_executability_gate_missing")
+    # The current commissioning producer blocks any blocked owner graph. A
+    # positive battery recommendation needs its own independently certified
+    # recommendation gate; a held lease must not counterfeit executability.
+    if shared_battery and (
+        gate.get("status") != "executable" or gate.get("execution_allowed") is not True
+    ):
+        return _blocked(field_id=field_id, reason="shared_battery_commissioning_gate_required")
 
     # A persisted well graph can outlive the binding, the evidence or the allocation.
     evidence = capability["evidence"]
     well_graph = bool(capability.get("well_id") or evidence.get("well_capability_digest"))
     if well_graph and horizon_budget is None:
         return _blocked(field_id=field_id, reason=AQUIFER_ALLOCATION_UNVERIFIED)
-    if well_graph and not await revalidate_persisted_irrigation_graph(
+    if (well_graph or shared_battery) and not await revalidate_persisted_irrigation_graph(
         conn,
         tenant_id=tenant_id,
         field_id=field_id,
         season_id=season_id,
         capability_digest=capability_digest,
+        **({"recommendation_only_shared_battery": True} if shared_battery else {}),
     ):
         return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
 
@@ -987,7 +1081,7 @@ async def orchestrate_irrigation_recommendation(
     # ولا يُوسّع هذا الحجب: المُجدوِل يشترط أصلاً عمقاً موجباً، فما يحجبه
     # المُحلِّل (غائبٌ أو ليس عدداً أو بلا بصمة مُنتِجه) مُحتوىً في ما يحجبه.
     context = ContextResolver(
-        {"canonical_irrigation_capability_graph": irrigation_capability_provider(capability)}
+        {"canonical_irrigation_capability_graph": irrigation_capability_provider(solver_capability)}
     ).resolve(IRRIGATION_RECOMMENDATION_CONTEXT)
     if not context.satisfied:
         return _blocked(
@@ -1004,7 +1098,11 @@ async def orchestrate_irrigation_recommendation(
             current = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
         except _MalformedCanonicalRow as exc:
             return exc.column
-        if current is None or irrigation_capability_graph_blocker(current) is not None:
+        if current is None or (
+            not shared_battery_graph_candidate(current)
+            if shared_battery
+            else irrigation_capability_graph_blocker(current) is not None
+        ):
             return "irrigation_capability_graph"
         current_digest = current.get("irrigation_capability_digest") or current.get(
             "capability_digest"
@@ -1035,14 +1133,16 @@ async def orchestrate_irrigation_recommendation(
     changed = await check_weather_scope()
     if changed is not None:
         return _blocked(
-            field_id=field_id, reason="domain_state_changed_during_evaluation", missing=[changed]
+            field_id=field_id,
+            reason="domain_state_changed_during_evaluation",
+            missing=[changed],
         )
 
     hourly, hourly_product = await _hourly_forecast(
         tenant_id=tenant_id,
         field_id=field_id,
         water_state=water_dict,
-        capability=capability,
+        capability=solver_capability,
         horizon_hours=horizon_hours,
         conn=conn,
     )
@@ -1079,17 +1179,24 @@ async def orchestrate_irrigation_recommendation(
     water_allocation = (
         None
         if aquifer_budget is None
-        else {"remaining_m3": aquifer_budget.remaining_m3, "digest": aquifer_budget.digest}
+        else {
+            "remaining_m3": aquifer_budget.remaining_m3,
+            "digest": aquifer_budget.digest,
+        }
     )
     # The solver's depths refill the root zone (net); its volumes are what the pump must give.
     efficiency = await field_application_efficiency(conn, field_id)
     net_only = net_volume_limitations(efficiency)
+    if shared_battery and net_only:
+        return _blocked(field_id=field_id, reason="shared_battery_application_efficiency_required")
+    if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not shared_battery:
+        return _blocked(field_id=field_id, reason=graph_blocker)
     schedule = solve_hourly_energy_aware_mpc(
         tenant_id=tenant_id,
         field_id=field_id,
         season_id=season_id,
         canonical_water_state=water_dict,
-        irrigation_capability=capability,
+        irrigation_capability=solver_capability,
         commissioning_gate=gate,
         hourly_forecast=hourly,
         area_ha=float(area),
@@ -1106,6 +1213,10 @@ async def orchestrate_irrigation_recommendation(
         schedule["limitations"] = [*schedule["limitations"], *net_only]
         schedule["status"] = "degraded" if schedule["status"] == "verified" else schedule["status"]
     schedule["water_salinity"] = salinity
+    if shared_battery:
+        schedule["shared_battery_allocation"] = solver_capability["shared_battery_allocation"]
+        schedule["execution_allowed"] = False
+        schedule["recommendation_only"] = True
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
         # reservation entry point (reserve_authoritative_intent) charges and re-verifies it for a
@@ -1115,7 +1226,7 @@ async def orchestrate_irrigation_recommendation(
     schedule["hourly_weather_product_digest"] = hourly_product["content_digest"]
     schedule["hourly_weather_quality"] = hourly_product["quality_status"]
     schedule["hourly_weather_source"] = "weather-engine/open-meteo-fao-et0"
-    schedule["mode"] = "operational"
+    schedule["mode"] = "recommendation_only" if shared_battery else "operational"
     schedule["facts_source"] = "server_owned_canonical_truth"
     # المعرفة التي بُنِيت عليها التوصية تُصدَر **بنَسَبها**، لا بقيمتها وحدها:
     # قارئُ الجدول يحتاج أن يعرف من أيّ مُنتِجٍ جاء الحدّ الآمن وبأيّ بصمة،
@@ -1156,6 +1267,7 @@ async def orchestrate_irrigation_recommendation(
             capability_digest=capability_digest,
             executability_digest=gate.get("executability_digest"),
             execution_allowed=gate.get("execution_allowed") is True,
+            **({"recommendation_only_shared_battery": True} if shared_battery else {}),
         )
         if changed:
             return _blocked(
@@ -1165,12 +1277,15 @@ async def orchestrate_irrigation_recommendation(
             )
     # Revalidate again after upstream calls and before returning or persisting.
     # This is read-only; publication and approval remain explicit owner actions.
-    if well_graph and not await revalidate_persisted_irrigation_graph(
+    if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not shared_battery:
+        return _blocked(field_id=field_id, reason=graph_blocker)
+    if (well_graph or shared_battery) and not await revalidate_persisted_irrigation_graph(
         conn,
         tenant_id=tenant_id,
         field_id=field_id,
         season_id=season_id,
         capability_digest=capability_digest,
+        **({"recommendation_only_shared_battery": True} if shared_battery else {}),
     ):
         return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
     # The lease may have released its transaction while resolving upstream weather.
@@ -1198,6 +1313,21 @@ async def orchestrate_irrigation_recommendation(
         end=window_end,
     ):
         return _blocked(field_id=field_id, reason=reason, requires_expert_review=True)
+    if shared_battery:
+        # Weather I/O may have released the tenant transaction. Do not return or
+        # persist a schedule based on a lease that expired/changed in the interim.
+        fresh = await _read_shared_battery_mpc_constraints(
+            conn,
+            graph=capability,
+            tenant_id=tenant_id,
+            field_id=field_id,
+            season_id=season_id,
+        )
+        if (
+            fresh is None
+            or fresh["shared_battery_allocation"] != solver_capability["shared_battery_allocation"]
+        ):
+            return _blocked(field_id=field_id, reason="shared_battery_reservation_changed")
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
         # the final transaction, not merely the field's earlier read visibility.
@@ -1211,6 +1341,10 @@ async def orchestrate_irrigation_recommendation(
             )
             if allowed is not True:
                 return _blocked(field_id=field_id, reason="field_write_scope_denied")
+        if (
+            graph_blocker := irrigation_capability_graph_blocker(capability)
+        ) and not shared_battery:
+            return _blocked(field_id=field_id, reason=graph_blocker)
         await _persist_schedule(conn, schedule)
         schedule["persistence_status"] = "persisted"
     else:
