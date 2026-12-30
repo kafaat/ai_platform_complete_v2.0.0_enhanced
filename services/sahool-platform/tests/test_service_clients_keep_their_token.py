@@ -1,4 +1,4 @@
-"""A header the HTTP library refuses is quoted in its error text, and the header is a secret.
+"""The error text of an HTTP library quotes the header or the address, and either is a secret.
 
 A raster service token saved with a line break at its end is enough: every call then failed with
 the token in the answer the caller got. The decision client trims its own token, so its header
@@ -9,15 +9,38 @@ from __future__ import annotations
 
 import socket
 import sys
+import threading
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pytest
-from api import decision_service_client, raster_service_client
+from api import alert_senders, decision_service_client, raster_service_client
+from core.alert_delivery import WebhookChannel
 from fastapi import HTTPException
 
 pytestmark = pytest.mark.unit
 
 TOKEN = "canary-service-token-of-32-characters"
+
+
+@contextmanager
+def _listener(answer):
+    """A local server that reads one request and answers ``answer``, or hangs up."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(5)
+
+        def serve():
+            with suppress(OSError), server.accept()[0] as peer:
+                peer.settimeout(5)
+                peer.recv(65536)
+                peer.sendall(answer)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        yield f"http://127.0.0.1:{server.getsockname()[1]}"
+        with suppress(OSError):  # releases an accept nobody called
+            socket.create_connection(server.getsockname(), 1).close()
+        thread.join(6)
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +75,30 @@ async def test_a_refused_header_is_not_quoted_to_the_caller(call):
     assert TOKEN in str(refused.value.__cause__), "the library no longer quotes it: test is empty"
     assert TOKEN not in str(refused.value.detail)
     assert "LocalProtocolError" in str(refused.value.detail)
+
+
+@pytest.mark.parametrize("answer", [b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", b""])
+def test_the_address_of_the_alert_webhook_is_not_told_to_the_reader_of_the_analysis(answer):
+    """Whoever has the address can post to it."""
+    with _listener(answer) as url:
+        channel = WebhookChannel(f"{url}/hooks/{TOKEN}")
+        sent = channel.send([{"code": "x", "severity": "critical"}], {})
+    assert sent["delivered"] == 0
+    assert sent["error"] == ("http_404" if answer else "RemoteProtocolError")
+
+
+@pytest.mark.parametrize(
+    ("path", "headers", "answer", "said"),
+    [
+        ("/sms", {"Authorization": f"Bearer {TOKEN}\n"}, b"", "http_error: ValueError"),
+        (f"/bot{TOKEN}\n/send", {}, b"", "http_error: InvalidURL"),
+        (f"/bot{TOKEN}/send", {}, b"HTTP/1.1 401 No\r\nContent-Length: 0\r\n\r\n", "http_401"),
+        (f"/bot{TOKEN}/send", {}, b"", "http_error: RemoteDisconnected"),
+    ],
+)
+def test_a_provider_key_is_not_quoted_in_the_delivery_record(path, headers, answer, said):
+    with _listener(answer) as url:
+        assert alert_senders._post_json(url + path, {}, headers) == (False, said)
 
 
 async def test_a_refused_header_is_not_kept_with_the_relayed_dispatch(monkeypatch):

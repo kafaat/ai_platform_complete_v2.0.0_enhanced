@@ -6,10 +6,9 @@
 
 صدق منهجيّ:
   - **NDVI لا يُختلَق:** سلّم أولويّة صادق — تجاوز الطلب (`req.ndvi`) > **COG طازج** من
-    raster-service (`/v1/fields/{id}/indicator-grid?index=ndvi&date=latest` تحت المستأجِر،
-    فقط إن `real_data=true` ومنتجٌ مرصود اجتاز بوّابة الجودة وله تاريخ اقتناء)
-    > المخزَّن (`imagery_automation_fields.last_ndvi_mean` عبر
-    `gather_field_freshness`) إن أكّد raster اليوم أنّ صورته ما زالت معتمَدة > لا شيء.
+    raster-service (أحدث صورة يعتمدها اليوم في عمر NDVI المقبول، من السلسلة الصارمة).
+    ومع `prefer_fresh_ndvi=False`: يومُ المخزَّن وحده (`imagery_automation_fields` عبر
+    `gather_field_freshness`)، إن أكّد raster اليوم أنّ صورته ما زالت معتمَدة > لا شيء.
     غيابه كلّه ⇒ ``ndvi=None`` ⇒ Kcb عمريّ + ملاحظة. وتعذّر قراءة الصور ليس غيابها:
     ⇒ 503 ``raster_lookup_failed`` (قرار المالك 2026-12-29)، لا رقم قديم بلا تأكيد.
   - **الطقس ذاتيّ-الاكتفاء:** يُمرَّر كاملاً، أو يُجلب **حيّاً من weather-service** بإحداثيّات الحقل؛
@@ -24,9 +23,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import asdict
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -36,7 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from api import platform_runtime
-from api.evidence_policy import RequestNdvi, current_ndvi
+from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS, RequestNdvi, current_ndvi
 from api.field_state_projection import gather_field_freshness
 from api.irrigation_models import resolve_day_of_year
 from api.platform_runtime import (
@@ -45,11 +45,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.raster_service_client import (
-    approved_field_mean,
-    get_indicator_grid,
-    newest_approved_ndvi,
-)
+from api.raster_service_client import NoApprovedImageYet, newest_approved_ndvi
 from api.water_ledger_inputs import et0_weather_inputs
 from api.weather_service_client import et0_unavailable_http_exception, get_et0_product
 
@@ -57,8 +53,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# مهلة قصيرة: صفحة تنتظر الجواب. تجاوزها تعذّرُ قراءة ⇒ 503، لا رقم مخزَّن بلا تأكيد.
-_FRESH_NDVI_TIMEOUT_S = 8.0
+# مهلة الجواب كلّه: صفحة تنتظره، والمتصفّح يقطع عند 15 ث. تجاوزها تعذّرُ قراءة ⇒ 503.
+_NDVI_TIMEOUT_S = 8.0
 
 
 class EtcDualRequest(BaseModel):
@@ -108,8 +104,8 @@ def _pick_ndvi(
     الأولويّة: تجاوز الطلب (``req_ndvi``) > COG طازج (``fresh_ndvi``) > مخزَّن
     (``stored_ndvi``) > لا شيء. كلّ مدخل ``None`` يعني «غير متاح» فيُتدرَّج للتالي.
     يُرجِع ``(ndvi, source)`` حيث source ∈ {"request", "raster_fresh_cog",
-    "imagery_automation_fields", "none"}. لا يخترع قيمة: الطازج يُمرَّر هنا فقط حين
-    ثبت ``real_data=true`` عند الجلب (انظر ``_fetch_fresh_ndvi``).
+    "imagery_automation_fields", "none"}. لا يخترع قيمة: الطازج والمخزَّن
+    يُمرَّران هنا فقط حين اعتمد raster صورتهما (انظر ``_approved_ndvi``).
     """
     if req_ndvi is not None:
         return req_ndvi, "request"
@@ -135,65 +131,27 @@ def _images_unread(field_id: str, exc: BaseException) -> HTTPException:
     )
 
 
-async def _still_approved(
-    field_id: str, tenant_id: str | None, mean: float | None, day: date | None
-) -> float | None:
-    """The stored ``mean`` as raster approves it today, or ``None`` once it approves no image of
-    that day any more (withdrawn, or refused since). An unread image raises."""
-    if mean is None or day is None or not tenant_id:
-        return None
+async def _approved_ndvi(
+    field_id: str, tenant_id: str | None, since: date, before: date | None = None
+) -> tuple[float | None, date | None, bool]:
+    """``(mean, day of its image, waiting)`` of the newest image in ``[since, before)`` that raster
+    approves today. Without one the first two are ``None``, and ``waiting`` says whether an image is
+    there that raster has not approved yet.
+
+    The strict series is asked, not ``indicator-grid``: that one gives the same 424 for a field
+    without an image and for an image it could not read. An unread image raises 503."""
+    if not tenant_id:  # raster يحلّ الطبقات بالمستأجِر
+        return None, None, False
     try:
-        own = await newest_approved_ndvi(
-            field_id, tenant_id=str(tenant_id), since=day, before=day + timedelta(days=1)
-        )
-    except Exception as e:  # noqa: BLE001 — لا جواب عن الصورة ⇒ لا رقم منها
+        async with asyncio.timeout(_NDVI_TIMEOUT_S):
+            found = await newest_approved_ndvi(
+                field_id, tenant_id=str(tenant_id), since=since, before=before
+            )
+    except NoApprovedImageYet:
+        return None, None, True
+    except Exception as e:  # noqa: BLE001 — لا جواب عن الصور ⇒ لا رقم منها
         raise _images_unread(field_id, e) from e
-    return own[0] if own else None
-
-
-async def _fetch_fresh_ndvi(
-    field_id: str, tenant_id: str | None
-) -> tuple[float | None, date | None]:
-    """يجلب NDVI الطازج من COG عبر raster-service ويُرجِع ``(mean, acquisition_date)``.
-
-    يقرأ ``GET /v1/fields/{id}/indicator-grid?index=ndvi&date=latest`` **تحت المستأجِر**
-    (``X-Tenant-Id`` — W1-01/remote-5: raster يحلّ طبقات الحقل بالمستأجِر، وبدونه لا طبقة
-    فيسقط الجلب دائماً إلى المخزَّن). **صدق:** يُقبَل المتوسّط فقط حين:
-      · ``real_data is True``؛
-      · و``observed_indicator_product`` (حكم raster نفسه: منتجٌ مرصود اجتاز بوّابة الجودة،
-        لهذا الحقل وهذا المؤشّر، غير مُقدَّر)؛
-      · ولِلقطة تاريخُ اقتناءٍ معلَن (``acquisition_date`` من نَسَب المنتج) — يُعاد هو
-        نفسه كتاريخ NDVI بدل ``date.today()`` (كان التاريخ يُختلَق).
-    شرطٌ ناقص، أو لا منتج (424 ``RASTER_INDICATOR_PRODUCT_UNAVAILABLE``)، أو بلا مستأجِر ⇒
-    ``(None, None)``. وأيّ تعذّرٍ آخر ⇒ 503: لا يُعرَف أهناك صورة أحدث أم لا.
-    """
-    if not tenant_id:
-        return None, None
-    try:
-        data = await get_indicator_grid(
-            field_id,
-            tenant_id=str(tenant_id),
-            index="ndvi",
-            date="latest",
-            timeout_s=_FRESH_NDVI_TIMEOUT_S,
-        )
-    except Exception as e:  # noqa: BLE001 — لا جواب، إلّا قول raster إنّه لا منتج
-        if _says_no_product(e):
-            return None, None
-        raise _images_unread(field_id, e) from e
-
-    approved = approved_field_mean(data, field_id=field_id, index="ndvi")
-    return approved[:2] if approved else (None, None)
-
-
-def _says_no_product(exc: BaseException) -> bool:
-    detail = getattr(exc, "detail", None)
-    detail = detail.get("detail", detail) if isinstance(detail, dict) else None
-    return (
-        getattr(exc, "status_code", None) == 424
-        and isinstance(detail, dict)
-        and detail.get("code") == "RASTER_INDICATOR_PRODUCT_UNAVAILABLE"
-    )
+    return (found[0], found[1], False) if found else (None, None, False)
 
 
 async def _resolve_weather(
@@ -349,14 +307,16 @@ async def field_etc_dual(
     ndvi_date = freshness.get("ndvi_date")
     stored_ndvi = current_ndvi(freshness.get("ndvi_mean"), ndvi_date)
     fresh_ndvi = fresh_ndvi_date = None
+    image_waits = False
+    tenant_id = getattr(user, "tenant_id", None)
     if req.ndvi is None and req.prefer_fresh_ndvi:
-        fresh_ndvi, fresh_ndvi_date = await _fetch_fresh_ndvi(
-            field_id, getattr(user, "tenant_id", None)
-        )
-        fresh_ndvi = current_ndvi(fresh_ndvi, fresh_ndvi_date)
-    if req.ndvi is None and fresh_ndvi is None:
-        stored_ndvi = await _still_approved(
-            field_id, getattr(user, "tenant_id", None), stored_ndvi, ndvi_date
+        # نافذة عمر NDVI كلّها، وفيها يوم المخزَّن: لا يُستعمَل يومٌ أقدم خلف صورةٍ لم تُقرأ.
+        oldest = datetime.now(UTC).date() - timedelta(days=int(DEFAULT_MAX_NDVI_AGE_DAYS))
+        fresh_ndvi, fresh_ndvi_date, image_waits = await _approved_ndvi(field_id, tenant_id, oldest)
+        stored_ndvi = None
+    elif req.ndvi is None and stored_ndvi is not None:
+        stored_ndvi, _, image_waits = await _approved_ndvi(
+            field_id, tenant_id, ndvi_date, ndvi_date + timedelta(days=1)
         )
     ndvi_used, ndvi_source = _pick_ndvi(req.ndvi, fresh_ndvi, stored_ndvi)
     if ndvi_source == "raster_fresh_cog":
@@ -416,7 +376,11 @@ async def field_etc_dual(
         raise HTTPException(status_code=422, detail=f"تعذّر حساب ETc المزدوج: {e}") from e
 
     if ndvi_used is None:
-        result.assumptions.append("NDVI غير متاح للحقل ⇒ Kcb من العمر (تدرّج صادق، لا اختلاق)")
+        result.assumptions.append(
+            "للحقل صورة لم تُعتمَد بعد ⇒ Kcb من العمر"
+            if image_waits
+            else "NDVI غير متاح للحقل ⇒ Kcb من العمر (تدرّج صادق، لا اختلاق)"
+        )
 
     payload = asdict(result)
     payload["field_id"] = field_id

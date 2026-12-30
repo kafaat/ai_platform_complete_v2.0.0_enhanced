@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import logging
 import os
@@ -75,8 +76,11 @@ def _post_json(url: str, payload: dict, headers: dict | None = None) -> tuple[bo
         with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:
             ok = 200 <= resp.status < 300
             return ok, f"http_{resp.status}"
-    except urllib.error.URLError as e:
-        return False, f"http_error: {e}"
+    except urllib.error.HTTPError as e:
+        return False, f"http_{e.code}"
+    # A saved key or address with a line break is refused with its own text quoted.
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return False, f"http_error: {type(e).__name__}"
 
 
 def _send_email(msg: ChannelMessage) -> DeliveryResult:

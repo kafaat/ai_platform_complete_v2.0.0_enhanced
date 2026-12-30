@@ -160,7 +160,9 @@ class HttpDiagnosisResolver:
         try:
             resp = httpx.get(url, headers=headers, timeout=self._timeout)
         except Exception as exc:
-            raise ResolverUnavailable(f"diagnosis owner request failed: {exc}") from exc
+            raise ResolverUnavailable(
+                f"diagnosis owner request failed: {type(exc).__name__}"
+            ) from exc
         if resp.status_code == 404:
             return DiagnosisFacts(found=False)
         if not (200 <= resp.status_code < 300):

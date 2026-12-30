@@ -926,6 +926,10 @@ def approved_field_mean(
     return float(mean), date_type.fromisoformat(acquired), revision
 
 
+class NoApprovedImageYet(ValueError):
+    """Raster read the images it could and approves none so far, without proof that none will come."""
+
+
 async def newest_approved_ndvi(
     field_id: str, *, tenant_id: str, since: date_type, before: date_type | None = None
 ) -> tuple[float, date_type, int | None] | None:
@@ -943,6 +947,8 @@ async def newest_approved_ndvi(
         raise ValueError("raster answered for something else")
     if points == [] and answer.get("absence_confirmed") is True:
         return None
+    if points == [] and answer.get("absence_confirmed") is False:
+        raise NoApprovedImageYet("raster approves no image of these days so far")
     if not (isinstance(points, list) and len(points) == 1 and isinstance(points[0], dict)):
         raise ValueError("raster did not answer about approved images")
     mean, day = _finite_mean(points[0]), date_type.fromisoformat(str(points[0].get("datetime")))

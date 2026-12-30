@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "53926a643f4b5f19055882b72b7f4a98cbde4d18a1cb2831595a9233df89e762",
+  "inventory_sha256": "596b8a3a53afd73cda8bc3afa233aef488f99eaaa046fad0cbc7b5a2106fc55c",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "7d74dcd3d8c202dc1a6ff000308f46b17acd3d874da446286f62386ec27d098a",
+  "map_sha256": "f906254c58655ed04ef36c9d83de037610012e83b33351f368ed8c0f8da1efef",
   "routes": [
     {
       "classification": null,
@@ -6217,7 +6217,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/etc_dual.py",
       "function": "field_etc_dual",
-      "line": 297,
+      "line": 255,
       "method": "POST",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",
