@@ -9,7 +9,8 @@ sequence for staging only. It does not authorize production cutover, platform de
 **Deadline:** the authority exceptions that track `DECISION-SOR-CUTOVER-WIRING-01` were due to
 expire on **2026-11-30** (`AUTHORITY-EXCEPTIONS-CO-EXPIRE-ON-2026-11-30-01`). On 2026-11-22 the owner extended
 them to **2026-12-31** (SHR-01, `sahool-brain/decisions/ledger.md`). A staging cutover does not close
-that gap. Before 2026-12-31 the owner either closes the gap or records a new decision.
+that gap. On 2026-12-30 the owner extended them again, to **2027-02-28** (SHR-02, same ledger).
+Before that day the owner either closes the gap or records a new decision.
 
 Every live step needs credentials the repository does not hold. The operator runs them. Pass
 connection strings and tokens as environment variables in the execution shell; never paste them
