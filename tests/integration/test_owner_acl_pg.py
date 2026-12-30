@@ -68,7 +68,9 @@ async def test_private_role_matrix(tmp_path):
                     # Empty predicates prevent fixture changes even if a privilege regresses.
                     for statement in (
                         f"DELETE FROM public.{t} WHERE false",
-                        f"INSERT INTO public.{t} SELECT * FROM public.{t} WHERE false",
+                        # A generated column is refused before the privilege is checked.
+                        f"INSERT INTO public.{t} OVERRIDING SYSTEM VALUE "
+                        f"SELECT * FROM public.{t} WHERE false",
                     ):
                         with pytest.raises(asyncpg.InsufficientPrivilegeError):
                             async with db.transaction():

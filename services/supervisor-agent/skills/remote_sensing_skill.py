@@ -94,7 +94,9 @@ class RemoteSensingSkill:
             if not field_id:
                 return {"type": "error", "response": "يجب تحديد معرف الحقل (field_id) لحساب NDVI."}
 
-            requested = (context or {}).get("date", "latest")
+            requested = (context or {}).get("date")
+            if requested is None or requested == "":  # absent, or an empty choice
+                requested = "latest"
             if requested != "latest" and not _observed_day(requested):
                 return {"type": "error", "response": "تاريخ المشاهدة غير صالح."}
             result = await self.mcp.call_tool(
