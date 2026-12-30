@@ -23,6 +23,8 @@ jobs:
           set -euo pipefail
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow numpy
           python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Diagnose exact Ruff formatting delta (fails on drift)
+        run: ruff format --diff services/soil-service/test_soil_standards_compliance.py
       - name: Native RED and GREEN for explicit historical windows
         run: |
           set -euo pipefail
