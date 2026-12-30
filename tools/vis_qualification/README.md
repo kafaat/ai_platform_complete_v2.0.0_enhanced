@@ -102,6 +102,11 @@ exported polygon pixels in every case. Field 425, pivot 377, wheat cover 580,
 emergence gap 187. These are fixture counts, not field quality metrics.
 Initial CI lint E402 and B905 corrected. Local checks use the repository ruff.toml.
 
+The locale guard reproduced three offending tests on the first Carrier 20 revision.
+Four explicit UTF-8 writes fixed all three files. Under LC_ALL=C PYTHONUTF8=0,
+69 selected tests passed including the unchanged no-new-locale-debt check.
+No change to the debt baseline. The first Carrier 20 governance run passed all four jobs.
+
 ## SHA-256
 
 ```
@@ -109,7 +114,7 @@ a3d98a11c00901a178c0a9ec4ce12c1c09f672a63a5839d50ce4fc6aa606cfa7  tools/vis_qual
 e1bc9b4d9d556fdd67ec95b9ee07d2e6dd5aedcdadfbcf5c5d2e5ae9916872c0  tools/vis_qualification/models.py
 26d79239adf4cafb6b58f47ccf501ab27e6b1b71b0b71a02f93d0463a7269f1f  tools/vis_qualification/run.py
 afbb9454538feaebadf34233950ec329d01088b0ec2caedfb4ae41e8f25162bb  tools/vis_qualification/training.py
-4c4bcc903c8c906b4ec3cfb6877a4506838f6048740316b3e6ff7d3abf031e83  tests_v9/test_vis_masks.py
-ee26db12aedabbc4ab6fc7c4f846bca509059d98011212a35c6a2ea30056936d  tests_v9/test_vis_models.py
-86a22872dc19d80e7798885f2c4d0cf3ea80aeaed7fec8ac571855199188f259  tests_v9/test_vis_training.py
+1edbbd7a1b777910ea7731553d6a7cdf8c1d653722fb9d66b002e641f439ac9f  tests_v9/test_vis_masks.py
+f752f4d87a73f1b7444a4e894b6aa164f7ea3dfcf04199eabfb3c61cd46ec1a2  tests_v9/test_vis_models.py
+8999564010f6f3dc87d4289a17fdef427c283d88fdbd1deb7dded5a011cba110  tests_v9/test_vis_training.py
 ```

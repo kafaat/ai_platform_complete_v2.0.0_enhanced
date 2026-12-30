@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 
 
 def snapshot(path, family="sam3"):
-    (path / "config.json").write_text(json.dumps({"model_type": family}))
+    (path / "config.json").write_text(json.dumps({"model_type": family}), encoding="utf-8")
     (path / "model.safetensors").write_bytes(b"fixture")
     return path
 
@@ -44,7 +44,7 @@ def test_snapshot_identity_and_family(tmp_path):
 
 def test_disallow_custom_code(tmp_path):
     snapshot(tmp_path)
-    (tmp_path / "tokenizer_config.json").write_text('{"auto_map":{}}')
+    (tmp_path / "tokenizer_config.json").write_text('{"auto_map":{}}', encoding="utf-8")
     with pytest.raises(ValueError, match="native"):
         models._checkpoint_digest("sam3", tmp_path)
     (tmp_path / "tokenizer_config.json").unlink()

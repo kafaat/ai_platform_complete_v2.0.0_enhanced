@@ -105,7 +105,7 @@ def test_student_packet(tmp_path):
         tmp_path / p for p in ("image", "meta", "student", "output")
     ]
     image.write_bytes(raw)
-    metadata.write_text(json.dumps(meta))
+    metadata.write_text(json.dumps(meta), encoding="utf-8")
     student.write_bytes(data)
     args = (
         scope,

@@ -59,7 +59,7 @@ def dataset(tmp_path, request):
 
 def _write(root, data):
     path = root / "manifest.json"
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
 
