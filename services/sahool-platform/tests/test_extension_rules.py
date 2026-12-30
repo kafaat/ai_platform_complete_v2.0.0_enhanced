@@ -8,6 +8,7 @@ import json
 import os
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
@@ -400,29 +401,151 @@ async def test_a_field_with_an_accepted_intervention_is_no_comparison_field_from
     assert refused == (422, "control_received_intervention")
 
 
-async def test_an_intervention_of_another_season_does_not_spoil_the_comparison(journal):
-    """The control was treated in a season that ended before the compared one was sown."""
+async def _second_season(journal, sown=50):
+    """Another record of the control's crop, over the same days or sown ``sown`` days ago."""
+    control = journal.control
+    await journal.season(control + "new", status="closed")
+    await journal.db.execute(
+        """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,
+                               sowing_date,season_end)
+           SELECT tenant_id,field_id,$2,'active',irrigation_type,crops,$3,season_end
+             FROM seasons WHERE season_id=$1""",
+        control + "new",
+        control + "next",
+        date.today() - timedelta(days=sown),
+    )
+    return control + "next"
+
+
+@pytest.mark.parametrize("sown", [50, 30])
+async def test_a_second_season_over_the_same_days_does_not_hide_an_intervention(journal, sown):
     control = journal.control
     await journal.register(control)
     await journal.baseline(control, journal.third)
     await journal.recommend(control)
     await journal.answer(field=control)
-    await journal.season(control + "new", status="closed")
-    await journal.db.execute(
-        """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,
-                               sowing_date,season_end)
-           SELECT tenant_id,field_id,$2,'active',irrigation_type,crops,sowing_date,season_end
-             FROM seasons WHERE season_id=$1""",
-        control + "new",
-        control + "next",
-    )
-    await journal.season(
-        control + "new",
-        sowing_date=date.today() - timedelta(days=200),
-        season_end=date.today() - timedelta(days=100),
-    )
+    second = await _second_season(journal, sown)
     await journal.register()
-    await journal.send("engineer", "baseline", **journal.pair(control_season_id=control + "next"))
+    refused = await journal.refused(
+        "engineer", "baseline", **journal.pair(control_season_id=second)
+    )
+    assert refused == (422, "control_received_intervention")
+
+
+async def test_an_intervention_after_the_baseline_is_seen_in_a_second_season_too(journal):
+    """The baseline names the second record; the intervention is accepted under the first."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    second = await _second_season(journal)
+    await journal.register()
+    await journal.consent()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=second))
+    for step in ("recommend", "answer", "finish", "verify"):
+        await getattr(journal, step)()
+    await journal.season(second, status="closed")
+    await journal.season(control + "new", status="active")
+    await journal.answer(field=control)
+    await journal.close()
+    results = journal.results()
+    results["control"] = dict(results["control"], season_id=second)
+    refused = await journal.refused("engineer", "impact", **results)
+    assert refused == (422, "control_received_intervention")
+
+
+async def _accepted_at(journal, moment):
+    """Date the control's intervention. Events are append-only: only a disabled trigger can."""
+    async with journal.db.transaction():
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute(
+            "UPDATE extension_events SET recorded_at=$2 WHERE field_id=$1", journal.control, moment
+        )
+
+
+def _aden(days_ago, hour, minute):
+    """A moment of the farm's own day: 00:30 there is still the day before in UTC."""
+    day = date.today() - timedelta(days=days_ago)
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=ZoneInfo("Asia/Aden"))
+
+
+@pytest.mark.parametrize(
+    ("record", "days_ago", "clock", "barred"),
+    [
+        ("next", 150, (12, 0), False),
+        # The trial had been sown by then; the compared crop of the control had not.
+        ("next", 40, (12, 0), False),
+        ("next", 31, (23, 30), False),
+        ("next", 30, (0, 30), True),
+        # The record that took it is the compared one, whatever its dates say now.
+        ("new", 150, (12, 0), True),
+    ],
+)
+async def test_the_day_of_an_intervention_is_judged_by_the_controls_own_season(
+    journal, record, days_ago, clock, barred
+):
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    if record == "next":
+        await _second_season(journal, sown=30)
+    await _accepted_at(journal, _aden(days_ago, *clock))
+    await journal.register()
+    pair = journal.pair(control_season_id=control + record)
+    if barred:
+        refused = await journal.refused("engineer", "baseline", **pair)
+        assert refused == (422, "control_received_intervention")
+    else:
+        await journal.send("engineer", "baseline", **pair)
+
+
+async def test_the_next_crop_of_the_control_spoils_nothing_once_the_seasons_end_is_right(journal):
+    """Harvested early, its season still ends on the planned day; the crop sown after is treated."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    compared = await _second_season(journal, sown=30)
+    await journal.register()
+    await journal.consent()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=compared))
+    for step in ("recommend", "answer", "finish", "verify"):
+        await getattr(journal, step)()
+    await journal.season(compared, status="closed")
+    await journal.season(control + "new", status="active")
+    await journal.answer(field=control)
+    await _accepted_at(journal, _aden(-2, 12, 0))
+    await journal.close()
+    results = journal.results()
+    results["control"] = dict(results["control"], season_id=compared)
+    refused = await journal.refused("engineer", "impact", **results)
+    assert refused == (422, "control_received_intervention")
+    harvested = datetime.now(ZoneInfo("Asia/Aden")).date()
+    await journal.season(compared, season_end=harvested)
+    await journal.send("engineer", "impact", **results)
+
+
+async def test_the_result_too_judges_the_day_by_the_controls_own_season(journal):
+    """Treated after the trial was sown and before the compared crop of the control was."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    compared = await _second_season(journal, sown=30)
+    await _accepted_at(journal, _aden(40, 12, 0))
+    await journal.register()
+    await journal.consent()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=compared))
+    for step in ("recommend", "answer", "finish", "verify"):
+        await getattr(journal, step)()
+    await journal.close()
+    await journal.season(compared, status="closed")
+    results = journal.results()
+    results["control"] = dict(results["control"], season_id=compared)
+    await journal.send("engineer", "impact", **results)
 
 
 async def test_a_refused_intervention_leaves_the_comparison_field_as_it_was(journal):
