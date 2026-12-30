@@ -378,6 +378,28 @@ def test_the_bucket_check_refuses_when_the_store_does(monkeypatch, answers):
     assert exc.value.__cause__ is None
 
 
+@pytest.mark.parametrize("reader", ["grid", "batch"])
+def test_an_outage_is_not_called_a_damaged_image(store, reader):
+    """A damaged image is named and passed over; a silent store says nothing about the image."""
+    import layer_lookup
+    import ndvi_batch
+
+    layer = {"field_id": "f", "cog_url": store.uri, "acquisition_date": "2026-01-03"}
+    layer["_report_cog_io_failure"] = True
+
+    def read():
+        if reader == "grid":
+            return layer_lookup.grid_from_cog(layer, "ndvi", "2026-01-03", 4, object_store)
+        return ndvi_batch.read_stats(layer, "ndvi", "2026-01-03", 4)
+
+    store.head = 503
+    with pytest.raises(object_store.StoreUnavailable):
+        read()
+    store.head = 404
+    with pytest.raises(layer_lookup.CogReadFailure):
+        read()
+
+
 @pytest.mark.parametrize("kind", ["pipe", "directory"])
 def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, monkeypatch, kind):
     path = tmp_path / "field.tif"
