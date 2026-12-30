@@ -77,7 +77,9 @@ async def raster_get_json(
                 url, params=params or {}, headers=raster_service_headers(tenant_id=tenant_id)
             )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"raster-service غير متاح: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"raster-service غير متاح: {type(exc).__name__}"
+        ) from exc
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=_detail_from_response(resp))
     data = resp.json()
@@ -102,7 +104,9 @@ async def raster_post_json(
                 url, json=payload or {}, headers=raster_service_headers(tenant_id=tenant_id)
             )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"raster-service غير متاح: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"raster-service غير متاح: {type(exc).__name__}"
+        ) from exc
     if resp.status_code >= 400:
         # A quota refusal says when to ask again. Keep it for the caller that will retry.
         retry_after = resp.headers.get("Retry-After")
@@ -145,7 +149,9 @@ async def raster_get_raw(
         async with httpx.AsyncClient(timeout=timeout_s) as client:
             resp = await client.get(url, params=params or {}, headers=headers)
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"raster-service غير متاح: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"raster-service غير متاح: {type(exc).__name__}"
+        ) from exc
 
     forwarded_headers = {
         k: v

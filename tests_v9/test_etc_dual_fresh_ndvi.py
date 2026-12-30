@@ -2,12 +2,13 @@
 
 يقفل الصدق على سلّم الأولويّة الجديد: **تجاوز الطلب > COG طازج (real_data=true) > مخزَّن > none**.
 المنطق النقيّ في ``_pick_ndvi`` يُختبَر مباشرةً؛ والجلب الخدميّ ``_fetch_fresh_ndvi`` يُختبَر
-بـmock بسيط لردّ raster (real_data=true ⇒ stats.mean؛ real_data=false/تعذّر ⇒ تدرّج صامت None).
+بـmock بسيط لردّ raster (real_data=true ⇒ stats.mean؛ لا منتج ⇒ None؛ تعذّر القراءة ⇒ 503).
 """
 
 from __future__ import annotations
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -164,12 +165,91 @@ async def test_fetch_fresh_ndvi_missing_mean_returns_none(monkeypatch):
     assert await _fetch_fresh_ndvi("field-1", "tenant-a") == (None, None), "متوسّط مفقود قُبِل"
 
 
-async def test_fetch_fresh_ndvi_network_error_returns_none(monkeypatch):
-    """تعذّر شبكيّ ⇒ None (تدرّج صامت، لا خطأ يُعطّل النقطة)."""
+def _refused(status, code=None, *, wrapped=True):
+    from fastapi import HTTPException
+
+    body = {"code": code} if code else "refused"
+    return HTTPException(status, detail={"detail": body} if wrapped else body)
+
+
+@pytest.mark.parametrize("wrapped", [True, False], ids=["as sent by raster", "already opened"])
+async def test_a_field_without_an_image_has_no_fresh_ndvi(monkeypatch, wrapped):
+    none = _refused(424, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE", wrapped=wrapped)
+    _patch_client(monkeypatch, raise_exc=none)
+    assert await _fetch_fresh_ndvi("field-1", "tenant-a") == (None, None)
+
+
+def _unread():
     import httpx
 
-    _patch_client(monkeypatch, raise_exc=httpx.ConnectError("boom"))
-    assert await _fetch_fresh_ndvi("field-1", "tenant-a") == (None, None), "تعذّر شبكيّ لم يتدرّج"
+    return [
+        httpx.ConnectError("X-Agent-Token CANARY"),
+        TimeoutError("CANARY"),
+        ValueError("CANARY"),
+        _refused(502, "CANARY"),
+        _refused(503, "RASTER_INDICATOR_PRODUCT_UNAVAILABLE"),
+        _refused(424, "raster_image_unreadable"),
+        _refused(424),
+        _refused(403),
+        _refused(404),
+    ]
+
+
+@pytest.mark.parametrize("failure", _unread(), ids=lambda e: f"{type(e).__name__}-{e}"[:60])
+async def test_images_that_could_not_be_read_are_not_images_that_are_not_there(
+    monkeypatch, caplog, failure
+):
+    """قرار المالك 2026-12-29: تعطّل مخزن الصور يوقف القرار بـ503، ولا يُجاب برقمٍ قديم."""
+    from fastapi import HTTPException
+
+    _patch_client(monkeypatch, raise_exc=failure)
+    with caplog.at_level("DEBUG"), pytest.raises(HTTPException) as refused:
+        await _fetch_fresh_ndvi("field-1", "tenant-a")
+    assert refused.value.status_code == 503
+    assert "raster_lookup_failed" in refused.value.detail
+    assert "CANARY" not in refused.value.detail + caplog.text
+    assert type(failure).__name__ in caplog.text
+
+
+# ─── _still_approved: القيمة المخزَّنة لا تُستعمَل إلّا وصورتها معتمَدة اليوم ─────
+
+
+async def _ask_stored(monkeypatch, answer, *, tenant="tenant-a", mean=0.4, day=date(2026, 11, 9)):
+    asked = []
+
+    async def newest(field_id, *, tenant_id, since, before=None):
+        asked.append((field_id, tenant_id, since, before))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(etc_dual, "newest_approved_ndvi", newest)
+    return await etc_dual._still_approved("field-1", tenant, mean, day), asked
+
+
+async def test_a_stored_ndvi_is_used_as_raster_approves_it_today(monkeypatch):
+    used, asked = await _ask_stored(monkeypatch, (0.45, date(2026, 11, 9), 3))
+    assert used == 0.45, "صورةٌ أُعيدت معالجتها لها قيمتها الجديدة"
+    assert asked == [("field-1", "tenant-a", date(2026, 11, 9), date(2026, 11, 10))]
+
+
+async def test_a_stored_ndvi_of_a_withdrawn_image_is_not_used(monkeypatch):
+    assert (await _ask_stored(monkeypatch, None))[0] is None
+
+
+@pytest.mark.parametrize("failure", _unread(), ids=lambda e: f"{type(e).__name__}-{e}"[:60])
+async def test_a_stored_ndvi_nobody_could_confirm_stops_the_answer(monkeypatch, caplog, failure):
+    from fastapi import HTTPException
+
+    with caplog.at_level("DEBUG"), pytest.raises(HTTPException) as refused:
+        await _ask_stored(monkeypatch, failure)
+    assert refused.value.status_code == 503
+    assert "CANARY" not in refused.value.detail + caplog.text
+
+
+@pytest.mark.parametrize("missing", [{"mean": None}, {"day": None}, {"tenant": None}])
+async def test_raster_is_not_asked_about_a_value_that_is_not_there(monkeypatch, missing):
+    assert await _ask_stored(monkeypatch, (0.45, date(2026, 11, 9), 3), **missing) == (None, [])
 
 
 # ─── علم prefer_fresh_ndvi (افتراضه True — يسمح بتعطيل الجلب الحيّ) ──────────────

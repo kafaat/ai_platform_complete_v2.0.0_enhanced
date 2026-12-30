@@ -119,7 +119,9 @@ async def decision_get_json(
                 ),
             )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"decision-service غير متاح: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"decision-service غير متاح: {type(exc).__name__}"
+        ) from exc
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=_detail_from_response(resp))
     data = resp.json()
@@ -215,7 +217,9 @@ async def decision_post_json(
                 ),
             )
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"decision-service غير متاح: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"decision-service غير متاح: {type(exc).__name__}"
+        ) from exc
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=_detail_from_response(resp))
     data = resp.json()

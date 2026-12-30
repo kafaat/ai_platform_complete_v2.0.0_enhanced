@@ -121,8 +121,19 @@ async def test_observed_calm_and_humidity_endpoints_remain_valid(monkeypatch, hu
     assert weather.humidity_pct == humidity
 
 
-async def _route_answer(monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi=None):
+async def _route_answer(
+    monkeypatch, *, freshness, prefer_fresh_ndvi=False, ndvi=None, stored_image="approved"
+):
     _weather_transport(monkeypatch, DAILY)
+
+    async def newest(_field_id, *, tenant_id, since, before):
+        """raster asked about the image of the stored value."""
+        assert (tenant_id, since) == ("tenant-weather-test", freshness["ndvi_date"])
+        if stored_image == "unread":
+            raise ValueError("raster did not answer about approved images")
+        return (freshness["ndvi_mean"], since, 1) if stored_image == "approved" else None
+
+    monkeypatch.setattr(etc_dual, "newest_approved_ndvi", newest)
     posted = []
 
     async def post_json(path, *, json_body, tenant_id):
@@ -224,6 +235,55 @@ async def test_an_ndvi_older_than_its_limit_does_not_set_the_crop_coefficient(
     used = result["ndvi"]
     assert (used["source"], used["used"]) == (source, expected[0])
     assert used["date"] == (expected[1].isoformat() if expected[1] else None)
+
+
+async def _no_fresh_image(_field_id, _tenant_id):
+    return None, None
+
+
+@pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
+async def test_the_stored_ndvi_of_a_withdrawn_image_leaves_kcb_to_the_crop_age(
+    monkeypatch, prefer_fresh_ndvi
+):
+    monkeypatch.setattr(etc_dual, "_fetch_fresh_ndvi", _no_fresh_image)
+    ask = {"freshness": {"ndvi_mean": 0.8, "ndvi_date": date.today()}}
+    ask |= {"prefer_fresh_ndvi": prefer_fresh_ndvi}
+    withdrawn, _ = await _route_answer(monkeypatch, stored_image="withdrawn", **ask)
+    by_age, _ = await _route_answer(monkeypatch, freshness={})
+    assert withdrawn["ndvi"] == {"used": None, "source": "none", "date": None}
+    assert withdrawn["etc_dual_mm"] == by_age["etc_dual_mm"]
+    kept, _ = await _route_answer(monkeypatch, **ask)
+    assert kept["ndvi"]["used"] == 0.8 and kept["etc_dual_mm"] != by_age["etc_dual_mm"]
+
+
+@pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
+async def test_no_crop_water_is_given_from_a_stored_ndvi_raster_cannot_confirm(
+    monkeypatch, prefer_fresh_ndvi
+):
+    monkeypatch.setattr(etc_dual, "_fetch_fresh_ndvi", _no_fresh_image)
+    with pytest.raises(HTTPException) as refused:
+        await _route_answer(
+            monkeypatch,
+            freshness={"ndvi_mean": 0.8, "ndvi_date": date.today()},
+            prefer_fresh_ndvi=prefer_fresh_ndvi,
+            stored_image="unread",
+        )
+    assert refused.value.status_code == 503 and "raster_lookup_failed" in refused.value.detail
+
+
+async def test_a_typed_ndvi_and_a_fresh_image_ask_nothing_about_the_stored_one(monkeypatch):
+    stored = {"ndvi_mean": 0.8, "ndvi_date": date.today()}
+    typed, _ = await _route_answer(monkeypatch, freshness=stored, ndvi=0.3, stored_image="unread")
+    assert typed["ndvi"]["source"] == "request"
+
+    async def fresh(_field_id, _tenant_id):
+        return 0.6, date.today()
+
+    monkeypatch.setattr(etc_dual, "_fetch_fresh_ndvi", fresh)
+    seen, _ = await _route_answer(
+        monkeypatch, freshness=stored, prefer_fresh_ndvi=True, stored_image="unread"
+    )
+    assert seen["ndvi"]["source"] == "raster_fresh_cog"
 
 
 @pytest.mark.parametrize("prefer_fresh_ndvi", [False, True])
