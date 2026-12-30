@@ -676,6 +676,58 @@ async def test_another_season_intervention_outside_both_periods_does_not_invalid
     await journal.send("engineer", "baseline", **journal.pair(control_season_id=compared))
 
 
+@pytest.mark.parametrize(
+    ("stage", "side"),
+    [("baseline", "trial"), ("baseline", "control"), ("impact", "trial"), ("impact", "control")],
+)
+async def test_a_yield_that_contradicts_a_sealed_harvest_is_refused_in_every_season(
+    journal, stage, side
+):
+    """Each of the four seasons is held to its own seal, and a matching seal is accepted."""
+    field = getattr(journal, side)
+    if stage == "baseline":
+        await journal.register()
+        season, reported, sent = field + "old", 2000, journal.pair()
+    else:
+        await journal.through("verify")
+        await journal.close()
+        season, sent = field + "new", journal.results()
+        reported = 3000 if side == "trial" else 2200
+    await _seal(journal, field, season, reported + 1)
+    refused = await journal.refused("engineer", stage, **sent)
+    assert refused == (422, "invalid_extension_evidence")
+    await _seal(journal, field, season, reported)
+    await journal.send("engineer", stage, **sent)
+
+
+async def _seal(journal, field, season, kg):
+    """A season its owner sealed with ``kg`` over the whole field of 2 ha."""
+    async with journal.db.transaction():
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute("DELETE FROM harvest_lots WHERE season_id=$1", season)
+        await journal.db.execute(
+            """INSERT INTO harvest_lots(tenant_id,field_id,season_id,harvest_lot_id,crop,quantity_kg,
+                                        harvest_date)
+               VALUES($1,$2,$3,$4,'wheat',$5,CURRENT_DATE)""",
+            journal.tenant,
+            field,
+            season,
+            "lot" + uuid4().hex[:8],
+            kg,
+        )
+        await journal.season(
+            season,
+            harvest_digest="a" * 64,
+            harvested_area_ha=2,
+            harvest_field_area_ha=2,
+            actual_yield_kg_ha=kg / 2,
+            harvest_farm_id=journal.farm,
+            harvest_reconciled_at=datetime.now(UTC),
+            harvest_snapshot_at=datetime.now(UTC),
+            harvest_reconciled_by="reviewer",
+        )
+
+
 # People and consent
 
 
