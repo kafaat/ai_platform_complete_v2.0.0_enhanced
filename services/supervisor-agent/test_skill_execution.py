@@ -210,7 +210,7 @@ def envelope(data):
     return {"content": [{"type": "text", "text": json.dumps(data)}]}
 
 
-@pytest.mark.parametrize("question", ["كيف حال حقلي اليوم؟", "ما هو NDVI لحقلي اليوم؟"])
+@pytest.mark.parametrize("question", ["كيف حال حقل القمح؟", "ما هو NDVI لحقلي اليوم؟"])
 def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     client, _ = session
     monkeypatch.delenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", raising=False)
@@ -258,6 +258,7 @@ def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     assert response.status_code == 200 and body["intent_confidence"] > 0
     assert body["sources"] == ["raster-service / NDVI"]
     assert "2026-05-18" in body["response_ar"] and body["structured_data"]["mean"] == 0.71
+    assert ("فتأكّد أنّه الحقل الذي تقصده" in body["response_ar"]) is ("NDVI" not in question)
     assert body["structured_data"]["requires_field_verification"] and not body["actions_triggered"]
     assert "private-credential" not in response.text
     observation["tenant_id"] = "farm-b"
@@ -469,6 +470,17 @@ def test_balanced_choice_survives_no_yield_and_counts_yield():
     assert main._select_balanced([wet, dry], ["balanced"]) == dry
     low, high = option(1000, 100, 100), option(3000, 100, 100)
     assert main._select_balanced([low, high], ["balanced"]) == high
+
+
+def test_the_first_known_goal_decides_when_several_are_asked():
+    def option(crop_yield, profit, water):
+        return {"yield_kg_ha": crop_yield, "profit_yer_ha": profit, "water_mm": water}
+
+    saving, wettest = option(2800, 900, 300), option(3000, 1000, 500)
+    front = [saving, wettest]
+    assert main._select_balanced(front, ["balanced", "max_yield"]) == saving
+    assert main._select_balanced(front, ["max_yield", "balanced"]) == wettest
+    assert main._select_balanced(front, ["unknown", "min_water", "max_yield"]) == saving
 
 
 @pytest.mark.parametrize(
@@ -843,10 +855,16 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **
     if answer["type"] == "ndvi_report":
         # The day of the image itself, never the word or the day that was asked for.
         assert answer["structured"]["acquisition_date"] == data.get("date")
+        # A question after «the wheat field» gets the chosen field, and the answer says so.
+        note = answer["observation_note"]
+        assert "قبل أيّ قرار." in note
+        assert ("ولم يُتحقّق من محصوله هنا؛ فتأكّد أنّه الحقل الذي تقصده." in note) is (
+            intent == "full_analysis"
+        )
     return answer["type"], [call[2]["date"] for call in calls]
 
 
-@pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow"])
+@pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow", 0, False, []])
 def test_an_impossible_day_is_refused_before_the_image_is_asked_for(monkeypatch, asked):
     if asked == "tomorrow":
         asked = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()

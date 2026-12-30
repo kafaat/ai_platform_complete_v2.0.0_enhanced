@@ -86,12 +86,17 @@ ONE = "COPY services/source/core/identity.py /app/core/\n"
     [
         (ONE, {"identity"}),
         ("copy --chown=1:1 ./services/source/core/identity.py /app/core/\n", {"identity"}),
-        ("COPY services/other.py /app/\n", {"__init__", "identity", "helper", "sub/deep"}),
+        ("COPY services/other.py /app/\n", {"__init__", "identity", "helper", "sub/deep/leaf"}),
         (
             "COPY services/source/core/identity.py services/source/core/helper.py /app/core/\n",
             {"identity", "helper"},
         ),
-        (ONE + "COPY services/source/core/sub/ /app/core/sub/\n", {"identity", "sub/deep"}),
+        (ONE + "COPY services/source/core/sub/ /app/core/sub/\n", {"identity", "sub/deep/leaf"}),
+        (ONE + "RUN --mount=type=cache,target=/root/.cache pip install x\n", {"identity"}),
+        (
+            "RUN echo a\\\\\n" + ONE + "COPY services/source/core/helper.py /app/core/\n",
+            {"identity", "helper"},
+        ),
     ],
 )
 def test_every_file_of_the_package_that_the_image_names_is_hashed(tmp_path, copies, hashed):
@@ -115,17 +120,24 @@ def test_every_file_of_the_package_that_the_image_names_is_hashed(tmp_path, copi
         "COPY services/source/core/identity.py \\\n  # the rest\n  services/source/core/ /app/core/",
         "COPY services/source/core/identity.py \\ \n  services/source/core/ /app/core/",
         "RUN --mount=type=bind,source=services/source/core,target=/core cp -r /core /app/core",
+        "RUN --mount=source=services/source/core,target=/core cp -r /core /app/core",
+        "RUN --mount=type=cache,target=/c --mount=source=services/source/core,target=/m cp -r /m /a",
+        "COPY services/other.py \\\n\n  services/source/core/ /app/core/",
+        "COPY --FROM=build /app/core/ /app/core/",
+        "COPY services/source/co\\\nre/ /app/core/",
+        "# escape=`",
+        "COPY <<EOF /app/core/new.py\nVERSION = 1\nEOF",
     ],
 )
 def test_a_package_copied_or_unclear_is_hashed_whole(tmp_path, line):
-    whole = {"__init__", "identity", "helper", "sub/deep"}
+    whole = {"__init__", "identity", "helper", "sub/deep/leaf"}
     assert _hashed(tmp_path, ONE + line + "\n") == whole
 
 
 def _hashed(root, copies):
     package = root / "services/source/core"
-    (package / "sub").mkdir(parents=True)
-    for name in ("__init__", "identity", "helper", "sub/deep"):
+    (package / "sub/deep").mkdir(parents=True)
+    for name in ("__init__", "identity", "helper", "sub/deep/leaf"):
         (package / f"{name}.py").touch()
     (root / "services/image").mkdir()
     (root / "services/image/Dockerfile").write_text(copies, encoding="utf-8")

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import functools
+import gc
 import inspect
+import itertools
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -279,3 +281,16 @@ def _judge_the_report(request):
     node = request.node
     if request.cls is None and not inspect.iscoroutinefunction(node.obj):
         node.obj = _judged(node.obj)
+
+
+_tests_begun = itertools.count()
+
+
+@pytest.fixture(autouse=True)
+def _earlier_tests_cost_no_test_its_time():
+    """Python stops to look through every object it still tracks, whenever that falls due. Late in
+    the suite that takes a second or more, and a test with a time limit failed when it fell inside.
+    Every few tests, outside any measurement, look once and set aside what is still in use."""
+    if next(_tests_begun) % 100 == 0:
+        gc.collect()
+        gc.freeze()
