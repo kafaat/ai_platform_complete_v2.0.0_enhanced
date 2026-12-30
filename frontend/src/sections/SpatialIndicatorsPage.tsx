@@ -8,7 +8,7 @@ import { fetchFieldImageryAvailableDates, type FieldImageryDateOption } from '..
 import FieldIndicatorMap from "../components/FieldIndicatorMap";
 import { GradientScale, SegmentedScale, type ScaleBand } from "../components/insights/ScaleLegend";
 import FieldSelector from "../components/FieldSelector";
-import { DIAGNOSTIC_ONLY_AR, isApproved } from "../lib/imageApproval";
+import { DIAGNOSTIC_ONLY_AR, OLDER_VERSION_AR, isApproved } from "../lib/imageApproval";
 import { zoneSamplePoint } from "../lib/indicatorGridGeo";
 import { useSelectedField } from "../hooks/useSelectedField";
 
@@ -510,7 +510,7 @@ export default function SpatialView() {
               {fieldStats.mean.toFixed(2)}
             </div>
             {refused && (
-              <div style={{ fontSize: 11, color: "#d4a017", marginBottom: 4 }}>{DIAGNOSTIC_ONLY_AR}</div>
+              <div style={{ fontSize: 11, color: "#d4a017", marginBottom: 4 }}>{gridResp?.successor_unreadable ? OLDER_VERSION_AR : DIAGNOSTIC_ONLY_AR}</div>
             )}
             <div style={{ fontSize: 11, color: "#9cb8a3" }}>
               {hasReal && gridResp

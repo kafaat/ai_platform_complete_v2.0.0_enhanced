@@ -204,6 +204,14 @@ describe('SpatialIndicatorsPage', () => {
     expect(screen.queryByText(/الحقل متجانس/)).not.toBeInTheDocument();
   });
 
+  it('says that a mean comes from an older version of the image, not that its quality is low', async () => {
+    st.grid = { ...grid(false), successor_unreadable: true };
+    await show(<SpatialIndicatorsPage />);
+    expect(screen.getByText('0.21')).toBeInTheDocument();
+    expect(screen.getByText(/تعذّرت قراءة النسخة الأحدث/)).toBeInTheDocument();
+    expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
+  });
+
   it('classifies an approved mean as before', async () => {
     st.grid = grid(true);
     await show(<SpatialIndicatorsPage />);

@@ -22,6 +22,7 @@ import { fieldCdseTileUrl, fieldIndicatorTileUrl, normalizeIndicatorIndex, raste
 import { getTenantId } from '../lib/authStorage';
 import { boundaryBounds, type MapBoundary } from '../lib/fieldBoundary';
 import { acquisitionUtcDay } from '../lib/dates';
+import { OLDER_VERSION_AR } from '../lib/imageApproval';
 import { measureDrawFeature } from './maphub/drawing/drawingMeasurements';
 import { readFieldMapView, consumeDefaultViewOnce } from '../lib/fieldMapView';
 import { MapIndicatorLegend } from './insights/MapIndicatorLegend';
@@ -119,7 +120,7 @@ export function FitBounds({
 function PixelProbe({ fieldId, index, date, version }: {
   fieldId: string; index: string; date: string; version?: string | number | null;
 }) {
-  const [reading, setReading] = useState<{ position: [number, number]; message: string }>();
+  const [reading, setReading] = useState<{ position: [number, number]; message: string; warning?: string }>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   useMapEvents({
@@ -132,6 +133,7 @@ function PixelProbe({ fieldId, index, date, version }: {
       try {
         const { data } = await rasterApi.get<{
           field_id: string; index: string; date: string; valid: boolean; value: number | null;
+          quality_reason?: string | null;
         }>(`/v1/fields/${fieldId}/pixel`, {
           params: { lat, lon: lng, index, date, v: version }, signal: controller.signal,
         });
@@ -142,13 +144,19 @@ function PixelProbe({ fieldId, index, date, version }: {
         const message = data.valid === true && typeof data.value === 'number' && Number.isFinite(data.value)
           ? `${index.toUpperCase()} · ${data.value.toFixed(4)} · ${date}`
           : 'لا توجد قراءة صالحة في هذا البكسل.';
-        setReading({ position, message });
+        const warning = data.quality_reason === 'successor_unreadable' ? OLDER_VERSION_AR : undefined;
+        setReading({ position, message, warning });
       } catch {
         if (!controller.signal.aborted) setReading({ position, message: 'تعذرت قراءة البكسل في هذا الموقع.' });
       }
     },
   });
-  return reading ? <Popup position={reading.position}><span dir="rtl">{reading.message}</span></Popup> : null;
+  return reading ? (
+    <Popup position={reading.position}>
+      <span dir="rtl">{reading.message}</span>
+      {reading.warning && <div dir="rtl" style={{ color: '#92400e', marginTop: 4 }}>{reading.warning}</div>}
+    </Popup>
+  ) : null;
 }
 
 export default function FieldIndicatorMap({
