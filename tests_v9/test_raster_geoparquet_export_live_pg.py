@@ -59,9 +59,9 @@ _JSON_ONLY_POLYGON = {
 
 
 def _db_persist(monkeypatch):
-    raster = str(_ROOT / "services" / "raster-service")
-    if raster not in sys.path:
-        sys.path.insert(0, raster)
+    # soil-service has a `db_persist` too: load raster's by name, and put back what was loaded.
+    monkeypatch.delitem(sys.modules, "db_persist", raising=False)
+    monkeypatch.syspath_prepend(str(_ROOT / "services" / "raster-service"))
     import db_persist
 
     monkeypatch.setattr(db_persist, "DATABASE_URL", _DSN)
@@ -173,10 +173,8 @@ def test_export_route_preserves_null_geometry_and_tenant_assets(monkeypatch, tmp
     from tests_v9 import service_module
 
     service_module.purge_generic_modules()
-    sys.modules.pop("db_persist", None)
     raster = _ROOT / "services" / "raster-service"
     monkeypatch.syspath_prepend(str(_ROOT))
-    monkeypatch.syspath_prepend(str(raster))
     db_persist = _db_persist(monkeypatch)
     import raster_security_context
     import raster_settings
