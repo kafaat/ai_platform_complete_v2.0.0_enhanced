@@ -10091,7 +10091,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 34,
+    "line": 46,
     "method": "POST",
     "path": "/v1/agent/query",
     "handler": "process_query",
@@ -10100,7 +10100,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 133,
+    "line": 154,
     "method": "POST",
     "path": "/v1/agent/optimize",
     "handler": "optimize_farm",
@@ -10109,7 +10109,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 263,
+    "line": 297,
     "method": "GET",
     "path": "/v1/agent/tools",
     "handler": "list_tools",
@@ -10118,7 +10118,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 292,
+    "line": 326,
     "method": "GET",
     "path": "/v1/agent/journal/{invocation_id}",
     "handler": "get_journal_replay",
@@ -10127,7 +10127,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 319,
+    "line": 353,
     "method": "GET",
     "path": "/v1/agent/actuator-audit",
     "handler": "get_actuator_audit",

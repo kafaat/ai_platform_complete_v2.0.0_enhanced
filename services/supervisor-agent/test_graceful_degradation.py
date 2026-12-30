@@ -207,4 +207,4 @@ def test_a_computed_plan_carries_the_sentence_too(monkeypatch):
 def test_the_image_holds_the_words_the_route_imports():
     owner = "services/ai_agronomist/evidence_answer.py"
     with open(os.path.join(_HERE, "Dockerfile"), encoding="utf-8") as dockerfile:
-        assert f"COPY {owner} /app/{owner}\n" in dockerfile.read()
+        assert f"\nCOPY {owner} /app/{owner}\n" in dockerfile.read()
