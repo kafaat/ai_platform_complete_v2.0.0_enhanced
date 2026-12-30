@@ -95,7 +95,7 @@ class RemoteSensingSkill:
                 return {"type": "error", "response": "يجب تحديد معرف الحقل (field_id) لحساب NDVI."}
 
             requested = (context or {}).get("date")
-            if requested is None:  # absent, or an empty choice sent as null
+            if requested is None or requested == "":  # absent, or an empty choice
                 requested = "latest"
             if requested != "latest" and not _observed_day(requested):
                 return {"type": "error", "response": "تاريخ المشاهدة غير صالح."}

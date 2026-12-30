@@ -609,6 +609,7 @@ def test_malformed_or_foreign_input_is_refused_and_recorded(bad):
     ran = []
 
     async def implementation(**kwargs):
+        await asyncio.sleep(0.05)  # well inside the limit of 5000 milliseconds
         ran.append(kwargs)
         return {}
 
@@ -623,6 +624,7 @@ def test_malformed_or_foreign_input_is_refused_and_recorded(bad):
     good, refused, entries = asyncio.run(run())
     assert good.success and not refused.success and ran == [_INPUT]
     assert [(e.event, e.payload["reason"]) for e in entries] == [("denial", "invalid_input")]
+    assert entries[0].tenant_id == "farm-a"  # the verified farm, not the one it named
 
 
 def test_an_unregistered_tool_leaves_a_denial():
@@ -693,10 +695,12 @@ def test_a_skill_runs_only_for_a_caller_with_a_verified_token(monkeypatch):
 
     async def execute(**kwargs):
         ran.append((kwargs["tenant_id"], kwargs["user_id"], kwargs["intent"]))
-        await asyncio.sleep(0.05)  # an ordinary answer takes longer than a few milliseconds
         return {"type": "price_current"}
 
+    monkeypatch.setattr(main, "_execution_journal", ExecutionJournal())
     monkeypatch.setattr(main.skill_libraries["market"], "execute", execute)
+    # An owner may take many seconds to answer; the limit is in milliseconds.
+    assert main._tool_registry.get_contract("skill.market").timeout_ms >= 30_000
     caller = {"sub": "actor", "tenant_id": "farm-a", "_mcp_bearer": "token"}
     named = {**_INPUT, "tenant_id": "farm-b", "user_id": "other"}
     named.pop("intent")
@@ -704,7 +708,7 @@ def test_a_skill_runs_only_for_a_caller_with_a_verified_token(monkeypatch):
     def ask(user):
         return asyncio.run(main._invoke_skill("market", "price_current", user, [], **named))
 
-    for missing in ("_mcp_bearer", "sub"):
+    for missing in ("_mcp_bearer", "sub", "tenant_id"):
         with pytest.raises(MCPProtocolError):
             ask({**caller, missing: None})
     assert not ran
@@ -747,8 +751,11 @@ def test_a_price_is_named_a_weekly_mean_only_when_its_owner_says_so(monkeypatch)
     assert _market(monkeypatch, "price_current", price)["aggregation"] == "mean_last_7_days"
     other = _market(monkeypatch, "price_current", {**price, "aggregation": "median"})
     assert other["price_usd"] == 2.5 and "aggregation" not in other
-    refused = _market(monkeypatch, "price_current", price, isError=True)
-    assert refused["reason"] == "market_observations_unavailable"
+    for refused in (
+        _market(monkeypatch, "price_current", price, isError=True),
+        _market(monkeypatch, "price_current", {**price, "error": "stale"}),
+    ):
+        assert refused["reason"] == "market_observations_unavailable"
 
 
 def _days(*numbers):
@@ -769,6 +776,7 @@ def _days(*numbers):
         },
         {"period_start": "2026-05-15"},
         {"trend_data": _days(18), "observation_count": 1, "period_start": "2026-05-18"},
+        {"historical_change_pct": True},
     ],
     ids=[
         "fewer-points-than-counted",
@@ -778,6 +786,7 @@ def _days(*numbers):
         "point-before-the-period",
         "period-starts-before-the-points",
         "change-from-one-point",
+        "change-is-not-a-number",
     ],
 )
 def test_an_inconsistent_price_history_is_not_shown(monkeypatch, bad):
@@ -795,7 +804,7 @@ def test_an_inconsistent_price_history_is_not_shown(monkeypatch, bad):
     assert refused["reason"] == "market_observations_unavailable"
 
 
-def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, **change):
+def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **change):
     calls = []
     data = {
         "date": "2026-05-18",
@@ -812,7 +821,7 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, **change):
 
     async def read(*args):
         calls.append(args)
-        return envelope(data)
+        return {**envelope(data), "isError": refused}
 
     monkeypatch.delenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", raising=False)
     monkeypatch.setattr(main.mcp_client, "call_tool", read)
@@ -824,20 +833,27 @@ def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, **change):
             context=context,
         )
     )
+    if answer["type"] == "ndvi_report":
+        # The day of the image itself, never the word or the day that was asked for.
+        assert answer["structured"]["acquisition_date"] == data.get("date")
     return answer["type"], [call[2]["date"] for call in calls]
 
 
 @pytest.mark.parametrize("asked", ["20260518", "yesterday", "tomorrow"])
 def test_an_impossible_day_is_refused_before_the_image_is_asked_for(monkeypatch, asked):
     if asked == "tomorrow":
-        asked = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+        asked = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
     assert _ndvi(monkeypatch, context={"date": "2026-05-18"}) == ("ndvi_report", ["2026-05-18"])
     assert _ndvi(monkeypatch, context={"date": asked}) == ("error", [])
 
 
-@pytest.mark.parametrize("context", [None, {}, {"date": None}, {"date": "latest"}])
+@pytest.mark.parametrize("context", [None, {}, {"date": None}, {"date": ""}, {"date": "latest"}])
 def test_a_question_without_a_day_reads_the_latest_image(monkeypatch, context):
     assert _ndvi(monkeypatch, context=context) == ("ndvi_report", ["latest"])
+
+
+def test_a_reading_the_image_service_marked_as_failed_is_not_shown(monkeypatch):
+    assert _ndvi(monkeypatch, refused=True)[0] == "error"
 
 
 def test_an_image_with_an_impossible_day_is_not_shown(monkeypatch):
@@ -856,13 +872,14 @@ def test_the_overview_needs_every_mark_of_the_image(monkeypatch, missing):
 
 
 def test_only_a_successful_download_of_the_named_satellite_counts():
-    def count(status="success", **change):
+    def count(status="success", refused=False, **change):
         data = {"status": "success", "source": "Sentinel-2 L2A", "data_size_bytes": 10, **change}
-        call = {"tool": "fetch_sentinel2_l2a", "status": status, "result": envelope(data)}
+        result = {**envelope(data), "isError": refused}
+        call = {"tool": "fetch_sentinel2_l2a", "status": status, "result": result}
         return len(_satellite_receipts([call]))
 
     assert count() == 1
-    assert count("failed") == 0
+    assert count("failed") == count(refused=True) == 0
     assert count(data_size_bytes=0) == count(data_size_bytes=-1) == 0
     assert count(source="Sentinel-1 GRD") == 0
 
