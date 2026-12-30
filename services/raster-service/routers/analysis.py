@@ -177,12 +177,12 @@ async def cog_validate(path: str, x_agent_token: str = Header(None)):
     COG جيّد = قراءة جزئيّة سريعة. هذا يكشف "COG يفتح لكن بطيء".
     """
     require_service_token(x_agent_token, AGENT_TOKEN)
-    # حماية path traversal
-    if ".." in path:
-        raise HTTPException(400, "مسار غير صالح")
     import cog_writer
+    from raster_field_runtime import run_raster_io
 
-    return cog_writer.validate_cog(path)
+    # ملفٌّ داخل مجلّد الخدمة وحده، والقراءة في خيطٍ لا على الحلقة.
+    source = safe_raster_source(path, UPLOAD_DIR, SSRF_BLOCKED_HOSTS)
+    return await run_raster_io(cog_writer.validate_cog, source)
 
 
 @router.post("/v1/salinity/classify")

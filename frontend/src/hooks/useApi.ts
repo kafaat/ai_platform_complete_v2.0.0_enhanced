@@ -286,7 +286,7 @@ export function useCurrentNDVI(fieldId: string, lastKnown = false) {
 }
 
 export function useVegetationTimeseries(fieldId: string, days = 30) {
-  return useQuery<{ timeseries: TimeseriesPoint[]; count: number }>({
+  return useQuery<{ timeseries: TimeseriesPoint[]; count: number; unreadable_dates?: string[] }>({
     queryKey: QK.timeseries(fieldId, days),
     queryFn:  () => vegetationApi
       .get(`/v1/timeseries/${fieldId}`, { params: { days } })
@@ -449,6 +449,7 @@ export interface FieldTimeseriesResponse {
   real_data: boolean;
   points: TimeseriesPoint[];
   requested_dates?: string[];
+  unreadable_dates?: string[]; // days whose image exists and could not be read
   monthly_composite?: { month: string; median: number; mean: number; min: number; max: number; scene_count: number }[];
   trend?: {
     // direction judges the index (a rise of salinity is "declining"); movement only says how it moved.
