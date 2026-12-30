@@ -1166,7 +1166,17 @@ async def _queue_live(field, actors, refs=None):
 @_requires_platform
 @pytest.mark.parametrize(
     "change",
-    ["specialty", "farm", "role", "executor", "inactive", "expired", "replay", "offline"],
+    [
+        "specialty",
+        "farm",
+        "farm_switch_off",
+        "role",
+        "executor",
+        "inactive",
+        "expired",
+        "replay",
+        "offline",
+    ],
 )
 def test_c05_live_authority_after_enqueue(monkeypatch, change):
     from persistence import claim_execution_request
@@ -1182,7 +1192,10 @@ def test_c05_live_authority_after_enqueue(monkeypatch, change):
                 await specialty("revoke")
             elif change == "expired":
                 await specialty("grant", expired=True)
-            elif change == "farm":
+            elif change in {"farm", "farm_switch_off"}:
+                # The claim asks for the grant whatever the tenant-wide switch says.
+                if change == "farm_switch_off":
+                    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "false")
                 await admin.execute(
                     "UPDATE farm_access_grants SET is_active=false WHERE user_id=$1", actors[2]
                 )

@@ -2144,6 +2144,8 @@ jobs:
             tests_v9/test_historical_dispatch_receipt_live_pg.py \
             tests_v9/test_learning_review_readback_live_pg.py \
             tests_v9/test_geo_workspace_live_pg.py \
+            tests_v9/test_project_graph_web_live_pg.py \
+            tests_v9/test_workflow_ownership_recovery.py \
             --junitxml="$RUNNER_TEMP/soil-calibration.xml"
           python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
           import sys

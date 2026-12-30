@@ -216,3 +216,16 @@ def test_the_worker_keeps_its_lease_through_every_step_of_a_rollback(engine):
         assert undone == ["second", "first"]
     finally:
         asyncio.run(cleanup())
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("said", "waits"), [("pending", True), ("approved", False), (None, False)])
+def test_a_step_waits_for_a_decision_only_while_none_was_given(engine, said, waits):
+    step = engine.WorkflowStep("ask", lambda ctx: {}, suspends=lambda ctx: True)
+    state = engine.WorkflowState(
+        workflow_id="w",
+        current_step="ask",
+        completed_steps=["ask"],
+        context={"approval_status": said},
+    )
+    assert engine._awaiting_decision(state, [step]) is waits

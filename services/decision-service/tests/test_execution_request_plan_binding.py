@@ -547,6 +547,26 @@ def test_production_without_a_claim_address_opens_nothing_and_closes(monkeypatch
         assert answer == {"status": "conflict", "reason": "claim_authority_unavailable"}
 
 
+def test_an_opening_is_not_claimed_on_advice_no_longer_accepted(monkeypatch):
+    import live_claim
+
+    async def allowed(*_args, **_kwargs):
+        return None
+
+    async def no_later_close(sql, *_args):
+        assert "SELECT max(r.requested_at)" in sql
+
+    refused = {"status": "conflict", "reason": "advice_receipt_expired"}
+    monkeypatch.setattr(live_claim, "refusal", allowed)
+    monkeypatch.setattr(persistence, "_stored_advice_refusal", lambda *_a, **_k: refused)
+    conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
+    conn.request.update(tenant_id=TENANT, target_id="valve-7", command_payload={"command": "open"})
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+    conn.fetchval = no_later_close
+    assert _claim(monkeypatch, conn) == refused
+    assert not conn.claimed and not conn.updated
+
+
 @pytest.mark.parametrize("forged", [None, "proof", "answer", "question", "number", "redirect"])
 def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
     import httpx
@@ -598,6 +618,9 @@ _TASK = {
 }
 
 
+_SOURCE = {"target_id": "crew-1", "season_id": "s1"}
+
+
 class _Actors:
     async def fetchrow(self, *_args):
         return {"reviewed_by": "11", "authorized_by": "22"}
@@ -609,13 +632,9 @@ class _Actors:
         # Evidence with no named source: nothing to compare the task with.
         ({}, {"dispatch_evidence": {"weather": 1}}, "task_source_missing"),
         # A request for another target than the reviewed one, or not a task at all.
-        ({"target_id": "crew-2"}, {"task_source": {"target_id": "crew-1"}}, "task_source_mismatch"),
-        (
-            {"target_type": "equipment"},
-            {"task_source": {"target_id": "crew-1"}},
-            "task_source_mismatch",
-        ),
-        ({}, {"task_source": {"target_id": "crew-1", "season_id": "s2"}}, "task_source_mismatch"),
+        ({"target_id": "crew-2"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({"target_type": "equipment"}, {"task_source": _SOURCE}, "task_source_mismatch"),
+        ({}, {"task_source": _SOURCE | {"season_id": "s2"}}, "task_source_mismatch"),
         # A first opening asked for by no person has nobody whose grant could be checked.
         ({"requested_by": "system-scheduler"}, {}, "claim_authority_denied"),
     ],
@@ -645,7 +664,7 @@ def test_a_task_is_not_claimed_without_its_own_reviewed_source(
 
     assert ask(_TASK | changed, source) == refused
     assert asked == []
-    source["decision_value"]["task_source"] = {"target_id": "crew-1", "season_id": "s1"}
+    source["decision_value"]["task_source"] = _SOURCE
     assert ask(_TASK, source) is None and len(asked) == 1
 
 
