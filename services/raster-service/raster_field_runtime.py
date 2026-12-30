@@ -371,6 +371,8 @@ async def _real_field_grid(
             object_store_module=object_store,
             required=True,
         )
+        if layer and layer_lookup.utc_day(layer.get("acquisition_date")) is None:
+            return None  # no image has a capture day, as resolve_field_layer answers
     else:
         layer = await _resolve_field_layer(field_id, index, date)
     if layer is None:

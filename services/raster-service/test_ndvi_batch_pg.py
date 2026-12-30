@@ -682,6 +682,9 @@ def test_a_field_whose_only_image_has_no_capture_day_has_no_image(tmp_path, monk
         await replaced.refusal(replaced.prescription(neighbour, "latest"), 424, no_image)
         assert (await replaced.means(neighbour))["ndvi"] is None
         assert (await replaced.series(neighbour))["points"] == []
+        assert (await replaced.series(neighbour, dates="latest"))["points"] == []
+        changed = await replaced.change(neighbour, "latest", "latest")
+        assert (changed["available"], changed["missing_dates"]) == (False, ["latest", "latest"])
         answer = await replaced.bundle(neighbour)
         assert (answer["observations"], answer["unavailable"]) == (
             {},
