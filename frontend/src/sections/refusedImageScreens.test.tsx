@@ -232,6 +232,7 @@ describe('SpatialIndicatorsPage', () => {
     expect(screen.queryByText(/للعرض التشخيصيّ فقط/)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('scale').map((s) => s.textContent)).toEqual(['0.21', '0.21']);
     expect(screen.getByText(/الحقل متجانس/)).toBeInTheDocument();
+    expect(screen.getByText(/✅ بيانات حقيقية/)).toBeInTheDocument();
   });
 
   it.each([['drone', 'صورة درون', 'Sentinel-2'], [undefined, 'Sentinel-2', 'صورة درون']])(
