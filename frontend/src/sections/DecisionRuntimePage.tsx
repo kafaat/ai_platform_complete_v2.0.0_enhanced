@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
 import { GitBranch, ListOrdered, ScrollText, Shield, Lock, Ruler } from 'lucide-react';
 import {
   useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useMeasureOutcome,
@@ -19,6 +20,11 @@ import DispatchReviewPanel from '../components/decision/DispatchReviewPanel';
  *  (404 ⇒ «غير مفعّلة»)؛ ولا زرّ تنفيذ هنا — التنفيذ الفعليّ يمرّ بمسار الموافقات
  *  والمشغِّل (mutating يتطلّب موافقة). */
 export default function DecisionRuntimePage() {
+  const session = useAuthSessionQueryIdentity();
+  return session ? <DecisionSession key={JSON.stringify(session)} /> : null;
+}
+
+function DecisionSession() {
   const queueQ = useDispatchQueue();
   const decisionsQ = useDispatchDecisions();
   const ledgerQ = useDecisionLedger();

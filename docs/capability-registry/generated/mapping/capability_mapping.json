@@ -32,7 +32,7 @@
       "raw": 3927
     },
     "test_dependency_files": 2542,
-    "test_dependency_edges": 9108,
+    "test_dependency_edges": 9109,
     "test_dependency_bounded_files": 1435,
     "test_dependency_unresolved_relations": 47
   },
@@ -77401,12 +77401,17 @@
         {
           "source": "scripts/ci/endpoint_ui_coverage_gate.py",
           "kind": "import",
-          "line": 11
+          "line": 12
+        },
+        {
+          "source": "scripts/ci/s5_exec_01_writer_cutover_guard.py",
+          "kind": "import",
+          "line": 144
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         }
       ],
       "unresolved": []

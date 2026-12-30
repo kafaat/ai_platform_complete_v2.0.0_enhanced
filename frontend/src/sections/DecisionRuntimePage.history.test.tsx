@@ -1,6 +1,11 @@
 import { it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import DecisionRuntimePage from './DecisionRuntimePage';
+
+const auth = vi.hoisted(() => ({ revision: 1 as number | null }));
+vi.mock('../hooks/useAuth', () => ({
+  useAuthSessionQueryIdentity: () => auth.revision ? ['farm-a', 1, 'owner', auth.revision] : null,
+}));
 
 const queue = vi.hoisted(() => ({ count: 1, legacy_writes_retired: true,
   queued: [{ decision_id: 'old', action_type: 'old-task', field_id: 'field' }] }));
@@ -20,4 +25,22 @@ it('E03 legacy rows remain readable without a device or consumption action', () 
   expect(notice).toHaveTextContent('هذه بيانات تاريخية فقط');
   expect(notice).toHaveTextContent('لا يثبت تسليمه ولا إرسال أمر لجهاز');
   expect(within(section).queryByRole('button')).toBeNull();
+});
+
+it('clears a measurement draft on session renewal and hides history after logout', () => {
+  const page = render(<DecisionRuntimePage />);
+  const draft = () => screen.getByPlaceholderText(/معرّف القرار/);
+  try {
+    fireEvent.change(draft(), { target: { value: 'private-decision' } });
+    expect(draft()).toHaveValue('private-decision');
+    auth.revision = 2;
+    page.rerender(<DecisionRuntimePage />);
+    expect(draft()).toHaveValue('');
+    auth.revision = null;
+    page.rerender(<DecisionRuntimePage />);
+    expect(screen.queryByTestId('decision-runtime')).toBeNull();
+  } finally {
+    auth.revision = 1;
+    page.unmount();
+  }
 });

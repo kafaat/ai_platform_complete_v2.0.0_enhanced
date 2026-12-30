@@ -4,13 +4,13 @@
 > «مغطّى» = جذع المسار (قبل أوّل معامل) يظهر حرفيّاً في frontend/src أو mobile/lib.
 > التغطية النصّيّة استدلاليّة: وجود الجذع لا يعني شاشة كاملة، وغيابه لمسار داخليّ ليس نقصاً.
 
-> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations خارج تغطية الواجهة.
+> للتصنيفات حسب الطريقة يُحتسب web وحده، وتبقى pending وoperations وretired خارج تغطية الواجهة.
 ## ملخّص حسب الجمهور
 
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 216 | 209 |
+| agronomist | 216 | 210 |
 | farmer | 242 | 194 |
 | internal | 455 | 131 |
 | manager | 55 | 54 |
@@ -131,18 +131,18 @@
 | `/api/v1/crops/{crop_id}/operations-calendar` | agronomist | ✅ |
 | `/api/v1/cultural-calendar` | farmer | ✅ |
 | `/api/v1/data-readiness` | manager | ✅ |
-| `/api/v1/decision/dispatch/consume` | agronomist | POST pending |
-| `/api/v1/decision/dispatch/decisions` | agronomist | ✅ |
-| `/api/v1/decision/dispatch/evaluate` | agronomist | ✅ |
-| `/api/v1/decision/dispatch/execute` | agronomist | POST pending |
-| `/api/v1/decision/dispatch/queue` | agronomist | ✅ |
+| `/api/v1/decision/dispatch/consume` | agronomist | POST retired |
+| `/api/v1/decision/dispatch/decisions` | agronomist | GET web |
+| `/api/v1/decision/dispatch/evaluate` | agronomist | POST web |
+| `/api/v1/decision/dispatch/execute` | agronomist | POST retired |
+| `/api/v1/decision/dispatch/queue` | agronomist | GET web |
 | `/api/v1/decision/economics` | agronomist | ✅ |
 | `/api/v1/decision/explain` | agronomist | ✅ |
 | `/api/v1/decision/for-location` | agronomist | ✅ |
 | `/api/v1/decision/impact` | agronomist | ✅ |
 | `/api/v1/decision/learning` | agronomist | ✅ |
-| `/api/v1/decision/ledger` | agronomist | POST pending |
-| `/api/v1/decision/policies` | agronomist | ✅ |
+| `/api/v1/decision/ledger` | agronomist | GET web, POST retired |
+| `/api/v1/decision/policies` | agronomist | GET web |
 | `/api/v1/decision/policies/resolve` | agronomist | ✅ |
 | `/api/v1/decision/record` | agronomist | ✅ |
 | `/api/v1/decision/records` | agronomist | ✅ |
@@ -426,7 +426,7 @@
 | `/api/v1/operations/summary` | manager | ✅ |
 | `/api/v1/orchard/economics` | farmer | ✅ |
 | `/api/v1/orchard/plan` | farmer | ✅ |
-| `/api/v1/outcome/measure` | agronomist | ✅ |
+| `/api/v1/outcome/measure` | agronomist | POST web |
 | `/api/v1/outcome/record` | agronomist | ✅ |
 | `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | POST web |
 | `/api/v1/pest-escalation/run` | agronomist | ✅ |

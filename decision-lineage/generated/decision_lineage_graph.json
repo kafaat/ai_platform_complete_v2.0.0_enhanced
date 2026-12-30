@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1122,
+      "evidence_count": 1123,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -760,6 +760,7 @@
         "services/sahool-platform/tests/test_decision_record_persistence.py",
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
         "services/sahool-platform/tests/test_economic_intelligence.py",
+        "services/sahool-platform/tests/test_effective_routes_consumer_contract.py",
         "services/sahool-platform/tests/test_eo01_fusion.py",
         "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
         "services/sahool-platform/tests/test_eo_crop_consumer.py",
@@ -4348,7 +4349,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py"
       ],
-      "source_evidence_count": 1122,
+      "source_evidence_count": 1123,
       "target_evidence_count": 705,
       "static_supported": true,
       "runtime_verified": false
@@ -4929,5 +4930,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7f5c02f09714d48b7081dee0689070e60315e5558ad6c3dc1a4e48e2556fe4cd"
+  "content_sha256": "da4c6b306ad1bc585ecae31575738b4df3cefc06970f3ffe602bd284e160c716"
 }
