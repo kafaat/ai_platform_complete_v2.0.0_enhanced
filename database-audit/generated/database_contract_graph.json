@@ -17351,6 +17351,7 @@
         "services/raster-service/test_single_scene_concurrent_pg.py",
         "services/sahool-platform/tests/test_advisor_weather_history.py",
         "services/sahool-platform/tests/test_crop_georag_point_pg.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py",
         "services/sahool-platform/tests/test_extension_observations.py",
         "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py",
@@ -17623,11 +17624,14 @@
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
-        "services/sahool-platform/api/season_lifecycle.py"
+        "services/sahool-platform/api/season_lifecycle.py",
+        "services/sahool-platform/tests/test_extension_rules.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py",
+        "services/sahool-platform/tests/test_extension_rules.py",
         "services/sahool-platform/tests/test_harvest_phi_gate.py"
       ],
       "created_in": "v65_harvest_traceability.sql",
@@ -23144,6 +23148,7 @@
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/seasons.py",
         "services/sahool-platform/api/season_lifecycle.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py",
         "services/sahool-platform/tests/test_extension_observations.py",
         "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py",

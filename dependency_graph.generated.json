@@ -1,5 +1,5 @@
 {
-  "edge_count": 1781,
+  "edge_count": 1786,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -6653,6 +6653,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/season_lifecycle.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://harvest_lots",
+      "to": "db://harvest_lots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_rules.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15142,6 +15152,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_extension_measurement_contract.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_extension_observations.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -15263,6 +15283,26 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/harvest_traceability.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://harvest_lots",
+      "to": "db://harvest_lots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_measurement_contract.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://harvest_lots",
+      "to": "db://harvest_lots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_rules.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -16483,6 +16523,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/season_lifecycle.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_measurement_contract.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -17830,9 +17880,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1072,
+    "READS": 1073,
     "ROUTES_TO": 88,
-    "WRITES": 546
+    "WRITES": 550
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -17847,8 +17897,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1621,
-      "resolved": 1618,
+      "observed": 1626,
+      "resolved": 1623,
       "unresolved_component_paths": 0
     }
   }

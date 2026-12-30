@@ -3055,7 +3055,7 @@
     },
     {
       "expression": "observations.router",
-      "line": 592,
+      "line": 593,
       "module": "services/sahool-platform/tests/test_extension_program.py",
       "prefix": null,
       "resolved": false,
@@ -3064,7 +3064,7 @@
     },
     {
       "expression": "decision_impact.router",
-      "line": 593,
+      "line": 594,
       "module": "services/sahool-platform/tests/test_extension_program.py",
       "prefix": null,
       "resolved": false,
@@ -3649,7 +3649,7 @@
     },
     {
       "expression": "outcomes.router",
-      "line": 1582,
+      "line": 1595,
       "module": "services/vegetation-analysis-service/test_ground_verification_bridge.py",
       "prefix": null,
       "resolved": false,
@@ -3693,7 +3693,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "637c41c217a4408b824115feaddb59c40919a9dc45951ef53af20bcd82085203",
+  "inventory_sha256": "f01b3a90663f27750407ec338c19ff108201d1cc378c8e07a455317ccf29622b",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -6479,7 +6479,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_extension_program.py",
-      "line": 592,
+      "line": 593,
       "module": "services.sahool-platform.tests.test_extension_program",
       "source": null,
       "target_expression": "observations.router"
@@ -6487,7 +6487,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_extension_program.py",
-      "line": 593,
+      "line": 594,
       "module": "services.sahool-platform.tests.test_extension_program",
       "source": null,
       "target_expression": "decision_impact.router"
@@ -6983,7 +6983,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/vegetation-analysis-service/test_ground_verification_bridge.py",
-      "line": 1582,
+      "line": 1595,
       "module": "services.vegetation-analysis-service.test_ground_verification_bridge",
       "source": null,
       "target_expression": "outcomes.router"
