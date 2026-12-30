@@ -566,6 +566,10 @@ async def test_the_operation_is_kept_under_whichever_word_names_it(monkeypatch):
         "fertilization": "fertilize",
         "reduce_water": "reduce_water",
         "harvest": "harvest",
+        "spraying": "spray",
+        "pesticide": "spray",
+        "irrigation_advice": "irrigation",
+        "soil_remediation": "soil_remediation",
         "open the north valve": "unlisted",
     }.items():
         route, refused = _denials(monkeypatch)
@@ -590,6 +594,11 @@ async def test_the_operation_is_kept_under_whichever_word_names_it(monkeypatch):
         ("sk_live_" + "51H8xQ2eZv", False),
         ("a" * 40, False),
         ("0551234567", False),
+        ("password-2024", False),
+        ("ahmed_1985", False),
+        ("pump_12", False),
+        ("field-482913", False),
+        ("fld_0a1b2c", False),
         ("open_valve:dev-3", False),
         ("Ahmed.Saleh", False),
         ("fld_0a1b2c3d4e5f\n", False),
@@ -601,9 +610,8 @@ async def test_only_the_shape_of_a_field_number_is_kept_as_written(monkeypatch, 
     route, refused = _denials(monkeypatch)
     _, detail = await refused(route.consume_dispatch_queue, limit=1, field_id=named)
     assert detail["requested_field_id"] == (named if kept else "unreadable")
-    # The same text can be recognised again, inside this tenant.
-    assert ("requested_field_digest" in detail) is (not kept)
-    assert kept or len(detail["requested_field_digest"]) == 64
+    # Nothing derived from the text either.
+    assert set(detail) == {"status_code", "reason_code", "executed", "requested_field_id"}
     assert kept or named not in json.dumps(detail, ensure_ascii=False)
 
 
@@ -648,6 +656,17 @@ async def test_the_reason_kept_is_the_code_of_the_refusal_and_no_text(monkeypatc
     answer, detail = await refused(route.execute_dispatch_endpoint, req=req)
     assert answer.status_code == 409 and detail["reason_code"] == answer.detail["code"]
     assert detail["requested_field_id"] == "field-4" and detail["operation"] == req.action_type
+
+
+async def test_a_detail_that_cannot_be_made_leaves_the_refusal_and_its_reason(monkeypatch):
+    def broken(_req):
+        raise RuntimeError("private text")
+
+    route, refused = _denials(monkeypatch)
+    monkeypatch.setattr(route, "_preview_decision", broken)
+    answer, detail = await refused(route.execute_dispatch_endpoint, req=_req())
+    assert detail["status_code"] == answer.status_code and detail["reason_code"]
+    assert "private" not in json.dumps(detail)
 
 
 async def test_retirement_survives_an_audit_outage(monkeypatch):

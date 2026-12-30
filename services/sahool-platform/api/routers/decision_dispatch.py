@@ -249,10 +249,11 @@ class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
 logger = logging.getLogger(__name__)
 
 
-# What this platform gives a field (``fld_`` and twelve hex digits), a UUID, or a named and numbered
-# plot. Any other text may be a key, a command or a name.
+# What this platform gives a field (``fld_`` and twelve hex digits), a UUID, or a plot of the seeds.
+# Any other text may be a key, a command or a name.
 _FIELD_ID = re.compile(
-    r"fld_[0-9a-f]{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z]{1,16}[-_]z?[0-9]{1,4}"
+    r"fld_[0-9a-f]{12}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    r"|(?:field|aljawf)[-_]z?[0-9]{1,4}"
 )
 
 
@@ -267,8 +268,9 @@ def _audit_retirement(
     """Keep refusals in the tenant denial log, without retaining any command or free text.
 
     The field is the one the request names: a refusal comes before anybody checks that it exists
-    or belongs to the caller. Text without the shape of a field number is kept as its digest, and
-    an operation outside the closed list is only said to be that. No failure here changes a refusal.
+    or belongs to the caller. Text without the shape of a field number, or an operation outside the
+    closed list, is only said to be that: a digest of a short text is easily tried back to the text.
+    No failure here changes a refusal.
     """
     if user is None:
         return
@@ -279,8 +281,6 @@ def _audit_retirement(
             detail["requested_field_id"] = field_id
         elif field_id:
             detail["requested_field_id"] = "unreadable"
-            ref = f"{user.tenant_id}\0{field_id}".encode("utf-8", "backslashreplace")
-            detail["requested_field_digest"] = hashlib.sha256(ref).hexdigest()
         if req is not None:
             detail["operation"] = OPERATION_OF.get(req.action_type, "unlisted")
             ref = f"{user.tenant_id}\0{req.recommendation_id}"

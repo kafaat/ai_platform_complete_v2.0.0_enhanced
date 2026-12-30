@@ -42,6 +42,9 @@ OPERATION_OF = {
     "fertigation": "fertigation",
     "harvest": "harvest",
     "harvesting": "harvest",
+    "pesticide": "spray",
+    "biocontrol": "biocontrol",
+    "soil_remediation": "soil_remediation",
 }
 
 # إلحاح الإخطار من مستوى مخاطر القرار (مرآة لشدّة التنبيهات info/warning/critical).
