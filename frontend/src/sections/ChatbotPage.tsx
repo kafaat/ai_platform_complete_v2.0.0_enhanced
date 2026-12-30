@@ -33,6 +33,8 @@ import { ProductivityZonesPanel } from '../components/maphub/ProductivityZonesPa
 import { SoilSamplingPlannerPanel } from '../components/maphub/SoilSamplingPlannerPanel';
 import { VraPrescriptionPanel } from '../components/maphub/VraPrescriptionPanel';
 
+import { ProposalReview, isObject, proposalRows, type FollowProposal, type ProposalRead } from '../components/maphub/ProposalReview';
+
 interface FieldAiContextPack {
   tenant_id?: string;
   field_id: string;
@@ -145,7 +147,7 @@ function reclamationNote(data: AiChatResponse, tenantId?: string, fieldId?: stri
 
 interface ChatTurn {
   id: number;
-  body: { question: string; field_id?: string; selected_imagery_date?: string; language: 'ar'; final_k: number; model?: string };
+  body: { question: string; field_id?: string; selected_imagery_date?: string; language: 'ar'; final_k: number; model?: string; tool_calls?: ProposalRead[] };
   replayKey?: string;
 }
 const MODEL_STORE_KEY = 'sahool.ai.model';
@@ -155,7 +157,7 @@ function advisorHealth(signal?: AbortSignal) {
 }
 
 function toolDataFor(toolCalls: HarnessToolCall[] | undefined, toolName: string): Record<string, unknown> | null {
-  const found = toolCalls?.find((tc) => tc.tool === toolName && tc.data && typeof tc.data === 'object');
+  const found = toolCalls?.find((tc) => tc?.tool === toolName && isObject(tc.data) && ['ok', 'executed'].includes(tc.outcome ?? ''));
   return (found?.data as Record<string, unknown>) ?? null;
 }
 
@@ -199,6 +201,8 @@ interface Msg {
   disliked?: boolean;
   source?:   'ai-runtime' | 'fallback';
   requestFieldId?: string | null;
+  scopedFieldId?: string;
+  scopeMismatch?: boolean;
   tokens?:   number;
   confidence?: number;
   mode?: string;
@@ -244,7 +248,18 @@ function IrrigationReviewNote({ until }: { until: number }) {
   </p>;
 }
 
-function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: React.Key }) {
+function BotMessage({ msg, isLatest, activeField, follow }: {
+  msg: Msg; isLatest: boolean; activeField?: string | null; follow?: FollowProposal;
+}) {
+  const field = activeField && activeField === msg.scopedFieldId ? activeField : undefined;
+  function review(data: Record<string, unknown> | null, rows: Record<string, unknown>[]) {
+    const inScope = field && data?.field_id === field && rows.every(r =>
+      r.field_id === undefined || r.field_id === field);
+    return {
+      rows, fieldId: inScope ? field : undefined,
+      follow: Array.isArray(msg.harness?.capabilities) && msg.harness.capabilities.includes('can_read_historical_imagery') ? follow : undefined,
+    };
+  }
   const { displayed, done } = useTypewriter(msg.content, 10, isLatest);
   const [copied, setCopied] = useState(false);
   const [liked, setLiked]   = useState(msg.liked  || false);
@@ -422,46 +437,54 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
                       ))}
                     </div>
                   )}
-                  {/* Read-only cards: the chat has no save or review API for these proposal types, so no
-                      action handler is passed and the panels render no action for it. */}
                   {(() => {
-                    const boundaryData = toolDataFor(msg.toolCalls, 'detect_field_boundaries');
-                    const proposals = (boundaryData?.proposed_boundaries ?? []) as never[];
-                    return proposals.length ? (
-                      <FieldBoundaryProposalPanel proposals={proposals} source={String(boundaryData?.source ?? 'truecolor')} />
-                    ) : null;
+                    const data = toolDataFor(msg.toolCalls, 'detect_field_boundaries');
+                    return proposalRows(data?.proposed_boundaries).map((row, index) => (
+                      <ProposalReview kind="boundary" key={JSON.stringify([field, index])} {...review(data, [row])}>
+                        {actions => <FieldBoundaryProposalPanel proposals={[row]} source={String(data?.source ?? 'truecolor')}
+                          onAccept={actions.zone} onEdit={actions.edit} onReject={actions.hide} />}
+                      </ProposalReview>
+                    ));
                   })()}
                   {(() => {
-                    const zoneData = toolDataFor(msg.toolCalls, 'generate_productivity_zones');
-                    const zones = (zoneData?.zones ?? zoneData?.productivity_zones ?? []) as never[];
-                    return zoneData ? (
-                      <ProductivityZonesPanel zones={zones} basis={String(zoneData?.basis ?? 'multi_index')}
-                        method={String(zoneData?.method ?? '')} status={String(zoneData?.status ?? '')}
-                        reasonCodes={Array.isArray(zoneData?.reason_codes) ? zoneData.reason_codes.map(String) : []}
-                        classifiedShare={typeof zoneData?.classified_field_share === 'number' ? zoneData.classified_field_share : null}
-                        limitations={Array.isArray(zoneData?.limitations) ? zoneData.limitations.map(String) : []} />
-                    ) : null;
+                    const data = toolDataFor(msg.toolCalls, 'generate_productivity_zones');
+                    if (!data) return null;
+                    const zones = proposalRows(data.zones ?? data.productivity_zones);
+                    return <ProposalReview kind="zones" key={"zones-" + field} {...review(data, zones)}>
+                      {actions => <ProductivityZonesPanel zones={zones} basis={String(data.basis ?? 'multi_index')}
+                        method={String(data.method ?? '')} status={String(data.status ?? '')}
+                        reasonCodes={Array.isArray(data.reason_codes) ? data.reason_codes.map(String) : []}
+                        classifiedShare={typeof data.classified_field_share === 'number' ? data.classified_field_share : null}
+                        limitations={Array.isArray(data.limitations) ? data.limitations.map(String) : []}
+                        onAccept={actions.draft} onPlanSoilSampling={actions.sample} onReject={actions.hide} />}
+                    </ProposalReview>;
                   })()}
                   {(() => {
-                    const samplingData = toolDataFor(msg.toolCalls, 'plan_soil_sampling');
-                    const plan = (samplingData?.soil_sampling_plan ?? samplingData?.plan ?? null) as never;
-                    const samplePoints = (samplingData?.sample_points ?? []) as never[];
-                    return samplingData ? (
-                      <SoilSamplingPlannerPanel plan={plan} samplePoints={samplePoints} fieldId={typeof samplingData?.field_id === "string" ? samplingData.field_id : undefined}
-                        zonesWithoutPoints={Array.isArray(samplingData?.zones_without_points) ? samplingData.zones_without_points.map(String) : []} />
-                    ) : null;
+                    const data = toolDataFor(msg.toolCalls, 'plan_soil_sampling');
+                    if (!data) return null;
+                    const plan = data.soil_sampling_plan ?? data.plan;
+                    const points = proposalRows(data.sample_points);
+                    const matched = [data, plan, ...points].every(part => !isObject(part) ||
+                      (part.field_id === undefined || part.field_id === activeField));
+                    return <ProposalReview kind="samples" key={"samples-" + field} {...review(matched ? data : null, points)}>
+                      {actions => <SoilSamplingPlannerPanel plan={isObject(plan) ? plan : null} samplePoints={points}
+                        fieldId={matched && !msg.scopeMismatch && typeof data.field_id === 'string' && data.field_id === activeField &&
+                          (!msg.requestFieldId || msg.requestFieldId === activeField) ? data.field_id : undefined}
+                        zonesWithoutPoints={Array.isArray(data.zones_without_points) ? data.zones_without_points.map(String) : []}
+                        onAccept={actions.draft} onContinueToVra={actions.prescriptions} onReject={actions.hide} />}
+                    </ProposalReview>;
                   })()}
                   {(() => {
-                    const vraData = toolDataFor(msg.toolCalls, 'generate_vra_prescription');
-                    const prescription = (vraData?.vra_prescription ?? null) as never;
-                    const vraZones = (vraData?.prescription_zones ?? []) as never[];
-                    const warnings = (vraData?.warnings ?? []) as never[];
-                    const readiness = typeof vraData?.readiness_gate === 'object' && vraData?.readiness_gate
-                      ? String((vraData.readiness_gate as Record<string, unknown>).status ?? '')
-                      : undefined;
-                    return vraZones.length ? (
-                      <VraPrescriptionPanel prescription={prescription} zones={vraZones} warnings={warnings as string[]} readinessStatus={readiness} />
-                    ) : null;
+                    const data = toolDataFor(msg.toolCalls, 'generate_vra_prescription');
+                    if (!data || !isObject(data.vra_prescription)) return null;
+                    const prescription = data.vra_prescription;
+                    const zones = proposalRows(data.prescription_zones);
+                    return zones.length ? <ProposalReview kind="vra" key={"vra-" + field} {...review(data, zones)}>
+                      {actions => <VraPrescriptionPanel prescription={prescription} zones={zones}
+                        warnings={Array.isArray(data.warnings) ? data.warnings.map(String) : []}
+                        readinessStatus={isObject(data.readiness_gate) ? String(data.readiness_gate.status ?? '') : undefined}
+                        onApprove={actions.prescriptions} onRefine={actions.lab} onReject={actions.hide} />}
+                    </ProposalReview> : null;
                   })()}
                   {msg.harness.pending_approvals && msg.harness.pending_approvals.length > 0 && (
                     <div className="space-y-1" data-testid="ai-harness-approvals">
@@ -718,6 +741,7 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
       }
       const res = await kongApi.post('/api/ai-agronomist/chat', turn.body, {
         timeout: 120_000, signal,
+        ...(turn.body.tool_calls ? { expectedAuthScope } : {}),
         ...(turn.replayKey ? { expectedAuthScope, headers: { 'Idempotency-Key': turn.replayKey } } : {}),
       });
       if (signal.aborted) return;
@@ -735,6 +759,12 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
         generationStatus: data.generation_status,
         evidenceIds: Array.isArray(data.evidence_ids) ? data.evidence_ids : [],
         evidenceSources: Array.isArray(data.evidence_sources) ? data.evidence_sources : [],
+        scopeMismatch: (data.tenant_id != null && data.tenant_id !== tenantId)
+          || (data.field_id != null && data.field_id !== turn.body.field_id)
+          || (data.harness?.sees?.field_id != null && data.harness.sees.field_id !== turn.body.field_id),
+        scopedFieldId: expectedAuthScope && turn.body.field_id && data.field_id === turn.body.field_id
+          && data.tenant_id === tenantId && data.harness?.sees?.field_id === data.field_id
+          && !turn.body.selected_imagery_date ? data.field_id : undefined,
         harness: data.harness || undefined,
         toolCalls: Array.isArray(data.tool_calls) ? data.tool_calls : undefined,
         citations: citationsFromAnnotations(data.annotations),
@@ -773,8 +803,9 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
     }
   }, [expectedAuthScope, tenantId]);
 
-  function send(text: string) {
-    if (!text.trim() || inFlight.current || (needsDate === text && !sceneDay)) return;
+  function send(text: string, call?: ProposalRead) {
+    if (call && (!expectedAuthScope || !activeFieldId || call.params.field_id !== activeFieldId)) return false;
+    if (!text.trim() || inFlight.current || (!call && needsDate === text && !sceneDay)) return false;
     const id = ++turnSequence.current;
     const replayKey = requestReplaySupported && expectedAuthScope
       ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -783,15 +814,18 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
       id, replayKey,
       body: {
         question: text, field_id: activeFieldId || undefined, language: 'ar', final_k: 5,
-        ...(sceneDay ? { selected_imagery_date: sceneDay } : {}),
+        ...(call ? { tool_calls: [call] } : sceneDay ? { selected_imagery_date: sceneDay } : {}),
         ...(requestedModel ? { model: requestedModel } : {}),
       },
     };
-    setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, sceneDay, timestamp: new Date() }]);
-    setInput('');
-    setChosenDay('');
-    setClarification(null);
+    setMessages(current => [...current, { id: `u_${id}`, role: 'user', content: text, sceneDay: call ? undefined : sceneDay, timestamp: new Date() }]);
+    if (!call) {
+      setInput('');
+      setChosenDay('');
+      setClarification(null);
+    }
     void runTurn(turn);
+    return true;
   }
 
   const clear = () => {
@@ -930,11 +964,12 @@ function AdvisorConversation({ expectedAuthScope, tenantId }: { expectedAuthScop
               </div>
             </div>
           ) : (
-            <BotMessage key={msg.id} msg={msg} isLatest={msg.id === latestId} />
+            <BotMessage key={msg.id} msg={msg} isLatest={msg.id === latestId}
+              activeField={activeFieldId} follow={loading ? undefined : send} />
           )
         ))}
 
-        {failedTurn && !loading && (
+        {failedTurn && !loading && (!failedTurn.body.tool_calls || failedTurn.body.field_id === activeFieldId) && (
           <button type="button" onClick={() => void runTurn(failedTurn, true)}
             className="px-3 py-1.5 rounded-lg border border-emerald-200 text-sm text-emerald-700 hover:bg-emerald-50">
             أعد محاولة السؤال
