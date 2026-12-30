@@ -63,7 +63,8 @@ def _classify(mod, query):
 def test_what_earlier_tests_left_behind_is_set_aside():
     """The shared fixture in conftest.py: without it a collection of the whole suite's objects, a
     second and more, can fall into any test that has a time limit."""
-    assert gc.get_freeze_count() > 0
+    # Python 3.12 may start with a few hundred objects already set aside.
+    assert gc.get_freeze_count() > 10_000
 
 
 def _all_patterns(mod):
