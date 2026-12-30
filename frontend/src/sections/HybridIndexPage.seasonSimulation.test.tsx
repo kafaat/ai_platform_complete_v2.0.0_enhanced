@@ -231,6 +231,16 @@ describe('HybridIndexPage offers the season simulation run (F-U01)', () => {
     renderPage('manager');
     expect(await screen.findByText('موسم سابق 2024')).toBeInTheDocument();
     cleanup();
+    api.fetchSeasons.mockResolvedValue([
+      { ...SEASON, status: 'closed', sowing_date: null, season_end: '2025-05-01' },
+    ]);
+    renderPage('manager');
+    expect(await screen.findByText('موسم سابق 2025')).toBeInTheDocument();
+    cleanup();
+    api.fetchSeasons.mockResolvedValue([{ ...SEASON, status: 'planned', season_end: '2027-05-01' }]);
+    renderPage('manager');
+    expect(await screen.findByText('موسم مخطَّط 2026')).toBeInTheDocument();
+    cleanup();
     api.fetchSeasons.mockResolvedValue([{ ...SEASON, sim_yield_kg_ha: 4000 }]);
     renderPage('manager');
     await runButton();

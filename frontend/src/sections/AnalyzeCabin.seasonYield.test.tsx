@@ -46,7 +46,8 @@ describe('AnalyzeCabin estimated yield', () => {
   });
 
   it('names the year of a finished season when none is running', () => {
-    st.seasons = [season({})];
+    // A winter crop ends in the next year: the year of sowing names the season.
+    st.seasons = [season({ season_end: '2026-05-01' })];
     const { container } = render(<AnalyzeCabin />);
     expect(container.textContent).toContain('قمح 2025');
     expect(container.textContent).toMatch(/4[,٬]?321|٤[,٬]?٣٢١/);
