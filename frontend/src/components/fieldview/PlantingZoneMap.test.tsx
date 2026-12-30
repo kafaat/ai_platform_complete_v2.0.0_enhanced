@@ -82,7 +82,7 @@ it('posts only the full scenario, switches crops and clears stale comparisons', 
     data: { ...response, comparison: [{ ...response.comparison[0], zones: [] }] },
   });
   render(<QueryClientProvider client={new QueryClient()}><CropPropagationCard /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('مقارنة سيناريوهات الزراعة'));
+  fireEvent.click(await screen.findByText('مقارنة سيناريوهات الزراعة'));
   fireEvent.click(screen.getByRole('button', { name: /JSON/ }));
   const input = screen.getByLabelText('طلب المقارنة بصيغة JSON');
   const compare = screen.getByRole('button', { name: 'قارن الحالات' });
@@ -121,7 +121,7 @@ it('keeps exclusions visible alongside the water budget and distinct soil thresh
     }],
   } });
   render(<QueryClientProvider client={new QueryClient()}><CropPropagationCard /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('مقارنة سيناريوهات الزراعة'));
+  fireEvent.click(await screen.findByText('مقارنة سيناريوهات الزراعة'));
   fireEvent.click(screen.getByRole('button', { name: /JSON/ }));
   fireEvent.change(screen.getByLabelText('طلب المقارنة بصيغة JSON'), {
     target: { value: JSON.stringify(request) },

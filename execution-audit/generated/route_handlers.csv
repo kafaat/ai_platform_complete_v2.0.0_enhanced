@@ -837,8 +837,8 @@ sahool-platform,GET,/api/v1/recommendations/engines,recommendation_engines,servi
 sahool-platform,POST,/api/v1/recommendations/economic-adaptation,economic_adaptation_endpoint,services/sahool-platform/api/routers/recommendations.py,441
 sahool-platform,GET,/api/v1/recommendations/capacity-profiles,capacity_profiles_endpoint,services/sahool-platform/api/routers/recommendations.py,459
 sahool-platform,POST,/api/v1/recommendations/candidates,generate_crop_candidates,services/sahool-platform/api/routers/recommendations.py,467
-sahool-platform,POST,/api/v1/recommendations/outcomes,record_recommendation_outcome,services/sahool-platform/api/routers/recommendations.py,559
-sahool-platform,GET,/api/v1/recommendations/{rec_id},get_recommendation,services/sahool-platform/api/routers/recommendations.py,760
+sahool-platform,POST,/api/v1/recommendations/outcomes,record_recommendation_outcome,services/sahool-platform/api/routers/recommendations.py,525
+sahool-platform,GET,/api/v1/recommendations/{rec_id},get_recommendation,services/sahool-platform/api/routers/recommendations.py,726
 sahool-platform,GET,/api/v1/regional/bulletin,regional_bulletin,services/sahool-platform/api/routers/regional_bulletin.py,73
 sahool-platform,GET,/api/v1/regional-calendar,regional_calendar,services/sahool-platform/api/routers/regional_calendar.py,20
 sahool-platform,GET,/api/v1/registry/workflows,list_registry_workflows,services/sahool-platform/api/routers/registry.py,35

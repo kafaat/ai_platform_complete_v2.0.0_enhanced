@@ -141,6 +141,50 @@ def _components(c: CropCandidate) -> dict[str, tuple[float, str, bool]]:
     }
 
 
+def _request_bool(c: dict, key: str) -> bool | None:
+    # JSON يجب أن يكون true/false صريحاً (لا "false" نصّاً تصبح True بصمت)
+    v = c.get(key)
+    if v is not None and not isinstance(v, bool):
+        raise ValueError(f"{key} يجب أن يكون true/false")
+    return v
+
+
+def _request_score(c: dict) -> float | None:
+    v = c.get("drought_score")
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError("drought_score يجب أن يكون رقماً [0,1]")
+    if not 0.0 <= v <= 1.0:
+        raise ValueError("drought_score خارج المدى [0,1]")
+    return v
+
+
+def candidates_from_request(raw: list[dict]) -> list[CropCandidate]:
+    """خيارات المستخدم كما أرسلها؛ `ValueError` برسالة عربيّة عند مدخل غير صالح."""
+    objs: list[CropCandidate] = []
+    for c in raw:
+        if (
+            not isinstance(c, dict)
+            or not isinstance(c.get("crop_id"), str)
+            or not c["crop_id"].strip()
+        ):
+            raise ValueError("كلّ خيار يجب أن يكون كائناً فيه crop_id")
+        objs.append(
+            CropCandidate(
+                crop_id=c["crop_id"].strip(),
+                name_ar=str(c.get("name_ar", c["crop_id"])),
+                is_suited=_request_bool(c, "is_suited"),
+                water_need_level=str(c.get("water_need_level", "unknown")),
+                upfront_cost_level=str(c.get("upfront_cost_level", "unknown")),
+                profit_potential_level=str(c.get("profit_potential_level", "unknown")),
+                is_staple=_request_bool(c, "is_staple"),
+                drought_score=_request_score(c),
+            )
+        )
+    return objs
+
+
 def score_candidate(c: CropCandidate, goal: FarmerGoal, *, client_supplied: bool = False) -> dict:
     """يقيّم خياراً حسب الهدف (حتميّ، شفّاف) — يُظهر تفكيك الدرجة ومصادرها."""
     comps = _components(c)

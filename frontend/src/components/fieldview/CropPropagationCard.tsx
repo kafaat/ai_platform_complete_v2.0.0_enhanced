@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   ChevronDown, ChevronLeft, FlaskConical, Grid3x3, Layers,
   Leaf, Scissors, Sprout, ThermometerSun,
@@ -24,7 +24,10 @@ import {
 } from '../../lib/cropPropagation';
 import type { DisplayFact } from '../../lib/cropPropagation';
 import { T } from '../ds/tokens';
-import PlantingScenarioPanel from './PlantingScenarioPanel';
+
+// خارج حزمة MapHub: ميزانيّتها ممتلئة.
+const PlantingScenarioPanel = lazy(() => import('./PlantingScenarioPanel')
+  .catch(() => ({ default: () => <p role="status">تعذّر تحميل مقارنة الزراعة. أعِد تحميل الصفحة.</p> })));
 
 interface Props {
   /** Links an advisory scenario to its UI context; never makes client data authoritative. */
@@ -325,7 +328,9 @@ export default function CropPropagationCard({ cropLabel, fieldId, seasonId, expe
           )}
         </div>
 
-        <PlantingScenarioPanel fieldId={fieldId} seasonId={seasonId} expectedAuthScope={expectedAuthScope} />
+        <Suspense fallback={<p role="status" className="text-xs">جارٍ تحميل مقارنة الزراعة…</p>}>
+          <PlantingScenarioPanel fieldId={fieldId} seasonId={seasonId} expectedAuthScope={expectedAuthScope} />
+        </Suspense>
 
         {/* ═══ تركيب حالة المحصول (dry-run) ═══ */}
         <div className="flex flex-col gap-1.5">

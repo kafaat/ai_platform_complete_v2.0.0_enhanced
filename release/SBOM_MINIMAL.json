@@ -1755,7 +1755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9bc546a3e0aef360417431e136aa91e14b680bdac75dd5869e89df773238efdb"
+          "content": "6c8df33d7058145e4184bb234f5a0ee1997b48903075f4506bb257ee41a1c792"
         }
       ],
       "name": "frontend/src/components/fieldview/CropPropagationCard.tsx",
@@ -2295,7 +2295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b7fcfaa975bfd2c736e904cb8bf7bf1f8c59e35d2b2981e8809c84171fafbbd"
+          "content": "d5767b18e9f67243380521fb13cc5149a80b8f17bc5cd2d102178b13b429d9af"
         }
       ],
       "name": "frontend/src/components/fieldview/PlantingZoneMap.test.tsx",
@@ -33395,7 +33395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7aed05b6b90ec0254ec22b911868b258bca4d41e3db967510a57a5c03015d4b3"
+          "content": "457d86eebc1c63f4e9e11259a1619af1b3dfbc97aeee5b1a8734356a7448d76d"
         }
       ],
       "name": "services/sahool-platform/api/routers/recommendations.py",
@@ -35945,7 +35945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9da5711ac0edaaf2ea3c040ea40a0b53646519904c5dbc0861b50a77e4b82c1"
+          "content": "25c9e3c68fed3848f099d21c8fbec4f50c9822f0909f7388fc01c632c68f32c5"
         }
       ],
       "name": "services/sahool-platform/core/engines/candidate_generator.py",
