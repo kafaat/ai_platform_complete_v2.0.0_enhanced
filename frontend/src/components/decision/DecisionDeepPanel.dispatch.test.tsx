@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../../hooks/useAuth';
 import DispatchReviewPanel from './DispatchReviewPanel';
 
 const ctx = vi.hoisted(() => ({ fieldId: vi.fn(() => 'f1'), post: vi.fn() }));
@@ -12,7 +13,15 @@ vi.mock('../../hooks/useSelectedField', () => ({ useSelectedField: () => ({ fiel
 vi.mock('../../services/api', async original => ({
   ...(await original<Record<string, unknown>>()), kongApi: { post: ctx.post },
 }));
-afterEach(() => { cleanup(); ctx.post.mockReset(); ctx.fieldId.mockReset(); });
+const user = { role: 'owner', id: 17, tenant_id: 'A', email: 'user17@example.invalid' };
+// As the login does: a preview is sent only for the session that is also in storage.
+beforeEach(() => {
+  sessionStorage.setItem('sahool_access_token', 'test-token');
+  sessionStorage.setItem('sahool_tenant_id', 'A');
+  sessionStorage.setItem('sahool_user', JSON.stringify(user));
+  useAuthStore.setState({ user, tenantId: 'A', isAuthenticated: true, token: 'test-token', isDemoMode: false });
+});
+afterEach(() => { cleanup(); ctx.post.mockReset(); ctx.fieldId.mockReset(); sessionStorage.clear(); });
 
 function start() {
   const client = new QueryClient();
