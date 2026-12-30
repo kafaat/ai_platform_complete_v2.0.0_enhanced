@@ -3355,7 +3355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "479b72f661f16cf51e504c24a0ad72edfd97213cbafd98050368e10ef14cdb59"
+          "content": "c632f24f9b1355e0eda01d0f366aee3d739c095c020775547cabadba4c9f2a4e"
         }
       ],
       "name": "frontend/src/components/maphub/SoilSamplingPlannerPanel.tsx",

@@ -115,7 +115,7 @@ export function SoilSamplingPlannerPanel({
           <CheckCircle2 className="h-3 w-3" /> تنزيل نقاط العينات
         </button>}
         {onContinueToVra && <button type="button" data-testid="soil-sampling-vra-next" onClick={() => onContinueToVra?.(plan)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs text-amber-700 hover:bg-amber-50">
-          فتح وصفات الحقل
+          إلى وصفات VRA للحقل
         </button>}
         {onReject && <button type="button" data-testid="soil-sampling-reject" onClick={onReject} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">
           <XCircle className="h-3 w-3" /> إخفاء محلي
