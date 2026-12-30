@@ -160,7 +160,14 @@ def test_recovery_prepare_accepts_the_deployed_major_not_only_16(environment, tm
 
 
 @pytest.mark.parametrize(
-    "banner", ["postgres (PostgreSQL) 15.8 (Debian 15.8-1.pgdg110+16)", "unknown build 16"]
+    "banner",
+    [
+        "postgres (PostgreSQL) 15.8 (Debian 15.8-1.pgdg110+16)",
+        "unknown build 16",
+        # A pre-release, or a number glued to other text, is not the released major.
+        "postgres (PostgreSQL) 16beta1",
+        "postgres (PostgreSQL) 16.9-custom",
+    ],
 )
 def test_recovery_does_not_confuse_a_build_suffix_with_the_server_major(
     environment, tmp_path, banner

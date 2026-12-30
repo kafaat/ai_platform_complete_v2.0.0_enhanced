@@ -641,3 +641,76 @@ async def test_the_agent_cannot_report_delivered(notifications_router, monkeypat
         await N.report_notification_delivery(req, None)
     assert (exc.value.status_code, exc.value.detail) == (422, "agent_reports_sent_or_failed_only")
     assert sent == [], sent
+
+
+@pytest.fixture
+def push_wanted(agent, monkeypatch):
+    """A user who wants push and whose Firebase is not usable at this moment."""
+    platform = _install(agent, monkeypatch)
+    prefs = {"event_types": ["task.assigned"], "push_enabled": True, "push_token": "device-1"}
+    monkeypatch.setattr(agent, "get_prefs", AsyncMock(return_value=prefs))
+    monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
+    monkeypatch.setattr(agent, "fcm_push_active", lambda: False)
+    return platform
+
+
+PUSH_EVENT = {
+    "tenant_id": TENANT,
+    "user_id": "7",
+    "event_type": "task.assigned",
+    "event_id": "push-1",
+}
+
+
+@pytest.mark.asyncio
+async def test_push_stays_owed_while_firebase_is_unavailable(agent, monkeypatch, push_wanted):
+    """The operator switched push on: the message is retried, not acknowledged and lost."""
+    monkeypatch.setenv("FEATURE_MOBILE_PUSH", "1")
+    msg = message(PUSH_EVENT)
+    await agent.handle_msg(msg)
+    msg.ack.assert_not_awaited()
+    msg.nak.assert_awaited_once()
+    # Firebase is back: the same event is delivered once and settles.
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(agent, "send_push", send)
+    monkeypatch.setattr(agent, "fcm_push_active", lambda: True)
+    again = message(PUSH_EVENT, attempts=2)
+    await agent.handle_msg(again)
+    send.assert_awaited_once()
+    again.ack.assert_awaited_once()
+    assert set(push_wanted.statuses.values()) == {"sent"}
+
+
+@pytest.mark.asyncio
+async def test_push_the_operator_switched_off_is_recorded_and_settles(
+    agent, monkeypatch, push_wanted
+):
+    """Switched off is a decision, not an outage: recorded with its reason, never retried."""
+    monkeypatch.delenv("FEATURE_MOBILE_PUSH", raising=False)
+    monkeypatch.setattr(agent, "fcm_push_active", lambda: True)
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(agent, "send_push", send)
+    msg = message(PUSH_EVENT)
+    await agent.handle_msg(msg)
+    send.assert_not_awaited()
+    msg.ack.assert_awaited_once()
+    msg.nak.assert_not_awaited()
+    assert set(push_wanted.errors.values()) == {"mobile_push_disabled"}
+
+
+@pytest.mark.asyncio
+async def test_redelivery_does_not_repeat_the_live_screen_message(agent, monkeypatch):
+    """The live channel has no receipt, so a redelivered event must not reach it again."""
+    _install(agent, monkeypatch)
+    monkeypatch.setattr(agent, "get_prefs", AsyncMock(return_value=None))
+    monkeypatch.setattr(agent, "get_tenant_subscribers", AsyncMock(return_value=[]))
+    one, everyone = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(agent.manager, "send_to_user", one)
+    monkeypatch.setattr(agent.manager, "broadcast_tenant", everyone)
+    shared = {k: v for k, v in PUSH_EVENT.items() if k != "user_id"}
+    for attempts in (1, 2, 3):
+        await agent.handle_msg(message(PUSH_EVENT, attempts))
+        await agent.handle_msg(message(shared, attempts))
+    one.assert_awaited_once()
+    everyone.assert_awaited_once()
+    assert "_stream_redelivery" not in one.await_args.args[1]
