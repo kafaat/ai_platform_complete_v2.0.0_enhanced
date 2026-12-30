@@ -51,3 +51,28 @@ def test_package_helpers_change_only_the_consumer_digest(tmp_path):
     assert stale(tmp_path) == []
     helper.write_text("VERSION = 2\n", encoding="utf-8")
     assert stale(tmp_path) == [f"services/platform/{FILENAME}"]
+
+
+def test_a_file_the_image_copies_by_name_does_not_bring_its_package(tmp_path):
+    package = tmp_path / "services/source/core"
+    package.mkdir(parents=True)
+    for name in ("__init__.py", "identity.py", "unrelated.py"):
+        (package / name).touch()
+    records = []
+    for runtime, copy in (
+        ("auth", "core/identity.py /app/core/identity.py"),
+        ("web", "core/ /app/"),
+    ):
+        (tmp_path / "services" / runtime).mkdir()
+        (tmp_path / "services" / runtime / "Dockerfile").write_text(
+            f"FROM python\nCOPY services/source/{copy}\n", encoding="utf-8"
+        )
+        records.append({"runtime": runtime, "commands": ["services/source/core/identity.py"]})
+    contract = tmp_path / CONTRACT
+    contract.parent.mkdir(parents=True)
+    contract.write_text(json.dumps({"records": records}), encoding="utf-8")
+    assert stale(tmp_path, write=True) == []
+    (package / "unrelated.py").write_text("VERSION = 2\n", encoding="utf-8")
+    assert stale(tmp_path) == [f"services/web/{FILENAME}"]
+    (package / "identity.py").write_text("VERSION = 2\n", encoding="utf-8")
+    assert stale(tmp_path) == [f"services/auth/{FILENAME}", f"services/web/{FILENAME}"]

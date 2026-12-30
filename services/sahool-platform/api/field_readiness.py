@@ -929,7 +929,6 @@ def field_facts(inputs, observed, readings, *, soil, water, sprays, stage):
             "evidence": observed.evidence,
             "facts": facts,
             "statuses": statuses,
-            "bindings": {k: v["binding_id"] for k, v in readings.items() if v.get("binding_id")},
             "modes": {k: v.get("mode") for k, v in readings.items()},
         }
     )

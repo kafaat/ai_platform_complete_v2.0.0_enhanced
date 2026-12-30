@@ -312,6 +312,44 @@ def test_scope_change_and_role_revocation_block_replay_and_leakage(monkeypatch):
     asyncio.run(run())
 
 
+def test_the_journal_answers_for_one_season_and_one_farm(monkeypatch):
+    """A setting outlives a redrawn field, never its season; the reader's scope is not enough."""
+
+    async def run():
+        async with scenario(monkeypatch) as (client, db, actor, field, season):
+            from api.field_aggregate_ports import measurements
+
+            view = await workspace(client, field)
+            await send(client, command(view, "C2", "configure", mode="disabled"))
+            farm = await db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", field)
+
+            async def modes(season_id, farm_id):
+                rows = await measurements.journal(
+                    db, actor.tenant_id, field, season_id, farm_id, "another boundary"
+                )
+                return [(row["code"], row["mode"]) for row in rows]
+
+            assert await modes(season, farm) == [("C2", "disabled")]
+            assert await modes(str(uuid4()), farm) == []
+            assert await modes(season, str(uuid4())) == await modes(season, None) == []
+
+    asyncio.run(run())
+
+
+def test_the_journal_is_written_only_inside_the_callers_transaction(monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform")
+    )
+    from api.field_aggregate_ports import measurements
+
+    class NoTransaction:
+        def is_in_transaction(self):
+            return False
+
+    with pytest.raises(RuntimeError, match="measurement_journal_requires_transaction"):
+        asyncio.run(measurements.append(NoTransaction()))
+
+
 def test_specialty_required_even_for_an_independent_owner_when_enabled(monkeypatch):
     async def run():
         monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
