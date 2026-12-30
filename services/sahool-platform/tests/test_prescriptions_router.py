@@ -501,36 +501,77 @@ async def test_the_controllers_list_names_what_it_could_not_read(monkeypatch, st
     assert caught.value.status_code == status
 
 
-async def test_the_controllers_list_is_refused_for_a_field_the_reader_may_not_see(monkeypatch):
-    """The field guard answers before the prescription or any controller is read."""
+async def test_the_controllers_list_asks_first_whether_the_field_is_the_callers(monkeypatch):
+    """With farm scope on, the shared field check is what refuses another farm's manager."""
     from types import SimpleNamespace
 
-    asked = []
+    async def refused(_conn, field_id):
+        assert field_id == "F"
+        raise rx.HTTPException(status_code=404, detail="field")
 
-    class NothingRead(_FakeConn):
-        async def fetch(self, query, *args):
-            raise AssertionError("controllers were read for a refused field")
-
-        async def fetchval(self, query, *args):
-            raise AssertionError("the prescription was read for a refused field")
-
-    async def refuse(conn, field_id):
-        asked.append(field_id)
-        raise rx.HTTPException(status_code=404, detail="الحقل غير موجود")
+    class Conn(_FakeConn):
+        async def fetchval(self, *_args):
+            pytest.fail("the prescription was read before the field was checked")
 
     monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
     monkeypatch.setattr(rx, "has_permission", lambda *_: True)
-    monkeypatch.setattr(rx, "tenant_connection", lambda user, **_: _FakeCtx(NothingRead([])))
-    monkeypatch.setattr(rx, "_assert_field_in_tenant", refuse)
+    monkeypatch.setattr(rx, "tenant_connection", lambda *_a, **_k: _FakeCtx(Conn([])))
+    monkeypatch.setattr(rx, "_assert_field_in_tenant", refused)
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx._list_export_profiles("F", "R", SimpleNamespace(tenant_id="T"))
+    assert (caught.value.status_code, caught.value.detail) == (404, "field")
+
+
+@pytest.mark.parametrize("units", ([1, "kg/ha"], ["kg/ha", " "], {"kg/ha": 1}, "not json"))
+async def test_a_controller_whose_units_cannot_be_read_is_not_offered(monkeypatch, units):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    row = dict.fromkeys(("profile_id", "vendor", "controller_model"), "x")
+    row |= {"task_controller_version": "4", "updated_at": datetime.now(UTC)}
+
+    class Conn(_FakeConn):
+        async def fetchval(self, *_args):
+            return 1
+
+        async def fetch(self, *_args):
+            return [{**row, "supported_units": units}, {**row, "supported_units": ["kg/ha"]}]
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda *_a, **_k: _FakeCtx(Conn([])))
+    listed = await rx._list_export_profiles("F", "R", SimpleNamespace(tenant_id="T"))
+    assert [p["supported_units"] for p in listed["profiles"]] == [["kg/ha"]]
+
+
+@pytest.mark.parametrize(("stored", "revision", "status"), [(True, "", 409), (False, "r", 404)])
+async def test_an_empty_revision_is_stale_and_a_missing_controller_is_missing(
+    monkeypatch, stored, revision, status
+):
+    from datetime import UTC, datetime
+
+    rx_row = dict.fromkeys(("prescription_id", "field_id", "name", "created_by", "created_at"), "x")
+    rx_row |= {"product_type": "seed", "season_resolution_status": "resolved"}
+    rx_row["zones"] = [{"geometry": {"type": "Polygon"}, "rate": 1, "unit": "kg/ha"}]
+
+    class Conn(_FakeConn):
+        async def fetchrow(self, sql, *_args):
+            if "FROM prescriptions" in sql:
+                return rx_row
+            return {"updated_at": datetime.now(UTC)} if stored else None
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda *_a, **_k: _FakeCtx(Conn([])))
     with pytest.raises(rx.HTTPException) as caught:
         await rx.export_prescription(
-            field_id="other-farm",
+            field_id="F",
             prescription_id="R",
             fmt="isoxml",
-            machine_profile_id=None,
+            machine_profile_id="P",
+            profile_revision=revision,
             artifact_id=None,
-            profiles_only=True,
-            user=SimpleNamespace(tenant_id="T"),
+            crop=None,
+            user=object(),
         )
-    assert caught.value.status_code == 404
-    assert asked == ["other-farm"]
+    assert caught.value.status_code == status
