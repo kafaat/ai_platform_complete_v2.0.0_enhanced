@@ -154,6 +154,8 @@ DECISION_SOR_ALLOW_PLATFORM_REVOKE=true \
 
 ### 7) تفعيل SoR والتحقّق الحيّ
 
+**قبل الراية: إعدادات التحقّق عند الاستلام.** اضبط `DECISION_CLAIM_PLATFORM_URL` في خدمة القرار، و`DECISION_CLAIM_AUTH_DATABASE_URL` في المنصّة، والسرَّ نفسه `DECISION_CLAIM_AUTHORITY_KEY` (٣٢ محرفاً فأكثر) في الاثنتين. بغيرها يُرفَض في الإنتاج كلُّ أمر فتحٍ للريّ بالسبب `claim_authority_unavailable`، ويبقى الإغلاق عاملاً. ولا يفحصها عند الإقلاع إلّا `docker-compose.production.yml`. التفصيل: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+
 توجيه المنصّة إلى الخدمة السلطويّة؛ endpoint المراجعة يتوقّف عن الردّ `503`.
 
 ```bash
