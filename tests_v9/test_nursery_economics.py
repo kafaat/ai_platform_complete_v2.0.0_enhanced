@@ -327,3 +327,63 @@ def test_every_command_asks_for_the_permission_of_its_own_kind(monkeypatch):
             "tray_use",
         },
     }
+
+
+@pytest.mark.parametrize(
+    "basis",
+    [
+        dict(category="land", annual_output=200),
+        dict(category="structure", annual_output=200, useful_years=10),
+        dict(category="trays", uses=3),
+    ],
+    ids=lambda basis: basis["category"],
+)
+def test_a_shared_expense_has_no_other_basis(basis):
+    line = dict(source_ref="x", amount="1", currency="YER", **basis)
+    ec.Cost.model_validate(line)
+    with pytest.raises(ValidationError, match="invalid_shared_expense"):
+        ec.Cost.model_validate(dict(line, pool_ref="invoice", pool_amount="2"))
+
+
+@pytest.mark.parametrize(
+    "category,needs_it",
+    [
+        ("land", True),
+        ("permanent_labor", True),
+        ("administration", True),
+        ("structure", True),
+        ("seed", False),
+    ],
+)
+def test_a_yearly_cost_and_only_it_says_the_yearly_output(category, needs_it):
+    line = dict(source_ref="x", amount="1", currency="YER", category=category)
+    if category == "structure":
+        line["useful_years"] = 10
+    with_output = dict(line, annual_output=200)
+    right, wrong = (with_output, line) if needs_it else (line, with_output)
+    ec.Cost.model_validate(right)
+    with pytest.raises(ValidationError, match="annual_output_basis_required"):
+        ec.Cost.model_validate(wrong)
+
+
+@pytest.mark.parametrize("kind", ["sale", "free", "transfer"])
+def test_a_seedling_already_sold_is_not_disposed_of_again(kind):
+    s = batch()
+    sell(s, 84)
+    price = dict(unit_price="2.00", currency="YER") if kind == "sale" else {}
+    before = deepcopy(s)
+    with pytest.raises(ValueError, match="quantity_exceeds_accepted"):
+        post(s, kind, source_ref="again", quantity=2, **price)
+    assert s == before
+    post(s, kind, source_ref="again", quantity=1, **price)
+
+
+def test_no_margin_is_given_while_the_grower_kept_part_of_the_batch():
+    s = batch()
+    pay(s)
+    sell(s, 80)
+    post(s, "transfer", source_ref="own", quantity=5)
+    close(s)
+    data = ec.metrics(s)
+    assert data["margin"] is data["margin_percent"] is data["cost_per_sold"] is None
+    assert (data["revenue"], data["total_cost"]) == ("160.00000000", "100.00000000")
