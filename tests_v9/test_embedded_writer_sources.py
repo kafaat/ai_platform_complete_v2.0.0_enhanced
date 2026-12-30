@@ -76,3 +76,63 @@ def test_a_file_the_image_copies_by_name_does_not_bring_its_package(tmp_path):
     assert stale(tmp_path) == package_users
     (package / "identity.py").write_text("VERSION = 2\n", encoding="utf-8")
     assert stale(tmp_path) == [f"services/auth/{FILENAME}", *package_users]
+
+
+ONE = "COPY services/source/core/identity.py /app/core/\n"
+
+
+@pytest.mark.parametrize(
+    ("copies", "hashed"),
+    [
+        (ONE, {"identity"}),
+        ("copy --chown=1:1 ./services/source/core/identity.py /app/core/\n", {"identity"}),
+        ("COPY services/other.py /app/\n", {"__init__", "identity", "helper", "sub/deep"}),
+        (
+            "COPY services/source/core/identity.py services/source/core/helper.py /app/core/\n",
+            {"identity", "helper"},
+        ),
+        (ONE + "COPY services/source/core/sub/ /app/core/sub/\n", {"identity", "sub/deep"}),
+    ],
+)
+def test_every_file_of_the_package_that_the_image_names_is_hashed(tmp_path, copies, hashed):
+    assert _hashed(tmp_path, copies) == hashed
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "COPY . .",
+        "COPY / /app/",
+        "COPY services/ /app/",
+        "COPY ./services/source/core /app/core",
+        "COPY /services//source/core/. /app/core",
+        "  copy services/source/core/ /app/core/",
+        "ADD services/source/core/ /app/core/",
+        'COPY ["services/source/core/", "/app/core/"]',
+        "COPY services/source/core/*.py /app/core/",
+        "COPY ${PACKAGE}/ /app/core/",
+        "COPY --from=build /app/core/ /app/core/",
+        "COPY services/source/core/identity.py \\\n  # the rest\n  services/source/core/ /app/core/",
+        "COPY services/source/core/identity.py \\ \n  services/source/core/ /app/core/",
+        "RUN --mount=type=bind,source=services/source/core,target=/core cp -r /core /app/core",
+    ],
+)
+def test_a_package_copied_or_unclear_is_hashed_whole(tmp_path, line):
+    whole = {"__init__", "identity", "helper", "sub/deep"}
+    assert _hashed(tmp_path, ONE + line + "\n") == whole
+
+
+def _hashed(root, copies):
+    package = root / "services/source/core"
+    (package / "sub").mkdir(parents=True)
+    for name in ("__init__", "identity", "helper", "sub/deep"):
+        (package / f"{name}.py").touch()
+    (root / "services/image").mkdir()
+    (root / "services/image/Dockerfile").write_text(copies, encoding="utf-8")
+    contract = root / CONTRACT
+    contract.parent.mkdir(parents=True)
+    record = {"runtime": "image", "commands": ["services/source/core/identity.py"]}
+    contract.write_text(json.dumps({"records": [record]}), encoding="utf-8")
+    (listing,) = manifests(root).values()
+    start = "services/source/core/"
+    return {line.split(start)[1].removesuffix(".py") for line in listing.splitlines()}

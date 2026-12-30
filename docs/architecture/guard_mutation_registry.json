@@ -7,8 +7,8 @@
       "mutations": [
         {
           "expect": "test_package_helpers_change_only_the_consumer_digest",
-          "find": "                by_runtime[runtime].update(path.parent.rglob(\"*.py\"))",
-          "replace": "                pass  # mutated: ignore package siblings copied into the image",
+          "find": "                    named = set(path.parent.rglob(\"*.py\"))",
+          "replace": "                    named = set()  # mutated: ignore package siblings copied into the image",
           "why": "A helper inside the copied owner package can change the deployed command without changing its entry point. The dependent runtime then misses a rebuild."
         }
       ]
