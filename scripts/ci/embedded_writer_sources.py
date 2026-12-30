@@ -29,13 +29,19 @@ def _files_copied_by_name(root: Path, runtime: str, package: Path) -> set[Path] 
     dockerfile = root / "services" / runtime / "Dockerfile"
     if not dockerfile.is_file():
         return None
-    text = re.sub(r"^\s*#.*\n?", "", dockerfile.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    text = re.sub(r"\\[ \t]*\n", " ", text)
-    if re.search(r"--mount=\S*type=bind", text):
+    raw = dockerfile.read_text(encoding="utf-8-sig")
+    if re.search(r"^\s*#\s*escape\s*=", raw, re.MULTILINE | re.IGNORECASE):
+        return None
+    text = re.sub(r"^\s*#.*\n?", "", raw, flags=re.MULTILINE)
+    # Docker skips blank lines inside a continued instruction, and two backslashes continue nothing.
+    text = re.sub(r"(?<!\\)\\[ \t]*\n(?:[ \t]*\n)*", "", text)
+    # A mount without a type is a bind of the build context.
+    mounts = re.findall(r"--mount=(\S*)", text, re.IGNORECASE)
+    if any(not re.search(r"\btype=(?:cache|secret|ssh|tmpfs)\b", mount) for mount in mounts):
         return None
     named = set()
     for line in re.findall(r"^\s*(?:COPY|ADD)\s+(.+)$", text, re.MULTILINE | re.IGNORECASE):
-        if re.search(r"--from=|[][*?$\"'<]", line):
+        if re.search(r"--from=|[][*?$\"'<]", line, re.IGNORECASE):
             return None
         words = [word for word in line.split() if not word.startswith("--")]
         for source in words[:-1]:

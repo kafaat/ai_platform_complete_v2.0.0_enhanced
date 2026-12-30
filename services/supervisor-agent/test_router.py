@@ -53,7 +53,22 @@ def test_insect_on_wheat_routes_to_pest_identification():
 
 def test_asking_after_the_field_never_hides_another_question():
     """«كيف حال … حقل» once sent greetings and irrigation or pest questions to the NDVI report."""
-    for query in ("كيف حال حقلي", "كيف حال الحقل اليوم؟", "مرحبا، كيف هو حال حقلنا"):
+    for query in (
+        "كيف حال حقلي",
+        "كيف حال الحقل اليوم؟",
+        "مرحبا، كيف هو حال حقلنا",
+        "كيف حال حقل القمح؟",
+        "كيف هو حال حقل الذُّرة اليوم",
+        "كيف حال حقل طماطم",
+        "كيف حال حقل الحلبه",
+        "كيف حال حقل البازلاء",
+        "كيف حال حقل الشعير",
+        "كيف حال حقل الذرة الرفيعة",
+        *(
+            f"كيف حال حقل ال{crop}؟"
+            for crop in "بن قات عنب كوسة بطاطا دخن سمسم قطن بصل ثوم فول عدس فلفل خيار بطيخ".split()
+        ),
+    ):
         d, s, _ = _classify(query)
         assert (d, s) == ("remote_sensing", "full_analysis"), f"{query!r} routed to {(d, s)}"
     for query, expected in (
@@ -73,6 +88,11 @@ def test_asking_after_the_field_never_hides_another_question():
         ("كيف حال حقلي؟ هل يحتاج ماء", ("advisory", "general_advice")),
         ("كيف حال حقلي؟ الأوراق صفراء", ("advisory", "general_advice")),
         ("كيف حال الجيران في حقلي", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح والشعير", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح؟ متى أسمده", ("advisory", "general_advice")),
+        ("كيف حال حقل الجيران", ("advisory", "general_advice")),
+        ("كيف حال القمح", ("advisory", "general_advice")),
+        ("كيف حال حقل القمح؟ فيه مرض", ("advisory", "disease_id")),
     ):
         d, s, _ = _classify(query)
         assert (d, s) == expected, f"{query!r} routed to {(d, s)}"

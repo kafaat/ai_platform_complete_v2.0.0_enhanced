@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import sys
 import types
@@ -263,6 +264,10 @@ def test_a_failed_load_does_not_leave_stubs_behind(monkeypatch):
     """
     import importlib.util as _il
 
+    # The fixture imports the real aiomqtt where it is installed. That one may stay; import it
+    # first, or this test passes only after another test has done so.
+    with contextlib.suppress(ImportError):
+        import aiomqtt  # noqa: F401
     before = set(sys.modules)
 
     class _Boom(Exception):
