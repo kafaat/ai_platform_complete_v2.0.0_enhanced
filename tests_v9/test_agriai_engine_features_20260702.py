@@ -15,6 +15,12 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 SVC = os.path.join(ROOT, "services", "agriai-engine")
 
 
+@pytest.fixture(autouse=True)
+def _engine_modules_are_importable(monkeypatch):
+    # The loaded file imports its siblings; no other test file has to add this path first.
+    monkeypatch.syspath_prepend(SVC)
+
+
 def _load(mod_name: str):
     spec = importlib.util.spec_from_file_location(mod_name, os.path.join(SVC, f"{mod_name}.py"))
     mod = importlib.util.module_from_spec(spec)

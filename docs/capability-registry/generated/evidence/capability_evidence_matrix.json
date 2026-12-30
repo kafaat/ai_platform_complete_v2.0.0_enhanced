@@ -2114,7 +2114,7 @@
         "tests_v9/test_harvest_finance_live_pg.py",
         "tests_v9/test_harvest_guards_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
-        "tests_v9/test_outcome_compatibility_live_pg.py",
+        "tests_v9/test_nursery_live_pg.py",
         "tests_v9/test_recommendation_issue_idempotency_live_pg.py",
         "tests_v9/test_server_farm_scope_live_pg.py",
         "tests_v9/test_water_source_assignment_journey_live_pg.py"
@@ -2598,7 +2598,7 @@
         },
         {
           "evidence_type": "integration",
-          "path": "tests_v9/test_outcome_compatibility_live_pg.py",
+          "path": "tests_v9/test_nursery_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {

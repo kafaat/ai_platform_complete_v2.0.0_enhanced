@@ -768,8 +768,8 @@ async def test_a_farm_record_after_the_anchor_withdraws_it_at_the_next_pass(monk
             for r in farm.router.routes
             if r.path.endswith("/farm-ledger/operations") and "POST" in r.methods
         )
-        body = next(t for t in route.endpoint.__annotations__.values() if "Operation" in str(t))
-        body = getattr(farm, body) if isinstance(body, str) else body
+        # The same route also accepts nursery commands. Exercise its farm-operation model.
+        body = farm.OperationLedgerIn
 
         async def post(field, volume=None):
             out = await route.endpoint(

@@ -2373,6 +2373,11 @@ tables:
     writers: [sahool-platform]
     readers: [sahool-platform]
     source: "migrations/v226_canonical_nutrient_ledger.sql"
+  nursery_events:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v351_nursery_events.sql"
   nutrient_evidence_observations:
     owner: sahool-platform
     writers: [sahool-platform]

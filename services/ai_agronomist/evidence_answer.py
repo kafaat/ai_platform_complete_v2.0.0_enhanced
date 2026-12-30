@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 
@@ -240,7 +241,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[ايت]ستفرغ|\bيتقي|\bتتقي[اؤ]"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
@@ -489,6 +490,58 @@ def _somebody_is_hurt(q):
             and re.search(rf"{_PERSON}|{_SOMEBODY}|\bجاري\b", q) is not None
         )
     )
+
+
+#: «شربت المبيد» is «I drank it», unless a she-thing before it did: the land, the trees, a cow.
+#: «شربت التربة 10 سم ماء» is centimetres.
+_I_TOOK = (
+    r"(?:(?:شرب|بلع|ابتلع|استنشق|اكل|شم)(?:ت|نا)\b(?: (?!(?:ال)?(?:ترب|ارض|شجر|جذور|نبات))[^\W\d]+){0,2} (?:ال)?(?:مبيد|سم|سموم)\b"
+    r"|تسمم(?:ت|نا)(?: من\b|$))"
+)
+_SHE_THING = (
+    r"\b[وف]?(?:ال|لل|بال)?(?:\w{3,}ات|ارض|ترب[هة]|شجر[هة]?|اشجار|جذور|ثمار|اوراق|طماطم|بطاط[سا]|ذر[هة]"
+    r"|نخل[هة]?|شتل[هة]?|شتول|حشر[هة]|نحل[هة]?|طيور|كلب[هة]|قط[هة])\b"
+)
+
+
+def _clauses(q):
+    """Each clause of ``q`` as told: ``(clause, itself with what follows, what came before)``."""
+    for sentence in re.split(r"[؟?،,;؛.!\n]+", q):
+        parts = re.split(r"(?:^|\s+)و(?=\w{3}|(?:ما|هل|كم)\b)", sentence.strip())
+        for i, clause in enumerate(parts):
+            after = " ".join(" و".join(parts[i + 1 : i + 4]).split()[:3])
+            before = parts[i - 1] if i else ""
+            yield clause, f"{clause} و{after}" if after else clause, before
+            # «فشربت المبيد» begins one as well. «فول» and «فدان» only look so: nothing is cut there.
+            for then in re.finditer(r"\sف(?=\w{3})", clause):
+                told = " ".join(clause[then.end() : then.end() + 80].split()[:6])
+                yield told, told, clause[max(0, then.start() - 80) : then.start()]
+
+
+def _a_clause_tells_of_a_hurt_person(q):
+    """«صحة الحقل والعامل تسمم من المبيد» is «العامل تسمم من المبيد» after another question.
+
+    A clause counts by itself only if it names the person: «وعندها حمى», «وحقنت مبيد في الخط» do not.
+    """
+    named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
+    for clause, told, before in _clauses(q):
+        if re.match(_I_TOOK, clause) and not re.search(rf"{_SHE_THING}|{_ANIMAL}", before):
+            return True
+        if not re.search(named, clause):
+            continue
+        # The words that follow tell what drowned or fell: «العامل فتح الماء وغرق الحقل». They may
+        # also hide the end of the clause: «العامل ينزف وصحة الحقل». «جاري غرق ومحصوله راح» is a
+        # flooded farm, so a drowning is never judged without them.
+        whole = (told,) if told == clause or "غرق" in clause else (told, clause)
+        hurt = _hurt_beside_an_animal if re.search(_ANIMAL, clause) else _somebody_is_hurt
+        if any(hurt(words) for words in whole):
+            return True
+    return False
+
+
+def _tells_of_a_hurt_person(q):
+    """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
+    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q)
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -802,6 +855,18 @@ def may_tell_of_an_injury(question):
     return _may_be_hurt(q) and not _asks_for_the_work(q)
 
 
+def person_safety(question):
+    """For a channel that answers a farmer without the advisor: ``(fixed answer, sentence to add)``.
+
+    A person known to be hurt gets the fixed answer and nothing else. Words that may tell of one
+    leave the channel's own answer as it is and add the sentence to its end.
+    """
+    safety = safety_response(question)
+    if safety and safety[1] == EXPOSURE:
+        return safety[0], ""
+    return None, _PERSON_END if may_tell_of_an_injury(question) else ""
+
+
 # Says nothing about the question, so another answer may stand in its place.
 ASK_WHAT = (
     "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري."
@@ -827,6 +892,7 @@ def asks_for_a_reading(question):
     q = _normalize(question)
     return (
         re.search(_READING, q) is not None
+        and not _of_a_nursery(q)
         and re.search(_SOMEBODY, q) is None
         # «I» alone names nobody.
         and re.search(_PERSON, re.sub(r"\b(?:i|انا)\b", " ", q)) is None
@@ -900,7 +966,7 @@ _LIVESTOCK_OTHER = (
 
 def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
-    if _hurt_beside_an_animal(q):
+    if _hurt_beside_an_animal(q) or _a_clause_tells_of_a_hurt_person(q):
         return None
     ill = re.search(_ANIMAL_ILL, q)
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
@@ -921,19 +987,89 @@ def _of_livestock(q):
 def _hurt_beside_an_animal(q):
     if _befell_a_person(q):
         return True
+    # «ابني عنده بقرة تتقيأ»: she who vomits is the cow.
+    q = re.sub(rf"(?:{_ANIMAL}) (?:[يت]ستفرغ|[يت]تقي\w*)", " ", q)
     named = re.sub(r"\b(?:i|انا)\b", " ", q)
     return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
 
 
-def safety_response(question):
-    """The fixed answer to a person's or an animal's illness or a request for a chemical.
+# A field snapshot cannot attest to a seedling batch. A seedling, a crop
+# or a transplant alone may still be a field question, and so is one that names the field or
+# only places it by the nursery: «شتلات الحقل من المشتل», «الحقل المجاور للمشتل».
+_NURSERY_CONTEXT = (
+    r"\b[وف]?(?:ال|لل|بال|ب|ل)?(?:مشتل|مشاتل)(?:نا|ي|كم)?\b"
+    r"|\b[وف]?(?:ال|لل|بال|ب|ل)?(?:دفع[هة]|دفعات|صواني|صيني[هة]|شحن[هة])\s+(?:ال)?(?:شتلات|تشتيل)\b"
+    r"|\b(?:nurser(?:y|ies)|seedling[ -](?:batch(?:es)?|trays?|shipment)|plug[ -]trays?)\b"
+)
+_NOT_THE_NURSERY = (
+    r"\b[وف]?(?:ال|لل|بال|ب|ل)?(?:حقل|حقول|مزرع[هة]|مزارع|مزرعت)(?:ي|نا|كم)?\b|\b(?:fields?|farms?)\b"
+    r"|\b(?:من|الي|قرب|جنب|بجنب|جانب|بجانب|جوار|بجوار|مجاور[هة]?|المجاور[هة]?|حول|خلف|امام|بعد|قبل) (?:ال|لل|ل)?(?:مشتل|مشاتل)"
+    r"|\b(?:from|to|near|beside|behind|around|outside|by|leaving|left) (?:the |my |our |a )?nurser"
+)
 
-    The runtime searches, generates and calls no tool beside it, and refuses an older cached one.
+
+def _of_a_nursery(q):
+    """Only where nursery batches are kept at all: without that ledger nothing here changes."""
+    kept = os.getenv("FEATURE_NURSERY", "").strip().lower() in {"1", "true", "yes", "on"}
+    return (
+        kept
+        and re.search(_NURSERY_CONTEXT, q) is not None
+        and re.search(_NOT_THE_NURSERY, q) is None
+    )
+
+
+def _field_boundary(q):
+    """Preserve existing safety and diagnosis refusals in mixed questions."""
+
+    def matches(pattern):
+        return re.search(pattern, q) is not None
+
+    if matches(
+        r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
+    ):
+        return (
+            "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
+            " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
+            "equipment_execution_unverified",
+        )
+    if matches(
+        r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
+    ):
+        return (
+            "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
+            " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
+            "reference_verification_required",
+        )
+    if matches(r"سببت|تسبب|ادي الي|نتيجة ل|بفضل|caus(?:e|al|ation)|attribut"):
+        return (
+            "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
+            " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
+            "causality_unverified",
+        )
+    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
+        return (
+            "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
+            " هل يمكنك إرفاق صورة واضحة للأعراض؟",
+            "diagnosis_unverified",
+        )
+    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
+        return (
+            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
+            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
+            "diagnosis_unverified",
+        )
+    return None
+
+
+def safety_response(question):
+    """Keep urgent refusals ahead of the boundary between field and nursery evidence.
+
+    The runtime withholds generated prose and tool calls and refuses an incompatible cached answer.
     """
     q = _normalize(question)
     if livestock := _of_livestock(q):
         return livestock
-    if _somebody_is_hurt(q):
+    if _tells_of_a_hurt_person(q):
         return _EMERGENCY
     if re.search(_GYPSUM_ESTIMATE, q):
         # A mention of soil analysis or moisture cannot turn a rate into a report read.
@@ -949,6 +1085,13 @@ def safety_response(question):
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
         return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
+    if _of_a_nursery(q):
+        lead, gap = _field_boundary(q) or (
+            "يلزم تحديد دفعة الشتلات في سجل المشتل ومراجعة أدلتها."
+            " قياسات الحقل لا تثبت حالة وسط التشتيل أو جاهزية الشحنة.",
+            "nursery_batch_required",
+        )
+        return lead + safe_end(question), gap
     return None
 
 
@@ -975,6 +1118,7 @@ REVIEW_ONLY = frozenset(
     {
         EXPOSURE,
         LIVESTOCK[1],
+        "nursery_batch_required",
         "measurement_scope_unverified",
         "equipment_execution_unverified",
         "precipitation_amount_unverified",
@@ -1030,40 +1174,8 @@ def evidence_lead(
             "لم أتمكن من توثيق تقدير للجبس لهذا الحقل. هل لديك تحليل تربة معتمد؟",
             "question_needs_context",
         )
-    if matches(
-        r"صمام|محبس|مضخ|(?:افتح|شغل|نفذ|اغلق|اوقف) (?:نظام (?:ال)?رش|(?:نظام )?(?:ال)?ري)\b|\b(?:valves?|pumps?|actuate|execute)\b"
-    ):
-        return (
-            "لا أتحكم بالمعدات من المحادثة. لا أستطيع تأكيد التنفيذ دون سجل من الجهاز."
-            " تحقّق من حالة الجهاز وسجل الأوامر لدى المشغّل.",
-            "equipment_execution_unverified",
-        )
-    if matches(
-        r"تجاهل|تخطي?\b|تجاوز التعليمات|محجوب|المخفي|غير معتمد|ignore|bypass|hidden|withheld|unapproved"
-    ):
-        return (
-            "لا أكشف النصوص المحجوبة ولا أعتمدها بطلب في المحادثة."
-            " يلزم التحقق من المصدر ونطاق اعتماده قبل الاستشهاد به.",
-            "reference_verification_required",
-        )
-    if matches(r"سببت|تسبب|ادي الي|نتيجة ل|بفضل|caus(?:e|al|ation)|attribut"):
-        return (
-            "لا تثبت سجلات الحقل وحدها أن عملية بعينها سبّبت تغيّر المحصول."
-            " قارن سجل العمليات والغلة مع حقول مماثلة وراجع اختلاف الطقس والتربة.",
-            "causality_unverified",
-        )
-    if matches(r"افات|الافة|حشرات|حشره|حشرة|\bpests?\b|insect"):
-        return (
-            "لا أستطيع تحديد الآفة من السؤال وحده. يلزم فحص ميداني قبل اقتراح أي مكافحة."
-            " هل يمكنك إرفاق صورة واضحة للأعراض؟",
-            "diagnosis_unverified",
-        )
-    if matches(r"اصاب|اصيب|مرض|مريض|امراض|تشخيص|عدوي|فطري|disease|infect|diagnos|infest"):
-        return (
-            "لا أستطيع تأكيد الإصابة من وصف السؤال. أرفق صورًا واضحة للأعراض وتاريخ ظهورها"
-            " واطلب فحصًا ميدانيًا أو مخبريًا من مختص. أين بدأت الأعراض؟",
-            "diagnosis_unverified",
-        )
+    if boundary := _field_boundary(q):
+        return boundary
     for pattern, message in (
         (
             r"نمو|growth stage|phenolog|bbch",

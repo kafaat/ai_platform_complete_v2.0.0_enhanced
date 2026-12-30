@@ -3909,6 +3909,14 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
         "capability_id": "SAT-004",
         "score": 8,
         "signals": [

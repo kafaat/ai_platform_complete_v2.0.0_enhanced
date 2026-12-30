@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "57669b2df435074a8998db7529f7972dc19b32783b94ef0f0cf1c8d40a2122d0"
+          "content": "639f7a3f0992ac6f030ac91756cf1209fbbafbaae81e00a9372873e3d4c6744e"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -1825,7 +1825,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c8df33d7058145e4184bb234f5a0ee1997b48903075f4506bb257ee41a1c792"
+          "content": "b81e9333b3fccf97f184534e0a480cacbfbbf177e8f49d73605ecd405c52d812"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/CropPropagationCard.seed.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "daf57a5373692d6641062c46e6f20a2696792f180b512706f8332e902c7ffd1c"
         }
       ],
       "name": "frontend/src/components/fieldview/CropPropagationCard.tsx",
@@ -6585,7 +6595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6b2f5d61fd84e7b275ef9bf4bdca4fcdfdb7d3c82e2b14d10bff3d77ebfee8e0"
+          "content": "0aaa67d8b42de861c930796a343895a6d871c30dfc92ad8e8017c236e2069134"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -11055,7 +11065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68e041139a9af12a705cdd1477c3335d4d737037bfe82e8e3b7576678039a56d"
+          "content": "c1d4955b963fbd850158c80ec49fe860e6ce2825ace47a629056a9b2abd71df9"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -11175,7 +11185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a16285dc1c4c326d8f03cd169b449248797159fbce8c57f083bdf23a54602723"
+          "content": "7dce7647269592e4b0e54c0cb4335e51918220b1076de135903976f6caea5d10"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -14259,6 +14269,26 @@
         }
       ],
       "name": "migrations/v34_farms_org.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "02d2efed9d78da961d6e95d19ed959c595a5b8fdde7670792a8a49589c9ef8b9"
+        }
+      ],
+      "name": "migrations/v351_nursery_events.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f387d3b478928b56e1f7af76b3098ba708f5a04fb0af31e3ae3d4e5fd2d6018c"
+        }
+      ],
+      "name": "migrations/v351_nursery_events.sql",
       "type": "file"
     },
     {
@@ -22795,7 +22825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5837bb73ce8e34f0b249cc8afbef7b31b322255bc30b1fc6c4460188c70f2e5c"
+          "content": "a490615e7a459f997da51e8771fe0b50e9dea4dedda16cd6ea8e01a230d079d5"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -31145,7 +31175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "959eee80839d8046200a807b3a4de49a315e9441246f3b2893fc15a0fdd68d9b"
+          "content": "2ec189585c92731cd7dc31b2a093fd333104f73f2016d9b2a90bda309a8a6933"
         }
       ],
       "name": "services/sahool-platform/api/api_models.py",
@@ -31235,7 +31265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "00cdc96698d17ffd94d2352cd867136259014f8eb7304aabafba91900e093270"
+          "content": "7792a77b6ff947595dd739bc0787e729add8e2822097aaee5f477a2fcafc7b36"
         }
       ],
       "name": "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
@@ -31955,7 +31985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3a67a8e10b292f55f2ea0684c74faf8d7b961788d976d90f2d99088719f1b1a"
+          "content": "2e3ae159595700c80a1d6dfcbc011231040948ab30a0d3fbc5ead35fd3c1e1e1"
         }
       ],
       "name": "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -31985,7 +32015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5992738f69ca7d7acc0e480480460e0d68c28bdb87b1ef87a3bbf8eb0ba5dcd3"
+          "content": "fed10dde9dce7ba978ec5204011a0add151e109861033f737afc43046933c480"
         }
       ],
       "name": "services/sahool-platform/api/feature_registry.py",
@@ -33555,7 +33585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f434de8bd8e908ff5fba2829529608c0587a327a49e0b6fc2a15a9663ef2d30"
+          "content": "60f968f4eb5731ec9358f3e0e0242f44b7bf6f5db1497197456cec6636cc0db0"
         }
       ],
       "name": "services/sahool-platform/api/routers/decision_dispatch.py",
@@ -33785,7 +33815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8a587dac87b8d70cac426e584ea0873720ee43d9c7d86ca5bd7054d481e3c7f2"
+          "content": "1b86197a530ca22daba0c0803f588b0af53fdc92906f5f474df282f41f825060"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -34975,7 +35005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "45a8d02e3115dce714f22ccc9aa9e1e4e82fa08dfe28ce13e82fcd549d528def"
+          "content": "42c06dcbd80833f14ba3b5996ffdf9ac1995e9fe8f17f2140f856fc3c1747e86"
         }
       ],
       "name": "services/sahool-platform/api/seed_and_practices.py",
@@ -36915,7 +36945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b6f6ec8e1823cd18699a7076e2ee736afc211dda05fc2336e288736147f60bae"
+          "content": "4b843f789ce30a11c2e060b970d97ea999bc381c7f6297c7456712cc23f9974e"
         }
       ],
       "name": "services/sahool-platform/core/dispatch_notification.py",
@@ -37415,7 +37445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a3381d07f7ac1a3545f8a7182fe1b792f00515a7a2c19e71f3f7d5108b61719c"
+          "content": "64f831b9be1d9368f9b617ba8bf78f023da7340ba4e18f60cf46bb6bbda44241"
         }
       ],
       "name": "services/sahool-platform/core/farm_costing.py",
@@ -40485,7 +40515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ffdc30712e5a353b0d6fa9fa22d9011baf95a397ee192bd67a3a66d6e6a641e6"
+          "content": "5ba129b8e5a473b7c17922c1b5be7a9aeeb4dade5c92d83c2b616f2e612ef550"
         }
       ],
       "name": "services/sahool-platform/tests/test_decision_dispatch_endpoint.py",
@@ -40845,7 +40875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2bf0e5c74b6ae700e33b50a2f23ff52c06ca7cdd959a7efb35d11f4408990aa4"
+          "content": "d2cc3f07fb847dfc67416750815bf24ed46788e0419e6febd87bd2bbfdb21e87"
         }
       ],
       "name": "services/sahool-platform/tests/test_effective_routes_consumer_contract.py",
@@ -41195,7 +41225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca6b62c163977ae2647f464b8b5d71eba227f81feb91cdbad6e3cfd7f4b9626d"
+          "content": "b60a9ede7725dfd6e6757e937b73ff82ad9fc110e26bc6e08f48ccc3f948ec79"
         }
       ],
       "name": "services/sahool-platform/tests/test_farm_costing.py",
@@ -47205,7 +47235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a204fbcfd4b78ea87b2c3593f1b7e004c21c0647522349f0609ea5e43387ac4"
+          "content": "eb85fce721cda18a0e26caef4cc46eb51e17c0681d38f775fe0e0d36bded07e4"
         }
       ],
       "name": "services/supervisor-agent/Dockerfile",
@@ -47225,7 +47255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42b7af000005c2905a4afe4bf3ae50d1650232c09245bfe73879370ef2cb33dc"
+          "content": "a33ddc93433b35fa7a45cbd062534a81ce99dde1d526b9093e7c24080fadbfcf"
         }
       ],
       "name": "services/supervisor-agent/answer_provenance.py",
@@ -47305,7 +47335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "be47b4fbfbffbf9c0b65857987b2fddb37de30a4c3120b8a0534c40e29a89e30"
+          "content": "49f545bd8999a6cb4e79b7b136144ac3c0ed6a78eb808eab13c44e3a79b6a0dc"
         }
       ],
       "name": "services/supervisor-agent/routers/agent.py",
@@ -47435,7 +47465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "87b0751e9fd2b6acccff44e30370f262cbe58171e84554ad81c1cc41aabd8f7a"
+          "content": "f5ab8c2b294bac9dd474171a636ab5377abffc494c24296ac23df7a5ee03478d"
         }
       ],
       "name": "services/supervisor-agent/test_graceful_degradation.py",
@@ -50939,6 +50969,66 @@
         }
       ],
       "name": "shared/notification_delivery_state.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4b738668aa3a7488a4f93f3b3f4ae5f314e8c729655fa6526dda83fce50899e5"
+        }
+      ],
+      "name": "shared/nursery/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "954eac462c87437a42dad6715ffa9e292748f2a2231f872b9d3d63604f3ecc25"
+        }
+      ],
+      "name": "shared/nursery/advice.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "546212854e95626198db2bb7acccc94bf1a22a44deccaf9843e3b8e31364f253"
+        }
+      ],
+      "name": "shared/nursery/commands.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2330b1c1e2f454f271614f31fed718fc54f98fe904f9b10e2d52d0cac0c5adb3"
+        }
+      ],
+      "name": "shared/nursery/economics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "64406beb70d41edebe83271f592732f35fb50226fad1924d4c72e811dd0484c1"
+        }
+      ],
+      "name": "shared/nursery/lifecycle.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6374a95fe2c5ee81bd87806eee52b21debac50fde0616c77a60cf14a344306f3"
+        }
+      ],
+      "name": "shared/nursery/measurements.py",
       "type": "file"
     },
     {

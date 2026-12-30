@@ -500,6 +500,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/CropPropagationCard.seed.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/CropSafetyKnowledgeCard.tsx",
     "kind": "web"
   },
@@ -3825,6 +3829,10 @@
   },
   {
     "path": "migrations/v349_weather_overlay_evidence.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v351_nursery_events.down.sql",
     "kind": "database"
   },
   {
@@ -14052,6 +14060,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_energy_horizon_budget.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_entity_id_text.py",
     "kind": "tests"
   },
@@ -15213,6 +15225,18 @@
   },
   {
     "path": "tests_v9/test_notification_ws_auth_ack.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_advice.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_economics.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_nursery_measurements.py",
     "kind": "tests"
   },
   {

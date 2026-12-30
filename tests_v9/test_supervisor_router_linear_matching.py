@@ -22,6 +22,7 @@ import importlib.util
 import random
 import re
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,20 @@ def test_what_earlier_tests_left_behind_is_set_aside():
     second and more, can fall into any test that has a time limit."""
     # Python 3.12 may start with a few hundred objects already set aside.
     assert gc.get_freeze_count() > 10_000
+
+
+def test_it_is_set_aside_again_every_hundred_tests_and_never_before_a_collection(monkeypatch):
+    from tests_v9 import conftest
+
+    calls = []
+    recorder = types.SimpleNamespace(
+        collect=lambda: calls.append((begun, "collect")),
+        freeze=lambda: calls.append((begun, "freeze")),
+    )
+    monkeypatch.setattr(conftest, "gc", recorder)
+    for begun in range(250):
+        conftest._set_aside(begun)
+    assert calls == [(n, step) for n in (0, 100, 200) for step in ("collect", "freeze")]
 
 
 def _all_patterns(mod):

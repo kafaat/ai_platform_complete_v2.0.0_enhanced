@@ -109,7 +109,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 929 → 925: seasonal economic projection moved to api.farm_ledger_amounts.SeasonIncome.
     # 925 → 906: the summary's answer moved to core.farm_operations_ledger.summary_payload.
     # 906 → 868: move typed ledger writes behind the field-management v344 command.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 868,
+    # 868 → 852: the operation event models moved to api.api_models; nursery commands enter here.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 852,
     # decision_review.py is now below the ceiling after extracting queue and input checks.
 }
 
