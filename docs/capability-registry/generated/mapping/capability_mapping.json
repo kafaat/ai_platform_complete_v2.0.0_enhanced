@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9012,
+    "files_scanned": 9016,
     "files_by_kind": {
       "backend": 1406,
       "database": 462,
       "governance": 92,
       "mobile": 442,
       "other": 2488,
-      "tests": 3324,
-      "web": 798
+      "tests": 3327,
+      "web": 799
     },
-    "unmapped_artifacts": 4282,
+    "unmapped_artifacts": 4283,
     "ambiguous_artifacts": 353,
     "files_by_reading": {
-      "python_functional": 4970,
-      "raw": 4042
+      "python_functional": 4971,
+      "raw": 4045
     },
-    "test_dependency_files": 2612,
-    "test_dependency_edges": 9625,
+    "test_dependency_files": 2613,
+    "test_dependency_edges": 9629,
     "test_dependency_bounded_files": 1451,
     "test_dependency_unresolved_relations": 47
   },
@@ -6281,6 +6281,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_farm_settings_browser_live_pg.py",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "tests_v9/test_farm_water_ledger_projection.py",
           "score": 14,
           "signals": [
@@ -6722,14 +6730,6 @@
         },
         {
           "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
-          "score": 10,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "tests_v9/test_local_harvest_validation.py",
           "score": 10,
           "signals": [
             "content:farm",
@@ -7198,7 +7198,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 53,
-        "tests": 41
+        "tests": 42
       },
       "evidence_counts": {
         "backend": 52,
@@ -19562,6 +19562,14 @@
           ]
         },
         {
+          "path": "frontend/src/lib/fieldViewActionDeck.ts",
+          "score": 8,
+          "signals": [
+            "content:Scouting",
+            "dedup:Scouting=scouting"
+          ]
+        },
+        {
           "path": "frontend/src/sections/CabinCounts.test.tsx",
           "score": 8,
           "signals": [
@@ -20048,7 +20056,7 @@
         "routes": 62,
         "database": 63,
         "events": 19,
-        "web": 7,
+        "web": 8,
         "mobile": 18,
         "tests": 29,
         "governance": 0,
@@ -36837,6 +36845,26 @@
           "score": 12
         },
         {
+          "value": "sahool-samples-draft.geojson @ frontend/src/sections/AdvisorAccess.behavior.test.tsx:551",
+          "score": 11
+        },
+        {
+          "value": "sahool-zones-draft.geojson @ frontend/src/sections/AdvisorAccess.behavior.test.tsx:551",
+          "score": 11
+        },
+        {
+          "value": "sahool.ai.model @ frontend/src/sections/AdvisorAccess.behavior.test.tsx:19",
+          "score": 11
+        },
+        {
+          "value": "sahool.engine_proposal_review.v1 @ frontend/src/sections/AdvisorAccess.behavior.test.tsx:422",
+          "score": 11
+        },
+        {
+          "value": "sahool.field_evidence.v1 @ frontend/src/sections/AdvisorAccess.behavior.test.tsx:337",
+          "score": 11
+        },
+        {
           "value": "sahool.advice_audit_receipt.v1 @ shared/ai/advice_audit_receipt.py:47",
           "score": 10
         },
@@ -36869,6 +36897,15 @@
         {
           "path": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
           "score": 12,
+          "signals": [
+            "content:sampling plan",
+            "content:Soil sampling",
+            "dedup:Soil sampling=soil sampling"
+          ]
+        },
+        {
+          "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
+          "score": 11,
           "signals": [
             "content:sampling plan",
             "content:Soil sampling",
@@ -37180,8 +37217,8 @@
         "backend": 13,
         "routes": 32,
         "database": 14,
-        "events": 20,
-        "web": 4,
+        "events": 25,
+        "web": 5,
         "mobile": 1,
         "tests": 12,
         "governance": 1,
@@ -40156,6 +40193,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/e2e/field-operations.spec.ts",
+      "kind": "tests"
+    },
+    {
       "path": "frontend/e2e/frontend-closure-regressions.spec.ts",
       "kind": "tests"
     },
@@ -41036,6 +41077,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/maphub/ProposalReview.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/maphub/SceneProvenanceCard.test.tsx",
       "kind": "web"
     },
@@ -41880,10 +41925,6 @@
       "kind": "tests"
     },
     {
-      "path": "frontend/src/lib/fieldViewActionDeck.ts",
-      "kind": "web"
-    },
-    {
       "path": "frontend/src/lib/fieldViewDecisionScript.test.ts",
       "kind": "tests"
     },
@@ -42337,10 +42378,6 @@
     },
     {
       "path": "frontend/src/sections/AdminRuntimePage.tsx",
-      "kind": "web"
-    },
-    {
-      "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
       "kind": "web"
     },
     {
@@ -43286,6 +43323,10 @@
     {
       "path": "frontend/src/services/api/fieldRecommendation.ts",
       "kind": "web"
+    },
+    {
+      "path": "frontend/src/services/api/fieldTasks.read.test.ts",
+      "kind": "tests"
     },
     {
       "path": "frontend/src/services/api/fieldTimeline.ts",
@@ -109867,6 +109908,37 @@
           "source": "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
           "kind": "import",
           "line": 47
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_farm_settings_browser_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 24
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 24
+        },
+        {
+          "source": "services/sahool-platform/api/routers/settings.py",
+          "kind": "import",
+          "line": 24
+        },
+        {
+          "source": "tests_v9/test_water_source_assignment_journey_live_pg.py",
+          "kind": "import",
+          "line": 13
         }
       ],
       "unresolved": []

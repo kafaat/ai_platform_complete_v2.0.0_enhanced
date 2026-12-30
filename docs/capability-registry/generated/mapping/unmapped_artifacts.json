@@ -80,6 +80,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/e2e/field-operations.spec.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/e2e/frontend-closure-regressions.spec.ts",
     "kind": "tests"
   },
@@ -960,6 +964,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/maphub/ProposalReview.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/maphub/SceneProvenanceCard.test.tsx",
     "kind": "web"
   },
@@ -1804,10 +1812,6 @@
     "kind": "tests"
   },
   {
-    "path": "frontend/src/lib/fieldViewActionDeck.ts",
-    "kind": "web"
-  },
-  {
     "path": "frontend/src/lib/fieldViewDecisionScript.test.ts",
     "kind": "tests"
   },
@@ -2261,10 +2265,6 @@
   },
   {
     "path": "frontend/src/sections/AdminRuntimePage.tsx",
-    "kind": "web"
-  },
-  {
-    "path": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
     "kind": "web"
   },
   {
@@ -3210,6 +3210,10 @@
   {
     "path": "frontend/src/services/api/fieldRecommendation.ts",
     "kind": "web"
+  },
+  {
+    "path": "frontend/src/services/api/fieldTasks.read.test.ts",
+    "kind": "tests"
   },
   {
     "path": "frontend/src/services/api/fieldTimeline.ts",

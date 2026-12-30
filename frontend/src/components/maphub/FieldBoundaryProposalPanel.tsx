@@ -44,20 +44,20 @@ export function FieldBoundaryProposalPanel({
               {p.method && <span className="text-slate-400">{p.method}</span>}
             </div>
             {(onAccept || onEdit || onReject) && (
-              <div className="mt-2 flex gap-1">
+              <div className="mt-2 flex flex-wrap gap-1">
                 {onAccept && (
                   <button type="button" data-testid="field-boundary-accept" onClick={() => onAccept?.(p)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50">
-                    <CheckCircle2 className="h-3 w-3" /> قبول الحدود
+                    <CheckCircle2 className="h-3 w-3" /> تقسيم تجريبي
                   </button>
                 )}
                 {onEdit && (
                   <button type="button" data-testid="field-boundary-edit" onClick={() => onEdit?.(p)} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-xs text-sky-700 hover:bg-sky-50">
-                    <Edit3 className="h-3 w-3" /> تعديل
+                    <Edit3 className="h-3 w-3" /> تعديل المسوّدة
                   </button>
                 )}
                 {onReject && (
                   <button type="button" data-testid="field-boundary-reject" onClick={() => onReject?.(p)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">
-                    <XCircle className="h-3 w-3" /> رفض
+                    <XCircle className="h-3 w-3" /> إخفاء محلي
                   </button>
                 )}
               </div>
