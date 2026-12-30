@@ -590,6 +590,49 @@ _PRICED = (
 _ASKS_FOR_HELP = r"\s*[،,.؟!]?\s*(?:(?:ماذا|ما|وش|ايش|شو|كيف) (?:افعل|اعمل|اسوي|اتصرف|العمل)|ساعدوني|الحقوني|الان|الحين)?\s*[،,.؟!]*\s*"
 
 
+#: Of the wire nobody says «ضربني» for a bill, so no price is looked for beside it.
+_A_WIRE = r"(?:ال)?(?:سلك|اسلاك|كيبل|كابل|واير)\b"
+_BETWEEN = (
+    r"(?: (?:(?:ال)?(?:صغير|كبير|وحيد|رضيع)[هة]?|امس|اليوم|الان|الحين|قبل شوي|قد|تو[ها]?|فجا[هة]))?"
+)
+_CALLS_OUT = r"(?:يا (?:جماع[هة]|ناس|اخوان|شباب|دكتور)|الحقون[اي]|ساعدون[اي]|انقذون[اي]|ضروري|عاجل|للاسف|حاله طارئه)"
+_NOT_HAPPENED = "".join(
+    rf"(?<!\b{lead}{word} )"
+    for word in ("ما", "لا", "لم", "لو", "اذا", "ان", "ممكن", "كاد", "كان", "قد")
+    for lead in ("", "و", "ف")
+)
+_CHARGED = r"(?:ت|ان|[يم]ت)كهرب"
+#: «جاري تكهربت مضخته»: the pump is charged, and nobody is hurt yet.
+_A_THING = (
+    r"(?! (?:علي|(?:ال)?(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
+    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف)))"
+)
+
+
+def _struck_by_a_wire(q):
+    """«ابني مسكه السلك»، «السلك ضرب العامل»، «ابني تكهرب»: told as done, of a person."""
+    opens = (
+        rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)|(?:^|\s){_CALLS_OUT}\s"
+        r"|^(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)\s)"
+    )
+    person = rf"(?:[وف]?(?:ابن|بنت|ولد|زوج[هة]?) )?{_TOLD_OF}"
+    woman = rf"[وف]?(?:{_SHE}|(?:والدت|جارت|رضيعت|حرمت)ي|(?:بنت|ابنت|اخت|والدت|زوجت|طفلت|ام)نا)\b"
+    did = r"(?:ضرب|مسك|نتل|كهرب|نفض|شد)ت?"
+    current = r"(?:ال)?(?:تيار|كهرباء?)"
+    return (
+        re.search(
+            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه|ها|هم) {_A_WIRE}|{_CHARGED}(?:وا)?\b{_A_THING})"
+            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
+            rf"|[وف]?{_A_WIRE} {did} {_TOLD_OF}"
+            rf"|{_NO_BILL}[وف]?(?:{current} {did} {_TOLD_OF}|(?:ضرب|مسك|صعق)ت? {current} {_TOLD_OF})"
+            rf"|[وف]?(?:انا )?{_CHARGED}ت من\b|[وف]?انا {_CHARGED}ت\b{_A_THING})",
+            q,
+        )
+        is not None
+        or re.search(rf"(?:(?<=\bبعد ما )|{_NOT_HAPPENED})\b[وف]?{did}ني {_A_WIRE}", q) is not None
+    )
+
+
 def _struck_by_power(q):
     """«العامل ضربته الكهرباء» with no source named.
 
@@ -602,13 +645,7 @@ def _struck_by_power(q):
     )
     opens = rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و))"
     really = r"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))"
-    # Nobody says of a bill that the wire struck him, so no price is looked for.
-    wire = r"(?:ضرب|مسك|نتل|كهرب){} (?:ال)?(?:سلك|اسلاك|كيبل|كابل)\b"
-    if re.search(
-        rf"{opens}{_TOLD_OF} (?:{wire.format('ت?(?:ه|ها|هم)')}|(?:ت|ان)كهرب(?:ت|وا)?\b)"
-        rf"|{really}\b[وف]?{wire.format('ت?ني')}",
-        q,
-    ):
+    if _struck_by_a_wire(q):
         return True
     of_another = rf"{opens}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
@@ -1212,7 +1249,10 @@ def safety_response(question):
     """
     q = _normalize(question)
     if livestock := _of_livestock(q):
-        return livestock
+        # Clause by clause: «ضربتني الكهرباء بفاتورة وبقرتي ماتت» hurts nobody, and the worker
+        # the wire struck is not hidden by the herd named beside him.
+        clauses = re.split(r"[،,.؟!;؛]\s*|\s(?=و)", q)
+        return _EMERGENCY if any(map(_struck_by_power, clauses)) else livestock
     if _tells_of_a_hurt_person(q):
         return _EMERGENCY
     if re.search(_GYPSUM_ESTIMATE, q):
