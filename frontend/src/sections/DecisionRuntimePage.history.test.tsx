@@ -7,10 +7,11 @@ vi.mock('../hooks/useAuth', () => ({
   useAuthSessionQueryIdentity: () => auth.revision ? ['farm-a', 1, 'owner', auth.revision] : null,
 }));
 
+const decisions = vi.hoisted(() => ({ isPending: false, fetchStatus: 'idle', data: { decisions: [] } }));
 const queue = vi.hoisted(() => ({ count: 1, legacy_writes_retired: true,
   queued: [{ decision_id: 'old', action_type: 'old-task', field_id: 'field' }] }));
 vi.mock('../hooks/useApi', () => ({
-  useDispatchQueue: () => ({ data: queue }), useDispatchDecisions: () => ({ data: { decisions: [] } }),
+  useDispatchQueue: () => ({ data: queue }), useDispatchDecisions: () => decisions,
   useDecisionLedger: () => ({ data: { ledger: [] } }), useDecisionPolicies: () => ({}), useMeasureOutcome: () => ({}),
 }));
 vi.mock('../components/decision/DecisionInsightPanel', () => ({ default: () => null }));
@@ -42,5 +43,18 @@ it('clears a measurement draft on session renewal and hides history after logout
   } finally {
     auth.revision = 1;
     page.unmount();
+  }
+});
+
+it('reports an unverified session instead of an empty history and hides the outcome form', () => {
+  decisions.isPending = true;
+  try {
+    render(<DecisionRuntimePage />);
+    expect(screen.getByRole('status')).toHaveTextContent('تعذّر التحقق من جلسة قراءة القرارات');
+    expect(screen.queryByText('old-task')).toBeNull();
+    expect(screen.queryByText(/لا قرارات توزيع/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/معرّف القرار/)).toBeNull();
+  } finally {
+    decisions.isPending = false;
   }
 });

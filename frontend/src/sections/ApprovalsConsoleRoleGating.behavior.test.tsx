@@ -7,7 +7,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../hooks/useAuth';
+import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
+import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
 
@@ -16,9 +17,6 @@ const reviewPath = '/api/v1/decisions/review-queue';
 const pendingPath = '/api/ai-agronomist/approvals/pending';
 const candidate = { decision_id: 'cand-1', decision_type: 'irrigation', candidate_lineage_id: 'lin-1' };
 
-function session(role: string, tenant = 'A', id = 17, token: string | null = 'test-token') {
-  useAuthStore.setState({ user: { role, id, tenant_id: tenant, email: `user${id}@example.invalid` }, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
-}
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><ApprovalsConsolePage /></MemoryRouter></QueryClientProvider>);
@@ -34,7 +32,7 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { clearSessionStorage(); vi.restoreAllMocks(); });
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
@@ -66,6 +64,15 @@ describe('approvals console role gating', () => {
     expect(screen.getByLabelText('سبب مراجعة cand-1')).toHaveValue('سبب الهوية الأولى');
     act(() => session('owner', 'B', 19));
     expect(await screen.findByLabelText('سبب مراجعة cand-1')).toHaveValue('');
+  });
+
+  it('does not report an empty dispatch queue when the stored tenant does not match', async () => {
+    const read = network(); session('owner');
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'B');
+    show();
+    await screen.findByText(/تعذّر التحقق من جلسة قراءة القرارات/);
+    expect(paths(read)).not.toContain(dispatchPath);
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
   });
 
   it('does not read pending approvals before the session has an authenticated identity', async () => {

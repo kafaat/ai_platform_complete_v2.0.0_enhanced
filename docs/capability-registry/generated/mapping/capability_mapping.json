@@ -15,7 +15,7 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 8790,
+    "files_scanned": 8791,
     "files_by_kind": {
       "backend": 1384,
       "database": 440,
@@ -23,13 +23,13 @@
       "mobile": 435,
       "other": 2445,
       "tests": 3240,
-      "web": 754
+      "web": 755
     },
-    "unmapped_artifacts": 4150,
+    "unmapped_artifacts": 4151,
     "ambiguous_artifacts": 345,
     "files_by_reading": {
       "python_functional": 4855,
-      "raw": 3935
+      "raw": 3936
     },
     "test_dependency_files": 2550,
     "test_dependency_edges": 9168,
@@ -42679,6 +42679,10 @@
     {
       "path": "frontend/src/spaceYCompat.static.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/test/fixtures/decisionSession.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/test/fixtures/uiContractP1.server.json",

@@ -41,6 +41,10 @@ function DecisionSession() {
   const [ocExpYield, setOcExpYield] = useState('');
   const [ocActYield, setOcActYield] = useState('');
 
+  if (decisionsQ.isPending && decisionsQ.fetchStatus === 'idle') {
+    return <div role="status">تعذّر التحقق من جلسة قراءة القرارات.</div>;
+  }
+
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="decision-runtime">
       <h1 className="inline-flex items-center gap-2 text-lg font-bold" style={{ color: T.ink }}>
