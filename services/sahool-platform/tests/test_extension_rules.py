@@ -6,7 +6,7 @@ migrated database, through a restricted role. Each test has its own tenant and f
 
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -400,6 +400,31 @@ async def test_a_field_with_an_accepted_intervention_is_no_comparison_field_from
     assert refused == (422, "control_received_intervention")
 
 
+async def test_an_intervention_of_another_season_does_not_spoil_the_comparison(journal):
+    """The control was treated in a season that ended before the compared one was sown."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    await journal.season(control + "new", status="closed")
+    await journal.db.execute(
+        """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,
+                               sowing_date,season_end)
+           SELECT tenant_id,field_id,$2,'active',irrigation_type,crops,sowing_date,season_end
+             FROM seasons WHERE season_id=$1""",
+        control + "new",
+        control + "next",
+    )
+    await journal.season(
+        control + "new",
+        sowing_date=date.today() - timedelta(days=200),
+        season_end=date.today() - timedelta(days=100),
+    )
+    await journal.register()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=control + "next"))
+
+
 async def test_a_refused_intervention_leaves_the_comparison_field_as_it_was(journal):
     await journal.through("verify")
     control = journal.control
@@ -532,6 +557,14 @@ async def test_a_reviewer_who_is_an_agronomist_does_not_do_the_engineers_work(jo
     await journal.consent(reviewer="second_engineer")
     asked = await journal.refused("second_engineer", "baseline", **journal.pair())
     assert asked == (403, "assigned_agronomist_required")
+
+
+async def test_another_worker_of_the_farm_does_not_read_the_farmers_journal(journal):
+    await journal.register()
+    assert (await journal.read("farmer"))["revision"] == 1
+    with pytest.raises(HTTPException) as stopped:
+        await journal.read("worker")
+    assert (stopped.value.status_code, stopped.value.detail) == (403, "farmer_required")
 
 
 async def test_a_running_consent_opens_the_journal_to_its_reviewer_alone(journal):
@@ -820,6 +853,16 @@ async def test_an_order_for_another_season_does_not_ride_on_its_task(journal):
         """UPDATE work_orders SET payload=payload||'{"season_id":"another"}'
             WHERE work_order_id::text=$1""",
         order,
+    )
+    asked = await journal.refused("engineer", "recommendation", work_order_id=order)
+    assert asked == (409, "unbound_recommendation_task")
+
+
+async def test_a_recommendation_for_another_season_does_not_ride_on_its_task(journal):
+    await journal.through("baseline")
+    _, task, order = await journal.order(season_id="another")
+    await journal.db.execute(
+        "UPDATE field_tasks SET season_id=$2 WHERE task_id::text=$1", task, journal.trial + "new"
     )
     asked = await journal.refused("engineer", "recommendation", work_order_id=order)
     assert asked == (409, "unbound_recommendation_task")

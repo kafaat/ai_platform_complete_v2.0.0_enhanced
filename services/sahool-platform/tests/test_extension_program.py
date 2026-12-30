@@ -296,6 +296,18 @@ def test_engine_summary_allows_only_seasonal_scouting(grade):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("switch", ["0", "1"])
+def test_a_recommendation_carries_its_season_only_with_the_journal_on(monkeypatch, switch):
+    from api.recommendations_hub import record_canonical_context
+
+    monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", switch)
+    enriched = {}
+    record_canonical_context(enriched, {"season_id": "s"})
+    stamped = enriched["provenance"].get("extension_issued_season_id")
+    assert stamped == ("s" if switch == "1" else None)
+
+
+@pytest.mark.unit
 def test_the_day_of_an_observation_is_the_farms_day():
     season = {
         "timezone": "Asia/Aden",

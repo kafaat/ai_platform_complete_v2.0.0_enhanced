@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -670,3 +670,21 @@ async def test_a_photo_of_another_place_does_not_reopen_a_reviewed_visit(owners,
         place["pin_id"],
     )
     assert (await read(_PEST))["status"] == "reviewed_visit"
+
+
+@pytest.mark.integration
+@_LIVE
+async def test_the_first_night_of_a_season_is_counted_in_the_farms_day():
+    import asyncpg
+
+    conn = await asyncpg.connect(os.environ["DOK_TEST_DSN"])
+    try:
+        await seed_extension_observations(conn, **_SCOPE)
+        # The run ended late on the 15th in UTC, already the 16th in Aden.
+        await conn.execute("UPDATE seasons SET sowing_date=$1", date(2026, 9, 16))
+        assert (await resolve_observation(conn, _PARSE(_FLOW), **_SCOPE))["metered_m3"] == 92
+        await conn.execute("UPDATE seasons SET sowing_date=$1", date(2026, 9, 17))
+        with pytest.raises(ValueError, match="observation_outside_season"):
+            await resolve_observation(conn, _PARSE(_FLOW), **_SCOPE)
+    finally:
+        await conn.close()
