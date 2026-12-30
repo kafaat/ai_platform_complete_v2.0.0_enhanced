@@ -1,4 +1,4 @@
-import { TaskPlanning, PlanActions } from './PlanActions';
+import { TaskPlanning, PlanActions, type Reload } from './PlanActions';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity } from '../../hooks/useAuth';
@@ -32,7 +32,7 @@ function DeliveryHistory({ requests, grant }: { requests?: DeliveryRecord[]; gra
   })}</ol>;
 }
 
-export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: (uncertain: boolean) => Promise<unknown> }) {
+export function PlanRecord({ candidate, reload }: { candidate: IrrigationWorkflowCandidate; reload?: Reload }) {
   const plan = candidate.plan_history;
   if (candidate.review_state !== 'approved') return null;
   if (reload && plan === null && candidate.decision_value?.task_source) {
@@ -100,8 +100,8 @@ function FieldHistory() {
       {history.isFetching ? <p>جارٍ استعادة السجلات…</p> : history.isError ?
         <p role="alert">تعذّر التحقق من الخطط والتفويضات المحفوظة.</p> :
         approved.length ? approved.map(candidate => <article key={candidate.decision_id}>
-          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} reload={uncertain => {
-            report(uncertain ? 'لم يتأكد رد الحفظ. راجع الحالة المسجّلة قبل إعادة المحاولة.' : '');
+          <p>قرار {candidate.decision_id}</p><PlanRecord candidate={candidate} reload={(uncertain, refused) => {
+            report(refused ?? (uncertain ? 'لم يتأكد رد الحفظ. راجع الحالة المسجّلة قبل إعادة المحاولة.' : ''));
             return history.refetch();
           }} />
         </article>) : <p>لا قرارات معتمدة ضمن هذه الصفحة.</p>}
