@@ -1180,7 +1180,7 @@
     },
     {
       "kind": "router",
-      "line": 69,
+      "line": 76,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -3648,7 +3648,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "c54433a563a5f4e4eee8d2f3bf4fb4572108073eff6e43e430e035125154b3d7",
+  "inventory_sha256": "5b2f01f8aff5184883cf02bd49a32bf623fdab0faa1bd35e2200f75fdeb2675f",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4634,7 +4634,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 69,
+      "line": 76,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,

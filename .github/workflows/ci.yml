@@ -1636,6 +1636,9 @@ jobs:
           # The seal, custody and refusal of a harvest lot (tests_v9/test_harvest_guards_live_pg.py)
           # run in this job alone; a skip is a failure here.
           HARVEST_GUARDS_CERTIFICATION_REQUIRED: "1"
+          # Nursery batches over HTTP (tests_v9/test_nursery_live_pg.py): permissions, seed stock,
+          # shared expenses, farm damage and corrected plantings; a skip is a failure here.
+          NURSERY_CERTIFICATION_REQUIRED: "1"
           # These four modules require a restricted connection and run in the mandatory C3 step below.
           PYTEST_ADDOPTS: >-
             --ignore=tests_v9/test_harvest_season_filter_live_pg.py
