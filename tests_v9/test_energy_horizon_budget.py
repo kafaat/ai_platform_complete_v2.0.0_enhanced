@@ -152,3 +152,127 @@ def test_pv_forecast_does_not_recharge_budget():
 
 
 pytestmark = pytest.mark.unit
+
+
+_NEEDED = "battery discharge unavailable; certified AC energy above reserve required"
+
+
+def _offered(result):
+    return [w["battery_discharge_limit_kw"] for w in result.hourly_envelopes]
+
+
+def _hours(*hours, sun=0):
+    return [
+        {
+            "hour": hour,
+            "solar_radiation_w_m2": sun,
+            "temperature_c": 25,
+            "quality": "forecast",
+            "snapshot_digest": "d" * 64,
+        }
+        for hour in hours
+    ]
+
+
+def _budget(result):
+    return result.evidence["battery_horizon_ac_budget_kwh"]
+
+
+def test_sun_leaves_the_battery_only_the_free_inverter_power():
+    """80 kW inverter; 50 kWp at 1000 W/m2 and 25 C gives 37.72 kW, so 42.28 kW stay free."""
+    weather = _hours(
+        "2026-07-13T10:00:00Z", "2026-07-13T11:00:00Z", "2026-07-13T12:00:00Z", sun=1000
+    )
+    result, _, _ = _horizon_product(weather_hours=weather, pv_capacity_kwp=50)
+    assert _offered(result) == [42.28, 42.28, 15.44]
+    assert [w["maximum_continuous_load_kw"] for w in result.hourly_envelopes] == [80, 80, 53.16]
+
+
+def test_sun_above_the_inverter_neither_adds_power_nor_refills_the_budget():
+    weather = _hours("2026-07-13T12:00:00Z", sun=1000)
+    weather += _hours("2026-07-13T20:00:00Z", "2026-07-13T21:00:00Z", "2026-07-13T22:00:00Z")
+    result, _, _ = _horizon_product(weather_hours=weather, pv_capacity_kwp=200)
+    assert result.hourly_envelopes[0]["pv_available_kw"] > 80
+    assert result.hourly_envelopes[0]["maximum_continuous_load_kw"] == 80
+    assert _offered(result) == [0, 60, 40, 0]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"available_discharge_energy_kwh": -100.0},
+        {"available_discharge_energy_kwh": float("nan")},
+        {"available_discharge_energy_kwh": float("inf")},
+        {"available_discharge_energy_kwh": True},
+        {"available_discharge_energy_kwh": "100"},
+        {"evidence_digest": "b" * 63},
+        {"evidence_digest": "g" * 64},
+        {"soc_percent": 120.0},
+        {"emergency_reserve_percent": -5.0},
+        {"minimum_soc_percent": -5.0},
+    ],
+)
+def test_an_unusable_battery_reading_offers_nothing_and_says_why(changes):
+    result, _, _ = _horizon_product(battery_changes=changes)
+    assert _offered(result) == [0, 0, 0]
+    assert _budget(result) == 0
+    assert result.limitations == [_NEEDED]
+
+
+def test_a_missing_reading_is_said_and_a_certified_zero_is_not_called_missing():
+    missing, _, _ = _horizon_product(battery_changes={"available_discharge_energy_kwh": None})
+    assert missing.limitations == [_NEEDED]
+    empty, _, _ = _horizon_product(battery_changes={"available_discharge_energy_kwh": 0})
+    assert empty.limitations == []
+    idle, _, _ = _horizon_product(
+        battery_changes={"available_discharge_energy_kwh": None, "maximum_discharge_kw": 0}
+    )
+    assert idle.limitations == []
+
+
+def test_the_whole_usable_energy_is_accepted_and_the_budget_is_recorded():
+    full, _, _ = _horizon_product(battery_changes={"available_discharge_energy_kwh": 160.0})
+    assert _offered(full) == [60, 60, 40]
+    assert _budget(full) == 160
+
+
+def test_at_the_reserve_no_budget_is_recorded():
+    result, _, _ = _horizon_product(battery_changes={"soc_percent": 20.0})
+    assert _budget(result) == 0
+    assert result.limitations == ["battery reserve protected; discharge unavailable"]
+
+
+@pytest.mark.parametrize(
+    "hours",
+    [
+        ("2026-07-13T22:00:00Z", "2026-07-13T21:00:00Z", "2026-07-13T20:00:00Z"),
+        ("2026-07-13T20:00:00Z", "2026-07-13T20:00:00Z"),
+        ("2026-07-13T20:00:00Z", "2026-07-13T23:00:00+03:00"),
+        ("2026-07-13T20:00:00Z", "2026-07-13T21:00:00Z", "2026-07-13T21:30:00Z"),
+    ],
+)
+def test_unordered_repeated_or_later_overlapping_hours_are_named(hours):
+    result, _, _ = _horizon_product(weather_hours=_hours(*hours))
+    assert not result.operational_eligible
+    assert result.blocking_reasons == ["NON_OVERLAPPING_ORDERED_ENERGY_HOURS_REQUIRED"]
+
+
+def test_consecutive_hours_in_two_time_zones_are_accepted():
+    result, _, _ = _horizon_product(
+        weather_hours=_hours("2026-07-13T20:00:00Z", "2026-07-14T00:00:00+03:00")
+    )
+    assert result.operational_eligible
+    assert _offered(result) == [60, 40]
+
+
+def test_a_gap_or_a_new_day_does_not_refill_the_budget():
+    result, _, _ = _horizon_product(
+        weather_hours=_hours(
+            "2026-07-13T20:00:00Z",
+            "2026-07-13T23:00:00Z",
+            "2026-07-14T00:00:00Z",
+            "2026-07-14T20:00:00Z",
+        )
+    )
+    assert result.operational_eligible
+    assert _offered(result) == [60, 40, 0, 0]
