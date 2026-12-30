@@ -551,15 +551,22 @@ def _a_clause_tells_of_a_hurt_person(q):
     return False
 
 
-#: What a shock did to somebody, or who treats it: then a price beside it is the ambulance's.
+#: What a shock did to somebody, or who treats it: then a price beside it is the ambulance's. The
+#: rain, a price, a crop and a motor fall, die and burn as well, and «علاج» is asked of aphids.
 _STRUCK_DOWN = (
-    r"\b[وف]?(?:طاح|طحت|طايح|وقع|سقط|سقطت|اغمي|مغمي|فاقد|[يت]?نزف|مات|ماتت|توفي|محروق|احترق|انحرق)[هةت]?\b"
-    r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
-    r"|علاج|مستشفي|اسعاف|طبيب|دكتور|دفن"
+    r"\b[وف]?(?:طاح|طحت|طايح|وقع|سقط|مات|توفي|محروق|احترق|انحرق)(?:[هةت]|وا)?\b"
+    r"(?! (?:ال)?(?:سعر|اسعار|مطر|امطار|زرع|محصول|ثمر|ثمار|زهر|ورق|اوراق|نخل|شجر|قمح|ذر[هة]|طماطم|شتل"
+    r"|ماطور|مضخ|مولد|محول|دينمو|جهاز|سلك|كيبل|لوح|بقر|غنم|دجاج)\w*)"
+    r"|\b[وف]?(?:اغمي|مغمي|مغشي|غاب عن (?:ال)?وعي|فاقد|[يت]?نزف|[يت]?رتجف|[يت]رجف|[يت]رتعش)[هةت]?\b"
+    r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي|تكلم)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
+    r"|\bالعلاج\b|علاج(?:ه|ها|هم)\b|مستشفي|اسعاف|طبيب|دكتور|دفن"
 )
+#: «دفعته على الجدار» pushed him, and a meter that somebody opens or is struck by is no bill.
 _PRICED = (
-    r"فاتور|مليون|\bالف\b|ريال|دولار|درهم|جنيه|رسوم|\bب?غرام[هة]\b|تكلف|سعر|مبلغ|\bب?غالي|دفع|سدد|سداد|عداد"
-    r"|استهلاك|اوفر|توفير|اشتراك|\bالشهر"
+    r"فاتور|فواتير|مليون|\bالف\b|ريال|دولار|درهم|جنيه|رسوم|\bب?غرام[هة]\b|تكلف|سعر|مبلغ|\bب?غالي"
+    r"|\b[وف]?[انيت]?دفع(?:ت|نا|وا|ون)?\b|سدد|سداد|\bالتعرف[هة]|كيلو ?واط|استهلاك|اوفر|توفير|اشتراك"
+    r"|\bالشهر|\bكل شهر\b|\bشهريا?\b"
+    r"|(?<!من )(?<!من ال)(?<!عند ال)(?<!غير ال)(?<!فتح )(?<!فتح ال)(?<!صلح ال)عداد"
 )
 _ASKS_FOR_HELP = r"\s*[،,.؟!]?\s*(?:(?:ماذا|ما|وش|ايش|شو|كيف) (?:افعل|اعمل|اسوي|اتصرف|العمل)|ساعدوني|الحقوني|الان|الحين)?\s*[،,.؟!]*\s*"
 
@@ -571,10 +578,13 @@ def _struck_by_power(q):
     «ضربتني الكهرباء» is what a farmer says of a bill as well: alone, or with what it did to him.
     """
     current = r"(?:ال)?(?:تيار|كهرباء?)\b"
-    of_another = rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    greeted = r"^(?:السلام عليكم|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)\s"
+    of_another = (
+        rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    )
     if told := re.search(of_another, q):
         return re.search(_STRUCK_DOWN, q[told.end() :]) is not None or not re.search(_PRICED, q)
-    if told := re.search(rf"\bضربتني {current}", q):
+    if told := re.search(rf"(?<!\bما )(?<!\bلو )(?<!\bاذا )\bضربتني {current}", q):
         rest = q[told.end() :]
         return re.search(_STRUCK_DOWN, rest) is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
     return False

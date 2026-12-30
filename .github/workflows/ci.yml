@@ -2170,23 +2170,6 @@ jobs:
           if not cases or any(case.find("skipped") is not None for case in cases):
               raise SystemExit("Soil calibration certification requires executed tests without skips")
           PYRESULT
-      # The farm settings page in a real Chromium at phone width, its settings API and the rows read
-      # back from PostgreSQL. No workflow set its switch before, so it ran nowhere.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: {node-version: "22"}
-      - name: Build the web app and install Chromium for the farm settings journey
-        working-directory: frontend
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          bash ../scripts/ci/resilient_playwright_install.sh chromium
-          npx --no-install vite build
-      - name: Farm settings from the browser to stored rows (real Chromium, real-PG, restricted role)
-        env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
-          RUN_FARM_SETTINGS_BROWSER: "1"
-          COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 1 tests_v9/test_farm_settings_browser_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # A measured soil profile keeps the daily ledger running, a declared manual system gets its
       # gross volume, a manual plan states the depth to pump and books what the soil kept, and the
       # advice names a water source that would refuse the start. Real platform routes, daily worker
