@@ -32,7 +32,7 @@
       "raw": 3927
     },
     "test_dependency_files": 2542,
-    "test_dependency_edges": 9108,
+    "test_dependency_edges": 9113,
     "test_dependency_bounded_files": 1435,
     "test_dependency_unresolved_relations": 47
   },
@@ -30963,11 +30963,11 @@
           "score": 13
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:913",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:918",
           "score": 13
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:912",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:917",
           "score": 13
         },
         {
@@ -37406,11 +37406,11 @@
           "score": 12
         },
         {
-          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:913",
+          "value": "public.field_weather_overlay @ tests_v9/test_weather_signal_writer_live_pg.py:918",
           "score": 12
         },
         {
-          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:912",
+          "value": "public.fields @ tests_v9/test_weather_signal_writer_live_pg.py:917",
           "score": 12
         },
         {
@@ -65785,7 +65785,7 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "import",
-          "line": 921
+          "line": 927
         },
         {
           "source": "services/decision-service/persistence.py",
@@ -65805,22 +65805,22 @@
         {
           "source": "shared/ai/advice_audit_receipt.py",
           "kind": "import",
-          "line": 1040
+          "line": 1046
         },
         {
           "source": "shared/security/__init__.py",
           "kind": "import",
-          "line": 555
+          "line": 558
         },
         {
           "source": "shared/security/claim_check.py",
           "kind": "import",
-          "line": 555
+          "line": 558
         },
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 924
+          "line": 930
         },
         {
           "source": "shared/water_ledger_version.py",
@@ -101614,6 +101614,11 @@
           "line": 16
         },
         {
+          "source": "services/sahool-platform/api/service_token_auth.py",
+          "kind": "import",
+          "line": 115
+        },
+        {
           "source": "shared/__init__.py",
           "kind": "import",
           "line": 18
@@ -101644,9 +101649,24 @@
           "line": 21
         },
         {
+          "source": "shared/security/__init__.py",
+          "kind": "import",
+          "line": 118
+        },
+        {
+          "source": "shared/security/claim_check.py",
+          "kind": "import",
+          "line": 118
+        },
+        {
           "source": "shared/security/service_tenant_assertion.py",
           "kind": "import",
           "line": 22
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 119
         },
         {
           "source": "shared/water_ledger_version.py",
@@ -119735,32 +119755,37 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 41
+          "line": 42
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 150
+          "line": 167
         },
         {
           "source": "services/sahool-platform/api/event_bus.py",
           "kind": "import",
-          "line": 41
+          "line": 42
         },
         {
           "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 150
+          "line": 167
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 63
+          "line": 80
+        },
+        {
+          "source": "tests_v9/test_nats_outbox_staging_enablement_live.py",
+          "kind": "import",
+          "line": 60
         },
         {
           "source": "tests_v9/test_water_source_assignment_journey_live_pg.py",
           "kind": "import",
-          "line": 9
+          "line": 10
         }
       ],
       "unresolved": []
