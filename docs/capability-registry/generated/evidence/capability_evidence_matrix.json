@@ -3105,6 +3105,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/crop_season/season_state_unread_imagery_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
           "signal": "filename:_test."
         },
@@ -3475,6 +3480,7 @@
         "mobile/sahool_app/test/features/crop_season/harvest_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/crop_season/season_state_unread_imagery_test.dart",
         "mobile/sahool_app/test/features/crop_season/sowing_depth_advisory_test.dart",
         "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",

@@ -6808,6 +6808,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/field_pixel.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/field_series.py",
     "kind": "backend"
   },
