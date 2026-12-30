@@ -947,7 +947,9 @@ def test_profile_ref_identity_preserves_distinct_explicit_editions():
     "value, verdict, clause_status",
     [(1.0, "compliant", "pass"), (5.0, "non_compliant", "fail")],
 )
-def test_dated_supersession_preserves_only_the_proven_historical_window(value, verdict, clause_status):
+def test_dated_supersession_preserves_only_the_proven_historical_window(
+    value, verdict, clause_status
+):
     # Synthetic standard and adoption, not a local approval of an actual standard.
     reg = StandardsRegistry()
     cutoff = date(2026, 1, 1)
@@ -974,9 +976,7 @@ def test_dated_supersession_preserves_only_the_proven_historical_window(value, v
         ComplianceProfile("P-window", "YE", ("TEST-STD@v1",), adoption=(adoption,))
     )
     reg.register_profile(ComplianceProfile("P-reference", "YE", ("TEST-STD",)))
-    reg.register_profile(
-        ComplianceProfile("P-floating", "YE", ("TEST-STD",), adoption=(adoption,))
-    )
+    reg.register_profile(ComplianceProfile("P-floating", "YE", ("TEST-STD",), adoption=(adoption,)))
     obs = [_obs("ece_ds_m", value, "dS/m", observed_on=prior)]
 
     assert reg.current("TEST-STD", prior).version == "v1"
