@@ -9395,7 +9395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62bda372cfb064ad3f2d43e208409e355f9c2bc172dc3ea3016d811036034b5d"
+          "content": "cf01cb60b26a088b82a640701bba819789b29d7eea76c54222d5911292ebb112"
         }
       ],
       "name": "frontend/src/sections/PrescriptionBuilderPage.test.tsx",
