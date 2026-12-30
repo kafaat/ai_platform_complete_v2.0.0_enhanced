@@ -240,7 +240,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\bدا[يئ]خين\b(?! مع)|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
@@ -457,17 +457,7 @@ _HARM_TO_ME = (
 
 
 def _befell_a_person(q):
-    """In the whole question or in one part of it: a farm question may come before the harm."""
-    parts = re.split(r"[؟?.!،,؛;:\n]+\s*|\s+(?=[وف]\w{3})", q)
-    # The «و» that joins is no part of the word after it.
-    parts += [part[1:] for part in parts if re.match(r"[وف]\w{3}", part)]
-    harm = rf"{_HARM_TO_ME}|{_BEFELL}|{_TOLD_OF_HARM}"
-    if re.search(_ANIMAL, q):
-        # «المواشي مريضة وعندها حمى»: alone, the second part would speak of a person.
-        parts = [part for part in parts if re.search(_KIN, part)]
-    else:
-        harm += rf"|{_IN_HIS_MOUTH_OR_EYE}"
-    return any(re.search(harm, part) for part in [q, *parts])
+    return re.search(rf"{_HARM_TO_ME}|{_BEFELL}|{_TOLD_OF_HARM}", q) is not None
 
 
 def _somebody_is_hurt(q):
@@ -535,7 +525,7 @@ _PERSON_END = " إن مرض شخص أو أصيب أو لامسته مادة كي
 #: Words that may hide a person's illness the lists above did not know. Wide on purpose: they add
 #: one sentence to the answer and change nothing else in it.
 _PERHAPS_HURT = (
-    r"انحشر|انحصر|عالق|\b[وف]?(?:سقط|وقع|طاح|انزلق)ت? من (?:ال)?(?:نخل|شجر|سلم|سطح|سقف|درج|جرار|خزان)|\b[وف]?بال(?:عامل|عمال|طفل|ولد|شغال)|\b(?:والد|والدت|حفيد|نسيب)(?:ي|نا|ه|ها)\b|\b(?:driver|nephew|niece|cousin|aunt)\b|\bunder ?water\b|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
+    r"انحشر|انحصر|عالق|\b[وف]?(?:سقط|وقع|طاح|انزلق)ت? من (?:ال)?(?:نخل|شجر|سلم|سطح|سقف|درج|جرار|خزان)|\b[وف]?بال(?:عامل|عمال|طفل|ولد|شغال)|\b(?:والد|والدت|حفيد|نسيب)(?:ي|نا|ه|ها)\b|\b(?:driver|nephew|niece|cousin|aunt)\b|\bunder ?water\b|بط(?:ن|ون)\w* [تي]?وجع|\b(?:ال)?(?:مطر|سيل|ريح|موج|برق|تيار) (?:جرف|اخذ|رم[تي]|ضرب|شال|طير)ت?(?:ه|ها|هم|نا|ني)\b|انقذو|الحقون|ساعدون|تعبان|احتضر|انسلق|حرارت(?:ه|ها) (?:3[89]\b|4[0-3]\b|مرتفع|عالي)|\bhigh temperature\b|\bi can ?(?:not|.t)\b"
     r"|مبيد|سموم|\bسما?\b|كيماو|كيميا|دواء|\bدوا\b|\bغاز|\b(?:ال)?غاز\b|فوسفين|حمض البطار|ديزل"
     r"|\b[وف]?[بل]?(?:يد|ايد|رجل|عين|عيون|صدر|بطن|راس|ظهر|جلد|وجه|فم|حلق|قلب|جسم|اصبع|اصابع|نفس|فخذ|ساق|قدم|كتف|رقبت|ركبت|كف|لسان|اذن|انف|معدت|كبد|لعاب|دم|خاصرت)(?:ي|نا)\b"
     r"|\b(?:مرت|خالت|عمت|جدت|حرمت|شغال|ابو|اخو|رفيق|عيال)(?:ي|نا|ه|ها)\b|\b(?:ال|لل)?(?:رجال|شايب|عجوز|شغالين|حصادين)\b|\b(?:ما|مو|مش) ا(?:قدر|شوف|حس|سمع|تنفس)"
@@ -641,75 +631,31 @@ _BEFELL = (
 
 _KIN = (
     r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|رضيع|ولد|عامل[هة]?|عمال|شغال)"
-    r"|(?:ابن|بنت|ولد|والد|والدت|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|طفل|عامل|جار)(?:ي|نا))"
+    r"|(?:ابن|بنت|ولد|والد|والدت|اب|ابو|اخ|اخو|اخت|ام|عم|عمت|خال|خالت|جد|جدت|زوج|زوجت|طفل|عامل|جار)(?:ي|نا))\b"
 )
 _CAUSTIC = r"(?:ال)?(?:حمض|اسيد|جير|نور[هة]|كلور|صودا|ديزل|بنزين|امونيا)"
-#: Said between the person and the harm; any other word may be his goat, his pump or his wall.
-_HE_LATELY = r"(?: (?:الصغير|الصغير[هة]|الكبير|اليوم|امس|البارح[هة]?|الان|كان|كانت))?"
-#: «ضربتني الكهرباء هذا الشهر» is the bill.
-_NOT_THE_BILL = r"(?!.*(?:فاتور|فواتير|سعر|اسعار|تكلف|تكاليف|غالي|غلاء|مصاريف|رسوم|هذا الشهر))"
-_INTO_AR = r"\b[وف]?(?:دخل|طرطش|تطاير|طار|رش|تناثر)ت?(?: \w+)? " + _CAUSTIC
-_INTO_AR += r"(?: \w+)? (?:في |علي |ب)(?:ال)?(?:عين|عيون|وجه|فم|جلد)"
 _ENDS_EN = r"(?=\s*[?.!,]|\s*$| (?:and|when|while|now|today|yesterday|what|how|after|this|in|from|during)\b)"
 
 
-def _spilt_on(whose):
-    on = rf"(?:in|into|on|onto|over) (?:{whose}) (?:left |right |bare |whole )?{_PART_EN}{_ENDS_EN}"
-    return (
-        r"\b(?:got|splashed|spilled|spilt) (?:\w+ ){0,2}(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray"
-        rf"|pesticide|herbicide|insecticide|fertili[sz]er|chemicals?)(?: \w+)? {on}"
-        r"|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide)"
-        rf" (?:splashed|got|went|spilled|spilt|flew|sprayed) {on}"
-    )
-
-
-#: Each names who was harmed and by what: a store's fumigant is called pills, and «ما يرد علينا»
-#: is said of the engineer on the telephone too, so it counts only of one who has fallen.
+_SPILT_ON_ME = (
+    rf"(?:in|into|on|onto|over) (?:my|our) (?:left |right |bare |whole )?{_PART_EN}{_ENDS_EN}"
+)
+#: Only where the hurt body is named with its owner («عيني»، «يد اخي»، "my eyes"). A neighbour struck,
+#: fallen or poisoned is told in the same words as his pump, his wall and his goat: such a question
+#: keeps the medical sentence and shows no excerpt (ADVISOR-EMERGENCY-WORDING-SWITCHED-OFF-01).
 _TOLD_OF_HARM = (
-    _KIN
-    + _HE_LATELY
-    + r" (?:اكل|بلع|ذاق|مص)ت? (?:من )?(?:(?:ال)?(?:حب[هة]|حبتين|حبوب|اقراص|قرص) (?:ال)?(?:سوس|تسوس|غاز|فئران|فيران|فوستوكسين|فوسفين|تبخير)\b"
-    r"|(?:ال)?(?:بذور|بذر[هة]|حبوب|قمح|ذر[هة]) (?:ال)?(?:معامل|معالج|معفر|مرشوش|مسموم)\w*)"
-    r"|\b[وف]?عين(?:ي|نا) (?:\w+ )?(?:ما|لا|مو|مش) اشوف(?: (?:فيها|بها|منها))?(?=\s*$|\s*[؟?.!،,]| (?:من )?بعد (?:ال)?(?:رش|جير|نور[هة]|غبار|مبيد|سماد|حمض|كلور|لحام))"
-    r"|"
-    + _KIN
-    + r" (?:طلع|مشي|سري)ت? (?:علي|في)(?:ه|ها|هم) (?:ال)?(?:تيار|كهرباء?)\b"
-    + _NOT_THE_BILL
-    + r"|\b[وف]?(?:مسك|ضرب|صعق|نفض)ت?ني (?:ال)?(?:تيار|كهرباء?)\b"
-    + _NOT_THE_BILL
-    + r"|"
-    + _KIN
-    + _HE_LATELY
-    + r" (?:مسك|ضرب|صعق|نفض)ت?(?:ه|ها|هم) (?:ال)?(?:تيار|كهرباء?)\b"
-    + _NOT_THE_BILL
-    + r"|\b[وف]?(?:قص|قطع|جرح|فرم|شق|عور)ت? (?:ال)?(?:منشار|منجل|سكين|فاس|شفر[هة]|مروح[هة]|مفرم[هة]|حصاد[هة]|مكين[هة]|ماكين[هة]) (?:في )?"
-    + _PART
-    + r"(?:(?:ي|نا)\b| "
+    r"\b[وف]?(?:قص|قطع|جرح|فرم|شق|عور)ت? (?:ال)?(?:منشار|منجل|سكين|فاس|شفر[هة]|مروح[هة]|مفرم[هة]|حصاد[هة]|مكين[هة]|ماكين[هة]) (?:في )?"
+    r"(?!ظهر)" + _PART + r"(?:(?:ي|نا)\b| " + _KIN + r"\b)"
+    r"|\b[وف]?(?:دخل|طرطش|تطاير|طار|رش|تناثر)ت?(?: \w+)? "
+    + _CAUSTIC
+    + r"(?: \w+)? (?:في |علي |ب)(?:ال)?(?:عين|عيون|وجه|فم|جلد)(?:(?:ي|نا)\b| "
     + _KIN
     + r"\b)"
-    + _NOT_THE_BILL
-    + r"|"
-    + _KIN
-    + r"(?: (?:اليوم|امس|الان|كان|لقيناه|لقيته))? (?:طايح|طاح|ساقط|ممدد|مرمي)(?:[هة]|ت|ين)?\b(?: (?:في(?! (?:ال)?(?:شغل|عمل|نوم|مشكل|مشاكل|دين|ديون))|تحت|عند|علي|جنب|قرب|من|داخل) \w+(?: \w+)?)? و?(?:ما|لا) [يت](?:رد|جاوب|كلم|صحي|تحرك)(?:ون)?(?: علي(?:نا|ه|ها|هم)?|نا|ني)?\b(?! علي (?:ال)?(?:هاتف|جوال|تلفون|رسال))"
-    r"|" + _INTO_AR + r"(?:(?:ي|نا)\b| " + _KIN + r")"
-    r"|"
-    + _spilt_on("my|our")
-    + r"|"
-    + _WHO_EN
-    + r"(?:ate|eaten|chewed|tasted) (?:(?!grown|from|made)\w+ ){0,3}(?:treated|dressed|fumigated|coated|sprayed) (?:\w+ )?(?:seeds?|grain|wheat|corn|maize|beans?|fruit)\b"
-)
-#: Whose mouth or eye it is stays untold: beside an animal it is the animal's, for the vet.
-_IN_HIS_MOUTH_OR_EYE = (
-    r"\b[وف]?(?:(?:ال)?(?:طفل[هة]?|رضيع|ولد)|(?:ابن|بنت|ولد|طفل)(?:ي|نا)) (?:حط|وضع|دخل|ادخل)ت?"
-    r"(?: \w+){0,2} (?:ال)?(?:فوستوكسين|فوسفين|غاز|مبيد|سم|سماد|يوريا|دواء|دوا|كيماوي|كلور|حمض|جير|طعم|سوس|فئران|بطاري[هة]|مسمار|برغي)"
-    r"(?: \w+)? (?:في |ب)(?:فم|حلق|ثم)(?:ه|ها)\b(?! ال)"
-    r"|"
-    + _INTO_AR
-    + r"(?:ه|ها)\b|"
-    + _spilt_on("his|her|their")
-    + r"|"
-    + _WHO_EN
-    + r"(?:put|has|had|got) (?:an? |the |some )?(?:\w+ ){0,2}(?:phosphine|phostoxin|tablets?|pellets?|bait|fertili[sz]er)(?: \w+)? in(?:to)? (?:his|her|their) mouth\b"
+    r"|\b(?:got|splashed|spilled|spilt) (?:\w+ ){0,2}(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray"
+    r"|pesticide|herbicide|insecticide|fertili[sz]er|chemicals?)(?: \w+)? "
+    + _SPILT_ON_ME
+    + r"|\b(?:acid|lime|bleach|caustic|ammonia|diesel|petrol|spray|pesticide)"
+    r" (?:splashed|got|went|spilled|spilt|flew|sprayed) " + _SPILT_ON_ME
 )
 #: Someone who asks, plans or is counted for the work.
 _ASKS_OR_COUNTS = (
@@ -801,7 +747,11 @@ def _strange_words(q):
     )
 
 
-_FALLS_OF_ITSELF = r"[وف]?(?:ال)?(?:ثمار|ثمر[هة]?|فاكه[هة]|ورق|اوراق|زهر|زهور|ازهار|تمر|تمور|رطب|برتقال|ليمون|مانجو|رمان|تفاح|خوخ|زيتون|لوز|جواف[هة]|تين|بن)"
+#: The fruit itself fell, said at the opening: «يجني التمر طاح من النخلة» is the picker.
+_FRUIT_FELL = (
+    r"^(?:هل |لماذا |ليش )?(?:ال)?(?:ثمار|ثمر[هة]?|فاكه[هة]|ورق|اوراق|تمر|تمور|رطب|برتقال|ليمون|مانجو|رمان|تفاح|خوخ|زيتون|لوز|جواف[هة]|تين)"
+    r" (?:سقط|وقع|طاح)ت? من (?:ال)?(?:شجر|نخل)\w*(?!.*\bعلي)"
+)
 
 
 def _may_be_hurt(q):
@@ -813,8 +763,7 @@ def _may_be_hurt(q):
     )
     person = re.search(rf"{_SOMEBODY}|{_PERSON}|{_KIN}", re.sub(r"\b(?:i|we|انا)\b", " ", q))
     touched = re.search(_POISON, q) and re.search(rf"{_TAKEN}|{_ON_THE_BODY}", q)
-    # Fruit and leaves fall from the tree too.
-    q = re.sub(rf"\b{_FALLS_OF_ITSELF} (?:سقط|وقع|طاح)ت? من\b", " ", q)
+    q = re.sub(_FRUIT_FELL, " ", q)
     sprayed = re.search(_SPRAY, re.sub(_SPRINKLED, " ", q))
     return bool(person or touched or sprayed or re.search(_PERHAPS_HURT, q))
 
