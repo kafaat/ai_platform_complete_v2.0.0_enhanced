@@ -275,7 +275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f6169f14f51664bce720d8099de4757222af2d711a511ce805c7a601303afca"
+          "content": "f9d1ef8cddc7ab808b21240cda5c86ffb597c9ea73f8f37ee2c081c0476e240e"
         }
       ],
       "name": "frontend/e2e/__screenshots__/ui-chrome.visual.spec.ts/settings-general.png",
@@ -335,6 +335,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "81177e5ce057f41ac24949c232b5ac8d982d08f2dddaea4aba46239f3eb15778"
+        }
+      ],
+      "name": "frontend/e2e/farm-settings-readback.mjs",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "43e0136cfbabe5cff34f77f5f034019380b24ef5f995f2d6a466c6f2e6b7f27f"
         }
       ],
@@ -349,6 +359,16 @@
         }
       ],
       "name": "frontend/e2e/field-context-flows.spec.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9a380b59db6546b62ff55ae3aa808aeafb524e94903e7e533a9534956d98b78c"
+        }
+      ],
+      "name": "frontend/e2e/field-operations.spec.ts",
       "type": "file"
     },
     {
@@ -505,7 +525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7e683aa5176ddbe646e9e26d5e61b678dbb394e9f9741273ad73e848b8a558cd"
+          "content": "2df264a75ff726eba2eff99b3653a03e80dc81daf8521fa5f3f65c0158c84d24"
         }
       ],
       "name": "frontend/e2e/ui-chrome.visual.spec.ts",
@@ -2065,7 +2085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "45f4a74bbcca561235f848e70fd49d2cbbb59f0144dbc12f26753048f979e027"
+          "content": "4de5a0c79e6c09e5f1104725275278901721b6af8bc6e87f6aa8ee8fe92f30b7"
         }
       ],
       "name": "frontend/src/components/fieldview/FieldViewInsightStrip.tsx",
@@ -2315,7 +2335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "763ce1d2355e526bdbc663a61027956bf262c97133d99b1000ce86cd747ea0f3"
+          "content": "4dd9c6cb87d095637aa4b3a02c83b7f21ff34dc46fca27749fed1683bce3abb7"
         }
       ],
       "name": "frontend/src/components/fieldview/OperationsCenterCard.tsx",
@@ -2925,7 +2945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2dc51639aa505d161cfdee4a616b59896d3ddc6fce5800504b52b20363fe700"
+          "content": "b0729485e1925cac3b5a0a0d6ad6fd77f9395629f41b6a63046accbf0db24543"
         }
       ],
       "name": "frontend/src/components/maphub/FieldBoundaryProposalPanel.tsx",
@@ -3255,7 +3275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4940ee766ee6556066021b728d8983fc181f7ba3c746a30bc5f6fc62937a14aa"
+          "content": "4e91323a1fae08a755ddecfdd526f22d7e9abbb05ad517b0d63ed2bb6e18ce82"
         }
       ],
       "name": "frontend/src/components/maphub/ProductivityZonesPanel.tsx",
@@ -3269,6 +3289,16 @@
         }
       ],
       "name": "frontend/src/components/maphub/ProposalPanelActions.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "74e9829a1b6dd9121990888e134ab4540699fc567df5bdb7675f994df942dc9b"
+        }
+      ],
+      "name": "frontend/src/components/maphub/ProposalReview.tsx",
       "type": "file"
     },
     {
@@ -3325,7 +3355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5436fd5dad32264fdbd290939ccfe6f07b48fec6c9b603223924ec89e1cdc268"
+          "content": "c632f24f9b1355e0eda01d0f366aee3d739c095c020775547cabadba4c9f2a4e"
         }
       ],
       "name": "frontend/src/components/maphub/SoilSamplingPlannerPanel.tsx",
@@ -3385,7 +3415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bb6790bdd3cc4e6d6d7818445c154c7c93a696e9905bd1f9cccb334a1c306205"
+          "content": "14d015a03c8ab2343628290222fba1f4f393e4cbb86eac831c0c8c735db11ba8"
         }
       ],
       "name": "frontend/src/components/maphub/VraPrescriptionPanel.tsx",
@@ -4325,7 +4355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c1dfc6689351656a1e0fe4365926113226c9c662de5fb028a3efeeb7bcbb5cd"
+          "content": "35d7fcc409109a66a28fa0b39273c06f0f1c02399c4dd3b7fdb38763e9082e00"
         }
       ],
       "name": "frontend/src/hooks/useApi.ts",
@@ -5705,7 +5735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "80819ff55d3176f5f9925d2e816cc9278f364f735d87d10eda9649b3cd45b09e"
+          "content": "4a7f579ad4b18fd1b69e927364721591b3996e4fd641d36e020e8aa155d94499"
         }
       ],
       "name": "frontend/src/lib/fieldHealthReport.ts",
@@ -5815,7 +5845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1184962153d09ea1bcbf6849fd20ceef28a34a6fb5a66feecf4869dc0a29706e"
+          "content": "f0b3bd71e091437180d4a407a952670deb9fc1440923e602d2e3f310bf92b9fd"
         }
       ],
       "name": "frontend/src/lib/fieldOperations.ts",
@@ -5945,7 +5975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e5ae8e74a584d5c4521da5ef1928a2f0c67baa61d45434ea2c5145fbe0cd2ed"
+          "content": "e19e9e26e226e01cf9c9022b5e8dfd6e4d1d33806394f91a4710f867f2e19253"
         }
       ],
       "name": "frontend/src/lib/fieldViewActionDeck.ts",
@@ -5985,7 +6015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8958fd679ef1027a63056967c78e6d88caef1d4b9e6cd1813e5228e97e7285d1"
+          "content": "07a423d7185e85f181d7e99514a4cf90f32254c62ed1ab42037be2d576f65ad6"
         }
       ],
       "name": "frontend/src/lib/fieldViewGovernance.ts",
@@ -7315,7 +7345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "98dc9047c3e70fa20859b30542e28156235c896229d58f637885122a811628c8"
+          "content": "0d6d69e60a6214fc63dd3978e81e6e0089812caa0d2d55ef9415b0013c1ea5b6"
         }
       ],
       "name": "frontend/src/sections/AdvisorAccess.behavior.test.tsx",
@@ -7685,7 +7715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ccf335d1712a425b60beda16073fcbd04d167378455ae1df88b042bc2a8caa18"
+          "content": "7e60a475291186de41f065da856306c67cd971489aa6388f0f7d542c47f27662"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -8955,7 +8985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "049b80c248d64731a314adb886df231a24641ff607cd82161d9177410e5aa3fa"
+          "content": "4bd402b70794ebaa9aca0fb5b9c08ede2fe966dda35410ec102a47080441031c"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -10455,7 +10485,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a9e48519c78e66302b7f2e80d1b326fe3cbe4eb06ce3e04d5164b1931681037"
+          "content": "2f7d8e924f42ef69f9d30e805509a1101429bcbc4d153c4e2648ecfdf1e791e3"
+        }
+      ],
+      "name": "frontend/src/services/api/fieldTasks.read.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f5dd4c606bdc1916ecea7560221d5ca8f15822d1d32134e0ff4540b3d332918d"
         }
       ],
       "name": "frontend/src/services/api/fieldTasks.ts",
@@ -23175,7 +23215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "27987172a46a95c95f4bf5972e3bdba99c8add17050ddce61831a73cbccc99cd"
+          "content": "c76af9cb06b7690fe8a887808842a76b7924c30204b0c7329bae7cf42f80b27e"
         }
       ],
       "name": "services/ai_agronomist/tool_governance.py",

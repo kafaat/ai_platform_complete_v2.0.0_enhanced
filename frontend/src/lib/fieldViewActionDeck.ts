@@ -58,9 +58,9 @@ export function buildFieldViewActionDeck(input: FieldViewActionDeckInput, nowMs 
   const cards: FieldViewActionCard[] = [];
   const imagery = summarizeImageryFreshness(input.imageryDates ?? [], nowMs);
   const fieldLabel = input.fieldName || 'الحقل النشط';
-  const openTasks = input.openTasksCount ?? 0;
-  const alerts = input.activeAlertsCount ?? 0;
-  const equipment = input.equipmentCount ?? 0;
+  const openTasks = input.openTasksCount;
+  const alerts = input.activeAlertsCount;
+  const equipment = input.equipmentCount ?? '—';
 
   if (!input.fieldId) {
     cards.push({
@@ -111,7 +111,12 @@ export function buildFieldViewActionDeck(input: FieldViewActionDeckInput, nowMs 
     });
   }
 
-  if (alerts > 0) {
+  if (alerts === undefined) {
+    cards.push({
+      id: 'scouting-alerts-unknown', kind: 'scouting', tone: 'warn', title: 'التنبيهات غير متاحة',
+      summary: 'تحقّق من اتصال الخدمة قبل تخطيط الزيارة.', cta: 'فتح طبقة التنبيهات', evidence: 'activeAlerts=unknown',
+    });
+  } else if (alerts > 0) {
     cards.push({
       id: 'scouting-alerts', kind: 'scouting', tone: alerts >= 3 ? 'critical' : 'warn', title: 'ابدأ الاستكشاف من التنبيهات',
       summary: `${alerts} تنبيه نشط مرتبط بالحقول؛ اجعل الزيارة تبدأ من المناطق الأضعف.`,
@@ -125,7 +130,12 @@ export function buildFieldViewActionDeck(input: FieldViewActionDeckInput, nowMs 
     });
   }
 
-  if (openTasks > 0) {
+  if (openTasks === undefined) {
+    cards.push({
+      id: 'operations-tasks-unknown', kind: 'operations', tone: 'warn', title: 'عدد المهام غير متاح',
+      summary: 'راجع مهام الحقل للتحقق من حالتها.', cta: 'فتح المهام', evidence: 'openTasks=unknown',
+    });
+  } else if (openTasks > 0) {
     cards.push({
       id: 'operations-open-tasks', kind: 'operations', tone: 'info', title: 'أعمال مفتوحة',
       summary: `${openTasks} مهمة/عملية قيد المتابعة. اربط التنفيذ بالحقل النشط قبل الإغلاق.`,
@@ -133,9 +143,9 @@ export function buildFieldViewActionDeck(input: FieldViewActionDeckInput, nowMs 
     });
   } else {
     cards.push({
-      id: 'operations-next-job', kind: 'operations', tone: 'info', title: 'اقترح عملية ميدانية',
+      id: 'operations-next-job', kind: 'operations', tone: 'info', title: 'مهام الحقل',
       summary: 'لا توجد مهام مفتوحة؛ جهّز مهمة رش/ري/تسميد من سياق الحقل عند الحاجة.',
-      cta: 'إنشاء مهمة', evidence: 'openTasks=0',
+      cta: 'فتح المهام', evidence: 'openTasks=0',
     });
   }
 

@@ -89,15 +89,14 @@ export default function FieldViewInsightStrip(props: Props) {
               </div>
               <div className="mt-auto flex items-center justify-between gap-2">
                 <span className="text-[10px] truncate" title={card.evidence} style={{ color: T.faint }}>{card.evidence}</span>
-                <button
+                {onClick && <button
                   type="button"
                   onClick={onClick}
-                  disabled={!onClick}
                   className="px-2 py-1 rounded-lg text-[11px] font-semibold disabled:opacity-50"
                   style={{ border: `1px solid ${tone.border}`, color: tone.fg, background: 'rgba(15, 23, 42, 0.45)' }}
                 >
                   {card.cta}
-                </button>
+                </button>}
               </div>
             </article>
           );

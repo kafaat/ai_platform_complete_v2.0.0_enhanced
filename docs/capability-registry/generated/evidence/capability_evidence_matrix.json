@@ -2105,6 +2105,7 @@
         "tests_v9/test_farm_ledger_owner_live_pg.py",
         "tests_v9/test_farm_scope_decisions_live_pg.py",
         "tests_v9/test_farm_scope_remaining_live_pg.py",
+        "tests_v9/test_farm_settings_browser_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_farmland_waves_live_pg.py",
@@ -2512,6 +2513,11 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm_settings_browser_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_farm_water_ledger_projection.py",
           "signal": "pytest.mark.unit"
@@ -2585,11 +2591,6 @@
           "evidence_type": "integration",
           "path": "tests_v9/test_ledger_scope_tuple_consistency.py",
           "signal": "pytest.mark.integration"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_local_harvest_validation.py",
-          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -2688,7 +2689,6 @@
         "tests_v9/test_farmland_operations.py",
         "tests_v9/test_farmland_p1_network.py",
         "tests_v9/test_farmland_water_review.py",
-        "tests_v9/test_local_harvest_validation.py",
         "tests_v9/test_model_governance_farm_boundary.py",
         "tests_v9/test_sim_golden.py"
       ]

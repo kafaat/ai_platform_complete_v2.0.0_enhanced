@@ -1,4 +1,5 @@
 import type { SamplingOrigin } from '../../services/api';
+import { validSamplePosition } from './ProposalReview';
 import { Link } from 'react-router';
 import { Beaker, CheckCircle2, ClipboardList, MapPin, XCircle } from 'lucide-react';
 
@@ -91,7 +92,7 @@ export function SoilSamplingPlannerPanel({
               {!!p.depth_cm?.length && <span>العمق: {p.depth_cm.join('–')} سم</span>}
             </div>
             {!!p.analytes?.length && <div className="mt-1 text-[11px] text-slate-400">التحاليل: {p.analytes.slice(0, 8).join(' · ')}</div>}
-            {fieldId && plan.plan_id && p.sample_id && p.zone_id && p.point && (
+            {fieldId && plan.plan_id && p.sample_id && p.zone_id && p.point && validSamplePosition(p.point.coordinates) && (
               <Link to="/health/lab-sampling" className="text-sm text-sky-700 underline" state={{
                 fieldId, planId: plan.plan_id, origin: { point_id: p.sample_id, zone_id: p.zone_id,
                   location_id: p.location_id, sampling_purpose: p.sampling_purpose, composite: p.composite,
@@ -111,13 +112,13 @@ export function SoilSamplingPlannerPanel({
 
       <div className="mt-3 flex flex-wrap gap-1">
         {onAccept && <button type="button" data-testid="soil-sampling-accept" onClick={() => onAccept?.(plan, samplePoints)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50">
-          <CheckCircle2 className="h-3 w-3" /> اعتماد خطة العينات
+          <CheckCircle2 className="h-3 w-3" /> تنزيل نقاط العينات
         </button>}
         {onContinueToVra && <button type="button" data-testid="soil-sampling-vra-next" onClick={() => onContinueToVra?.(plan)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs text-amber-700 hover:bg-amber-50">
-          إلى وصفات VRA
+          إلى وصفات VRA للحقل
         </button>}
         {onReject && <button type="button" data-testid="soil-sampling-reject" onClick={onReject} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:bg-slate-100">
-          <XCircle className="h-3 w-3" /> رفض
+          <XCircle className="h-3 w-3" /> إخفاء محلي
         </button>}
       </div>
     </div>

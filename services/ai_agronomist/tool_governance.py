@@ -97,6 +97,7 @@ _MAX_KEPT_BYTES = 64_000  # what one result keeps for the screen and for the pla
 _MAX_ANSWER_BYTES = 128_000
 _MAX_RESULT_LIST_ITEMS = 200
 _ZONE_GEOMETRY_LISTS = {
+    "detect_field_boundaries": "proposed_boundaries",
     "generate_productivity_zones": "productivity_zones",
     "generate_vra_prescription": "prescription_zones",
 }
@@ -311,7 +312,7 @@ def _restore_zone_geometries(tool: Any, source: Any, sanitized: Any) -> list[dic
     if zone_key is None or not isinstance(source.get(zone_key), list):
         return []
     restored = []
-    # These two existing GeoJSON paths need one or two more levels than the generic scrubber.
+    # These allowlisted GeoJSON paths need one or two more levels than the generic scrubber.
     # Only bounded numeric polygons are copied. Any other values keep the ordinary scrub.
     for original, safe_zone in zip(source[zone_key], sanitized[zone_key], strict=False):
         if not isinstance(original, dict) or original.get("geometry") is None:

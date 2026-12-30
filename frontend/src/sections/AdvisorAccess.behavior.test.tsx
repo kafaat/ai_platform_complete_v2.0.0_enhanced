@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
 import { resetSession, session } from '../test/fixtures/decisionSession';
@@ -432,5 +432,144 @@ describe('specialist irrigation summary', () => {
     expect(await screen.findByText('ملخص الحقل')).toBeVisible();
     expect(!!screen.queryByText(/بانتظار مراجعة المختص/)).toBe(mode==='verified');
     expect(document.body.textContent).not.toContain('private-');
+  });
+});
+
+describe('scoped proposal review', () => {
+  const boundary = { type: 'Polygon', coordinates: [[[44,15],[45,15],[45,16],[44,15]]] };
+  const zone = { zone_id: 'one', productivity_class: 'high', geometry: boundary };
+  const field = { field_id: 'field-A' };
+  function Location() {
+    const location = useLocation();
+    return <output data-testid="handoff">{JSON.stringify([location.pathname, location.state])}</output>;
+  }
+  function propose(overrides = {}, capabilities = ['can_read_historical_imagery']) {
+    network();
+    const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: {
+      answer_ar: 'مسوّدة', tenant_id: 'A', ...field,
+      harness: {sees: field, capabilities},
+      tool_calls: [
+        {tool: 'detect_field_boundaries', outcome: 'executed', data: {...field, proposed_boundaries: [{geometry: boundary}]}},
+        {tool: 'generate_productivity_zones', outcome: 'executed', data: {...field, productivity_zones: [{...zone, rate: 999}]}},
+        {tool: 'plan_soil_sampling', outcome: 'executed', data: {...field, soil_sampling_plan: {plan_id: 'P'},
+          sample_points: [{sample_id: 'S', zone_id: 'one', point: {coordinates: [44,15]}}]}},
+        {tool: 'generate_vra_prescription', outcome: 'executed', data: {...field, vra_prescription: {product_type: 'lime'},
+          prescription_zones: [{zone_id: 'one', rate: 123}]}},
+      ],
+      ...overrides,
+    } });
+    const view = render(<MemoryRouter><ChatbotPage /><Location /></MemoryRouter>);
+    sendQuestion();
+    return {post, view};
+  }
+
+  it('validates the edited outline, isolates the draft question and submits only a read tool', async () => {
+    const {post} = propose();
+    fireEvent.click(await screen.findByTestId('field-boundary-edit'));
+    const editor = screen.getByLabelText(/تعديل حدود التحليل/);
+    const confirm = screen.getByRole('button', {name: 'إرسال للتحليل فقط'});
+    fireEvent.change(editor, {target: {value: '{"type":"Polygon","coordinates":[[[1,2],[1,2]]]}' }});
+    expect(confirm).toBeDisabled();
+    expect(post).toHaveBeenCalledTimes(1);
+    const changed = {...boundary, coordinates: [[[41,15],[44,15],[44,16],[41,15]]]};
+    fireEvent.change(editor, {target: {value: JSON.stringify({...changed, extra: true})}});
+    fireEvent.click(confirm);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1]).toMatchObject({...field, tool_calls: [
+      {tool:'generate_productivity_zones', params:{...field, boundary:changed}},
+    ]});
+    expect(JSON.stringify(post.mock.calls[1][1])).not.toContain('extra');
+    expect(post.mock.calls[1][2]).toHaveProperty('expectedAuthScope', JSON.stringify(['A','17']));
+  });
+
+  it('cancels the sampling preview and strips stray rates from a confirmed request', async () => {
+    const {post} = propose();
+    const plan = await screen.findByTestId('productivity-zones-soil-sampling');
+    fireEvent.click(plan);
+    fireEvent.click(screen.getByRole('button', {name:'إلغاء'}));
+    expect(post).toHaveBeenCalledTimes(1);
+    fireEvent.click(plan);
+    fireEvent.click(screen.getByRole('button', {name: 'إرسال للتحليل فقط'}));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect((post.mock.calls[1][1] as {tool_calls: unknown[]}).tool_calls).toEqual([
+      {tool:'plan_soil_sampling', params:{...field, sampling_strategy:'zone', zones:[zone]}},
+    ]);
+  });
+
+  it('invalidates a preview and sampling links on field switch', async () => {
+    const {view, post} = propose();
+    fireEvent.click(await screen.findByTestId('field-boundary-accept'));
+    active.fieldId = 'field-B';
+    await act(async () => view.rerender(<MemoryRouter><ChatbotPage /><Location /></MemoryRouter>));
+    expect(screen.queryByRole('group', {name:'مراجعة التحليل'})).toBeNull();
+    expect(screen.queryByText('تسجيل عينة من هذه النقطة')).toBeNull();
+    expect(screen.queryByTestId('vra-approve')).toBeNull();
+    active.fieldId = 'field-A';
+    await act(async () => view.rerender(<MemoryRouter><ChatbotPage /><Location /></MemoryRouter>));
+    expect(screen.queryByRole('group', {name:'مراجعة التحليل'})).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{tenant_id:'other'}, {field_id:'other'}, {harness:{sees:{field_id:'other'}}}])(
+    'does not offer a scoped action for a mismatched reply %j', async overrides => {
+      propose(overrides);
+      await screen.findByTestId('vra-prescription-panel');
+      expect(screen.queryByTestId('vra-approve')).toBeNull();
+      expect(screen.queryByTestId('field-boundary-edit')).toBeNull();
+      expect(screen.queryByTestId('soil-sampling-accept')).toBeNull();
+      expect(screen.queryByText('تسجيل عينة من هذه النقطة')).toBeNull();
+    });
+
+  it('withholds analysis without a grant, hides locally and restores without sending decisions', async () => {
+    const {post} = propose({}, []);
+    fireEvent.click(await screen.findByTestId('productivity-zones-reject'));
+    expect(screen.queryByTestId('productivity-zones-panel')).toBeNull();
+    fireEvent.click(screen.getByText('استعادة العرض'));
+    expect(screen.getByTestId('productivity-zones-panel')).toBeVisible();
+    expect(screen.queryByTestId('productivity-zones-soil-sampling')).toBeNull();
+    expect(screen.queryByTestId('field-boundary-accept')).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['vra-approve','prescriptions'], ['vra-refine','lab-sampling'], ['soil-sampling-vra-next','prescriptions']])(
+    'passes only the current field from %s to %s', async (action, page) => {
+      const {post} = propose();
+      fireEvent.click(await screen.findByTestId(action));
+      expect(JSON.parse(screen.getByTestId('handoff').textContent!)).toEqual(['/health/'+page, {fieldId:'field-A'}]);
+      expect(screen.getByTestId('vra-export-disabled')).toBeDisabled();
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+  it('downloads only draft features for the current field without rates or approval', async () => {
+    const {post, view} = propose();
+    const urls = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    const links: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+      links.push(this.download);
+    });
+    fireEvent.click(await screen.findByTestId('productivity-zones-accept'));
+    fireEvent.click(screen.getByTestId('soil-sampling-accept'));
+    expect(links).toEqual(['sahool-zones-draft.geojson', 'sahool-samples-draft.geojson']);
+    view.unmount();
+    const read = (blob: Blob) => new Promise<string>(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+    const drafts = await Promise.all(urls.mock.calls.map(([blob]) => read(blob as Blob)));
+    for (const text of drafts) {
+      expect(JSON.parse(text).features[0].properties).toMatchObject({...field, status:'draft'});
+      expect(text).not.toContain('rate');
+    }
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds the download and registration of an invalid sample point', async () => {
+    propose({tool_calls:[{tool:'plan_soil_sampling', outcome:'executed', data:{
+      ...field, soil_sampling_plan:{plan_id:'P'},
+      sample_points:[{sample_id:'S', zone_id:'one', point:{coordinates:[181,15]}}],
+    }}]});
+    await screen.findByTestId('soil-sampling-planner-panel');
+    expect(screen.queryByText('تسجيل عينة من هذه النقطة')).toBeNull();
+    expect(screen.queryByTestId('soil-sampling-accept')).toBeNull();
   });
 });
