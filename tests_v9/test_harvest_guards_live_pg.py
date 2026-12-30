@@ -1467,3 +1467,24 @@ async def test_input_traceability_does_not_reassign_sealed_harvest_to_another_fa
     assert (await fields.field_input_traceability(world.field, world.season, owner))[
         "cost_per_ton"
     ] is None
+
+
+async def test_the_rest_of_a_part_sold_lot_is_not_sold_after_its_check_failed(world):
+    from api.routers import harvest_traceability as router
+
+    lot = await world.lot(kg=1000)
+    await world.custody(lot, "sales", 100, 7)
+    # An older version called a lot sold with its first sale.
+    await world.db.execute("UPDATE harvest_lots SET status='sold' WHERE harvest_lot_id=$1", lot)
+    check = router.CustodyEventCreateRequest(
+        event_type="quality_check",
+        occurred_at=_at(6).isoformat(),
+        event_details={"passed": False},
+    )
+    await router.add_custody_event(lot, check, None, world.owner)
+    assert await _status(world.custody(lot, "sales", 200, 5)) == 409
+
+    sound = await world.lot(kg=1000)
+    await world.custody(sound, "sales", 100, 7)
+    await world.db.execute("UPDATE harvest_lots SET status='sold' WHERE harvest_lot_id=$1", sound)
+    await world.custody(sound, "sales", 200, 5)
