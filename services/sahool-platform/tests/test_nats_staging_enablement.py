@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -884,19 +883,18 @@ async def test_backlog_probe_is_cached_and_single_flight(monkeypatch):
 # ── the learning worker follows the same flag ──────────────────────────────────────
 
 
-def _learning_worker(monkeypatch):
+def _learning_worker():
     import importlib.util
 
     path = ROOT / "services/sahool-platform/workers/canonical_execution_learning_worker.py"
     spec = importlib.util.spec_from_file_location("_w301_learning_worker", path)
     module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, spec.name, module)  # its dataclass looks itself up here
     spec.loader.exec_module(module)
     return module
 
 
 async def test_learning_worker_is_not_ready_while_publishers_are_off(monkeypatch):
-    worker = _learning_worker(monkeypatch)
+    worker = _learning_worker()
     monkeypatch.delenv("FEATURE_NATS_PUBLISHERS", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert worker.event_source_readiness()["status"] == "publishers_disabled", (

@@ -16,10 +16,9 @@ import math
 import os
 import re
 import sys
-from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 # ``CONTAINER-COMMAND-PATH-NOT-IN-IMAGE-01``: هذا الملفّ كان في ``scripts/workers/`` بجذر
@@ -828,8 +827,7 @@ if __name__ == "__main__":
 # ────────────────────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
-class ProjectionFixture:
+class ProjectionFixture(NamedTuple):
     tenant_id: UUID
     request_id: UUID
     field_id: UUID
