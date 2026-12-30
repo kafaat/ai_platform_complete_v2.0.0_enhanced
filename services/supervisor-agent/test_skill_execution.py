@@ -471,6 +471,17 @@ def test_balanced_choice_survives_no_yield_and_counts_yield():
     assert main._select_balanced([low, high], ["balanced"]) == high
 
 
+def test_the_first_known_goal_decides_when_several_are_asked():
+    def option(crop_yield, profit, water):
+        return {"yield_kg_ha": crop_yield, "profit_yer_ha": profit, "water_mm": water}
+
+    saving, wettest = option(2800, 900, 300), option(3000, 1000, 500)
+    front = [saving, wettest]
+    assert main._select_balanced(front, ["balanced", "max_yield"]) == saving
+    assert main._select_balanced(front, ["max_yield", "balanced"]) == wettest
+    assert main._select_balanced(front, ["unknown", "min_water", "max_yield"]) == saving
+
+
 @pytest.mark.parametrize(
     ("price", "reason", "failure"),
     [
