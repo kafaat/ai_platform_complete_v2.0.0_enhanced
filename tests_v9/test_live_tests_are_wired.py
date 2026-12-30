@@ -304,3 +304,116 @@ def test_the_steps_cannot_be_skipped_or_softened():
     for name, url in STEP["env"].items():
         if name.endswith("_URL") and name != "TEST_DATABASE_ADMIN_URL":
             assert url.startswith("postgresql://sahool_app_test:"), f"{name} is not restricted"
+
+
+# No workflow sets the switch of these, so CI runs none of them: tools of an isolated lab, or a
+# server CI does not raise. The farm settings page needs Node, Chromium and PostgreSQL together, and
+# the certification jobs take no action such as setup-node: it waits for a job of its own. This set
+# may only shrink.
+SWITCHED_ON_BY_HAND = {
+    (
+        "services/decision-service/tests/test_farm180_browser_readback.py",
+        "RUN_ISOLATED_DECISION_BROWSER",
+    ),
+    ("services/decision-service/tests/test_wx10_10_dispatch_authorization.py", "TEST_NATS_URL"),
+    (
+        "services/realtime-agent/tests/test_xiaozhi_management_ingress.py",
+        "RUN_ISOLATED_LEASE_INGRESS",
+    ),
+    ("services/sahool-platform/tests/test_service_health_gateways.py", "SAHOOL_TEST_NGINX_DOCKER"),
+    ("tests/integration/test_owner_acl_pg.py", "SAHOOL_LOCAL_CUTOVER_TESTS"),
+    ("tests/test_real_data.py", "REAL_DATA_TESTS"),
+    ("tests/test_real_data.py", "SENTINELHUB_CLIENT_ID"),
+    ("services/sahool-platform/tests/test_water_pumping_proposal.py", "WATER_PREVIEW_TEST_PORT"),
+    ("tests_v9/test_auth_refresh_atomic_redis.py", "REDIS_SERVER_BIN"),
+    ("tests_v9/test_auth_refresh_atomic_redis.py", "TEST_REDIS_SERVER_BIN"),
+    ("tests_v9/test_bootstrap_final_server.py", "P1_DISPOSABLE_CLUSTER_URL"),
+    ("tests_v9/test_farm_settings_browser_live_pg.py", "RUN_FARM_SETTINGS_BROWSER"),
+    ("tests_v9/test_frontend_lint_debt_guard.py", "SAHOOL_TEST_FRONTEND_TOOLCHAIN"),
+    ("tests_v9/test_spatial_e2e_smoke.py", "SAHOOL_E2E_BASE_URL"),
+    ("tests_v9/test_valve_alert_rules_promtool.py", "PROMTOOL"),
+    ("tests_v9/test_vis_models.py", "VIS_GPU_MODEL"),
+    ("tests_v9/test_actuator_history_acl_pg.py", "SAHOOL_DISPOSABLE_FIELD_LAB"),
+    ("tests_v9/test_strict_service_commands_pg.py", "SAHOOL_LOCAL_CUTOVER_TESTS"),
+}
+_READS_A_NAME = re.compile(
+    r"(?:getenv\(|environ\.get\(|environ\[)'(\w+)'|'(\w+)' (?:not )?in os\.environ"
+)
+
+
+def _read(node):
+    return {a or b for a, b in _READS_A_NAME.findall(ast.unparse(node))}
+
+
+def _either(node):
+    """``getenv("A") or getenv("B")`` and ``getenv("A", getenv("B"))``: one of the two is enough."""
+    if isinstance(node, ast.BoolOp):
+        return isinstance(node.op, ast.Or)
+    return isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("getenv", "environ.get"))
+
+
+def _switches(source, set_somewhere=frozenset()):
+    """The environment names a ``skipif``, or an ``if`` that skips, looks at: there, or by a name.
+
+    ``DSN = getenv("A") or getenv("B")`` waits for nobody when one of the two is set somewhere.
+    """
+    tree = ast.parse(source)
+    held = {}
+
+    def looked_at(node):
+        names = _read(node)
+        for part in ast.walk(node):
+            if isinstance(part, ast.Name):
+                names |= held.get(part.id, set())
+        return names
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            read = _read(node.value)
+            if isinstance(node.value, ast.Compare | ast.BoolOp):  # ON = GATE == "1"
+                read = looked_at(node.value)
+            if not read or (_either(node.value) and read & set_somewhere):
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    held.setdefault(target.id, set()).update(read)
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("skipif"):
+            names |= looked_at(node)
+        elif isinstance(node, ast.If) and "skip(" in ast.unparse(node):
+            names |= looked_at(node.test)
+    return names
+
+
+def test_a_test_that_waits_for_a_switch_has_somebody_who_sets_it():
+    runners = _tracked(".github/*.yml", "scripts/*.sh", "scripts/*.py")
+    text = "\n".join(_without_comments((ROOT / p).read_text(encoding="utf-8")) for p in runners)
+    known = set(re.findall(r"\w+", text))
+    waiting = {
+        (path, switch)
+        for path in _tracked("*test_*.py")
+        for switch in _switches((ROOT / path).read_text(encoding="utf-8"), known)
+        if switch not in known
+    }
+    assert waiting == SWITCHED_ON_BY_HAND
+
+
+def test_the_switch_of_a_test_is_read_in_both_shapes():
+    assert _switches("@pytest.mark.skipif(os.getenv('A') != '1', reason='')\ndef t(): pass") == {
+        "A"
+    }
+    assert _switches("def t():\n    if not os.environ.get('B'):\n        pytest.skip('')") == {"B"}
+    named = "G = os.getenv('D')\n@pytest.mark.skipif(G != '1', reason='')\ndef t(): pass"
+    assert _switches(named) == {"D"}
+    either = named.replace("('D')", "('D') or os.getenv('F')")
+    assert _switches(either) == {"D", "F"}
+    assert _switches(either, {"F"}) == set()
+    both = named.replace("('D')", "('D') and os.getenv('F')")
+    assert _switches(both, {"F"}) >= {"D"}
+    two_steps = named.replace("\n@", "\nON = G == '1'\n@").replace("G != '1'", "not ON")
+    assert _switches(two_steps) == {"D"}
+    assert _switches("@pytest.mark.skipif('E' not in os.environ, reason='')\ndef t(): pass") == {
+        "E"
+    }
+    assert _switches("def t():\n    os.getenv('C')") == set()

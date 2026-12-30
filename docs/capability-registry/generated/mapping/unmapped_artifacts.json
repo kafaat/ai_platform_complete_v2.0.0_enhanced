@@ -10340,6 +10340,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_extension_measurement_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_external_prior_blend.py",
     "kind": "tests"
   },

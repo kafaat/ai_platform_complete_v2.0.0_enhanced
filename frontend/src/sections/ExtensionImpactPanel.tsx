@@ -22,7 +22,7 @@ const metricLabels: Record<Metric, string> = {
   yield_kg_ha: 'الغلة (كجم/هكتار)', withdrawal_m3_ha: 'المياه المسحوبة (م³/هكتار)',
   pumping_kwh_ha: 'طاقة الضخ (ك.و.س/هكتار)', kg_per_m3: 'إنتاجية المياه (كجم/م³)',
   kg_per_kwh: 'إنتاجية الطاقة (كجم/ك.و.س)', kwh_per_m3: 'طاقة الضخ لكل متر مكعب (ك.و.س/م³)',
-  margin_per_ha: 'الهامش لكل هكتار', pumping_kg_co2e_ha: 'تقدير انبعاثات كهرباء الضخ (كجم مكافئ CO₂/هكتار)',
+  margin_per_ha: 'الهامش لكل هكتار', pumping_kg_co2e_ha: 'تقدير انبعاثات كهرباء ضخ الشبكة (كجم مكافئ CO₂/هكتار)',
 };
 const comparisons = [
   { title: 'الحقل', keys: ['baseline', 'current', 'change'] },
@@ -72,7 +72,7 @@ function Evidence({ report }: { report: ExtensionReport }) {
     <p role="status">{statusLabels[report.review_status]} · الإصدار {report.revision}</p>
     <p>{report.consent_active ? 'إذن المشاركة ساري' : 'إذن المشاركة غير ساري'}</p>
     {report.impact && !report.impact_evidence_current && <p role="note" className="text-amber-200">
-      تغيّرت بيانات الحقل أو الموسم أو المهمة بعد حساب هذه المقارنة. تُعرض كما سُجّلت، ولا يمكن اعتمادها ما دامت لا تطابق السجلات الحالية.</p>}
+      لم تعد المقارنة توافق الأدلة أو قواعد الحساب الحالية. تُعرض كما سُجّلت، ولا يمكن اعتمادها قبل التحقق مجدداً.</p>}
     {report.impact ? <ImpactTable impact={report.impact} /> : <p>لا تتوفر مقارنة للأثر في هذا السجل.</p>}
     <details>
       <summary className="cursor-pointer">سجل الأدلة ({report.events.length})</summary>

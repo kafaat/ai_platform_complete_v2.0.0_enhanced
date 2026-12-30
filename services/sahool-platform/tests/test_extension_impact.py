@@ -27,6 +27,7 @@ def _row(field, year, area, harvest, water, energy, sales, costs):
         metered_m3=water,
         meter_ref=f"meter-{key}",
         energy_kwh=energy,
+        grid_pumping_kwh=energy,
         energy_ref=f"power-{key}",
         revenue=sales,
         total_cost=costs,
@@ -111,7 +112,7 @@ def test_costs_without_an_income_give_no_margin(study):
 
 
 def test_zero_meter_is_real_but_not_a_denominator(study):
-    study["current"].update(metered_m3=0, energy_kwh=0, revenue=0)
+    study["current"].update(metered_m3=0, energy_kwh=0, grid_pumping_kwh=0, revenue=0)
     current = _evaluate(study)["current"]
     assert current["withdrawal_m3_ha"] == current["pumping_kg_co2e_ha"] == 0
     assert current["kg_per_m3"] is current["kg_per_kwh"] is current["kwh_per_m3"] is None
@@ -194,6 +195,7 @@ def test_empty_report_cannot_fix_the_baseline(study):
         meter_ref=None,
         energy_kwh=None,
         energy_ref=None,
+        grid_pumping_kwh=None,
         total_cost=None,
     )
     with pytest.raises(ValueError, match="observation_without_measures"):
@@ -217,3 +219,34 @@ def test_zero_yield_baseline_is_not_percentage_growth(study):
     assert result["yield_change_pct"] is result["currency"] is None
     assert result["control_yield_change_pct"] == 5
     assert result["difference_in_differences"]["yield_kg_ha"] == 4600
+
+
+def test_grid_emissions_do_not_guess_all_pumping_is_grid(study):
+    for row in study.values():
+        row.pop("grid_pumping_kwh")
+    result = _evaluate(study)
+    assert result["current"]["pumping_kwh_ha"] == 400
+    assert result["current"]["pumping_kg_co2e_ha"] is None
+    assert result["status"] == "partial"
+
+
+def test_mixed_source_emissions_use_only_reported_grid_share(study):
+    study["current"]["grid_pumping_kwh"] = 200
+    result = _evaluate(study)
+    assert result["current"]["pumping_kwh_ha"] == 400
+    assert result["current"]["pumping_kg_co2e_ha"] == 25
+    assert result["current"]["kg_per_kwh"] == 12
+    assert result["evidence_status"] == "reported"
+
+
+@pytest.mark.parametrize("amount", [801, -1, True, float("nan")])
+def test_grid_share_cannot_exceed_or_misrepresent_total(study, amount):
+    study["current"]["grid_pumping_kwh"] = amount
+    with pytest.raises(ValueError):
+        _evaluate(study)
+
+
+def test_grid_share_requires_reported_total(study):
+    study["current"].update(energy_kwh=None, energy_ref=None)
+    with pytest.raises(ValueError, match="grid_pumping_share_exceeds_or_lacks_total"):
+        _evaluate(study)

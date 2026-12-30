@@ -657,7 +657,6 @@ medium,shared,function,export_ml_quality_candidate,shared/feature_store/ml_quali
 medium,shared,function,build_feature_lineage_manifest,shared/feature_store/runtime.py,556,0,review_before_delete,False,False,False
 medium,shared,function,strict_shadow_snapshot,shared/feature_store/strict_shadow.py,39,0,review_before_delete,False,False,False
 medium,shared,function,transform_to_map_projection,shared/gis/crs_service.py,164,0,review_before_delete,False,False,False
-medium,shared,class,HttpDiagnosisResolver,shared/governance/chemical_lineage.py,128,0,review_before_delete,False,False,False
 medium,shared,function,init_redis,shared/helpers.py,49,0,review_before_delete,False,False,False
 medium,shared,function,close_redis,shared/helpers.py,67,0,review_before_delete,False,False,False
 medium,shared,function,init_nats,shared/helpers.py,78,0,review_before_delete,False,False,False

@@ -206,6 +206,15 @@ _JWT = f"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.{CAME}"
             f"{{'x_agent_token': '{CAME}'}} X-Agent-Token={CAME}&a=1",
             "{'x_agent_token': '***'} X-Agent-Token=***&a=1",
         ),
+        (
+            f"claim_token={CAME}&delivery_token={CAME}&enrollment_token={CAME}",
+            "claim_token=***&delivery_token=***&enrollment_token=***",
+        ),
+        (
+            f"current_password={CAME}&new_password={CAME}",
+            "current_password=***&new_password=***",
+        ),
+        (f"x_client_secret: {CAME}", "x_client_secret: ***"),
         # What an operator needs stays.
         ('allowed: "x-agent-token", "x-tenant-id"', None),
         ('{"token": "", "day": "3"}', None),

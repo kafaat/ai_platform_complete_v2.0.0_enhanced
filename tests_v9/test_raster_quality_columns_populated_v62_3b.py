@@ -53,13 +53,18 @@ def _footprint():
     }
 
 
-def test_quality_columns_round_trip_and_check():
+def test_quality_columns_round_trip_and_check(monkeypatch):
     if not _db_available():
         pytest.skip("TEST_DATABASE_URL غير متاح — اختبار تكامل")
 
+    # soil-service has a `db_persist` too: load raster's by name, and put back what was loaded.
+    monkeypatch.delitem(sys.modules, "db_persist", raising=False)
+    monkeypatch.syspath_prepend(str(_RASTER))
     import db_persist
 
-    db_persist.DATABASE_URL = _TEST_DB  # وجّه الكاتب/القارئ إلى قاعدة الاختبار
+    monkeypatch.setattr(
+        db_persist, "DATABASE_URL", _TEST_DB
+    )  # وجّه الكاتب/القارئ إلى قاعدة الاختبار
 
     field_id = str(uuid.uuid4())
     tenant_id = str(uuid.uuid4())
