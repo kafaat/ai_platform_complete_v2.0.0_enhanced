@@ -427,6 +427,68 @@ def test_balanced_utility_prefers_smaller_losses_without_dividing_by_zero(best, 
 
 
 @pytest.mark.parametrize(
+    ("total_cost", "irrigation"),
+    [(100_000, 0.8), (600_000, 1.2)],
+    ids=["good margin saves water", "thin margin needs the yield"],
+)
+def test_balanced_choice_weighs_water_against_what_it_earns(total_cost, irrigation):
+    plan = {"status": "costed", "best": {"total_cost": total_cost, "price_per_kg": 250.0}}
+    simulation = {"yield_kg_ha": 2500.0, "total_water_mm": 400.0}
+    front = main._pareto_optimal(
+        main._generate_scenarios({}, simulation, {"price_yer_kg": 250.0}, plan), ["balanced"]
+    )
+    assert main._select_balanced(front, ["balanced"])["irrigation_mult"] == irrigation
+
+
+@pytest.mark.parametrize(("price", "reason"), [(250.0, None), (None, "market_price_unavailable")])
+def test_options_are_compared_without_a_satellite_image(session, monkeypatch, price, reason):
+    client, _ = session
+
+    async def bound(*_args):
+        return {"query": "optimize", "context": {}, "objectives": ["balanced"], "field_id": "f1"}
+
+    async def no_image(**kwargs):
+        raise MCPProtocolError("no observation")
+
+    def answer(result):
+        async def execute(**kwargs):
+            return result
+
+        return execute
+
+    async def economics(*_args):
+        best = {"total_cost": 100_000, "price_per_kg": price}
+        return {"status": "costed", "best": best, "source": "agriai"}
+
+    seen = []
+
+    async def validate(recommended, rs, *_args, **_kwargs):
+        seen.append(rs)
+        return {"allowed": True}
+
+    monkeypatch.setattr(main, "_bound_skill_kwargs", bound)
+    monkeypatch.setattr(main, "_plan_economics", economics)
+    monkeypatch.setattr(main, "_validate_via_guardrails", validate)
+    simulation = {"type": "crop_simulation", "yield_kg_ha": 2500.0, "total_water_mm": 400.0}
+    for name, execute in (
+        ("remote_sensing", no_image),
+        ("crop_model", answer(simulation)),
+        ("market", answer({"price_yer_kg": price} if price else {"type": "market_price"})),
+    ):
+        monkeypatch.setattr(main.skill_libraries[name], "execute", execute)
+    body = client.post(
+        "/v1/agent/optimize",
+        json={"query": "optimize", "field_id": "f1", "tenant_id": "b", "user_id": "x"},
+    ).json()
+    if reason:
+        assert body["structured_data"]["reason"] == reason
+        return
+    assert body["recommended"]["irrigation_mult"] == 0.8
+    assert body["sources"] == ["agriai"]
+    assert seen == [{}], "the guardrails request must not claim an image"
+
+
+@pytest.mark.parametrize(
     ("cost", "price", "crop_yield"),
     [(-10, 20, 5), (10, 21, 5), (10, 20, 1e308), (10**400, 20, 5), (10, 20, False)],
 )

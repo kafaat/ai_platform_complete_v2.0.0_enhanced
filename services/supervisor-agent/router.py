@@ -12,6 +12,9 @@ import unicodedata
 # bound also caps NFKC and the per-pattern scans. حدٌّ للمدخل قبل أيّ مطابقة.
 MAX_ROUTED_QUERY_CHARS = 4096
 
+# «حال» must be followed by the field itself; a greeting («كيف حالك») never counts.
+_FIELD_OVERVIEW = "كيف (?:هو )?حال (?:ال)?حقل(?:ي|نا)?"
+
 
 def _normalize(query: str) -> str:
     """Normalize Arabic orthography without matching inside unrelated words."""
@@ -89,7 +92,7 @@ class HierarchicalRouter:
         # Domain keywords (Arabic + English)
         self.domain_patterns = {
             "remote_sensing": [
-                r"ndvi|ندفي|(?:صحة|حالة|كيف حال).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
+                r"ndvi|ندفي|(?:صحة|حالة).*حقل(?:ي)?|صورة.*فضائية|satellite|sentinel|أقمار|خرائط",
                 r"لون|green|red|nir|swir|radar|رادار|sar",
             ],
             "crop_model": [
@@ -140,6 +143,11 @@ class HierarchicalRouter:
         for domain, patterns in self.domain_patterns.items():
             score = sum(1 for p in patterns if _matches(_normalize(p), query_lower))
             domain_scores[domain] = score
+
+        # «كيف حال حقلي» asks about the field only when the question names nothing else:
+        # «كيف حال الري في حقلي» and «كيف حالك؟ متى أسقي حقلي؟» are about irrigation.
+        if not any(domain_scores.values()) and _matches(_FIELD_OVERVIEW, query_lower):
+            domain_scores["remote_sensing"] = 1
 
         # Default to advisory if no match
         if max(domain_scores.values(), default=0) == 0:
