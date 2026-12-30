@@ -499,3 +499,38 @@ async def test_the_controllers_list_names_what_it_could_not_read(monkeypatch, st
             user=SimpleNamespace(tenant_id="T"),
         )
     assert caught.value.status_code == status
+
+
+async def test_the_controllers_list_is_refused_for_a_field_the_reader_may_not_see(monkeypatch):
+    """The field guard answers before the prescription or any controller is read."""
+    from types import SimpleNamespace
+
+    asked = []
+
+    class NothingRead(_FakeConn):
+        async def fetch(self, query, *args):
+            raise AssertionError("controllers were read for a refused field")
+
+        async def fetchval(self, query, *args):
+            raise AssertionError("the prescription was read for a refused field")
+
+    async def refuse(conn, field_id):
+        asked.append(field_id)
+        raise rx.HTTPException(status_code=404, detail="الحقل غير موجود")
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda user, **_: _FakeCtx(NothingRead([])))
+    monkeypatch.setattr(rx, "_assert_field_in_tenant", refuse)
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="other-farm",
+            prescription_id="R",
+            fmt="isoxml",
+            machine_profile_id=None,
+            artifact_id=None,
+            profiles_only=True,
+            user=SimpleNamespace(tenant_id="T"),
+        )
+    assert caught.value.status_code == 404
+    assert asked == ["other-farm"]
