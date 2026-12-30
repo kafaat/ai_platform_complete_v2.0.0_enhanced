@@ -4725,7 +4725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "afc86de3f195f7dfd86a38cbf57ef87cb7571fcc286fee556d4f8a8963ce132a"
+          "content": "5fa1ddebcf3ba6813c8cb6156c030fe9e88e2b7bd594d277d07d357023eb5dd8"
         }
       ],
       "name": "frontend/src/hooks/useManagerConsole.costs.test.ts",
@@ -26955,7 +26955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f2692c44e90e09e14c0b788ea196316e8a773da752ac68986a54d3c4efe89c9"
+          "content": "ff4fc416f596da730e72e3802f996cb787f2dd7b2171854ca5a2b5b075344f19"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",

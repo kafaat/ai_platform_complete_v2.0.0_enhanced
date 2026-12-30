@@ -111,9 +111,7 @@ def wire(monkeypatch, provider):
 
 
 @pytest.mark.parametrize("partners,products", [(2, 1), (1, 2)])
-async def test_ambiguous_supplier_or_product_never_writes(
-    monkeypatch, partners, products
-):
+async def test_ambiguous_supplier_or_product_never_writes(monkeypatch, partners, products):
     provider = Odoo(partners=partners, products=products)
     mod, local = wire(monkeypatch, provider)
     await mod.sync_procurement_orders_to_odoo()
@@ -135,9 +133,7 @@ async def test_existing_origin_after_partial_write_never_recreates(monkeypatch, 
 
 
 @pytest.mark.parametrize("existing", [1, 2])
-async def test_existing_origin_requires_reconciliation_even_for_pending(
-    monkeypatch, existing
-):
+async def test_existing_origin_requires_reconciliation_even_for_pending(monkeypatch, existing):
     provider = Odoo(existing=existing)
     mod, local = wire(monkeypatch, provider)
     await mod.sync_procurement_orders_to_odoo()
@@ -180,9 +176,7 @@ async def test_malformed_create_receipt_is_not_success(monkeypatch, model, reply
     original = provider.create
 
     async def defective(target, vals):
-        result = await original(
-            target, vals
-        )  # backend may commit despite defective reply
+        result = await original(target, vals)  # backend may commit despite defective reply
         return reply if target == model else result
 
     monkeypatch.setattr(provider, "create", defective)
@@ -288,8 +282,7 @@ async def test_real_run_wrapper_reports_procurement_unsent_rows(monkeypatch, fai
     assert result["steps"]["products"] == {"status": "succeeded"}
     another_step.assert_awaited_once()
     assert any(
-        call.args[:5]
-        == ("erp_sync_run", "procurement", None, "synthetic-run", "failed")
+        call.args[:5] == ("erp_sync_run", "procurement", None, "synthetic-run", "failed")
         for call in mod.log_sync_record.await_args_list
     )
     assert local.status != "synced"
@@ -322,9 +315,7 @@ async def test_real_run_wrapper_succeeds_when_procurement_has_no_failed_rows(
         ("costs", "sync_field_costs_to_odoo"),
     ],
 )
-async def test_pool_loss_after_schema_snapshot_does_not_report_success(
-    monkeypatch, entity, method
-):
+async def test_pool_loss_after_schema_snapshot_does_not_report_success(monkeypatch, entity, method):
     provider = Odoo()
     mod, local = wire(monkeypatch, provider)
     warehouse_read = AsyncMock(return_value=[])
@@ -359,9 +350,7 @@ async def test_pool_loss_after_schema_snapshot_does_not_report_success(
         (["Acme"], ["Acme"]),
     ],
 )
-async def test_conflicting_or_invalid_supplier_never_exports_order(
-    monkeypatch, first, second
-):
+async def test_conflicting_or_invalid_supplier_never_exports_order(monkeypatch, first, second):
     provider = Odoo()
     mod, local = wire(monkeypatch, provider)
     local.items[0]["supplier"] = first

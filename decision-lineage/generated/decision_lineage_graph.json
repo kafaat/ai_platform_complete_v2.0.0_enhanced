@@ -2295,7 +2295,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 629,
+      "evidence_count": 630,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2838,6 +2838,7 @@
         "services/sahool-platform/tests/test_water_quality_samples.py",
         "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
         "services/sahool-platform/tests/test_wheat_thermal_parameters_contract.py",
+        "services/sahool-platform/tests/test_work_order_from_recommendation.py",
         "services/scout-ingest-service/credential_status.py",
         "services/scout-ingest-service/detection_link_api.py",
         "services/scout-ingest-service/evidence_retention_api.py",
@@ -4756,7 +4757,7 @@
         "services/sahool-platform/tests/test_advice_domain_write_guards.py"
       ],
       "source_evidence_count": 277,
-      "target_evidence_count": 629,
+      "target_evidence_count": 630,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4829,7 +4830,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 629,
+      "source_evidence_count": 630,
       "target_evidence_count": 86,
       "static_supported": true,
       "runtime_verified": false
@@ -5138,5 +5139,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "76a732ce51a57189550d566a7ba4b6324d2d16c8dcd6ce37d6591e595ce57fd9"
+  "content_sha256": "b1d3522841308b616f4afde8f209e2a81fdbeaa93400135812f3db8584c8213c"
 }

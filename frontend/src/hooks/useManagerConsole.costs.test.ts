@@ -1,3 +1,4 @@
+import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCostsByField } from './useManagerConsole';
 
@@ -10,8 +11,10 @@ vi.mock('../services/api', () => ({ kongApi: { get: mocks.get }, provisionTenant
 vi.mock('./useAuth', () => ({ useAuthStore: vi.fn() }));
 
 function query() {
-  useCostsByField();
-  return mocks.useQuery.mock.lastCall![0].queryFn() as Promise<unknown>;
+  const { unmount } = renderHook(useCostsByField, { initialProps: true });
+  const queryFn = mocks.useQuery.mock.lastCall![0].queryFn as () => Promise<unknown>;
+  unmount();
+  return queryFn();
 }
 
 describe('costs by field wire contract', () => {

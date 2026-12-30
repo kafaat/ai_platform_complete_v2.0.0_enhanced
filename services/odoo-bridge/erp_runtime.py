@@ -747,7 +747,9 @@ async def _sync_procurement_orders_to_odoo():
                 }
                 po_id = await odoo.create("purchase.order", po_vals)
                 if not _is_odoo_record_id(po_id):
-                    raise RuntimeError("purchase_order_reconciliation_required: missing header receipt")
+                    raise RuntimeError(
+                        "purchase_order_reconciliation_required: missing header receipt"
+                    )
 
                 for prod_id, it in resolved_lines:
                     line_vals = {
@@ -759,7 +761,9 @@ async def _sync_procurement_orders_to_odoo():
                     }
                     line_id = await odoo.create("purchase.order.line", line_vals)
                     if not _is_odoo_record_id(line_id):
-                        raise RuntimeError("purchase_order_reconciliation_required: missing line receipt")
+                        raise RuntimeError(
+                            "purchase_order_reconciliation_required: missing line receipt"
+                        )
 
                 # Update SAHOOL
                 await conn.execute(
