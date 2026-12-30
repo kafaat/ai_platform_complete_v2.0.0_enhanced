@@ -681,6 +681,26 @@ def test_geometry_replacement_rekeys_frost_and_partial_evidence_does_not_clear_i
                     partial | {"time": issued + timedelta(minutes=2), "frost_evaluable_hours": 24}
                 )
                 assert await frost() == []
+
+                # A warning of the old boundary says nothing of the new one, measured or not.
+                again = updated | {"time": issued + timedelta(minutes=3)}
+                assert await publish(again)
+                assert len(await frost()) == 1
+                moved = await live.admin.fetchval(
+                    "UPDATE fields SET geometry=ST_AsGeoJSON(ST_MakeEnvelope(44,15,44.9,16,4326))"
+                    "::jsonb WHERE tenant_id=$1 AND field_id=$2 RETURNING geometry_version",
+                    live.tenant,
+                    live.field,
+                )
+                await publish(
+                    again
+                    | {
+                        "field_geometry_version": moved,
+                        "frost_risk_hours": 0,
+                        "frost_evaluable_hours": 0,
+                    }
+                )
+                assert await frost() == []
             finally:
                 await reader.close()
                 await pool.close()

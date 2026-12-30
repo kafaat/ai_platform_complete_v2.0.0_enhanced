@@ -521,13 +521,21 @@ def test_completed_interface_backlog_cannot_silently_be_waived_again():
         k: len(by_client[k])
         for k in (
             "decisionOperations.ts",
+            "planActions.ts",
             "modelRelease.ts",
             "waterQuality.ts",
             "device_lease_api.dart",
         )
     } == {
-        "decisionOperations.ts": 4,
+        "decisionOperations.ts": 3,
+        "planActions.ts": 1,
         "modelRelease.ts": 4,
         "waterQuality.ts": 1,
         "device_lease_api.dart": 2,
     }
+
+    assert (
+        "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+        in by_client["planActions.ts"]
+    )
+    assert not any(e["endpoint"] == "/api/v1/decision/dispatch/consume" for e in entries)

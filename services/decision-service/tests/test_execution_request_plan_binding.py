@@ -527,6 +527,53 @@ def test_the_final_close_read_consumes_the_advice_window(monkeypatch, elapsed):
         assert not conn.claimed and not conn.updated
 
 
+@pytest.mark.parametrize("command,claimed", [("open", False), ("close", True)])
+def test_production_without_a_claim_address_opens_nothing_and_closes(monkeypatch, command, claimed):
+    monkeypatch.setenv("SAHOOL_ENV", "production")
+    monkeypatch.delenv("DECISION_CLAIM_PLATFORM_URL", raising=False)
+    conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
+    conn.request.update(tenant_id=TENANT, target_id="valve-7", command_payload={"command": command})
+    conn.plan["advice_source"] = {"field_id": "f1", "decision_value": {}}
+
+    async def no_later_close(sql, *_args):
+        assert "SELECT max(r.requested_at)" in sql
+
+    conn.fetchval = no_later_close
+    answer = _claim(monkeypatch, conn)
+    assert conn.claimed is claimed
+    if claimed:
+        assert answer["status"] == "ok"
+    else:
+        assert answer == {"status": "conflict", "reason": "claim_authority_unavailable"}
+
+
+@pytest.mark.parametrize("forged", [None, "proof", "answer"])
+def test_only_the_platforms_signed_answer_grants_a_claim(monkeypatch, forged):
+    import httpx
+    import live_claim
+
+    from shared.security import claim_check
+
+    monkeypatch.setenv("DECISION_CLAIM_AUTHORITY_KEY", "k" * 40)
+
+    def platform(request):
+        signed = claim_check.proof(request.headers["X-Tenant-Assertion"], forged != "answer")
+        return httpx.Response(200, json={"allowed": True, "proof": forged or signed})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **_kwargs: client(transport=httpx.MockTransport(platform)),
+    )
+    asked = live_claim._query("http://platform.invalid", TENANT, "f1", {"requested_by": "33"})
+    if forged:
+        with pytest.raises(ValueError, match="invalid claim response"):
+            asyncio.run(asked)
+    else:
+        assert asyncio.run(asked) is True
+
+
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):
     monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "600")
     conn = _ClaimConn(requested_at=NOW - timedelta(minutes=11), planned_end=None)

@@ -98,7 +98,8 @@ it('restores the authoritative grant and uncertainty notice together across the 
   fireEvent.click(screen.getByText('سجل خطط الري وتفويضات الإرسال'));
   fireEvent.change(screen.getByLabelText('حقل الخطة'), { target: { value: 'f' } });
   fireEvent.change(screen.getByLabelText('موسم الخطة'), { target: { value: 's' } });
-  fireEvent.click(await screen.findByText('حفظ التفويض فقط'));
+  fireEvent.change(await screen.findByLabelText('سبب تفويض هذه الخطة'), { target: { value: 'تطابقت المراجع' } });
+  fireEvent.click(screen.getByText('حفظ التفويض فقط'));
   await screen.findByText(/لم يتأكد رد الحفظ/);
   expect(screen.getByText(/grant1/)).toBeTruthy();
   expect(screen.queryByText('حفظ التفويض فقط')).toBeNull();

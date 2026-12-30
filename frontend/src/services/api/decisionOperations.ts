@@ -1,6 +1,5 @@
 import { getAuthScope } from '../../lib/authStorage';
 import { commandId } from '../../lib/commandId';
-import type { DispatchDecision } from '../../lib/decisionRuntime';
 import { kongApi } from './client';
 
 export type ReviewQueue = 'authorization' | 'execution';
@@ -131,20 +130,4 @@ export async function recordExecutionReview(
     || data.learning_state !== 'attributed' || !pathId(data.learning_attribution_id) || typeof data.replay !== 'boolean'
     || !date(data.attributed_at)) throw new Error('attribution mismatch');
   return { reference: data.learning_attribution_id, replay: data.replay, message: 'سُجّل الإسناد. لم يتغيّر النموذج.' };
-}
-
-export async function claimHandoff(operator: Operator, row: DispatchDecision, signal: AbortSignal): Promise<Receipt> {
-  requireSession(operator, signal);
-  if (!row.field_id || !row.decision_id || row.state !== 'ready' || row.exec_status !== 'queued'
-      || !(row.approvals_collected >= row.required_approvals)) throw new Error('not ready');
-  const { data, status } = await kongApi.post('/api/v1/decision/dispatch/consume', null, {
-    params: { decision_id: row.decision_id, field_id: row.field_id, limit: 1, channel: 'mobile_task' },
-    expectedAuthScope: operator.authScope, signal,
-  });
-  requireSession(operator, signal);
-  const notice = data?.notifications?.[0];
-  if (status !== 200 || data?.consumed !== 1 || data.consumed_by !== operator.actor
-    || data.channel !== 'mobile_task' || data.notifications?.length !== 1 || notice?.decision_id !== row.decision_id
-    || notice.field_id !== row.field_id || notice.requires_human_action !== true || !nonEmpty(notice.body_ar)) throw new Error('handoff mismatch');
-  return { reference: row.decision_id, replay: false, message: `استُلم الإشعار للمتابعة اليدوية. لم يُرسل أمر إلى جهاز. ${notice.body_ar}` };
 }

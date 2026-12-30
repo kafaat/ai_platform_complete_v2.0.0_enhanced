@@ -1,4 +1,4 @@
-"""A browser handoff never consumes the next decision, including after a race."""
+"""Retired browser handoffs cannot consume any historical decision, including after a race."""
 
 import asyncio
 
@@ -10,37 +10,34 @@ from tests_v9.platform_test_login import create_platform_test_login
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 
-def test_handoff_is_scoped_locked_and_never_sends_an_equipment_command(monkeypatch):
+def test_retired_handoff_is_read_only_even_for_concurrent_selected_requests(monkeypatch):
     async def case(w):
         ids = await scope._dispatches(w)
         base = "/api/v1/decision/dispatch"
         before = await w.written()
         page = await w.ok("owner", "GET", base + "/queue")
-        assert page["selective_handoff"] and page["count"] == 4
+        assert page["legacy_writes_retired"] and page["selective_handoff"] is False
+        assert {r["decision_id"] for r in page["queued"]} == set(ids.values())
+        scoped = await w.ok("a", "GET", base + "/queue")
+        assert {r["decision_id"] for r in scoped["queued"]} == {ids["a"], ids["none"]}
         take = base + "/consume"
         params = dict(decision_id=ids["b"], field_id=w.field["b"], limit=1, channel="mobile_task")
-        assert (await w.ask("a", "POST", take, **params)).status_code == 409
-        for patch, code in [
-            ({"limit": 2}, 422),
-            ({"field_id": w.field["a"]}, 409),
-            ({"decision_id": "stale"}, 409),
-            ({"channel": "sms"}, 422),
-        ]:
-            result = await w.ask("owner", "POST", take, **(params | patch))
-            assert result.status_code == code, result.text
+
+        async def refused(actor, **changes):
+            result = await w.ask(actor, "POST", take, **(params | changes))
+            assert scope._code(result) == (410, "legacy_consumer_retired"), result.text
+            assert "notifications" not in result.json() and ids["b"] not in result.text
+
+        # Missing and out-of-scope selections cannot be distinguished.
+        await refused("a")
+        await refused("a", decision_id="stale")
+        await refused("owner", field_id=w.field["a"])
+        await refused("owner", limit=2)
+        await refused("owner", channel="sms")
         assert await w.written() == before
-        contenders = await asyncio.gather(
-            *(w.ask("owner", "POST", take, **params) for _ in range(2))
-        )
-        assert sorted(r.status_code for r in contenders) == [200, 409]
-        won = next(r.json() for r in contenders if r.status_code == 200)
-        assert won["consumed"] == 1 and won["channel"] == "mobile_task"
-        (notice,) = won["notifications"]
-        assert notice["decision_id"] == ids["b"] and notice["requires_human_action"] is True
-        assert (await w.ask("owner", "POST", take, **params)).status_code == 409
-        after = await w.ok("owner", "GET", base + "/queue")
-        assert {r["decision_id"] for r in after["queued"]} == set(ids.values()) - {ids["b"]}
-        assert (await w.written())["execution_ledger"] == before["execution_ledger"]
+        await asyncio.gather(refused("owner"), refused("owner"))
+        assert await w.ok("owner", "GET", base + "/queue") == page
+        assert await w.written() == before
 
     if not scope.DSN:
         pytest.skip("needs a migrated TEST_DATABASE_URL")

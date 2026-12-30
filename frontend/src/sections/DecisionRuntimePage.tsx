@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useAuthSessionQueryIdentity } from '../hooks/useAuth';
-import { DispatchHandoff } from './ExecutionReviewPanel';
 import { GitBranch, ListOrdered, ScrollText, Shield, Lock, Ruler } from 'lucide-react';
 import {
   useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useMeasureOutcome,
@@ -31,7 +30,6 @@ function DecisionSession() {
   const ledgerQ = useDecisionLedger();
   const policiesQ = useDecisionPolicies();
 
-  const retired = queueQ.data?.legacy_writes_retired === true;
   const disabled = !!(queueQ.data?.disabled && decisionsQ.data?.disabled);
   const overview = useMemo(() => summarizeDecisions(decisionsQ.data?.decisions), [decisionsQ.data]);
 
@@ -87,11 +85,10 @@ function DecisionSession() {
           <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
             <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
               <ListOrdered className="w-4 h-4 text-sky-300" aria-hidden="true" />
-              {retired ? 'سجلّ طابور الإشعارات البشرية السابق' : 'طابور المُشغِّل'}
+              سجلّ طابور الإشعارات البشرية السابق
               <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {queueQ.isSuccess && !queueQ.data?.disabled ? queueQ.data?.count ?? '—' : '—'} في الصفحة</span>
             </div>
             <p className="text-[11px] mb-2" style={{ color: T.muted }}>عرض الطابور لا يغيّر حالته. انتظار التوزيع لا يؤكد وصول الإشعار أو تنفيذ المهمة.</p>
-            {queueQ.isSuccess && !queueQ.data?.disabled && !retired && queueQ.data?.selective_handoff === true && <DispatchHandoff rows={queueQ.data.queued} refresh={() => { void queueQ.refetch(); void decisionsQ.refetch(); }} />}
             {queueQ.isError ? <ErrorState title="تعذّر تحميل طابور الأوامر" onRetry={() => { void queueQ.refetch(); }} /> : queueQ.data?.disabled ? <p>قراءة الطابور غير مفعّلة.</p> : queueQ.isLoading ? (
               <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
             ) : (queueQ.data?.queued ?? []).length === 0 ? (
@@ -107,7 +104,7 @@ function DecisionSession() {
               </div>
             )}
             <div className="mt-2 inline-flex items-center gap-1 text-[10px]" style={{ color: T.faint }}>
-              <Lock className="w-3 h-3" aria-hidden="true" /> {(retired || !queueQ.data?.selective_handoff) && 'للقراءة فقط. '}إعداد الإشعار لا يثبت تسليمه ولا إرسال أمر لجهاز.
+              <Lock className="w-3 h-3" aria-hidden="true" /> للقراءة فقط. إعداد الإشعار لا يثبت تسليمه ولا إرسال أمر لجهاز.
               {queueQ.data?.legacy_writes_retired && ' توقّفت الكتابة والاستهلاك. هذه بيانات تاريخية فقط.'}
             </div>
           </section>

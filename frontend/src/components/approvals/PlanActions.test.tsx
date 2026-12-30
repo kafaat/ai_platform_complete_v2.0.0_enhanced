@@ -72,13 +72,20 @@ it('E02 task cannot verify an unbound receipt or requeue', () => {
 it('E02 task failed delivery accepts only an observed failure', async () => {
   show({ ...plan, authorization: { ...grant, requests: [{ ...row, request_state: 'failed' }] } });
   expect(screen.queryByText('نجاح متحقّق')).toBeNull();
-  for (const [name, value] of [['نتيجة الرصد','verified_failure'],['مرجع لقطة الدليل','obs'],['ما رُصد فعلاً','dry']]) {
+  for (const [name, value] of [['نتيجة الرصد','verified_failure'],['مرجع لقطة الدليل','obs'],
+    ['القياس','water'],['القيمة المرصودة','0'],['وحدة القياس','mm']]) {
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
   }
   fireEvent.click(screen.getByText('تثبيت النتيجة الميدانية'));
   await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1));
   expect(api.post.mock.calls[0][1]).toMatchObject({ receipt_id: 'receipt', verification_state: 'verified_failure',
-    evidence_snapshot_id: 'obs', actual: { observation: 'dry' } });
+    evidence_snapshot_id: 'obs', actual: { measurement: 'water', observed_value: 0, unit: 'mm' } });
+});
+
+it.each(['task', 'equipment', null] as const)('E02 only an accepted task permits success (%s)', target => {
+  show({ ...plan, authorization: { ...grant, requests: [{ ...row, target_type: target }] } });
+  expect(Boolean(screen.queryByText('نجاح متحقّق'))).toBe(target === 'task');
+  expect(api.post).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('E04 attribution derives label from saved proof and guards duplicates %s', async duplicate => {

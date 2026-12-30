@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { getAuthScope } from '../lib/authStorage';
-import type { DispatchDecision } from '../lib/decisionRuntime';
 import { httpStatusOf } from '../lib/decisionDeep';
 import {
-  claimHandoff, readExecutionReviews, recordExecutionReview, snapshot, type ExecutionRow, type Operation,
+  readExecutionReviews, recordExecutionReview, snapshot, type ExecutionRow, type Operation,
   type Operator, type Receipt, type ReviewQueue,
 } from '../services/api/decisionOperations';
 
@@ -178,38 +177,4 @@ function Disclosure({ operator, workflow }: { operator: Operator & {revision: st
 export function ExecutionReviewPanel({ workflow }: { workflow: ReviewQueue }) {
   const operator = useOperator();
   return operator ? <Disclosure key={operator.revision} operator={operator} workflow={workflow} /> : null;
-}
-
-function notificationKey(row: DispatchDecision) {
-  return JSON.stringify([row.decision_id, row.field_id, row.action_type, row.risk_level, row.reason_ar, row.created_at]);
-}
-
-export function DispatchHandoff({ rows, refresh }: { rows: DispatchDecision[]; refresh: () => void }) {
-  const operator = useOperator();
-  const [choice, select] = useState('');
-  const { send, busy, message, reset } = useOperation();
-  const eligible = rows.filter(row => row.state === 'ready' && row.exec_status === 'queued'
-    && row.field_id && row.approvals_collected >= row.required_approvals);
-  const selected = eligible.find(row => notificationKey(row) === choice);
-  if (!operator || (!eligible.length && !message)) return null;
-  return <div className="space-y-2 my-2 text-xs">
-    {message ? <>{message}<button className={button} type="button" onClick={() => { reset(); select(''); refresh(); }}>تحديث الطابور</button></> : <>
-      <label>متابعة إشعار يدوي واحد
-        <select className={input} value={choice} disabled={busy} onChange={e => select(e.target.value)}>
-          <option value="">اختر إشعارًا</option>
-          {eligible.map(item => <option value={notificationKey(item)} key={item.decision_id}>
-            {item.action_type} · {item.field_id} · {item.decision_id}
-          </option>)}
-        </select>
-      </label>
-      {selected && <>
-        <p>{selected.reason_ar} · الخطر {selected.risk_level}. سيخرج الإشعار من الطابور ويصبح من مسؤوليتك. لا تُنفّذ أي مهمة تلقائيًا.</p>
-        <button type="button" disabled={busy} className={button} onClick={() => void send(async signal => {
-          const result = await claimHandoff(operator, selected, signal);
-          refresh();
-          return result;
-        })}>تأكيد استلام هذا الإشعار</button>
-      </>}
-    </>}
-  </div>;
 }

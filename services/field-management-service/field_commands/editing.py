@@ -38,6 +38,17 @@ def _decoded(row, *keys: str) -> dict:
     return values
 
 
+async def has_active_lock(conn: asyncpg.Connection, tenant_id: str, field_id: str, user_id: str):
+    """Keep the caller's live lock until the edit transaction finishes."""
+    return await owner_db(conn).fetchval(
+        "SELECT 1 AS held FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
+        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
+        tenant_id,
+        field_id,
+        user_id,
+    )
+
+
 async def apply_action(
     conn: asyncpg.Connection,
     *,
@@ -108,23 +119,24 @@ async def save(
     viewport: dict,
     enabled_layers: list[str],
     active_tool: str | None,
-    undo_stack: list[dict],
-    redo_stack: list[dict],
+    undo_stack: list[dict] | None,
+    redo_stack: list[dict] | None,
 ):
     await _require_field(conn, tenant_id, field_id)
     row = await owner_db(conn).fetchrow(
         """
                 INSERT INTO geometry_editing_sessions
                     (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
-                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())
+                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6,
+                        COALESCE($7::jsonb, '[]'::jsonb), COALESCE($8::jsonb, '[]'::jsonb), now())
                 ON CONFLICT (tenant_id, field_id, user_id)
                 DO UPDATE SET viewport = EXCLUDED.viewport,
                               enabled_layers = EXCLUDED.enabled_layers,
                               active_tool = EXCLUDED.active_tool,
-                              undo_stack = EXCLUDED.undo_stack,
-                              redo_stack = EXCLUDED.redo_stack,
+                              undo_stack = COALESCE($7::jsonb, geometry_editing_sessions.undo_stack),
+                              redo_stack = COALESCE($8::jsonb, geometry_editing_sessions.redo_stack),
                               updated_at = now()
-                RETURNING id, field_id, viewport, enabled_layers, active_tool, updated_at
+                RETURNING id, field_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at
                 """,
         tenant_id,
         field_id,
@@ -132,10 +144,10 @@ async def save(
         json.dumps(viewport),
         json.dumps(enabled_layers),
         active_tool,
-        json.dumps(undo_stack),
-        json.dumps(redo_stack),
+        json.dumps(undo_stack) if undo_stack is not None else None,
+        json.dumps(redo_stack) if redo_stack is not None else None,
     )
-    return _decoded(row, "viewport", "enabled_layers")
+    return _decoded(row, "viewport", "enabled_layers", "undo_stack", "redo_stack")
 
 
 async def lock(

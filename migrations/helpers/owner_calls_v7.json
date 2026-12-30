@@ -470,7 +470,7 @@
         "services/field-management-service/field_commands/editing.py::apply_action"
       ]
     },
-    "op_0e4a9b967364d62163a2ee587954b910fa7d346c7eefeaf1": {
+    "op_0d43fc2c6f044dfebed8e7eae84842ecc089e8379acee6bb": {
       "table": "geometry_editing_sessions",
       "scope": "regular",
       "arguments": [
@@ -505,11 +505,19 @@
           "text"
         ],
         [
+          "undo_stack",
+          "jsonb"
+        ],
+        [
+          "redo_stack",
+          "jsonb"
+        ],
+        [
           "updated_at",
           "timestamptz"
         ]
       ],
-      "sql": "\n                INSERT INTO geometry_editing_sessions\n                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)\n                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())\n                ON CONFLICT (tenant_id, field_id, user_id)\n                DO UPDATE SET viewport = EXCLUDED.viewport,\n                              enabled_layers = EXCLUDED.enabled_layers,\n                              active_tool = EXCLUDED.active_tool,\n                              undo_stack = EXCLUDED.undo_stack,\n                              redo_stack = EXCLUDED.redo_stack,\n                              updated_at = now()\n                RETURNING id, field_id, viewport, enabled_layers, active_tool, updated_at\n                ",
+      "sql": "\n                INSERT INTO geometry_editing_sessions\n                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)\n                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6,\n                        COALESCE($7::jsonb, '[]'::jsonb), COALESCE($8::jsonb, '[]'::jsonb), now())\n                ON CONFLICT (tenant_id, field_id, user_id)\n                DO UPDATE SET viewport = EXCLUDED.viewport,\n                              enabled_layers = EXCLUDED.enabled_layers,\n                              active_tool = EXCLUDED.active_tool,\n                              undo_stack = COALESCE($7::jsonb, geometry_editing_sessions.undo_stack),\n                              redo_stack = COALESCE($8::jsonb, geometry_editing_sessions.redo_stack),\n                              updated_at = now()\n                RETURNING id, field_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at\n                ",
       "calls": [
         "services/field-management-service/field_commands/editing.py::save"
       ]
@@ -913,7 +921,7 @@
         "services/odoo-bridge/workflow_commands.py::_take_lease"
       ]
     },
-    "op_e41b74d9e217545f3ed8970f3cfb1281876d35b860f23899": {
+    "op_3b0dd36dd639c11d9759d81156d38db2658cf7d0e698a10c": {
       "table": "workflow_state",
       "scope": "regular",
       "arguments": [
@@ -929,10 +937,11 @@
         "text",
         "text",
         "jsonb",
-        "text"
+        "text",
+        "float8"
       ],
       "returns": [],
-      "sql": "\n    INSERT INTO workflow_state\n      (workflow_id, tenant_id, status, completed_steps, step_results, context,\n       current_step, error, compensated_steps, workflow_version, correlation_id,\n       compensation_failures, updated_at)\n    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW())\n    ON CONFLICT (workflow_id) DO UPDATE SET\n      status=EXCLUDED.status, completed_steps=EXCLUDED.completed_steps,\n      step_results=EXCLUDED.step_results, context=EXCLUDED.context,\n      current_step=EXCLUDED.current_step, error=EXCLUDED.error,\n      compensated_steps=EXCLUDED.compensated_steps,\n      workflow_version=EXCLUDED.workflow_version,\n      correlation_id=EXCLUDED.correlation_id,\n      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW()\n    WHERE workflow_state.tenant_id=EXCLUDED.tenant_id\n      AND (workflow_state.lease_owner IS NULL OR workflow_state.lease_owner=$13\n           OR workflow_state.lease_expires_at IS NULL OR workflow_state.lease_expires_at<=NOW())\n",
+      "sql": "\n    INSERT INTO workflow_state\n      (workflow_id, tenant_id, status, completed_steps, step_results, context,\n       current_step, error, compensated_steps, workflow_version, correlation_id,\n       compensation_failures, updated_at, lease_owner, lease_expires_at)\n    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW(),\n            CASE WHEN $3 IN ('running','compensating') THEN $13::text END,\n            CASE WHEN $3 IN ('running','compensating') THEN NOW()+make_interval(secs=>$14::float8) END)\n    ON CONFLICT (workflow_id) DO UPDATE SET\n      status=EXCLUDED.status, completed_steps=EXCLUDED.completed_steps,\n      step_results=EXCLUDED.step_results, context=EXCLUDED.context,\n      current_step=EXCLUDED.current_step, error=EXCLUDED.error,\n      compensated_steps=EXCLUDED.compensated_steps,\n      workflow_version=EXCLUDED.workflow_version,\n      correlation_id=EXCLUDED.correlation_id,\n      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW(),\n      lease_owner=EXCLUDED.lease_owner, lease_expires_at=EXCLUDED.lease_expires_at\n    WHERE workflow_state.tenant_id=EXCLUDED.tenant_id AND workflow_state.lease_owner=$13\n",
       "calls": [
         "services/odoo-bridge/workflow_commands.py::save"
       ]
@@ -1018,16 +1027,23 @@
         "services/odoo-bridge/workflow_commands.py::claim"
       ]
     },
-    "op_d41de7a9c4cb2437b4b637dee7c294fb0b0867ded0eff04c": {
-      "table": "workflow_state",
+    "op_b3f5f8b2936bc7a065d4d515df8e86ccd18afbd048c7ec78": {
+      "table": "geometry_locks",
       "scope": "regular",
       "arguments": [
-        "text"
+        "uuid",
+        "text",
+        "uuid"
       ],
-      "returns": [],
-      "sql": "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL WHERE workflow_id=$1",
+      "returns": [
+        [
+          "held",
+          "int4"
+        ]
+      ],
+      "sql": "SELECT 1 AS held FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
       "calls": [
-        "services/odoo-bridge/workflow_commands.py::save"
+        "services/field-management-service/field_commands/editing.py::has_active_lock"
       ]
     },
     "op_3ead12c5feeb85a5014ee7fc16202816a8547949e23064ef": {

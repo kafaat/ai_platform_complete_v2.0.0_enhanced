@@ -37,9 +37,9 @@
         "services/auth"
       ],
       "kind": "service",
-      "incoming": 0,
+      "incoming": 1,
       "outgoing": 0,
-      "orphan": true
+      "orphan": false
     },
     {
       "id": "decision-service",
@@ -211,7 +211,7 @@
         "services/indicators-service"
       ],
       "kind": "service",
-      "incoming": 6,
+      "incoming": 7,
       "outgoing": 3,
       "orphan": false
     },
@@ -261,15 +261,15 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 12,
-      "outgoing": 39,
+      "incoming": 13,
+      "outgoing": 43,
       "orphan": false
     },
     {
       "id": "production-preflight",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 35,
+      "incoming": 36,
       "outgoing": 0,
       "orphan": false
     },
@@ -330,7 +330,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 4,
+      "outgoing": 5,
       "orphan": false
     },
     {
@@ -964,7 +964,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 1,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -1009,7 +1009,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 30,
+      "incoming": 31,
       "outgoing": 1,
       "orphan": false
     },
@@ -1059,7 +1059,7 @@
         "services/weather-service"
       ],
       "kind": "service",
-      "incoming": 5,
+      "incoming": 6,
       "outgoing": 1,
       "orphan": false
     },
@@ -1299,6 +1299,12 @@
     },
     {
       "source": "platform",
+      "target": "auth",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
       "target": "decision-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/decision_service_client.py"
@@ -1326,6 +1332,12 @@
       "target": "indicators-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/indicators.py"
+    },
+    {
+      "source": "platform",
+      "target": "indicators-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1404,6 +1416,12 @@
       "target": "soil-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
     },
     {
       "source": "platform",
@@ -1517,6 +1535,12 @@
       "source": "platform",
       "target": "weather-service",
       "kind": "code-reference",
+      "evidence": "services/sahool-platform/api/routers/settings.py"
+    },
+    {
+      "source": "platform",
+      "target": "weather-service",
+      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/weather_service_client.py"
     },
     {
@@ -1548,6 +1572,12 @@
       "target": "production-preflight",
       "kind": "compose-depends-on",
       "evidence": "docker-compose.production.yml"
+    },
+    {
+      "source": "realtime-session",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/realtime-session/realtime_session/provisioning.py"
     },
     {
       "source": "realtime-session",
@@ -2522,6 +2552,12 @@
       "evidence": "docker-compose.production.yml"
     },
     {
+      "source": "sahool-xiaozhi",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-zlmediakit",
       "target": "sahool-zlmediakit-config",
       "kind": "compose-depends-on",
@@ -2663,12 +2699,12 @@
   "cycles": [],
   "summary": {
     "nodes": 126,
-    "edges": 264,
-    "orphans": 8,
+    "edges": 270,
+    "orphans": 7,
     "cycles": 0,
-    "code_edges": 62,
+    "code_edges": 67,
     "contract_edges": 25,
-    "compose_edges": 177
+    "compose_edges": 178
   },
-  "content_sha256": "2ebdf51d77f1c474477123da77cacaff7aa0d88658becb04df77e5ec6b1b613f"
+  "content_sha256": "8b808d96b5bdb95aae0449a3b447c4e5fdd6e3f69e4c4f421f9464daee72d6f2"
 }

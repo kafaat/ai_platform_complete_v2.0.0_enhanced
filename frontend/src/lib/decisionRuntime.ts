@@ -22,7 +22,6 @@ export interface DispatchDecision {
 }
 
 export interface DispatchQueueResponse {
-  selective_handoff?: boolean;
   queued: DispatchDecision[];
   queue_kind?: 'legacy_human_notifications';
   legacy_writes_retired?: boolean;

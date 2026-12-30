@@ -25,7 +25,7 @@ INT-001,Public API and SDK,farm_management,3,2,declared_above_evidence,3,True,Fa
 INT-002,Event bus integration,farm_management,3,3,aligned,7,True,True,True,True,True,False,False,True,True,False,False,False
 INT-003,IoT and sensors,irrigation,3,2,declared_above_evidence,4,True,True,True,False,False,False,False,True,False,False,False,False
 INT-004,External machinery integrations,precision,3,2,declared_above_evidence,6,True,True,True,True,True,False,False,True,False,False,False,False
-IRR-001,Water source registry,irrigation,3,1,declared_above_evidence,3,True,False,False,True,False,False,False,True,False,False,False,False
+IRR-001,Water source registry,irrigation,3,1,declared_above_evidence,4,True,False,False,True,False,False,False,True,True,False,False,False
 IRR-002,Water quality samples,irrigation,3,3,aligned,7,True,True,True,True,True,False,False,True,True,False,False,False
 IRR-003,Field water-source binding,irrigation,0,1,evidence_above_declared,6,True,True,False,True,True,False,False,True,True,False,False,False
 IRR-004,Water balance,irrigation,2,2,aligned,4,True,True,True,False,False,False,False,True,False,False,False,False
@@ -55,7 +55,7 @@ SAT-004,NDMI,satellite,2,2,aligned,7,True,True,True,True,True,True,False,True,Fa
 SAT-005,Cloud screening,satellite,3,3,aligned,6,True,True,True,False,True,False,False,True,True,False,False,False
 SAT-006,Historical imagery timeline,satellite,2,2,aligned,6,True,True,True,False,True,True,False,True,False,False,False,False
 SAT-007,Change detection,satellite,3,2,declared_above_evidence,4,True,True,True,False,False,False,False,True,False,False,False,False
-SAT-008,Stress zones,satellite,3,2,declared_above_evidence,6,True,True,True,True,True,False,False,True,False,False,False,False
+SAT-008,Stress zones,satellite,3,3,aligned,7,True,True,True,True,True,False,False,True,True,False,False,False
 SAT-009,COG persistence and tiling,satellite,2,2,aligned,7,True,True,True,False,True,True,True,True,False,False,False,False
 SEC-001,Tenant RLS,security,3,3,aligned,8,True,True,True,True,True,False,False,True,True,True,False,False
 SEC-002,Signed tenant assertion,security,3,3,aligned,6,True,True,True,False,True,False,False,True,True,False,False,False

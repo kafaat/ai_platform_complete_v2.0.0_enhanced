@@ -66,15 +66,18 @@ export async function verifyDelivery(ctx: InspectionScope, plan: PlanHistory, ro
   check(ctx);
   const state = data.get('state');
   const snapshot = String(data.get('snapshot') ?? '').trim();
-  const observation = String(data.get('observation') ?? '').trim();
-  if (!terminal(plan, row) || row.verified_outcome_id !== null || !snapshot || !observation ||
-      !(state === 'verified_failure' || (row.request_state === 'accepted' && state === 'verified_success'))) {
+  const measurement = String(data.get('measurement') ?? '').trim();
+  const value = String(data.get('observed_value') ?? '').trim();
+  const unit = String(data.get('unit') ?? '').trim();
+  if (!terminal(plan, row) || row.verified_outcome_id !== null || !snapshot || !measurement || !unit ||
+      !value || !Number.isFinite(Number(value)) ||
+      !(state === 'verified_failure' || (row.request_state === 'accepted' && row.target_type === 'task' && state === 'verified_success'))) {
     throw new Error('unverified_receipt');
   }
   await kongApi.post(`/api/v1/execution-requests/${encodeURIComponent(row.execution_request_id)}/verify-outcome`, {
     dispatch_authorization_id: row.dispatch_authorization_id, execution_plan_id: plan.execution_plan_id,
     decision_id: plan.decision_id, receipt_id: row.receipt_id, verification_state: state,
-    evidence_snapshot_id: snapshot, actual: { observation }, metrics: {},
+    evidence_snapshot_id: snapshot, actual: { measurement, observed_value: Number(value), unit }, metrics: {},
     idempotency_key: `verify:${row.execution_request_id}`,
   }, { expectedAuthScope: ctx.authScope });
   assertInspectionSession(ctx);

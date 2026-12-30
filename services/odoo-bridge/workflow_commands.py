@@ -35,8 +35,10 @@ _WORKFLOW_UPSERT_SQL = """
     INSERT INTO workflow_state
       (workflow_id, tenant_id, status, completed_steps, step_results, context,
        current_step, error, compensated_steps, workflow_version, correlation_id,
-       compensation_failures, updated_at)
-    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW())
+       compensation_failures, updated_at, lease_owner, lease_expires_at)
+    VALUES ($1,$2::uuid,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9::jsonb,$10,$11,$12::jsonb,NOW(),
+            CASE WHEN $3 IN ('running','compensating') THEN $13::text END,
+            CASE WHEN $3 IN ('running','compensating') THEN NOW()+make_interval(secs=>$14::float8) END)
     ON CONFLICT (workflow_id) DO UPDATE SET
       status=EXCLUDED.status, completed_steps=EXCLUDED.completed_steps,
       step_results=EXCLUDED.step_results, context=EXCLUDED.context,
@@ -44,10 +46,9 @@ _WORKFLOW_UPSERT_SQL = """
       compensated_steps=EXCLUDED.compensated_steps,
       workflow_version=EXCLUDED.workflow_version,
       correlation_id=EXCLUDED.correlation_id,
-      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW()
-    WHERE workflow_state.tenant_id=EXCLUDED.tenant_id
-      AND (workflow_state.lease_owner IS NULL OR workflow_state.lease_owner=$13
-           OR workflow_state.lease_expires_at IS NULL OR workflow_state.lease_expires_at<=NOW())
+      compensation_failures=EXCLUDED.compensation_failures, updated_at=NOW(),
+      lease_owner=EXCLUDED.lease_owner, lease_expires_at=EXCLUDED.lease_expires_at
+    WHERE workflow_state.tenant_id=EXCLUDED.tenant_id AND workflow_state.lease_owner=$13
 """
 
 
@@ -92,17 +93,10 @@ async def save(conn, state: dict, worker: str, seconds: int) -> None:
             "SELECT set_config('app.current_tenant', $1, true)", str(state["tenant_id"])
         )
         written = await owner_db(conn).execute(
-            _WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker
+            _WORKFLOW_UPSERT_SQL, *_state_insert_args(state), worker, float(seconds)
         )
         if written == "INSERT 0 0":
             raise WorkflowLeasedError(state["workflow_id"])
-        if state["status"] == "running":
-            await _take_lease(conn, state["workflow_id"], worker, seconds)
-        else:
-            await owner_db(conn).execute(
-                "UPDATE workflow_state SET lease_owner=NULL, lease_expires_at=NULL WHERE workflow_id=$1",
-                state["workflow_id"],
-            )
 
 
 async def claim(conn, workflow_id: str, tenant: str | None, worker: str, seconds: int):

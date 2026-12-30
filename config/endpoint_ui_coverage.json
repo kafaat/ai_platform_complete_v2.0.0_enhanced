@@ -3008,16 +3008,16 @@
       "permission": "CALIBRATION_RUN"
     },
     {
-      "endpoint": "/api/v1/decision/dispatch/consume",
+      "endpoint": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "audience": "manager",
-      "evidence": "/api/v1/decision/dispatch/consume",
+      "evidence": "/api/v1/dispatch-authorizations/${encodeURIComponent(grant)}/execute",
       "method": "POST",
-      "client_file": "frontend/src/services/api/decisionOperations.ts",
+      "client_file": "frontend/src/services/api/planActions.ts",
       "ui_roles": [
         "owner",
         "manager"
       ],
-      "permission": "DECISION_DISPATCH_AUTHORIZE"
+      "permission": "DECISION_EXECUTE"
     },
     {
       "endpoint": "/api/v1/execution-plans/{execution_plan_id}/authorize-dispatch",

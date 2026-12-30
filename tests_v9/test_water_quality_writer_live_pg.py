@@ -2873,7 +2873,7 @@ async def _review_setup(admin, act, seed):
 
 
 async def _options(client, field):
-    response = await client.get(f"/api/v1/fields/{field}/water-ledger?view=sources")
+    response = await client.get(f"/api/v1/fields/{field}/water-ledger?view=measurement_sources")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -3005,7 +3005,7 @@ def test_reviewed_source_shared_farms_and_changed_target_fail_closed(monkeypatch
 def test_reviewed_source_requires_permission_identity_units_and_measurement_only():
     async def case(client, admin, act, seed, read):
         tenant, actor, source, field, _ = await _review_setup(admin, act, seed)
-        route = f"/api/v1/fields/{field}/water-ledger?view=sources"
+        route = f"/api/v1/fields/{field}/water-ledger?view=measurement_sources"
         assert (await client.get(route + "&from=2026-01-01")).status_code == 422
         body, key = _reviewed(await _options(client, field)), str(uuid.uuid4())
         assert (await _post(client, source, body)).status_code == 422

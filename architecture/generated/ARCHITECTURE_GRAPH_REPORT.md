@@ -5,11 +5,11 @@ Repository-derived evidence only; runtime activation is not implied.
 ## Summary
 
 - Nodes: 126
-- Edges: 264
+- Edges: 270
 - Shared contract references (excluded from service cycles): 25
-- Code-reference edges: 62
-- Compose dependency edges: 177
-- Orphan nodes: 8
+- Code-reference edges: 67
+- Compose dependency edges: 178
+- Orphan nodes: 7
 - Strongly connected components: 0
 
 ## Cycles
@@ -18,7 +18,6 @@ Repository-derived evidence only; runtime activation is not implied.
 
 ## Orphans
 
-- auth
 - field-management-service
 - field-segmentation
 - guardrails-engine

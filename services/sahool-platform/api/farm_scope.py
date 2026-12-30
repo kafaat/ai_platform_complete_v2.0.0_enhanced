@@ -1060,11 +1060,9 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
         if not configured and not bad:
             return
     await require_gis_link(conn, user, field, "gis_edit")
-    if not acquiring and not await conn.fetchval(
-        "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
-        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
-        str(user.tenant_id),
-        field,
-        person_uuid(user.tenant_id, user.user_id),
+    from api.field_owner import editing
+
+    if not acquiring and not await editing.has_active_lock(
+        conn, str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id)
     ):
         raise HTTPException(409, "An active lock is required")

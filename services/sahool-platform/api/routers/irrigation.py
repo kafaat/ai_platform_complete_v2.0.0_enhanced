@@ -665,6 +665,10 @@ async def record_water_quality_sample(
             from api.irrigation_source_binding import require_sample_scope
 
             if not review:
+                # Legacy requests have no selected field. Check every affected farm before
+                # the project-only check, then recheck grants after any idempotency wait.
+                if field_id is None:
+                    await require_water_source_access(conn, user, source_id)
                 await require_sample_scope(
                     conn, user, source_id, field_id, assignment_revision, idem
                 )

@@ -855,7 +855,7 @@ def resolve(
     for edge in edges:
         # A browser request proves only a browser consumer. Keep service edges
         # for their own call-site scanner even when the operations coincide.
-        if edge.get("to", "frontend") != "frontend":
+        if edge.get("to") != "frontend":
             remaining.append(edge)
             continue
         pending = []

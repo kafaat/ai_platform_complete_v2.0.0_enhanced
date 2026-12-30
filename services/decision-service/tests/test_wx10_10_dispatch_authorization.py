@@ -724,12 +724,19 @@ async def _operator_journey(*, tamper=False, learning=False):
         metrics={},
         idempotency_key="verify:" + rid,
     )
-    outcome = await verify_execution_outcome(
-        tenant_id=TENANT,
-        execution_request_id=rid,
-        verified_by="observer",
-        payload=body,
-    )
+
+    async def verify():
+        return await verify_execution_outcome(
+            tenant_id=TENANT,
+            execution_request_id=rid,
+            verified_by="observer",
+            payload=body,
+        )
+
+    assert (await verify())["reason"] == "independent_observation_required"
+    body.actual = {"observed_value": 12, "measurement": "irrigation_depth", "unit": "mm"}
+    outcome = await verify()
+    assert outcome["status"] == "ok", outcome
     (row,) = (await read())["authorization"]["requests"]
     assert row["verified_outcome_id"] == outcome["outcome_id"]
     return row, read, body
@@ -1261,6 +1268,30 @@ def test_c05_signed_scope_isolation(monkeypatch, tamper):
     _run(run())
 
 
+@_requires_platform
+def test_c05_one_person_cannot_review_and_authorize(monkeypatch):
+    from live_claim import _query
+
+    async def run():
+        async with _live_platform(monkeypatch) as (_, field, actors, _grant):
+            url = os.environ["DECISION_CLAIM_PLATFORM_URL"]
+            _, manager, other = actors
+
+            async def allowed(reviewer):
+                said = dict(
+                    reviewed_by=reviewer,
+                    authorized_by=manager,
+                    requested_by=manager,
+                    specialty=None,
+                )
+                return await _query(url, TENANT, field, said)
+
+            assert await allowed(other) is True
+            assert await allowed(manager) is False
+
+    _run(run())
+
+
 async def _issue(monkeypatch, admin, field, actors, change):
     from api.irrigation_recommendation_policy import irrigation_decision_provenance
     from api.water_decision_bridge import bind_task_evidence
@@ -1686,6 +1717,7 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
                         candidate_lineage_id=lineage,
                         expected_plan_digest=plan["plan_digest"],
                         expected_plan_state="planned",
+                        authorization_reason="Verified the reviewed task, weather and resources",
                         idempotency_key=uuid4().hex,
                         **{k: v for k, v in refs.items() if k != "valid_until"},
                     )

@@ -46,4 +46,4 @@
 
 Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.
 
-Content SHA-256: `4bed9f708f09aea115641e60a1fce05b8d256be600eb1a4a52b6940a56076ecc`
+Content SHA-256: `b60621f98cd24c350c169c7cff47c33ed9d0d5402dadd14897edefab1c8aacb4`

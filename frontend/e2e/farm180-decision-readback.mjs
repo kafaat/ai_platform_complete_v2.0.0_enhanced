@@ -56,6 +56,7 @@ try {
   for (const identity of seed.denied) await (await open(identity, true)).close();
   const first = await open(seed.actors[0]);
   await first.getByText('إنشاء خطة مهمة بشرية فقط').click();
+  await first.getByLabel('سبب تفويض هذه الخطة').fill('Reviewed weather and resource references in the local scenario');
   await first.getByText('حفظ التفويض فقط').click();
   let queued;
   let writes = 0;
@@ -84,7 +85,9 @@ try {
   await final.getByText('محاولة التسليم ' + attempt).waitFor();
   await final.locator('[name=state]').selectOption('verified_success');
   await final.locator('[name=snapshot]').fill('field-report-' + rid);
-  await final.locator('[name=observation]').fill('isolated local observer');
+  await final.locator('[name=measurement]').fill('water');
+  await final.locator('[name=observed_value]').fill('2.5');
+  await final.locator('[name=unit]').fill('mm');
   await final.getByText('تثبيت النتيجة الميدانية').click();
   await final.locator('[name=model]').fill(seed.model);
   await final.getByText('إسناد النتيجة دون تدريب').click();

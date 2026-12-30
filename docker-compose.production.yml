@@ -167,6 +167,8 @@ services:
     environment:
       WEATHER_REDIS_REQUIRED: "1"
       OPEN_METEO_COMMERCIAL_MODE: "true"
+    # The gateway waits for this service. Only its own missing Redis holds it back: an
+    # Open-Meteo outage must not keep the whole platform from starting.
     healthcheck:
       test:
       - CMD
@@ -175,7 +177,8 @@ services:
       - |
         import json, sys, urllib.request
         with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=7) as response:
-            sys.exit(json.load(response).get("status") != "ready")
+            cache = json.load(response)["cache"]
+        sys.exit(cache["backend"] != "redis" or bool(cache.get("redis_error")))
       timeout: 9s
   sahool-wofost-mcp:
     depends_on:

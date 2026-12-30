@@ -84,30 +84,16 @@ async function authorize() {
   return panel;
 }
 
-it('U01 the old read-only queue cannot invoke bulk consumption', () => {
-  queue.data.selective_handoff = false;
+it.each([false, true])('U01 archived rows are read-only even with a stale handoff flag %s', advertised => {
+  queue.data.selective_handoff = advertised;
   const post = vi.spyOn(kongApi, 'post');
   render(<DecisionRuntimePage />);
-  expect(screen.queryByText('متابعة إشعار يدوي واحد')).toBeNull();
+  const history = within(screen.getByText(/سجلّ طابور الإشعارات البشرية السابق/).closest('section')!);
+  expect(history.getByText('inspection')).toBeVisible();
+  expect(history.queryByText(/private-value/)).toBeNull();
+  expect(history.queryByRole('combobox')).toBeNull();
+  expect(history.queryByRole('button')).toBeNull();
   expect(post).not.toHaveBeenCalled();
-});
-
-it('U01 selects a single inspected notification and refreshes after explicit acceptance', async () => {
-  const post = vi.spyOn(kongApi, 'post').mockResolvedValueOnce(ok({
-    consumed:1, channel:'mobile_task', consumed_by:'17',
-    notifications:[{decision_id:'d1', field_id:'f1', requires_human_action:true, body_ar:'موعد الزيارة'}],
-  }));
-  render(<DecisionRuntimePage />);
-  const select = screen.getByRole('combobox', {name:/متابعة إشعار يدوي واحد/});
-  expect(select.innerHTML).not.toContain('private-value');
-  fireEvent.change(select, {target:{value:(select as HTMLSelectElement).options[1].value}});
-  expect(post).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'تأكيد استلام هذا الإشعار'}));
-  expect(await screen.findByText(/استُلم الإشعار/)).toBeVisible();
-  expect(post).toHaveBeenCalledWith('/api/v1/decision/dispatch/consume', null, expect.objectContaining({
-    params:{limit:1, field_id:'f1', decision_id:'d1', channel:'mobile_task'}, expectedAuthScope:'["A","17"]',
-  }));
-  expect(queue.refetch).toHaveBeenCalledTimes(1);
 });
 
 it('U02 authorizes only the reviewed version without execution or double submission', async () => {
