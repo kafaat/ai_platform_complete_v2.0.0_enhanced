@@ -9405,10 +9405,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5e05d5b94db858b8cf7bead6cba9952b289a4a7ad45dc44cb46d55adc6a4662b"
+          "content": "db606fb0a98ee751b883cd1840a8bb0ef16e884fd301a2426c0bccf016e57438"
         }
       ],
       "name": "frontend/src/sections/PrescriptionBuilderPage.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d8fabab7bd14570dd6a88476a49b28a0c2c8e91c23234cf8c723ae1c49320c9"
+        }
+      ],
+      "name": "frontend/src/sections/PrescriptionExportPanel.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "02845ff7911128435de3e66da630cc5d9eea4f14fa8b96ccf4d543b46e600be4"
+        }
+      ],
+      "name": "frontend/src/sections/PrescriptionExportPanel.tsx",
       "type": "file"
     },
     {
@@ -10465,7 +10485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "53035641b3ac4ab5edba631db1997c65fec725f46afed4abff2d961c02a66797"
+          "content": "7d53ec20d8b0c9abb924d6129c34690de9682dcafaef722ff5597b8df8e46c69"
         }
       ],
       "name": "frontend/src/services/api/fieldDetail.ts",
@@ -10785,6 +10805,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "4628c20e65c884d3bbf7967f655243620d275b0f72e3bdf149eba30b9eb93a25"
+        }
+      ],
+      "name": "frontend/src/services/api/prescriptionExports.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7a374b186441f671656c9c57ce10e0d2575c3b649b49791250758bea9aa5496"
+        }
+      ],
+      "name": "frontend/src/services/api/prescriptionExports.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "0b276912fa2558a0e9474ce5b1349f6e20b2a53987802ae4f8a434f44071cbb6"
         }
       ],
@@ -10915,7 +10955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "74ef4f99d9a4dce3b8fec1e19fcb9071653d5ac4486616ac5872db63d2e9b322"
+          "content": "5f8e8ae64f8bc542db750a26b165cbb65d955a396e55db58c37c298aaa8ef4aa"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -34615,7 +34655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb45a6daf12e95777ba58c11ebd6498766b3ef12087cb1e9bf27b167f904ead5"
+          "content": "bb91ea537aea2fa3c8b5cfce83d76c4d0a0b20772d9cf836fe86b5a764155ef7"
         }
       ],
       "name": "services/sahool-platform/api/routers/prescriptions.py",
@@ -43855,7 +43895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "388494a567813d01f289af62b6307fc51941afacf6fd0df32ca0a6d5663ae21a"
+          "content": "035bcf85ae51300cbc162202aa97f1ef220f8a035f358f079a41f6dabc34e91d"
         }
       ],
       "name": "services/sahool-platform/tests/test_prescriptions_router.py",

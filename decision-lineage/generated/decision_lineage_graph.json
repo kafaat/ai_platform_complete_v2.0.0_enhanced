@@ -2303,7 +2303,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 629,
+      "evidence_count": 630,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2801,6 +2801,7 @@
         "services/sahool-platform/tests/test_pest_guardrails_gate.py",
         "services/sahool-platform/tests/test_platform_agri_full_lifecycle_forensic.py",
         "services/sahool-platform/tests/test_ponytail_guardrails.py",
+        "services/sahool-platform/tests/test_prescriptions_router.py",
         "services/sahool-platform/tests/test_productivity_router.py",
         "services/sahool-platform/tests/test_productivity_zones_ai_brief.py",
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
@@ -4773,7 +4774,7 @@
         "services/sahool-platform/tests/test_advice_domain_write_guards.py"
       ],
       "source_evidence_count": 279,
-      "target_evidence_count": 629,
+      "target_evidence_count": 630,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4847,7 +4848,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 629,
+      "source_evidence_count": 630,
       "target_evidence_count": 87,
       "static_supported": true,
       "runtime_verified": false
@@ -5163,5 +5164,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "4f78fe9f45e150ebdf20e27a50b377a9e4a7506187aed8ff5838812082e2a639"
+  "content_sha256": "8090817384f38c8763b00c3e2a536e8c187c47d73a7fd746373aba757543dc7c"
 }
