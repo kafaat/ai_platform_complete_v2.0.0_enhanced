@@ -345,6 +345,13 @@ def _read(node):
     return {a or b for a, b in _READS_A_NAME.findall(ast.unparse(node))}
 
 
+def _either(node):
+    """``getenv("A") or getenv("B")`` and ``getenv("A", getenv("B"))``: one of the two is enough."""
+    if isinstance(node, ast.BoolOp):
+        return isinstance(node.op, ast.Or)
+    return isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("getenv", "environ.get"))
+
+
 def _switches(source, set_somewhere=frozenset()):
     """The environment names a ``skipif``, or an ``if`` that skips, looks at: there, or by a name.
 
@@ -352,23 +359,30 @@ def _switches(source, set_somewhere=frozenset()):
     """
     tree = ast.parse(source)
     held = {}
+
+    def looked_at(node):
+        names = _read(node)
+        for part in ast.walk(node):
+            if isinstance(part, ast.Name):
+                names |= held.get(part.id, set())
+        return names
+
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and not _read(node.value) & set_somewhere:
+        if isinstance(node, ast.Assign):
+            read = _read(node.value)
+            if isinstance(node.value, ast.Compare | ast.BoolOp):  # ON = GATE == "1"
+                read = looked_at(node.value)
+            if not read or (_either(node.value) and read & set_somewhere):
+                continue
             for target in node.targets:
                 if isinstance(target, ast.Name):
-                    held.setdefault(target.id, set()).update(_read(node.value))
+                    held.setdefault(target.id, set()).update(read)
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("skipif"):
-            looked = node
+            names |= looked_at(node)
         elif isinstance(node, ast.If) and "skip(" in ast.unparse(node):
-            looked = node.test
-        else:
-            continue
-        names |= _read(looked)
-        for part in ast.walk(looked):
-            if isinstance(part, ast.Name):
-                names |= held.get(part.id, set())
+            names |= looked_at(node.test)
     return names
 
 
@@ -395,6 +409,10 @@ def test_the_switch_of_a_test_is_read_in_both_shapes():
     either = named.replace("('D')", "('D') or os.getenv('F')")
     assert _switches(either) == {"D", "F"}
     assert _switches(either, {"F"}) == set()
+    both = named.replace("('D')", "('D') and os.getenv('F')")
+    assert _switches(both, {"F"}) >= {"D"}
+    two_steps = named.replace("\n@", "\nON = G == '1'\n@").replace("G != '1'", "not ON")
+    assert _switches(two_steps) == {"D"}
     assert _switches("@pytest.mark.skipif('E' not in os.environ, reason='')\ndef t(): pass") == {
         "E"
     }
