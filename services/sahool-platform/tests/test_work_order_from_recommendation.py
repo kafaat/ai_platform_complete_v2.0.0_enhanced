@@ -428,3 +428,24 @@ def test_r7_structured_category_cannot_override_conflicting_primary_action():
     from core.work_order_from_recommendation import classify_recommendation
 
     assert classify_recommendation({"category": "irrigation", "action": "harvest now"})[0] is None
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title", "allowed"),
+    [
+        ("spraying", "رش وقائي دون تأخير", True),
+        ("spraying", "ما ترش اليوم", False),
+        ("spraying", "وما ترش اليوم", False),
+        ("spraying", "فما ترش اليوم", False),
+        ("spraying", "رش وقائي وما تَرُشّ اليوم", False),
+        ("spraying", "رش وقائي، ما مدة الانتظار؟", True),
+        ("fertilization", "ما تسمد اليوم", False),
+        ("fertilization", "وما تسمّد اليوم", False),
+    ],
+)
+def test_r8_dialect_chemical_phrase_intent(wo_type, title, allowed):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert (
+        stored_recommendation_authorizes({"wo_type": wo_type, "title": title}, wo_type) is allowed
+    )

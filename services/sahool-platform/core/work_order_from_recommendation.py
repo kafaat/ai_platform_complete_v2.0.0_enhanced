@@ -81,6 +81,31 @@ _NEGATION_AR = frozenset(
         "الغاء",
     }
 )
+# Colloquial Arabic uses «ما ترش» / «وما ترش» for a chemical prohibition.
+# «ما» also introduces questions; only recognize it next to a complete action verb,
+# never as a global negation token (e.g. «ما مدة الانتظار؟»).
+_DIALECT_NEGATED_CHEMICAL_VERBS = frozenset(
+    {
+        "ترش",
+        "يرش",
+        "نرش",
+        "أرش",
+        "ارش",
+        "ترشوا",
+        "ترشون",
+        "يرشوا",
+        "يرشون",
+        "تسمد",
+        "يسمد",
+        "نسمد",
+        "أسمد",
+        "اسمد",
+        "تسمدوا",
+        "تسمدون",
+        "يسمدوا",
+        "يسمدون",
+    }
+)
 _NEGATION_EN = frozenset(
     {
         "no",
@@ -135,13 +160,19 @@ def _ar_forms(token: str) -> set[str]:
 
 
 def _is_negated(tokens: list[str]) -> bool:
-    for token in tokens:
+    for i, token in enumerate(tokens):
         if token in _NEGATION_EN:
             return True
         # Arabic conjunctions can attach directly to negation (ولا، فلا، وتجنب).
         # Strip only one of these two prefixes, then match the full negation token.
         forms = (token, token[1:]) if token.startswith(("و", "ف")) else (token,)
         if any(form in _NEGATION_AR or form.startswith("تجنب") for form in forms):
+            return True
+        if (
+            "ما" in forms
+            and i + 1 < len(tokens)
+            and tokens[i + 1] in _DIALECT_NEGATED_CHEMICAL_VERBS
+        ):
             return True
     return False
 

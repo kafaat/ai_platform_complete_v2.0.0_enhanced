@@ -168,6 +168,10 @@ def test_explicit_non_chemical_type_and_unknown_type(app_mod):
     ("stored", "wo_type", "allowed"),
     [
         ({"wo_type": "spraying", "title": "لا ترش قبل تأكيد التشخيص"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "رش وقائي دون تأخير"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "ما ترش اليوم"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "وما ترش اليوم"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "فما ترش اليوم"}, "spraying", False),
         ({"wo_type": "fertilization", "title": "Don’t apply fertilizer"}, "fertilization", False),
         ({"wo_type": "unknown", "action": "spray"}, "spraying", False),
         ({"wo_type": "spraying"}, "spraying", True),
