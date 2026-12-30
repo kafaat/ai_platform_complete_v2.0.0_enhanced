@@ -56,7 +56,7 @@ class _FieldsViewState extends State<_FieldsView> {
     super.dispose();
   }
 
-  bool get _canCreate => canMutate(widget.role.name);
+  bool get _canCreate => canCreateField(widget.role.name);
 
   Future<void> _openCreate() async {
     final cubit = context.read<FieldsListCubit>();

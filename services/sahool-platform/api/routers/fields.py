@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date
+from typing import Literal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -54,9 +55,7 @@ from api.farm_scope import ON_VISIBLE_ROTATION
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
-    _historical_rain_3d_mm,
     _latest_soil_moisture,
-    _load_recommendation_policy,
     delete_field_row,
     read_field_history,
     refuse_if_fields_have_harvest_lots,
@@ -93,9 +92,9 @@ from api.field_models import (
     read_field_list,
     reject_future_performed_on,
 )
+from api.field_owner import fields as field_commands
 
-# رموز صارت يتيمة في api.main بعد نقل المعالِجات — تُستورَد هنا من وحداتها الحقيقيّة
-# مباشرةً (نفس الرموز التي كان main يستوردها) لإزالة تحذيرات F401 من main بعد النقل.
+# تُستورَد هذه الرموز هنا مباشرةً بعد نقل المعالِجات من api.main.
 from api.field_timeline import assemble_timeline
 from api.geospatial_integrity import validate_field_geometry
 from api.gis_geometry_guard import (
@@ -118,7 +117,6 @@ from api.platform_runtime import (
     _ACTIVITY_TYPES,
     _activity_event_type,
     _assert_field_in_tenant,
-    _build_versioned_update,
     _build_walk_plan,
     _clamp_list_window,
     _db_unavailable,
@@ -129,7 +127,6 @@ from api.platform_runtime import (
     _row_to_soil_test,
     _rx_generator,
     _trueup_engine,
-    get_current_user,
     get_pool,
     require_permission,
     tenant_connection,
@@ -163,6 +160,7 @@ from api.trueup import TrueUpInput, TrueUpStatus
 from api.walk_plan_pdf import walk_plan_to_pdf_bytes
 from api.yield_heuristics import detect_anomalies, estimate_yield
 from api.zones_kmeans import ZoneCell, delineate_zones
+from shared.owner_calls import owner_db
 
 router = APIRouter()
 
@@ -207,36 +205,29 @@ async def _insert_field_within_tx(
     يدويّ) — المستدعي يملك معاملة tenant_connection. extra_event_meta يُدمَج في
     حمولة FIELD_CREATED (مثلاً merged_from / split_from) للتدقيق.
     """
-    # json is imported once at module scope (line anchor preserved)
-
-    await conn.execute(
-        """INSERT INTO fields
-            (field_id, tenant_id, farm_id, name, crop, soil_type, manager,
-             area_ha, lat, lon, gov, geometry,
-             field_code, description, water_source, irrigation_type, ownership_type,
-             country, region)
-           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb,
-             $13, $14, $15, $16, $17, $18, $19)""",
-        field_id,
-        str(user.tenant_id),
-        farm_id,
-        name,
-        crop,
-        soil_type,
-        manager,
-        area_ha,
-        lat,
-        lon,
-        gov or region,  # المحافظة المكتشفة؛ خارج اليمن ⇒ NULL (لا تلفيق «البيضاء»)
-        json.dumps(geometry),
-        field_code,
-        description,
-        water_source,
-        irrigation_type,
-        ownership_type,
-        country,
-        region,
+    await field_commands.create_field(
+        conn,
+        field_id=field_id,
+        tenant_id=str(user.tenant_id),
+        farm_id=farm_id,
+        name=name,
+        crop=crop,
+        soil_type=soil_type,
+        manager=manager,
+        area_ha=area_ha,
+        lat=lat,
+        lon=lon,
+        gov=gov,
+        geometry=geometry,
+        field_code=field_code,
+        description=description,
+        water_source=water_source,
+        irrigation_type=irrigation_type,
+        ownership_type=ownership_type,
+        country=country,
+        region=region,
     )
+
     # نيّاتُ الإنشاء الثلاث تُثبَّت مع الحقل في معاملته (العقد في الوحدة).
     from api.onboarding import register_field_creation_intents
 
@@ -507,7 +498,8 @@ async def _persist_field(
 
 @router.get("/api/v1/fields", response_model=list[FieldSummary] | FieldListPage)
 async def list_fields(
-    page: FieldListParams = Depends(), user: UserSchema = Depends(get_current_user)
+    page: FieldListParams = Depends(),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """قائمة حقول المستأجر من القاعدة — للـHomeScreen/الخريطة.
 
@@ -1080,6 +1072,7 @@ async def get_field_workspace(
     field_id: str,
     timeline_limit: int = 50,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    section: Literal["overview", "measurements"] = "overview",
 ):
     """مساحة عمل الحقل: ملخّص + طبقات قابلة للتبديل + خطّ زمنيّ (عرض صرف).
 
@@ -1090,30 +1083,15 @@ async def get_field_workspace(
     from core.engines.dem_enrichment import enrich_terrain
     from core.engines.field_workspace import assemble_workspace
 
-    events: list[dict] = []
+    from api.field_context import read_workspace_overview
+
     try:
+        if section == "measurements":
+            from api.measurement_store import read_measurement_workspace
+
+            return await read_measurement_workspace(field_id, user)
         async with tenant_connection(user) as conn:
-            field = await conn.fetchrow(
-                "SELECT field_id, name, crop, area_ha, soil_type, elevation_m, slope_pct, "
-                "aspect, water_ec, irrigation_type FROM fields WHERE field_id = $1",
-                field_id,
-            )
-            if field is None:
-                raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
-            rows = await conn.fetch(
-                """SELECT event_type, occurred_at FROM events
-                   WHERE entity_type = 'field' AND entity_id = $1
-                   ORDER BY occurred_at DESC LIMIT $2""",
-                field_id,
-                max(1, min(timeline_limit, 500)),
-            )
-            events = [
-                {
-                    "event_type": r["event_type"],
-                    "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
-                }
-                for r in rows
-            ]
+            field, events = await read_workspace_overview(conn, field_id, timeline_limit)
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -1262,17 +1240,16 @@ async def update_field(
                     )
                     values.extend([new_geometry_area_ha, new_geometry_lat, new_geometry_lon])
                 # رفع row_version دائماً + حارس تزامن تفاؤليّ إن مرّر base_version (v61).
-                sql, exec_values = _build_versioned_update(
-                    set_clause, values, field_id, req.base_version
-                )
                 merged_from_version = None
-                upd = await conn.execute(sql, *exec_values)
+                upd = await field_commands.patch(
+                    conn, field_id, set_clause, values, req.base_version
+                )
                 # تعارض تزامن تفاؤليّ: الحقل موجود (تأكّدنا) لكن UPDATE أصاب 0 صفّ ⇒
                 # row_version لا يطابق base_version ⇒ عُدِّل من جلسة أخرى بين قراءة العميل
                 # وكتابته. نرفض 409 (لا فقد صامت) قبل إصدار أيّ حدث — المعاملة تتراجع.
                 if req.base_version is not None and upd.rsplit(" ", 1)[-1] == "0":
                     # تعارض إصدار: نقرأ سجلّ الخادم الحاليّ لتصنيف تغييرات العميل.
-                    srow = await conn.fetchrow(
+                    srow = await owner_db(conn).fetchrow(
                         f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         field_id,
                         str(user.tenant_id),
@@ -1314,10 +1291,7 @@ async def update_field(
                                 "your_base_version": req.base_version,
                             },
                         )
-                    merge_sql, merge_vals = _build_versioned_update(
-                        set_clause, values, field_id, None
-                    )
-                    await conn.execute(merge_sql, *merge_vals)
+                    await field_commands.patch(conn, field_id, set_clause, values, None)
                     merged_from_version = server_py["row_version"]
                 row = await conn.fetchrow(
                     f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
@@ -1528,22 +1502,14 @@ async def revert_field_geometry(
             await _lock_and_reject_field_overlap(
                 conn, str(user.tenant_id), guarded.geometry, field_id
             )
-            await conn.execute(
-                """
-                UPDATE fields
-                SET geometry = $1::jsonb,
-                    area_ha = $2,
-                    lat = $3,
-                    lon = $4,
-                    row_version = row_version + 1
-                WHERE field_id = $5 AND tenant_id = $6::uuid
-                """,
-                json.dumps(guarded.geometry),
-                round(guarded.area_ha, 2),
-                guarded.centroid[0],
-                guarded.centroid[1],
-                field_id,
-                str(user.tenant_id),
+            await field_commands.replace_geometry(
+                conn,
+                field_id=field_id,
+                tenant_id=str(user.tenant_id),
+                geometry=guarded.geometry,
+                area_ha=round(guarded.area_ha, 2),
+                lat=guarded.centroid[0],
+                lon=guarded.centroid[1],
             )
             row = await conn.fetchrow(
                 f"SELECT {_FIELD_DETAIL_SELECT} FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
@@ -1607,7 +1573,7 @@ async def delete_field(
     """
     try:
         async with tenant_connection(user) as conn:
-            row = await conn.fetchrow(
+            row = await owner_db(conn).fetchrow(
                 "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                 field_id,
                 str(user.tenant_id),
@@ -1715,7 +1681,7 @@ async def merge_fields(
                 # 1) ملكيّة كلّ مصدر (404) + رفض الموسم النشط (409) — قبل أيّ كتابة.
                 source_geometries: list[dict | None] = []
                 for src_id in req.source_field_ids:
-                    src = await conn.fetchrow(
+                    src = await owner_db(conn).fetchrow(
                         "SELECT field_id, name, crop, geometry FROM fields "
                         "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         src_id,
@@ -1853,7 +1819,7 @@ async def split_field(
 
             async def _work():
                 # ثبّت ملكيّة المصدر ومزرعته إلى أن يكتمل إدراج الأطفال وحذف الأصل.
-                src = await conn.fetchrow(
+                src = await owner_db(conn).fetchrow(
                     "SELECT field_id, name, crop, geometry, farm_id FROM fields "
                     "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                     req.source_field_id,
@@ -2695,78 +2661,74 @@ async def field_recommendations(
     رشيق: عند تعذّر الطقس (أو غياب إحداثيّات الحقل) نُرجع توصيات التسميد/الحصاد
     فقط — لا بيانات وهميّة. 503 فقط إن لم تتوفّر أيّة توصية.
     """
+    from dataclasses import asdict
+    from datetime import UTC, datetime
+
+    from core.canonical_field_state import _digest
+
     from api.field_state_projection import recompute_field_state
-    from api.recommendations_hub import RecommendationContext, build_recommendations
-    from api.weather_service_client import current_reading, forecast_readings
+    from api.recommendation_context_loader import load_weather, read_field_inputs
+    from api.recommendation_evidence import apply_field_facts, context_for_field
+    from api.recommendations_hub import evaluate_recommendations
 
     try:
         async with tenant_connection(user) as conn:
-            lat, lon, crop, stage, sowing_date = await _field_season_context(conn, field_id)
-            # سياسة محرّكات التوصيات لكلّ مستأجِر — قراءة صغيرة عبر نفس الاتّصال
-            # المنطاقيّ (RLS). None ⇒ لا سياسة ⇒ السلوك مطابق لليوم تماماً.
-            enabled_ids = await _load_recommendation_policy(conn)
+            inputs = await read_field_inputs(conn, user, field_id)
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
+    except Exception as e:
         raise _db_unavailable("قراءة سياق الحقل للتوصيات", e) from e
 
-    ctx = RecommendationContext(
-        field_id=field_id,
-        crop=crop,
-        stage=stage,
-        today=date.today(),
-        sowing_date=sowing_date,
-    )
-    # الطقس اختياريّ: تعذّره لا يُسقط الطلب — تدهور رشيق، لا تلفيق.
-    from api.weather_advice import complete_rain_total, irrigation_rain_window
-
-    weather_available = False
-    if lat is not None and lon is not None:
-        try:
-            forecast = await forecast_readings(lat, lon, days=3)
-            current = await current_reading(lat, lon)
-            today = forecast[0] if forecast else None
-            et0 = today.et0_mm if today and today.et0_mm is not None else None
-            ctx.et0_mm = et0
-            # الغيابُ يمرّ `None` — والقواعدُ تصمت عليه بدل أن تُوصي على صفرٍ مُختلَق.
-            # G8 + #1329: التعريفُ المشترك للريّ — مجموعُ اليوم توقّعٌ لا يُخصَم «أخيراً».
-            ctx.rain_recent_mm, ctx.forecast_rain_mm, _ = irrigation_rain_window(
-                [f.precipitation_mm for f in forecast[:3]]
-            )
-            ctx.temp_c = current.temperature_c
-            ctx.humidity_pct = current.humidity_pct
-            _fc3, _ = complete_rain_total(
-                [f.precipitation_mm for f in forecast[:3]], expected_count=3
-            )
-            ctx.rain_mm_3d = await _historical_rain_3d_mm(lat, lon, _fc3)
-            weather_available = True
-        except Exception:  # noqa: BLE001 — تعذّر الطقس ⇒ تدهور رشيق لا فشل
-            logging.exception("recommendations: weather unavailable for %s", field_id)
+    ctx = inputs.context(date.today())
+    weather_available, unavailable = await load_weather(ctx, inputs.lat, inputs.lon)
 
     # الحالة القانونيّة + التجميع + قرار 503 في معاملة واحدة: 503 يُرجِع كتابةَ الإسقاط (#1469).
     build_error: Exception | None = None
     try:
         async with tenant_connection(user) as conn:
+            if (await read_field_inputs(conn, user, field_id)).scope != inputs.scope:
+                raise HTTPException(409, "field_context_changed")
             field_state = (await recompute_field_state(conn, field_id))["state"]
-            ctx.apply_operational_truths(field_state)  # Stage F: تصعيد/تنبيه فقط
-            try:  # enabled_ids=None ⇒ كلّ المحرّكات بحسب default_enabled
-                recs = build_recommendations(ctx, enabled_ids=enabled_ids)
-            except Exception as e:  # noqa: BLE001 — ليس خطأ DB: يُعاد رفعه كما هو بعد التراجع
+            ctx.apply_operational_truths(field_state)
+            context = await context_for_field(conn, inputs, now=datetime.now(UTC))
+            facts = apply_field_facts(ctx, context)
+            try:
+                batch = evaluate_recommendations(
+                    ctx, enabled_ids=inputs.enabled_ids, unavailable=unavailable
+                )
+            except Exception as e:
                 build_error = e
                 raise
-            if not recs:  # لا طقس ولا محصول ولا بذار ⇒ فشل صادق، والإسقاط يتراجع
+            recs = batch.recommendations
+            if not recs:
+                statuses = {e.status for e in batch.engines}
+                reason = "insufficient_inputs"
+                if statuses == {"disabled"}:
+                    reason = "engines_disabled"
+                elif statuses.intersection({"failed", "unavailable", "blocked"}):
+                    reason = "engines_unavailable"
                 raise HTTPException(
-                    503, "تعذّر توليد توصيات (لا طقس ولا سياق موسم كافٍ). حدّد موقع الحقل وموسمه."
+                    503,
+                    "تعذّر توليد توصيات (لا طقس ولا سياق موسم كافٍ). حدّد موقع الحقل وموسمه.",
+                    headers={"X-Recommendation-Reason": reason},
                 )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق؛ ما عداه يُعاد كما هو
         if isinstance(e, HTTPException) or e is build_error:
             raise
         raise _db_unavailable("قراءة سياق الحقل للتوصيات", e) from e
-
     return {
         "field_id": field_id,
-        "crop": crop,
-        "stage": stage,
+        "crop": ctx.crop,
+        "stage": ctx.stage,
+        "season_id": inputs.scope.season_id,
+        "snapshot_id": inputs.scope.snapshot_id(
+            as_of_time=datetime.now(UTC).isoformat(),
+            evidence_digests={"inputs": _digest(asdict(ctx)), "context": _digest(context)},
+        ),
+        "field_facts": facts,
+        "scientific_assessment": context["scientific_assessment"],
+        "engine_results": [e.to_dict() for e in batch.engines],
+        "completeness": "partial" if batch.partial else "complete",
         "weather_available": weather_available,
         # الحالة القانونيّة الموحّدة تحكم تطبيق التوصيات (مصدر حقيقة واحد): نمط
         # التنفيذ != auto ⇒ requires_review (تحتاج تأكيد المهندس/المزارع قبل التنفيذ).
@@ -2776,7 +2738,9 @@ async def field_recommendations(
             "confidence_level": field_state.get("confidence_level"),
             "reasons_ar": field_state.get("reasons_ar", []),
         },
-        "requires_review": field_state["execution_mode"] != "auto",
+        "requires_review": field_state["execution_mode"] != "auto"
+        or batch.partial
+        or facts["observed"].get("C2", {}).get("source") == "manual",
         "recommendations": [r.to_dict() for r in recs],
     }
 
@@ -3287,7 +3251,7 @@ def apply_trueup(
 @router.post("/api/v1/fields/validate-geometry")
 def validate_geometry(
     req: GeometryValidateRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يتحقّق من صلاحيّة حدود حقل قبل الحفظ.
 
@@ -3426,7 +3390,7 @@ async def estimate_field_yield(
 def field_timeline(
     field_id: str,
     req: TimelineRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يبني الخطّ الزمني للحقل (مُصنّف + مرتّب + بإحصاءات الفئات).
 
@@ -3446,7 +3410,7 @@ def field_timeline(
 async def field_history(
     field_id: str,
     limit: int = 200,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """السياق التاريخي للحقل: أحداثه + القضايا المتكرّرة (farm memory).
 
@@ -3464,12 +3428,12 @@ async def field_history(
     try:
         async with tenant_connection(user) as conn:
             out_events = await read_field_history(conn, field_id, limit)
-    except Exception as e:  # noqa: BLE001 — صدق: نُعلن الفشل لا نخترع تاريخاً
+    except Exception:  # noqa: BLE001 — do not disclose database errors
         return {
             "field_id": field_id,
             "events": [],
             "total_events": 0,
-            "error": f"تعذّر جلب التاريخ: {e}",
+            "error": "تعذّر جلب تاريخ الحقل.",
         }
     return {"field_id": field_id, "events": out_events, "total_events": len(out_events)}
 
@@ -3480,7 +3444,7 @@ async def field_unified_timeline(
     limit: int = 200,
     newest_first: bool = True,
     category: str | None = None,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """الخطّ الزمنيّ الموحّد للحقل: يدمج أحداثه عبر كلّ أنواع الكيانات.
 
@@ -3564,7 +3528,7 @@ async def _persist_scouting_pin(user: UserSchema, pin) -> bool:
 def field_walk_plan(
     field_id: str,
     req: WalkPlanRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يحوّل وصفة الحقل إلى خطة مشي يدويّة قابلة للتنفيذ."""
     return _build_walk_plan(req).to_dict()
@@ -3574,7 +3538,7 @@ def field_walk_plan(
 def field_walk_plan_pdf(
     field_id: str,
     req: WalkPlanRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """نفس خطة المشي لكن كـPDF عربي للطباعة وأخذها للحقل."""
     plan = _build_walk_plan(req)
@@ -3593,7 +3557,7 @@ def field_walk_plan_pdf(
 def field_zones(
     field_id: str,
     req: ZoningRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
 ):
     """يقترح مناطق إدارة من قيم NDVI عبر k-means."""
     cells = [ZoneCell(c.cell_id, c.value, c.confidence) for c in req.cells]

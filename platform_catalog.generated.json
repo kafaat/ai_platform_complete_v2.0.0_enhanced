@@ -17214,7 +17214,8 @@
     },
     {
       "aliases": [
-        "sahool-realtime-session"
+        "sahool-realtime-session",
+        "sahool-xiaozhi"
       ],
       "authority_kind": "operational_coordination",
       "canonical_name": "realtime-session",
@@ -17232,10 +17233,13 @@
         "wiring_disposition": "consumed"
       },
       "consumes": {
-        "services": []
+        "services": [
+          "sahool-platform"
+        ]
       },
       "deployment_units": [
-        "sahool-realtime-session"
+        "sahool-realtime-session",
+        "sahool-xiaozhi"
       ],
       "domain": "realtime-control-plane-experimental",
       "owns": {
@@ -17244,9 +17248,10 @@
       "runtime": {
         "compose_reachable": true,
         "compose_services": [
-          "sahool-realtime-session"
+          "sahool-realtime-session",
+          "sahool-xiaozhi"
         ],
-        "healthcheck": "CMD python -c import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()",
+        "healthcheck": "CMD python -c import urllib.request; urllib.request.urlopen('http://127.0.0.1:8011/readyz', timeout=3).close()",
         "mount_status": "runtime_delegated_routes",
         "published_ports": []
       },
@@ -17447,7 +17452,9 @@
           "farm_ledger_parties",
           "feature_definitions_runtime",
           "feature_lineage_registry",
+          "field_connector_events",
           "field_irrigation_source_assignments",
+          "field_measurement_events",
           "gis_collaboration_events",
           "gis_collaboration_sessions",
           "global_gis_release_gate",
@@ -18240,7 +18247,7 @@
     "indicator_products": 34,
     "ownership_conflicts": 0,
     "route_rows": 1214,
-    "ui_waivers": 39,
+    "ui_waivers": 37,
     "unique_method_path": 1090
   },
   "cross_service_duplicate_method_paths": [
@@ -18504,7 +18511,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "350dd6ee3673c606a5500e2ac31e8a7cd50eb40207b1c3c287a24596f2d07015",
+  "fingerprint": "4b6996d1a0f120ed345a4446057ff9d3cb6d80e373ab0256f1b73752f94d489d",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18558,16 +18565,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1678,
+      "edge_count": 1702,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 67,
+        "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 988,
-        "ROUTES_TO": 86,
-        "WRITES": 530
+        "READS": 1039,
+        "ROUTES_TO": 88,
+        "WRITES": 500
       }
     },
     "u3_wiring_ownership": {
@@ -18839,20 +18846,6 @@
       "owner": "auth",
       "tracking": "U4-WAIVER-REVIEW",
       "waiver_id": "ui-waiver-037"
-    },
-    {
-      "endpoint": "/api/v1/realtime/xiaozhi/leases",
-      "expires_on": "2027-03-31",
-      "owner": "realtime-session",
-      "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "waiver_id": "ui-waiver-038"
-    },
-    {
-      "endpoint": "/api/v1/realtime/xiaozhi/leases/{session_id}",
-      "expires_on": "2027-03-31",
-      "owner": "realtime-session",
-      "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "waiver_id": "ui-waiver-039"
     }
   ]
 }

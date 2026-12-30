@@ -37,20 +37,22 @@ def test_the_tree_matches_the_baseline():
     assert MOD.findings() == []
 
 
-def test_the_two_measured_ownership_defects_are_actually_caught():
-    """M-03 بشقّيه — وهو العطلُ الذي وُجِد الحارسُ لأجله.
-
-    `db_ownership.yml` يعلن الجدولين مملوكين لـ`actuator-service` وكاتبَهما هو
-    وحده، و`sahool-platform` **قارئاً**. والمقيس أنّ `sahool-platform` يكتبهما.
-    فإن غاب أحدُهما عن الأساس فالكشفُ يقيس شيئاً آخر — أو أنّ العطل عولج.
-    """
-    base = _baseline()
+def test_direct_command_writes_remain_prohibited_after_v307(tmp_path):
+    """A restored direct producer is still a violation for both M-03 tables."""
+    source = tmp_path / "services/sahool-platform/store.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'OUTBOX = "INSERT INTO actuator_command_outbox DEFAULT VALUES"\n'
+        'DISPATCH = "UPDATE iot_command_dispatch SET status = status"\n',
+        encoding="utf-8",
+    )
+    violations = MOD.survey(sites=MOD.write_sites(tmp_path))
     for key in (
         "actuator_command_outbox::sahool-platform",
         "iot_command_dispatch::sahool-platform",
     ):
-        assert key in base, f"العطلُ المُثبِت غائبٌ عن الأساس: {key}"
-        assert base[key], f"مدخلٌ بلا ملفّ: {key}"
+        assert key not in _baseline()
+        assert violations[key] == ["services/sahool-platform/store.py"]
 
 
 def test_the_inventory_says_what_it_does_not_claim():
@@ -203,8 +205,6 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
     expected_owners = {
         "fields": "field-management-service",
         "field_tasks": "field-management-service",
-        "weather_automation_cache": "weather-service",
-        "weather_automation_locations": "weather-service",
         "weather_signals": "weather-service",
     }
     for table, owner in expected_owners.items():
@@ -214,12 +214,17 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
         assert meta.get("mirror") is None
         assert meta["legacy_write_scope"]["authorizes_writes"] is False
     violations = MOD.survey()
-    assert {
-        "fields::sahool-platform",
-        "weather_automation_cache::sahool-platform",
-        "weather_automation_locations::sahool-platform",
-        "weather_signals::weather-signal-engine",
-    } <= violations.keys()
+    assert (
+        not {"fields::sahool-platform", "weather_signals::weather-signal-engine"}
+        & violations.keys()
+    )
+    for table, owner in expected_owners.items():
+        assert set(contract[table]["legacy_write_scope"]["observed_writer_sites"]) == {owner}
+    for table in ("weather_automation_locations", "weather_automation_cache"):
+        assert contract[table]["owner"] == "weather-service"
+        assert contract[table]["writers"] == ["weather-service"]
+        assert "legacy_write_scope" not in contract[table]
+        assert f"{table}::sahool-platform" not in violations
     # DATA-01 PR-2: the platform no longer writes field_tasks; the owner does.
     assert "field_tasks::sahool-platform" not in violations
 
@@ -756,18 +761,15 @@ def test_the_read_ratchet_fails_in_both_directions(tmp_path, monkeypatch):
     assert MOD.read_findings() == ["قياسُ القراءة غائبٌ عن الأساس (`reads`) — أعِد --generate"]
 
 
-def test_the_live_m03_zero_reader_defect_is_measured_and_the_blind_spot_named():
-    """على الشجرة الحيّة: `actuator_command_outbox` بلا قارئٍ ولا قرينةِ قراءة، و`sahool-platform`
-    قارئُه المُعلَن غيرُ مرصود — بينما `iot_command_dispatch` يُقرأ عبر مُساعدٍ يأخذ اسمَه قيمةً،
-    فيحمل صفُّه تلك القرينة بدل أن يُدَّعى بلا قارئ.
-    """
+def test_m03_producer_receipts_are_reads_and_worker_dynamic_sql_remains_visible():
     reads = json.loads(MOD.BASELINE.read_text(encoding="utf-8"))["reads"]
-    assert "actuator_command_outbox::sahool-platform" in reads["declared_reader_unobserved"]
-    outbox = reads["written_never_read"]["actuator_command_outbox"]
-    assert outbox == {"measured_writers": ["sahool-platform"], "table_name_value_sites": []}
+    for table in ("actuator_command_outbox", "iot_command_dispatch"):
+        assert table + "::sahool-platform" not in reads["declared_reader_unobserved"]
+        assert table not in reads["written_never_read"]
+        # The scanner cannot see inside the SQL owner routines.
+        assert reads["read_never_written"][table]["measured_readers"] == ["sahool-platform"]
     workers = "services/sahool-platform/api/phase_runtime_workers.py"
-    dispatch = reads["written_never_read"]["iot_command_dispatch"]
-    assert workers in dispatch["table_name_value_sites"]
+    assert workers in reads["read_never_written"]["iot_command_dispatch"]["table_name_value_sites"]
     assert workers in reads["dynamic_table_sql_sites"]
 
 
@@ -925,10 +927,10 @@ def test_transition_operations_stay_in_reviewed_callables():
                     actual.append((table, verb, getattr(node, "name", "module")))
     assert sorted(actual) == sorted(
         [
-            ("fields", "INSERT", "_insert_field_within_tx"),
-            ("fields", "DELETE", "delete_field_row"),
-            ("fields", "UPDATE", "_build_versioned_update"),
-            ("fields", "UPDATE", "revert_field_geometry"),
+            ("fields", "INSERT", "create_field"),
+            ("fields", "DELETE", "delete_field"),
+            ("fields", "UPDATE", "versioned_update"),
+            ("fields", "UPDATE", "replace_geometry"),
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "INSERT", "assign_pin_inspection"),
             ("field_tasks", "UPDATE", "_transition"),
@@ -936,10 +938,9 @@ def test_transition_operations_stay_in_reviewed_callables():
             # authority (fm_task_authority.store_create and _update_sql).
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "UPDATE", "_update_sql"),
-            ("weather_automation_cache", "INSERT", "_persist_cache"),
-            ("weather_automation_locations", "INSERT", "_insert_location_if_absent"),
-            ("weather_signals", "DELETE", "module"),
-            ("weather_signals", "INSERT", "module"),
+            ("weather_signals", "DELETE", "replace"),
+            ("weather_signals", "DELETE", "replace"),
+            ("weather_signals", "INSERT", "replace"),
         ]
     )
 

@@ -2333,6 +2333,12 @@ def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch
                 # earnest, refuses while they hold a row, so only their policies are dropped here.
                 for table in V320_TABLES:
                     await unmigrated.execute(f"DROP POLICY IF EXISTS sc_farm_scope ON {table}")
+                # v340 and v348 also reference v287's visibility and write guards.
+                # Detach just these dependencies in the rollback-only transaction.
+                await unmigrated.execute(
+                    "DROP POLICY measurement_scope ON field_measurement_events;"
+                    "DROP POLICY connector_scope_guard ON field_connector_events"
+                )
                 await unmigrated.execute(down.replace("BEGIN;", "", 1).replace("COMMIT;", ""))
                 await unmigrated.execute(f'SET LOCAL ROLE "{app_role}"')
                 with monkeypatch.context() as patch:

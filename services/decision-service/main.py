@@ -130,7 +130,7 @@ from shared.ai.advice_farm_age import VALID_UNTIL_KEY
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.refused_request import refused_request
-from shared.runtime_identity import load_build_identity
+from shared.runtime_identity import http_build_identity as load_build_identity
 from shared.security.gateway_deps import (
     APPROVER_TOKEN_HEADER,
     signed_identity,
@@ -924,6 +924,8 @@ async def review_queue(
     limit: int = Query(default=100, ge=1, le=200),
     field_id: str | None = None,
     season_id: str | None = None,
+    workflow: Literal["authorization", "execution", "activation", "model_release"] | None = None,
+    x_evaluated_by: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """WX-10.8 — authoritative queue of pending decision candidates.
 
@@ -940,7 +942,25 @@ async def review_queue(
         value is not None and not value.strip() for value in (field_id, season_id)
     ):
         raise HTTPException(status_code=422, detail="field_id and season_id are required together")
-    if field_id is None:
+    if workflow in ("activation", "model_release"):
+        from activation_queue import list_activation_queue, list_model_releases
+
+        if field_id is not None or season_id is not None:
+            raise HTTPException(422, "activation review has no field filter")
+        if workflow == "model_release":
+            actor = (x_evaluated_by or "").strip()
+            if not actor:
+                raise HTTPException(400, "X-Evaluated-By is required")
+            items = await list_model_releases(tenant_id=tenant, actor=actor, limit=limit)
+        else:
+            items = await list_activation_queue(tenant_id=tenant, limit=limit)
+    elif workflow:
+        from execution_review_queue import list_execution_reviews
+
+        items = await list_execution_reviews(
+            tenant_id=tenant, limit=limit, workflow=workflow, field_id=field_id, season_id=season_id
+        )
+    elif field_id is None:
         items = await list_review_queue(tenant_id=tenant, limit=limit)
     else:
         items = await list_review_queue(
@@ -950,6 +970,7 @@ async def review_queue(
         "authoritative": True,
         "persisted": True,
         "tenant_id": tenant,
+        **({"workflow": workflow} if workflow else {}),
         "items": items,
         "count": len(items),
     }
@@ -1723,14 +1744,14 @@ def _refuse_malformed_snapshot_ids(**ids: Any) -> None:
             )
 
 
-class DispatchAuthorizationIn(BaseModel):
+class DispatchAuthorizationIn(KeepsUndeclaredKeys):
     """WX-10.10 non-executing authorization for one planned execution plan."""
 
     decision_id: str
     review_id: str
     candidate_lineage_id: str
+    expected_plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_plan_state: str = "planned"
-    expected_plan_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     policy_version: str
     weather_snapshot_id: str
     resource_snapshot_id: str
@@ -1740,6 +1761,7 @@ class DispatchAuthorizationIn(BaseModel):
 
 @app.post("/v1/execution-plans/{execution_plan_id}/authorize-dispatch")
 async def authorize_execution_plan_dispatch(
+    request: Request,
     execution_plan_id: str,
     payload: DispatchAuthorizationIn,
     x_tenant_id: str | None = Header(default=None),
@@ -1754,6 +1776,7 @@ async def authorize_execution_plan_dispatch(
     authorized_by = (x_authorized_by or "").strip()
     if not authorized_by:
         raise HTTPException(status_code=400, detail="X-Authorized-By is required")
+    await refuse_unbound_advice(payload, producer=authorized_by)
     required = {
         "decision_id": payload.decision_id,
         "review_id": payload.review_id,
@@ -1789,6 +1812,7 @@ async def authorize_execution_plan_dispatch(
         idempotency_key=payload.idempotency_key,
         authorized_by=authorized_by,
         payload=payload,
+        field_unchanged=_vouched(request, tenant, FIELD_UNCHANGED_KEY, "advice_field_check"),
     )
     if result.get("status") == "ok":
         return {"accepted": True, "tenant_id": tenant, **result}
@@ -1796,6 +1820,8 @@ async def authorize_execution_plan_dispatch(
         raise HTTPException(status_code=404, detail="execution plan not found")
     if result.get("status") == "forbidden":
         raise HTTPException(status_code=403, detail=result.get("reason"))
+    if question := result.get("question"):
+        raise HTTPException(status_code=409, detail={"reason": result["reason"], **question})
     raise HTTPException(
         status_code=409, detail=result.get("reason", "dispatch authorization conflict")
     )
@@ -2652,7 +2678,7 @@ async def verify_terminal_execution_outcome(
     )
 
 
-class LearningAttributionIn(BaseModel):
+class LearningAttributionIn(KeepsUndeclaredKeys):
     model_id: str
     feature_set_id: str | None = None
     attribution_method: str = "verified_outcome"
@@ -2675,6 +2701,7 @@ async def attribute_verified_outcome_to_learning(
     attributed_by = (x_attributed_by or "").strip()
     if not attributed_by:
         raise HTTPException(status_code=400, detail="X-Attributed-By is required")
+    await refuse_unbound_advice(payload, producer=attributed_by)
     for name in ("model_id", "label", "evidence_snapshot_id", "idempotency_key"):
         if not str(getattr(payload, name, "") or "").strip():
             raise HTTPException(status_code=422, detail=f"{name} is required")

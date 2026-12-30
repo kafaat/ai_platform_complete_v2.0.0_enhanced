@@ -46,15 +46,14 @@ describe('canAccess', () => {
   });
 
   it('agronomist/viewer يُمنعان من الصفحات الإداريّة لكن يصلان للتشغيليّة', () => {
-    expect(canAccess('agronomist', 'master-data')).toBe(false);
-    expect(canAccess('agronomist', 'documents')).toBe(false);
+    expect(canAccess('agronomist', 'governance')).toBe(false);
     expect(canAccess('agronomist', 'dashboard')).toBe(true);
     expect(canAccess('viewer', 'governance')).toBe(false);
     expect(canAccess('viewer', 'satellite')).toBe(true);
   });
 
   it('worker لا يصل للصفحات الإداريّة ولا للتقارير/التحليلات خارج نطاقه', () => {
-    expect(canAccess('worker', 'master-data')).toBe(false);
+    expect(canAccess('worker', 'governance')).toBe(false);
     expect(canAccess('worker', 'reports')).toBe(false);
     expect(canAccess('worker', 'analytics')).toBe(false);
     // لكنّه يصل للصفحات التشغيليّة
@@ -70,8 +69,24 @@ describe('canAccess', () => {
     expect(canAccess('???', 'dashboard')).toBe(true);
   });
 
-  it('(دمج #241) الصفحات الإداريّة الثلاث محصورة بـowner/manager عبر كلّ الأدوار', () => {
-    for (const page of ['master-data', 'documents', 'governance'] as const) {
+  it('الحقول والوثائق والبيانات المرجعية تتبع صلاحيات واجهات الخدمة', () => {
+    for (const role of ['admin', 'owner', 'manager', 'agronomist', 'expert', 'worker',
+      'viewer', 'farmer', 'platform_admin', '__proto__', 'constructor', undefined]) {
+      const structural = ['admin', 'owner', 'manager'].includes(role ?? '');
+      expect(can(role, 'create', 'field')).toBe(structural);
+      for (const page of ['master-data', 'documents'] as const) {
+        const allowed = structural || role === 'expert' || role === 'agronomist';
+        const reader = allowed || role === 'worker' || role === 'viewer' || role === 'farmer';
+        expect(canAccess(role, page)).toBe(reader);
+        for (const action of ['create', 'edit', 'manage'] as const) {
+          expect(can(role, action, page)).toBe(allowed);
+        }
+      }
+    }
+  });
+
+  it('الصفحات الإداريّة الثلاث محصورة بـowner/manager عبر كلّ الأدوار', () => {
+    for (const page of ['admin-runtime', 'manager-console', 'governance'] as const) {
       expect(canAccess('owner', page)).toBe(true);
       expect(canAccess('manager', page)).toBe(true);
       expect(canAccess('agronomist', page)).toBe(false);
@@ -261,7 +276,7 @@ describe('FE-06 — القدرات الدقيقة (can) + التوافق الخ�
     const ACTIONS: Capability[] = ['create', 'edit', 'delete', 'approve', 'manage'];
     const RESOURCES: (ResourceArea | undefined)[] = [
       undefined, 'field', 'farm', 'user', 'task', 'irrigation',
-      'equipment', 'inventory', 'device', 'recommendation', 'master-data', 'governance', 'approval',
+      'equipment', 'inventory', 'device', 'recommendation', 'master-data', 'documents', 'governance', 'approval',
     ];
     for (const action of ACTIONS) {
       for (const resource of RESOURCES) {

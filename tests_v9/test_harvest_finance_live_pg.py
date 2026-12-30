@@ -22,12 +22,15 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
 @pytest_asyncio.fixture
-async def farm(monkeypatch):
+async def farm(monkeypatch, request):
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("needs migrated disposable PostgreSQL")
     asyncpg = pytest.importorskip("asyncpg")
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
-    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
+    # Seed in the same rolled-back transaction as the route. The temporary login
+    # can assume the platform caller without promoting the shared test account.
+    dsn = os.getenv("TEST_DATABASE_ADMIN_URL") or os.environ["TEST_DATABASE_URL"]
+    db = await asyncpg.connect(dsn, timeout=5)
     tx = db.transaction()
     await tx.start()
     try:
@@ -35,12 +38,21 @@ async def farm(monkeypatch):
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
         ):
             role = f"finance_{uuid4().hex}"
+            # Some integrity tests deliberately tamper via direct SQL. Exercise
+            # route-only workflows with no revenue write or row-lock grant.
+            restrict = (
+                f'REVOKE INSERT,UPDATE,DELETE ON farm_revenue_records FROM "{role}";'
+                if getattr(request, "param", None) == "readonly_revenue"
+                else ""
+            )
             await db.execute(
-                f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+                f'CREATE ROLE "{role}" NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS;'
                 f'GRANT USAGE ON SCHEMA public TO "{role}";'
                 f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
                 f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-                f'SET LOCAL ROLE "{role}"'
+                f'GRANT sahool_r27_call_platform TO "{role}";'
+                f"{restrict}"
+                f'SET LOCAL SESSION AUTHORIZATION "{role}"'
             )
         field, farm_id, season, lot = (uuid4().hex for _ in range(4))
         tenant = str(uuid4())
@@ -239,6 +251,7 @@ async def test_sealed_economic_state_keeps_area_after_field_resize(farm):
     assert resized["area_query_ignored"] is True
 
 
+@pytest.mark.parametrize("farm", ["readonly_revenue"], indirect=True)
 async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm):
     await farm.event(False)
     eid = await farm.event()
@@ -287,6 +300,7 @@ async def test_a_harvest_is_sealed_once_by_the_one_who_sealed_it(farm):
     assert told.kwargs == {"critical": True}
 
 
+@pytest.mark.parametrize("farm", ["readonly_revenue"], indirect=True)
 async def test_manual_match_requires_an_explicit_link_and_never_credits_twice(farm):
     await farm.event(False)
     eid = await farm.event()
@@ -372,6 +386,7 @@ def own_receipt(revenue_id, ref="straw-1", sale="invoice-A"):
     return dict(revenue_id=revenue_id, receipt_line=ref, distinct_from_receipt_line=sale)
 
 
+@pytest.mark.parametrize("farm", ["readonly_revenue"], indirect=True)
 async def test_income_typed_before_the_sales_can_be_declared_another_sale(farm):
     """Straw typed before the grain receipts would otherwise hide the margin for good."""
     await farm.event(False)

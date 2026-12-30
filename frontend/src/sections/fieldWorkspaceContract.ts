@@ -6,6 +6,7 @@ export type FieldWorkspaceTab =
   | 'overview'
   | 'map'
   | 'season'
+  | 'measurements'
   | 'imagery'
   | 'weather'
   | 'irrigation'
@@ -29,6 +30,7 @@ export const FIELD_WORKSPACE_TABS: Array<{
   { id: 'overview', label_ar: 'نظرة عامة', requires_field: true, requires_season: false, degraded_safe: true },
   { id: 'map', label_ar: 'الخريطة', requires_field: true, requires_season: false, degraded_safe: true },
   { id: 'season', label_ar: 'الموسم', requires_field: true, requires_season: false, degraded_safe: true },
+  { id: 'measurements', label_ar: 'القياسات الزراعية', requires_field: true, requires_season: false, degraded_safe: true },
   { id: 'imagery', label_ar: 'الصور والمؤشرات', requires_field: true, requires_season: false, degraded_safe: true },
   { id: 'weather', label_ar: 'الطقس', requires_field: true, requires_season: false, degraded_safe: true },
   { id: 'irrigation', label_ar: 'الري', requires_field: true, requires_season: true, degraded_safe: true },

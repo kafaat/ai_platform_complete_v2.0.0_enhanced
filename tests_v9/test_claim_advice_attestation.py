@@ -12,6 +12,24 @@ from fastapi import HTTPException
 pytestmark = pytest.mark.unit
 
 
+def _receipt(tenant, when):
+    from shared.ai import advice_audit_receipt as advice
+
+    return {
+        "event_id": str(uuid4()),
+        "tenant_id": tenant,
+        "entity_type": "field",
+        "entity_id": "f",
+        "field_id": "f",
+        "field_digest": "value",
+        "runtime": advice.ADVICE_RUNTIME,
+        "actor_id": advice.ADVICE_EVENT_ACTOR,
+        "payload_hash": "e" * 64,
+        "validation_status": advice.VALIDATED,
+        "occurred_at": when,
+    }
+
+
 def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
     from api import decision_service_client as client
 
@@ -25,7 +43,7 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", token)
     when = datetime.now(UTC) - timedelta(minutes=59)
     db = AsyncMock()
-    db.fetchrow.return_value = {"field_id": "f", "field_digest": "value", "occurred_at": when}
+    db.fetchrow.return_value = _receipt(tenant, when)
     monkeypatch.setattr(client, "advice_field_refusal", AsyncMock(return_value=None))
     key = agronomic_settings.advice_age_keys()["irrigation"]
     monkeypatch.setattr(agronomic_settings, "read_settings", AsyncMock(return_value={key: 1}))
@@ -46,7 +64,7 @@ def test_c05_signed_age_and_command_are_bound_to_the_question(monkeypatch):
                     "detail": {
                         "reason": advice.FIELD_UNCHECKED,
                         "field_id": "f",
-                        "receipt_id": "event",
+                        "receipt_id": db.fetchrow.return_value["event_id"],
                         "operations": [{"operation_type": "irrigation"}],
                     }
                 },
@@ -84,11 +102,8 @@ def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeyp
         settings.checked_value(setting, {"value": 0.5, "decided_by": "owner"})
     row = settings.checked_value(setting, {"value": 1, "decided_by": "owner"})
     db = AsyncMock()
-    db.fetchrow.return_value = {
-        "field_id": "f",
-        "field_digest": "d",
-        "occurred_at": datetime.now(UTC),
-    }
+    tenant = str(uuid4())
+    db.fetchrow.return_value = _receipt(tenant, datetime.now(UTC))
     monkeypatch.setattr(client, "advice_field_refusal", AsyncMock(return_value=None))
 
     async def read(conn, tenant, field, keys, *, broken):
@@ -99,10 +114,10 @@ def test_c05_farm_override_is_signed_and_invalid_choice_is_not_a_default(monkeyp
     signed = {}
     question = {
         "field_id": "f",
-        "receipt_id": "r",
+        "receipt_id": db.fetchrow.return_value["event_id"],
         "operations": [{"operation_type": "irrigation"}],
     }
     assert (
-        asyncio.run(client.asked_advice_refusal(db, question, "tenant", attestation=signed)) is None
+        asyncio.run(client.asked_advice_refusal(db, question, tenant, attestation=signed)) is None
     )
     assert signed == {"advice_claim_mode": "earliest-v1", "advice_farm_deadline": "unlimited"}

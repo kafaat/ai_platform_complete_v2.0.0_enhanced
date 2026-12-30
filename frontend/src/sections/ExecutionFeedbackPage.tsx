@@ -13,6 +13,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { Repeat, AlertTriangle, Lock, CircleHelp, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { useExecutionFeedback } from '../hooks/useApi';
+import { ExecutionReviewPanel } from './ExecutionReviewPanel';
 import type {
   ExecutionFeedbackDecision, ExecutionFeedbackResult, ExecutionLoopStatus,
 } from '../services/api';
@@ -216,6 +217,8 @@ export default function ExecutionFeedbackPage() {
         صدق: غير المُسجَّل <span className="text-sahool-text">«يحتاج بيانات»</span> لا يُفترَض مُنفَّذاً، والمنفَّذ بلا قياس
         <span className="text-ops-warning"> ليس نجاحاً</span>.
       </p>
+
+      <ExecutionReviewPanel workflow="execution" />
 
       {/* ── الحالات ── */}
       {query.isLoading && <LoadingState message="جارٍ جلب رصد حلقة التنفيذ…" />}

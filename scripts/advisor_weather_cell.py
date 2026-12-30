@@ -19,6 +19,8 @@ async def refresh(worker, pool, field_id, lat, lon):
     if not await worker.is_registered_cell(pool, field_id, lat, lon):
         raise RuntimeError("registered_cell_required")
 
+    # v343 preserves the instant of the actual fetch through persistence and replay.
+    started = await pool.fetchval("SELECT clock_timestamp()")
     worker.register_location(lat, lon, field_id)
     result = await worker.refresh_all()
     observation = worker.get_cached(lat, lon)
@@ -40,7 +42,6 @@ async def refresh(worker, pool, field_id, lat, lon):
     # post-registration DB readback confirms that the write is visible.
     if not await worker.is_registered_cell(pool, field_id, lat, lon):
         raise RuntimeError("registration_changed")
-    started = await pool.fetchval("SELECT clock_timestamp()")
     worker.set_pool(pool)
     await worker._persist_cache(lat, lon, observation.data)
     confirmed = await worker.has_persisted_cell(pool, field_id, lat, lon, started, observation.data)
@@ -59,7 +60,7 @@ async def main():
     if (
         target.hostname != "sahool-postgres"
         or target.path != "/sahool"
-        or target.username not in {"sahool_jobs", "sahool_platform_jobs"}
+        or target.username != "sahool_platform_jobs"
     ):
         raise RuntimeError("local_jobs_database_required")
     async with asyncpg.create_pool(

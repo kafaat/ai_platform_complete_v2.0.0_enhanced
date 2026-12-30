@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "inputs": {
     "docs/capability-registry/generated/capability_registry.json": "27503872a48fa0f09c703ce0fb7d5e5d99532a49da25c9539fe0d16728f1b9e0",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "4fd710de6351f8d99168822517d8ced884f2302eb58422162b087f8d9acc9d86",
-    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "2f6ef19ec21289358e8c57283d43bffc79f30e75c2de931ec827c177f72245ee",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "58505fc5d8c2005a58eaacd0cbfa5b08cf41d5bbc31c9a2417f1d65e7633f3fe",
+    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "24aae7b6f0785e04aa427b9fe12f76954416492d178ce047db7c173bf681dbac",
     "docs/capability-registry/generated/benchmark/capability_parity_matrix.json": "a6ea931731bc189803f3b09098aa7b753be6b3d3ea4d1a76dba59369f3f95308",
     "docs/capability-registry/generated/benchmark/capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
     "docs/capability-registry/lifecycle.yaml": "b96d502f5cb4c433639804633a06c8254315ce0fb3a98f477308f27a77622391",
@@ -16,7 +16,7 @@
     "capability_knowledge_graph.dot": "0448a33db2c78973f7cb97b44e2a77fe68afe90abf724bc36622b098a1e4b04a",
     "capability_knowledge_graph.json": "bbf364747f89ecf265aa83661c1c03f7cf6164615554bd732e0cca5945aa0f18",
     "capability_management_matrix.csv": "4003827a03e1aa4c046f8f45f008c44915b3606532be250ef3943feb4aacdf0f",
-    "capability_management_matrix.json": "b2160235746ea54a52afddd8d7713bd35407b088c83927d643c1d260df757a0b",
+    "capability_management_matrix.json": "4d6c3ff666a9819ea9b08dea80dbb6e327ab5e8a678b46c48699ad4029965c37",
     "coverage_dashboard.json": "bf21e7504f83ddac7db1ec9fb4b8892d780e172f68cb9669e9fc96e701222262"
   }
 }

@@ -100,7 +100,12 @@ def test_workspace_read_contract_catches_duplicates_and_missing_query():
         encoding="utf-8"
     )
     assert path in source
+    measurement = "/api/v1/fields/{field_id}/workspace?section=measurements"
+    assert measurement in source
+    check_workspace_reads(source)
     for mutation in (
+        source.replace(measurement, measurement.split("?")[0]),
+        source.replace(measurement, measurement.replace("measurements", "overview")),
         source.replace(path, path.split("?")[0]),
         source.replace(path, f"{path}', '{path}"),
     ):

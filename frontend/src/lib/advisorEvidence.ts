@@ -294,3 +294,79 @@ export function auditNotPersistedText(auditEvent: unknown): string | null {
   if (status === 'failed' || status === 'not_persisted' || status === 'skipped') return notSaved;
   return unconfirmed;
 }
+
+// The owner assigns the acquisition day. Preserve its calendar day even with an offset.
+export function advisorSceneDays(timeline: unknown, today: string): string[] {
+  const source = record(timeline);
+  const indicators = record(source?.per_indicator);
+  if (source?.available !== true || !indicators) return [];
+  const days = new Set<string>();
+  for (const entry of Object.values(indicators)) {
+    const block = record(entry);
+    if (block?.available !== true || !Array.isArray(block.dates)) continue;
+    for (const item of block.dates) {
+      const obj = record(item);
+      const raw = obj ? obj.date ?? obj.acquisition_date ?? obj.acquisition_datetime : item;
+      if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(raw) || !Number.isFinite(Date.parse(raw))) continue;
+      const day = raw.slice(0, 10);
+      const midnight = Date.parse(day);
+      if (day <= today && Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === day) days.add(day);
+    }
+  }
+  return Array.from(days).sort().reverse();
+}
+
+// This panel is an inventory of recorded evidence, never an approval or a receipt.
+export function recordedFieldProducts(
+  data: { field_id?: string; tenant_id?: string; selected_imagery_date?: string | null; annotations?: unknown; audit_event?: unknown },
+  tenant: string | undefined, field: string | undefined, requestedDay?: string,
+): string[] {
+  if (!tenant || !field || tenant !== data.tenant_id || field !== data.field_id || requestedDay ||
+    data.selected_imagery_date != null || record(data.audit_event)?.persisted !== true) return [];
+  const view = record(record(data.annotations)?.field_evidence);
+  if (view?.schema !== 'sahool.field_evidence.v1' || view.scope !== 'field' ||
+      view.causal_claim_permitted !== false || !text(view.evidence_id)?.startsWith('field-view:') ||
+      !text(view.state_digest) || !Array.isArray(view.edges)) return [];
+  const products = new Set<string>();
+  for (const item of view.edges) {
+    const edge = record(item);
+    const product = text(edge?.product);
+    if (edge?.relation !== 'has_observation' || !product || !Object.prototype.hasOwnProperty.call(PRODUCT_LABELS, product)
+      || !text(edge.source) || !Array.isArray(edge.paths) || !edge.paths.length ||
+      !edge.paths.every((path: unknown) => typeof path === 'string' && path.startsWith(`/${product}/`))) continue;
+    products.add(PRODUCT_LABELS[product]);
+  }
+  return Array.from(products);
+}
+
+// Store only the expiry instant of a live, specialist-scoped owner response.
+// Quantities, actions and record identifiers must never enter message history.
+export function reviewedIrrigationExpiry(
+  data: { field_id?: string; tenant_id?: string; selected_imagery_date?: string | null; audit_event?: unknown; engine_proposals?: unknown },
+  tenant: string | undefined, field: string | undefined, now: number,
+): number | undefined {
+  if (!tenant || !field || data.tenant_id !== tenant || data.field_id !== field || data.selected_imagery_date) return;
+  const event = record(data.audit_event);
+  const review = record(data.engine_proposals);
+  if (event?.status !== 'recorded' || event.persisted !== true || event.entity_id !== field ||
+    event.event_type !== 'ai.suggestion.generated' || !text(event.receipt_id) ||
+    review?.schema_version !== 'sahool.engine_proposal_review.v1' || review.tenant_id !== tenant ||
+    review.field_id !== field || review.verified_specialty !== 'irrigation' ||
+    review.enabled !== true || review.read_only !== true || review.requires_human_review !== true ||
+    review.computed_in_request !== false || review.model_may_alter_amounts !== false ||
+    !Array.isArray(review.proposals)) return;
+  for (const candidate of review.proposals) {
+    const item = record(candidate);
+    const validity = record(item?.validity);
+    if (item?.tenant_id !== tenant || item.field_id !== field || item.proposal_kind !== 'irrigation' ||
+      item.owning_service !== 'sahool-platform' || item.status !== 'awaiting_specialist_review' ||
+      item.approved !== false || item.execution_allowed !== false || item.executable !== false ||
+      item.requires_human_review !== true || item.recommendation_only !== true || item.computed_in_request !== false ||
+      validity?.state !== 'current' || validity.basis !== 'owner_schedule_horizon') continue;
+    const start = text(validity.valid_from);
+    const end = text(validity.valid_until);
+    const zone = /(?:Z|[+-]\d\d:\d\d)$/;
+    if (start && end && zone.test(start) && zone.test(end) &&
+        Date.parse(start) <= now && Date.parse(end) > now) return Date.parse(end);
+  }
+}

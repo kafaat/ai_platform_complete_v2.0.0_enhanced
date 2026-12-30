@@ -28,6 +28,7 @@ class RecommendationDetailScreen extends StatelessWidget {
     }
     final a = api ?? AdvisorApi.instance;
     return BlocProvider(
+      key: ValueKey((id, a.sessionGeneration)),
       create: (_) => RecommendationDetailCubit(a, id)..load(),
       child: _DetailView(api: a),
     );
@@ -84,7 +85,7 @@ class _DetailView extends StatelessWidget {
             final crop = rec.crop;
             final fieldId = rec.fieldId;
             final canFeedback =
-                rec.delivered && crop != null && fieldId != null;
+                rec.canFollowUp && crop != null && fieldId != null;
             final explanation = s.raw['explanation'];
             final xref = explanation is Map
                 ? explanation['cross_reference']

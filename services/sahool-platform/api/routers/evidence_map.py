@@ -146,13 +146,53 @@ async def evidence_map_endpoint(
         raise _db_unavailable("خريطة الدليل", e) from e
 
     if remote and fields:
-        ids = [row["field_id"] for row in fields]
-        response = await decision_post_json(
-            "/v1/evidence/field-counts", {"field_ids": ids}, tenant_id=tenant_id
-        )
-        _apply_owner_counts(fields, response, tenant_id)
+        await _load_owner_counts(fields, tenant_id)
 
     out = shape_evidence_map(fields, generated_at=datetime.now(UTC).isoformat())
     out["provenance"]["decision_source"] = "decision-service" if remote else "sahool-platform"
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذه الخريطة (RLS)
     return out
+
+
+async def _load_owner_counts(
+    fields: list[dict], tenant_id: str, *, timeout_s: float = 20.0
+) -> None:
+    """Bind counts to the tenant and exact field list before either view can display them."""
+    from json import JSONDecodeError
+
+    try:
+        response = await decision_post_json(
+            "/v1/evidence/field-counts",
+            {"field_ids": [row["field_id"] for row in fields]},
+            tenant_id=tenant_id,
+            timeout_s=timeout_s,
+        )
+    except JSONDecodeError as exc:
+        raise HTTPException(502, "unreadable field evidence") from exc
+    _apply_owner_counts(fields, response, tenant_id)
+
+
+async def owner_field_counts(field_id: str, tenant_id: str) -> tuple[int, int]:
+    """Single-field evidence, with the same owner contract as the field map."""
+    fields = [{"field_id": field_id}]
+    await _load_owner_counts(fields, tenant_id, timeout_s=3.0)
+    return fields[0]["decisions"], fields[0]["outcomes"]
+
+
+def local_field_count_sql(table: str, predicate: str | None) -> str:
+    """Platform SoR only. Count each source independently for schemas mid-migration."""
+    from api.farm_scope import on_visible_field
+
+    if table == "decision_record" and predicate is None:
+        return (
+            "SELECT COUNT(*) FROM decision_record WHERE field_id = $1 "
+            "AND tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid "
+            f"AND {on_visible_field('decision_record.field_id')}"
+        )
+    if table == "outcome_record" and predicate == EVALUATED_OUTCOME_PREDICATE:
+        return (
+            "SELECT COUNT(*) FROM outcome_record WHERE field_id = $1 "
+            "AND tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid "
+            f"AND {EVALUATED_OUTCOME_PREDICATE} AND {on_visible_field('outcome_record.field_id')}"
+        )
+    raise ValueError("unsupported_decision_confidence_query")

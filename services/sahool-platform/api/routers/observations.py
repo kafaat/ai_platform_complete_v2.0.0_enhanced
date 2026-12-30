@@ -27,6 +27,7 @@ from pydantic import BeforeValidator
 from api import farm_scope
 from api.api_models import ObservationRequest
 from api.irrigation_observations import TaskIrrigationObservationRequest
+from api.measurement_store import MeasurementRequest, record_measurement
 from api.platform_runtime import (
     _OFFLINE_QUEUE,
     _db_unavailable,
@@ -41,13 +42,15 @@ router = APIRouter()
 def _select_observation_contract(value):
     # Never let an invalid irrigation envelope fall back to the legacy model,
     # whose compatibility behavior ignores unknown fields.
+    if isinstance(value, dict) and "measurement" in value:
+        return MeasurementRequest.model_validate(value)
     if isinstance(value, dict) and ("irrigation_observation" in value or "task_id" in value):
         return TaskIrrigationObservationRequest.model_validate(value)
     return value
 
 
 ObservationInput = Annotated[
-    ObservationRequest | TaskIrrigationObservationRequest,
+    ObservationRequest | TaskIrrigationObservationRequest | MeasurementRequest,
     BeforeValidator(_select_observation_contract),
 ]
 
@@ -59,10 +62,20 @@ async def observations(
 ):
     """تسجيل مشاهدة بالعقد القديم أو مظروف {task_id, irrigation_observation}.
 
+    مظروف measurement لضبط المصدر وتقديم القياس ومراجعته داخل معاملة مستقلة.
     إفادة الري تُحفظ كحدث ملحق داخل معاملة، وتتطلب قاعدة متاحة؛ لا تعتمد الماء.
     العقد القديم يبقى في الطابور الذاكري مع إدامة best-effort في
     offline_pending_ops. تعذّر القاعدة لا يحوّل إفادة الري إلى الطابور القديم.
     """
+    if isinstance(req, MeasurementRequest):
+        try:
+            async with tenant_connection(user) as conn:
+                return await record_measurement(conn, user, req.measurement)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise _db_unavailable("حفظ القياس الزراعي", exc) from exc
+
     if isinstance(req, TaskIrrigationObservationRequest):
         try:
             async with tenant_connection(user) as conn:

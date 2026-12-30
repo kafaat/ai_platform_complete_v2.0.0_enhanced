@@ -8,10 +8,12 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sahool_app/core/routing/app_navigator.dart';
 import 'package:sahool_app/core/theme/sahool_tokens.dart';
 import 'package:sahool_app/core/theme/tokens.dart';
 import 'package:sahool_app/core/utils/formatters.dart';
 import 'package:sahool_app/core/widgets/widgets.dart';
+import 'package:sahool_app/features/advisor/advisor_paths.dart';
 import 'package:sahool_app/features/fields/presentation/common/field_labels.dart';
 import 'package:sahool_app/features/fields/presentation/common/load_cubit.dart';
 import 'package:sahool_app/features/satellite/data/satellite_models.dart';
@@ -192,6 +194,19 @@ class _SeriesCard extends StatelessWidget {
                     .toList()
               : series.points;
           final latest = series.latest!;
+          final today = DateTime.now()
+              .toUtc()
+              .toIso8601String()
+              .split('T')
+              .first;
+          final imageDays = points.reversed
+              .map(
+                (point) =>
+                    point.sceneDay ??
+                    point.date.toIso8601String().split('T').first,
+              )
+              .where((day) => day.compareTo(today) <= 0)
+              .toSet();
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -207,6 +222,33 @@ class _SeriesCard extends StatelessWidget {
                 )
               else
                 IndexSeriesChart(points: points, indexName: name),
+              if (series.fieldId == state.fieldId && imageDays.isNotEmpty)
+                PopupMenuButton<String>(
+                  tooltip: 'اختر تاريخ صورة للسؤال عنها',
+                  onSelected: (day) {
+                    if (!context.mounted) return;
+                    final active = context.read<FieldIndicatorsCubit>().state;
+                    if (active.fieldId != series.fieldId ||
+                        active.series != state.series ||
+                        active.index != series.index) {
+                      return;
+                    }
+                    context.openRoute(
+                      AdvisorPaths.chatFor(
+                        series.fieldId,
+                        selectedImageryDate: day,
+                      ),
+                    );
+                  },
+                  itemBuilder: (_) => [
+                    for (final day in imageDays)
+                      PopupMenuItem(value: day, child: Text(day)),
+                  ],
+                  child: const ListTile(
+                    leading: Icon(Icons.forum_outlined),
+                    title: Text('اسأل المستشار عن صورة محددة'),
+                  ),
+                ),
               if (series.droneNoteAr != null)
                 Text(series.droneNoteAr!, style: context.textStyles.bodySmall),
               if (hasCloud)

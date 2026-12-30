@@ -49,10 +49,18 @@ def test_evidence_snapshot_payload_is_json_serializable_with_date_values():
 
 
 def test_field_intelligence_persist_uses_json_default_str_guard():
-    source = (ROOT / "api" / "routers" / "field_intelligence.py").read_text()
-    assert 'json.dumps(payload["evidence_graph"], ensure_ascii=False, default=str)' in source
-    assert 'json.dumps(payload["evidence_sources"], ensure_ascii=False, default=str)' in source
-    assert 'json.dumps(payload["knowledge_gaps"], ensure_ascii=False, default=str)' in source
+    import inspect
+
+    from api.routers import field_intelligence
+
+    source = inspect.getsource(field_intelligence._persist_evidence_snapshot)
+    assert "evidence_commands.capture_graph(" in source and "graph=payload" in source
+    owner = field_intelligence.evidence_commands
+    write = inspect.getsource(owner.capture_graph)
+    for key in ("evidence_graph", "evidence_sources", "knowledge_gaps"):
+        assert f'_json(graph["{key}"])' in write
+    value = {"field": "حقل", "at": date(2026, 7, 5)}
+    assert owner._json(value) == '{"field": "حقل", "at": "2026-07-05"}'
 
 
 def test_platform_metrics_endpoint_exists_for_prometheus_scrape_guard():

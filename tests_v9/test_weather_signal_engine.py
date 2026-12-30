@@ -43,14 +43,19 @@ def test_asyncpg_not_sqlalchemy():
     assert "import asyncpg" in src
     # نتحقّق من الاستيراد/المحرّك لا مجرّد ورود الكلمة (قد ترد في تعليق).
     assert "import sqlalchemy" not in src.lower()
-    assert "create_engine" not in src
+    assert "create_engine" not in src, "The worker uses one asyncpg pool for tenant transactions."
 
 
 def test_jsonb_and_in_list_patterns():
     """CAST(...AS jsonb) للحمولة وANY(...::text[]) لقوائم IN (لا ::jsonb)."""
     src = _src()
+    assert "await weather_owner.replace(" in src
+    src = (
+        Path(__file__).resolve().parents[1]
+        / "services/weather-service/owner_commands/weather_signals.py"
+    ).read_text(encoding="utf-8")
     assert "CAST(" in src and "AS jsonb)" in src
-    assert "::jsonb" not in src
+    assert "::jsonb" not in src, "The shared SQL must also bind with named-parameter clients."
     assert "::text[])" in src
 
 

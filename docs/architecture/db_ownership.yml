@@ -2,6 +2,8 @@
 # Observed legacy_write_scope is non-authorizing debt, checked by db_writer_ownership_guard.
 # It is not a claim that the intended owner is already the only source/runtime writer.
 # This file is parsed by tests without external YAML dependencies.
+# New cross-service readers from 6b093ef are pinned to reviewed file paths and SQL
+# in db_read_review.json. A reader records a dependency, never a PostgreSQL GRANT.
 tables:
   activities:
     owner: sahool-platform
@@ -16,7 +18,8 @@ tables:
   actuation_killswitch:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # shared: evaluate the tenant, field and valve stop policy before dispatch
+    readers: [shared]
     source: "migrations/v133_actuation_killswitch.sql"
   actuator_command_dedup:
     owner: actuator-service
@@ -100,7 +103,8 @@ tables:
   automation_rules:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # actuator-service: load trigger thresholds and action device before evaluating active rules
+    readers: [actuator-service]
     source: "migrations/v20_automation_tables.sql"
   autonomous_event_store:
     owner: sahool-platform
@@ -120,12 +124,16 @@ tables:
   backfill_run_items:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # raster-service: backfill scan, status and idempotent scene scheduling
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [raster-service, scripts]
     source: "migrations/v144_backfill_runs.sql"
   backfill_runs:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # raster-service: backfill scan, status and idempotent scene scheduling
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [raster-service, scripts]
     source: "migrations/v144_backfill_runs.sql"
   boundary_extraction_jobs:
     owner: field-management-service
@@ -270,7 +278,7 @@ tables:
   device_telemetry:
     owner: actuator-service
     writers: [actuator-service]
-    readers: [sahool-platform]
+    readers: [sahool-platform, soil-service]
     source: "migrations/v24_iot_devices.sql"
   digital_twin_scenarios:
     owner: agriai-engine
@@ -287,7 +295,8 @@ tables:
   distributed_raster_jobs:
     owner: raster-service
     writers: [raster-service]
-    readers: [sahool-platform]
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [sahool-platform, scripts]
     source: "migrations/v116_enterprise_gis_phase7.sql"
   documents:
     owner: rag-retrieval
@@ -334,12 +343,14 @@ tables:
   event_outbox:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # scripts: isolated JetStream round-trip assertion
+    readers: [scripts]
     source: "migrations/v11_events_bus.sql"
   events:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # scripts: isolated JetStream round-trip assertion
+    readers: [scripts]
     source: "migrations/v11_events_bus.sql"
   evidence_graph_edges:
     owner: sahool-platform
@@ -380,22 +391,26 @@ tables:
   season_records:
     owner: scout-ingest-service
     writers: [scout-ingest-service]
-    readers: [agriai-engine, field-management-service]  # verification bridge reads accepted record
+    # sahool-platform: linked historical season inputs and replay under field scope
+    readers: [agriai-engine, field-management-service, sahool-platform]
     source: "migrations/v201_season_records.sql, migrations/v262_scout_photo_season_link_events.sql"
   season_crop:
     owner: scout-ingest-service
     writers: [scout-ingest-service]
-    readers: [agriai-engine]
+    # sahool-platform: linked historical season inputs and replay under field scope
+    readers: [agriai-engine, sahool-platform]
     source: "migrations/v201_season_records.sql"
   season_events:
     owner: scout-ingest-service
     writers: [scout-ingest-service]
-    readers: [agriai-engine]
+    # sahool-platform: linked historical season inputs and replay under field scope
+    readers: [agriai-engine, sahool-platform]
     source: "migrations/v201_season_records.sql"
   season_harvest:
     owner: scout-ingest-service
     writers: [scout-ingest-service]
-    readers: [agriai-engine]
+    # sahool-platform: linked historical season inputs and replay under field scope
+    readers: [agriai-engine, sahool-platform]
     source: "migrations/v201_season_records.sql"
   season_cost_items:
     owner: scout-ingest-service
@@ -589,7 +604,8 @@ tables:
   field_geometry_history:
     owner: field-management-service
     writers: [field-management-service]
-    readers: [sahool-platform]
+    # raster-service: select the matching geometry revision for a raster or drone asset
+    readers: [sahool-platform, raster-service]
     source: "migrations/v96_spatial_geometry_integrity.sql"
   field_geometry_versions:
     owner: field-management-service
@@ -611,6 +627,16 @@ tables:
     writers: [field-management-service]
     readers: [sahool-platform]
     source: "migrations/v10_command_store_lifecycle.sql"
+  field_connector_events:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v340_field_connector_events.sql"
+  field_measurement_events:
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v348_field_measurement_events.sql"
   field_state:
     owner: field-management-service
     writers: [field-management-service]
@@ -751,7 +777,8 @@ tables:
   field_weather_overlay:
     owner: weather-service
     writers: [weather-service]
-    readers: [sahool-platform]
+    # weather-signal-engine: latest weather inputs and refresh watermark for the scheduled signal batch
+    readers: [sahool-platform, weather-signal-engine]
     source: "migrations/v74_weather_intelligence.sql"
   fields:
     legacy_write_scope:
@@ -761,18 +788,13 @@ tables:
       finding_ids:
       - DATA-01
       observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/field_context.py
-        - services/sahool-platform/api/platform_runtime.py
-        - services/sahool-platform/api/routers/fields.py
+        field-management-service:
+        - services/field-management-service/field_commands/fields.py
       observed_operations:
-        services/sahool-platform/api/field_context.py:
-          DELETE: 1
-        services/sahool-platform/api/platform_runtime.py:
-          UPDATE: 1
-        services/sahool-platform/api/routers/fields.py:
+        services/field-management-service/field_commands/fields.py:
+          UPDATE: 2
           INSERT: 1
-          UPDATE: 1
+          DELETE: 1
       closure_criteria:
       - Implement tenant-scoped owner APIs for field create, update and delete, then route all three platform writer
         modules through them.
@@ -783,7 +805,8 @@ tables:
     writers: [field-management-service]
     # field resolution, photo grants, the farm a valve rule's field stands on (ADR-0063) and the farm
     # whose settings hold for the field (ADR-0064, `shared/agronomy/agronomic_settings.py`)
-    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service]
+    # raster-service: resolve field geometry and validate tenant and revision in raster processing
+    readers: [sahool-platform, scout-ingest-service, actuator-service, shared, weather-service, raster-service, weather-signal-engine]
     source: "migrations/v9_foundation.sql"
   geometry_editing_sessions:
     owner: field-management-service
@@ -833,7 +856,8 @@ tables:
   inventory_batches:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # mcp_servers: batch visibility proof under tenant RLS before sale
+    readers: [mcp_servers]
     source: "migrations/v22_inventory.sql"
   inventory_items:
     owner: sahool-platform
@@ -843,7 +867,8 @@ tables:
   invitations:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # auth: check expiry, state and recipient before acceptance or tenant listing
+    readers: [auth]
     source: "migrations/v89_invitations.sql"
   iot_command_dispatch:
     owner: actuator-service
@@ -853,7 +878,7 @@ tables:
   iot_devices:
     owner: actuator-service
     writers: [actuator-service]
-    readers: [sahool-platform]
+    readers: [sahool-platform, weather-service, soil-service]
     source: "migrations/v24_iot_devices.sql"
   irrigation_configs:
     owner: sahool-platform
@@ -948,7 +973,8 @@ tables:
   market_sales_listings:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # mcp_servers: catalogue search and tenant dashboard aggregate
+    readers: [mcp_servers]
     source: "migrations/v9_market.sql, migrations/v278_harvest_custody_integrity.sql"
   market_suppliers:
     owner: mcp_servers
@@ -1063,7 +1089,8 @@ tables:
   notification_preferences:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # agents: resolve delivery preferences per user under the selected tenant
+    readers: [agents]
     source: "migrations/v9_foundation.sql"
   observations:
     owner: sahool-platform
@@ -1152,12 +1179,14 @@ tables:
   raster_assets:
     owner: raster-service
     writers: [raster-service]
-    readers: []
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [scripts]
     source: "migrations/v14_imagery_storage.sql"
   raster_batch_jobs:
     owner: raster-service
     writers: [raster-service]
-    readers: []
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [scripts]
     source: "migrations/v154_raster_product_identity_batch_leases.sql"
   raster_cache_invalidations:
     owner: raster-service
@@ -1180,7 +1209,8 @@ tables:
   raster_registry:
     owner: raster-service
     writers: [raster-service]
-    readers: [sahool-platform]
+    # scripts: legacy image inventory and backfill diagnostics
+    readers: [sahool-platform, scripts]
     source: "migrations/v114_cloud_native_gis_best_practices.sql"
   raster_snapshots:
     owner: raster-service
@@ -1302,7 +1332,9 @@ tables:
   seasons:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # v347 lifecycle.get_or_create checks that a season belongs to the same
+    # tenant and writable field before INSERT. Ownership stays with the platform.
+    readers: [field-management-service]
     source: "migrations/v32_seasons.sql"
   settings:
     # ADR-0064: `shared/agronomy/agronomic_settings.py` reads the farm's agronomic values for the
@@ -1336,7 +1368,8 @@ tables:
   stac_item_registry:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    # raster-service: match STAC acquisition dates against available field imagery
+    readers: [raster-service]
     source: "migrations/v114_cloud_native_gis_best_practices.sql"
   tenant_ai_policies:
     owner: sahool-platform
@@ -1374,7 +1407,8 @@ tables:
   users:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [scout-ingest-service, scripts, field-management-service]  # grant checks; operator backfill/diff; verification bridge reads id/tenant/role/active to revalidate the assessment's writer (the inspection's assignee)
+    # auth: authentication, MFA, sessions, invitation acceptance and scoped user administration
+    readers: [scout-ingest-service, scripts, field-management-service, auth]
     source: "migrations/v9_foundation.sql, services/sahool-platform/storage/lite_store.py, migrations/v263_scout_photo_field_access_grants.sql"
   variety_trials:
     owner: sahool-platform
@@ -1392,43 +1426,11 @@ tables:
     readers: [sahool-platform]
     source: "migrations/v74_weather_intelligence.sql"
   weather_automation_cache:
-    legacy_write_scope:
-      status: pending_owner_cutover
-      authorizes_writes: false
-      evidence_scope: python_sql_literals
-      finding_ids:
-      - DATA-03
-      observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/weather_automation.py
-      observed_operations:
-        services/sahool-platform/api/weather_automation.py:
-          INSERT: 1
-      closure_criteria:
-      - Provide a tenant-scoped weather owner cache upsert API and replace the platform direct upsert with that API.
-      - Prove retries preserve cache identity and reject cross-tenant locations, then verify the former writer role
-        cannot write the target table.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]
     source: "migrations/v9_automation_persistence.sql"
   weather_automation_locations:
-    legacy_write_scope:
-      status: pending_owner_cutover
-      authorizes_writes: false
-      evidence_scope: python_sql_literals
-      finding_ids:
-      - DATA-03
-      observed_writer_sites:
-        sahool-platform:
-        - services/sahool-platform/api/weather_automation.py
-      observed_operations:
-        services/sahool-platform/api/weather_automation.py:
-          INSERT: 1
-      closure_criteria:
-      - Provide a tenant-scoped weather owner location registration API and route all platform location upserts through
-        it.
-      - Prove retry identity and tenant-location ownership, remove direct platform writes and reconcile live table privileges.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]
@@ -1456,11 +1458,11 @@ tables:
       finding_ids:
       - DATA-03
       observed_writer_sites:
-        weather-signal-engine:
-        - services/weather-signal-engine/src/main.py
+        weather-service:
+        - services/weather-service/owner_commands/weather_signals.py
       observed_operations:
-        services/weather-signal-engine/src/main.py:
-          DELETE: 1
+        services/weather-service/owner_commands/weather_signals.py:
+          DELETE: 2
           INSERT: 1
       closure_criteria:
       - Move signal replacement to one tenant-and-field-scoped owner API transaction that contains both DELETE and INSERT.
@@ -1561,7 +1563,8 @@ tables:
   soil_profile_projection_jobs:
     owner: soil-service
     writers: [soil-service]
-    readers: []
+    # scripts: certification queue counts only
+    readers: [scripts]
     source: "migrations/v157_soil_projection_jobs_reconciliation.sql"
   soil_reconciliation_checkpoints:
     owner: soil-service
@@ -1569,13 +1572,7 @@ tables:
     readers: []
     source: "migrations/v157_soil_projection_jobs_reconciliation.sql"
   soil_reconciliation_deferrals:
-    # RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01. كاتبٌ واحدٌ في العقد
-    # كشقيقَيه `soil_reconciliation_checkpoints` و`soil_profile_projection_jobs`.
-    # وأوّلُ صياغةٍ لي أعلنت `writers: [soil-service, scripts]` لتُرضي
-    # `db_writer_ownership_guard` — فرفضها `build_platform_catalog` بـ
-    # `ownership conflict (multi_writer)`: نموذجُ هذا المستودع مالكٌ واحدٌ لا قائمة.
-    # فكتابةُ `scripts/soil/reconcile_historical.py` تُسجَّل ديناً **مُعلَناً** في
-    # `db_writer_ownership_baseline.json` كما سُجِّلت للشقيقَين بالضبط، لا كاتباً ثانياً.
+    # Historical reconciliation and its cursor belong to the same soil-service job.
     owner: soil-service
     writers: [soil-service]
     readers: []
@@ -2158,12 +2155,14 @@ tables:
   decision_model_activation_requests:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/011_model_activation_request.sql"
   decision_model_activation_reviews:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/012_model_activation_approval_command.sql"
   decision_model_evaluation_runs:
     owner: decision-service
@@ -2173,17 +2172,20 @@ tables:
   decision_model_monitoring_snapshots:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/014_wx11_closed_loop_completion.sql"
   decision_model_post_activation_verifications:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/014_wx11_closed_loop_completion.sql"
   decision_model_promotion_decisions:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/010_model_promotion_decision.sql"
   decision_model_reconcile_evidence:
     owner: decision-service
@@ -2193,17 +2195,20 @@ tables:
   decision_model_registry_activation_claims:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/013_registry_adapter_receipt_rollback.sql"
   decision_model_registry_activation_commands:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/012_model_activation_approval_command.sql"
   decision_model_registry_activation_receipts:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/013_registry_adapter_receipt_rollback.sql"
   decision_model_registry_rollback_claims:
     owner: decision-service
@@ -2253,12 +2258,14 @@ tables:
   decision_model_rollout_plans:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/014_wx11_closed_loop_completion.sql"
   decision_model_rollout_receipts:
     owner: decision-service
     writers: [decision-service]
-    readers: []
+    # scripts: C12 staging receipt, bound to a single tenant activation chain
+    readers: [scripts]
     source: "services/decision-service/migrations/015_wx12_runtime_receipts.sql"
   decision_model_runtime_schedules:
     owner: decision-service
@@ -2358,7 +2365,8 @@ tables:
   canonical_salinity_states:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [sahool-platform]
+    # scripts: isolated JetStream round-trip assertion
+    readers: [sahool-platform, scripts]
     source: "migrations/v225_canonical_salinity_state.sql"
   salinity_evidence_observations:
     owner: sahool-platform
@@ -2410,5 +2418,6 @@ tables:
   canonical_projection_requests:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [sahool-platform]
+    # scripts: isolated JetStream round-trip assertion
+    readers: [sahool-platform, scripts]
     source: "migrations/v227_decision_learning_runtime.sql, services/sahool-platform/workers/canonical_execution_learning_worker.py"

@@ -24,7 +24,7 @@ from api.phase_runtime_store import (
     persist_phase9_verification,
     persist_runtime_event,
     phase9_feature_event_times,
-    tenant_id_from_request,
+    phase9_tenant,
 )
 from api.service_token_auth import _require_service_token
 from shared.autonomous_farm_os_phase9 import (
@@ -161,7 +161,7 @@ async def run_cycle(req: CycleRequest, request: Request) -> dict[str, Any]:
     if isinstance(plan, dict):
         features = cycle.get("feature_store_batch") or []
         # Before the plan commits: a refusal after it would tell the client nothing was stored.
-        phase9_feature_event_times(features)
+        phase9_feature_event_times(features, tenant=phase9_tenant(request, plan))
         cycle["runtime_persistence"] = await persist_phase9_plan(request, plan)
         cycle["feature_runtime_persistence"] = await persist_phase9_feature_batch(
             request, plan, features
@@ -248,7 +248,7 @@ async def _refuse_ungoverned_irrigation(request: Request, plan: dict[str, Any]) 
     ):
         return
     pool = _pool(request)
-    tenant = _uuid(plan.get("tenant_id") or tenant_id_from_request(request))
+    tenant = phase9_tenant(request, plan)
     field = _uuid(plan.get("field_id"))
     if pool is None or tenant is None or field is None:
         return  # Nothing is queued without them (persist_iot_dispatch_batch).

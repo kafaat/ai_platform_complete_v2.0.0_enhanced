@@ -294,6 +294,8 @@ def test_a_recommendation_with_the_engines_iso_timestamp_is_written(monkeypatch)
     main, _, _, recommendations = _platform()
 
     async def case(live):
+        # The event bus shares the transaction and now requires a real pool.
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
         user = _user(live.tenant_a)
         req = main.RecommendationRequest(
             tenant_id=live.tenant_a,

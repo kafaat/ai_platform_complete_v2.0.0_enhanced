@@ -7,11 +7,11 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), role: 'owner' }));
 vi.mock('../services/api/client', () => ({ kongApi: api }));
 vi.mock('../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => null, useAuthStore: () => 'token' }));
 vi.mock('../lib/inspectionSession', () => ({
-  assertInspectionSession: vi.fn(), inspectionScope: () => ({ session: ['t', 'user', api.role, 1], authScope: 'session' }),
+  assertInspectionSession: vi.fn(), inspectionScope: () => ({ scope: 't', session: ['t', 'user', api.role, 1], authScope: 'session' }),
 }));
 const proposal = { kind: 'model_promotion', proposal_id: 'm', season_id: 'spring', task: 'yield', digest: 'a'.repeat(64),
   status: 'review_ready', evidence: { pool_digest: 'b'.repeat(64) } };
-const page = (...items: unknown[]) => ({ data: { items, count: items.length, read_only: true } });
+const page = (...items: unknown[]) => ({ data: { tenant_id: 't', items, count: items.length, read_only: true } });
 function open() {
   render(<QueryClientProvider client={new QueryClient()}><LearningProposalReviewPanel /></QueryClientProvider>);
 }
@@ -40,4 +40,15 @@ it('E04 the manager role cannot open or fetch the owner review queue', () => {
   open();
   expect(screen.queryByText('مراجعة مقترحات التعلّم')).toBeNull();
   expect(api.get).not.toHaveBeenCalled();
+});
+
+it.each(['envelope', 'row'])('E04 rejects a mismatched tenant in the proposal %s', async where => {
+  const response = page(where === 'row' ? { ...proposal, tenant_id: 'other' } : proposal);
+  if (where === 'envelope') response.data.tenant_id = 'other';
+  api.get.mockResolvedValueOnce(response);
+  open();
+  fireEvent.click(screen.getByText('مراجعة مقترحات التعلّم'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّرت قراءة قائمة المراجعة');
+  expect(screen.queryByLabelText(/قرار المراجع/)).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
 });

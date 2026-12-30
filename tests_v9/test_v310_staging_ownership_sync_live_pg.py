@@ -914,7 +914,15 @@ def test_a_database_without_r27_gets_nothing(template):
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await c.execute(_sql(V307_DOWN))
+            # Later v307 callers retire in reverse migration order.
+            for rollback in (
+                "v346_device_owner_commands.down.sql",
+                "v345_erp_owner_commands.down.sql",
+                "v344_farm_ledger_commands.down.sql",
+                "v342_ml_owner_commands.down.sql",
+                V307_DOWN,
+            ):
+                await c.execute(_sql(rollback))
             before = await db.catalog_versions()
             db.notices.clear()
             await db.up()

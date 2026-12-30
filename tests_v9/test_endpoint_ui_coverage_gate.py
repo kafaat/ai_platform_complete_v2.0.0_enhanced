@@ -46,9 +46,7 @@ def test_no_waiver_has_real_ui_evidence() -> None:
             continue
         for f in base.rglob("*"):
             rel = str(f.relative_to(REPO))
-            if f.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
-                continue
-            if ".test." in rel or "/e2e/" in rel:
+            if not mod.runtime_source(f):
                 continue
             fe.append((rel, f.read_text(encoding="utf-8", errors="ignore")))
 
@@ -98,7 +96,7 @@ def test_config_is_valid_and_nonempty() -> None:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     assert cfg["core_endpoints"], "العقد فارغ — يجب أن يلزم مسارات جوهريّة"
     assert cfg["classifications"], "التصنيف فارغ"
-    audiences = {"farmer", "agronomist", "manager", "admin", "internal"}
+    audiences = {"farmer", "agronomist", "manager", "admin", "owner", "internal"}
     for entry in cfg["core_endpoints"]:
         assert entry["audience"] in audiences, entry
         assert entry["evidence"].startswith("/"), entry
@@ -399,3 +397,145 @@ def test_service_token_scan_on_a_synthetic_router(tmp_path, monkeypatch) -> None
         "/in-dependencies",
         "/private",
     }
+
+
+@pytest.mark.unit
+def test_description_test_and_wrong_method_cannot_substitute_for_live_client(tmp_path, monkeypatch):
+    gate = _load_gate()
+    monkeypatch.setattr(gate, "REPO", tmp_path)
+    root = tmp_path / "frontend/src"
+    root.mkdir(parents=True)
+    for file in (
+        "hooks/read.test.tsx",
+        "lib/api.spec.ts",
+        "views/__tests__/x.ts",
+        "sections/fieldWorkspaceCompletionContract.ts",
+        "config/backendCoverageRegistry.ts",
+    ):
+        p = root / file
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("kongApi.get('/private/only-in-test')", encoding="utf-8")
+    assert "only-in-test" not in gate.collect_frontend_corpus()
+    p = root / "source.ts"
+    entry = {"method": "GET", "client_file": "frontend/src/source.ts", "evidence": "/a/${id}/b"}
+    for bad in (
+        "kongApi.post(`/a/${id}/b`)",
+        "kongApi.get('/a/')",
+        "// kongApi.get(`/a/${id}/b`)",
+        "/* kongApi.get(`/a/${id}/b`) */",
+        "const path = `/a/${id}/b`",
+    ):
+        p.write_text(bad, encoding="utf-8")
+        assert not gate.client_call(entry)
+    p.write_text("await kongApi.get<Result>(\n `/a/${id}/b`, {signal})", encoding="utf-8")
+    assert gate.client_call(entry)
+
+
+@pytest.mark.unit
+def test_governed_bindings_match_route_permission_and_effective_roles(monkeypatch):
+    import ast
+
+    monkeypatch.syspath_prepend(str(REPO / "services" / "sahool-platform"))
+    from core.authorization import Permission, UserRole, has_permission
+    from core.canonical_schemas import UserSchema
+
+    gate = _load_gate()
+    cfg = gate.load_config()
+    entries = {entry["endpoint"]: entry for entry in cfg["core_endpoints"]}
+    routes = gate.collect_backend_routes()
+    guarded = {path for path, entry in entries.items() if entry.get("permission")}
+    assert len(guarded) >= 12
+    for path in sorted(guarded):
+        entry = entries[path]
+        assert gate.client_call(entry)
+        assert gate.classify(path, cfg["classifications"]) == entry["audience"]
+        assert entry["audience"] in gate.USER_FACING_AUDIENCES
+        method = entry["method"].lower()
+        [file] = [pair.split("@")[1] for pair in routes[path] if pair.startswith(method + "@")]
+        [handler] = [
+            node
+            for node in ast.parse((REPO / file).read_text(encoding="utf-8")).body
+            if isinstance(node, ast.AsyncFunctionDef)
+            and any(
+                isinstance(dec, ast.Call)
+                and getattr(dec.func, "attr", None) == method
+                and dec.args
+                and getattr(dec.args[0], "value", None) == path
+                for dec in node.decorator_list
+            )
+        ]
+        permission = entry["permission"]
+        assert f"Depends(require_permission(Permission.{permission}))" in [
+            ast.unparse(arg) for arg in handler.args.defaults
+        ]
+        assert set(entry["ui_roles"]) == {
+            role.value
+            for role in UserRole
+            if has_permission(
+                UserSchema(user_id="u", tenant_id="t", role=role, name_ar="user"),
+                Permission[permission],
+            )
+        }
+
+
+@pytest.mark.unit
+def test_native_device_actions_have_independent_verbs_and_live_entry():
+    gate = _load_gate()
+    root = "/api/v1/realtime/xiaozhi/leases"
+    entries = {i["endpoint"]: i for i in gate.load_config()["core_endpoints"]}
+    methods = gate.collect_backend_routes()
+    for endpoint, verb in ((root, "POST"), (root + "/{session_id}", "DELETE")):
+        entry = entries[endpoint]
+        assert entry["method"] == verb
+        assert entry["client_file"].endswith("/device_lease_api.dart")
+        assert gate.client_call(entry)
+        assert not gate.client_call(dict(entry, method="GET"))
+        assert not gate.client_call(dict(entry, endpoint=root + "/different"))
+        assert (
+            f"{verb.lower()}@services/realtime-session/realtime_session/xiaozhi_gateway.py"
+            in methods[endpoint]
+        )
+    mobile = REPO / "mobile/sahool_app/lib"
+    screen = (mobile / "features/realtime/device_lease_screen.dart").read_text(encoding="utf-8")
+    assert "import 'device_lease_api.dart'" in screen
+    assert "_api!.create(" in screen and "_api!.close(" in screen
+    assert "DeviceLeaseScreen(fieldId: _fieldId)" in (
+        mobile / "screens/field_workspace_screen.dart"
+    ).read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_completed_interface_backlog_cannot_silently_be_waived_again():
+    gate = _load_gate()
+    entries = gate.load_config()["core_endpoints"]
+    backlog = [
+        item for item in gate.load_waivers().values() if item["reason_category"] == "backlog-ui"
+    ]
+    assert not backlog
+    # Require each action even if a neighboring route shares an identical stem.
+    by_client = {}
+    for entry in entries:
+        if "client_file" in entry:
+            by_client.setdefault(Path(entry["client_file"]).name, set()).add(entry["endpoint"])
+    assert {
+        k: len(by_client[k])
+        for k in (
+            "decisionOperations.ts",
+            "planActions.ts",
+            "modelRelease.ts",
+            "waterQuality.ts",
+            "device_lease_api.dart",
+        )
+    } == {
+        "decisionOperations.ts": 3,
+        "planActions.ts": 1,
+        "modelRelease.ts": 4,
+        "waterQuality.ts": 1,
+        "device_lease_api.dart": 2,
+    }
+
+    assert (
+        "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
+        in by_client["planActions.ts"]
+    )
+    assert not any(e["endpoint"] == "/api/v1/decision/dispatch/consume" for e in entries)

@@ -121,17 +121,14 @@ def test_runtime_identity_serves_the_image_stamp_for_this_service(tiler, monkeyp
 
 
 def test_runtime_identity_fails_closed_without_the_image_stamp(tiler, monkeypatch, tmp_path):
-    """Outside an image (no stamp file) the route errors; it never invents an identity.
-
-    Asserted at the HTTP boundary only: real TiTiler installs an exception handler that
-    turns the loader's BuildIdentityError into a JSON 500, the stand-in app returns a
-    plain 500. Either way no identity object is served.
-    """
+    """A missing image stamp yields a sanitized unavailable response."""
     _read_from(tiler, monkeypatch, tmp_path / "absent.json")
 
     response = TestClient(tiler.app, raise_server_exceptions=False).get("/runtime-identity")
 
-    assert response.status_code == 500
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"detail": "immutable_build_identity_unavailable"}
     is_json = response.headers.get("content-type", "").startswith("application/json")
     body = response.json() if is_json else {}
     assert "git_sha" not in body, (

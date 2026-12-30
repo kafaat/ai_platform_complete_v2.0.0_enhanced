@@ -203,6 +203,28 @@ void main() {
   });
 
   group('recommendation for a field', () {
+    for (final code in [403, 422, 501, 503]) {
+      test('HTTP $code with detail is not a crop decision', () async {
+        final adapter = FakeAdapter(
+          (_) async => FakeReply(code, {
+            'delivered': false,
+            'detail': 'field_not_in_farm',
+          }),
+        );
+        await expectLater(
+          fakeAdvisorApi(adapter).requestRecommendationForField(
+            idempotencyKey: IdempotencyKey.generate(),
+            fieldId: 'f',
+            crop: 'قمح',
+          ),
+          throwsA(
+            isA<ApiException>().having((e) => e.statusCode, 'statusCode', code),
+          ),
+        );
+        expect(adapter.requests, hasLength(1));
+      });
+    }
+
     test(
       'a blocked engine result (422 delivered=false) is returned, not thrown',
       () async {
@@ -213,18 +235,17 @@ void main() {
             'rec_id': 'rec-1',
           }),
         );
-        final r = await fakeAdvisorApi(
-          adapter,
-        ).requestRecommendationForField(fieldId: 'f-1', crop: 'شعير');
+        final key = IdempotencyKey.generate();
+        final r = await fakeAdvisorApi(adapter).requestRecommendationForField(
+          idempotencyKey: key,
+          fieldId: 'f-1',
+          crop: 'شعير',
+        );
         expect(r['delivered'], isFalse);
         expect(r['reason_ar'], contains('تحليل التربة'));
         final body = jsonBody(adapter.requests.single.data);
         expect(body, {'field_id': 'f-1', 'farm_id': '', 'crop': 'شعير'});
-        expect(
-          adapter.requests.single.headers[kIdempotencyHeader],
-          isNull,
-          reason: 'for-field does not honour Idempotency-Key',
-        );
+        expect(adapter.requests.single.headers[kIdempotencyHeader], key.value);
       },
     );
 
@@ -236,9 +257,11 @@ void main() {
         }),
       );
       await expectLater(
-        fakeAdvisorApi(
-          adapter,
-        ).requestRecommendationForField(fieldId: 'f', crop: 'c'),
+        fakeAdvisorApi(adapter).requestRecommendationForField(
+          idempotencyKey: IdempotencyKey.generate(),
+          fieldId: 'f',
+          crop: 'c',
+        ),
         throwsA(
           isA<ApiException>().having(
             (e) => e.messageAr,

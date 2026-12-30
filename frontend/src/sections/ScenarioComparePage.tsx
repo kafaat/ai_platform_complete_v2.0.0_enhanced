@@ -4,6 +4,7 @@
 // الريّ/الإجهاد/الهامش لكلّ سياسة — فيرى المستخدم أثر السياسة على القرار والعائد.
 // صدق: الهامش يظهر فقط مع أسعار مُمرَّرة؛ غيابها ⇒ «—» لا رقم مُختلق.
 // ═══════════════════════════════════════════════════════════════
+import EconomicScenarioPanel from "./EconomicScenarioPanel";
 import { useState } from 'react';
 import { GitCompare, AlertTriangle, TrendingUp } from 'lucide-react';
 import { computeProfitAwareDecision } from '../services/api';
@@ -186,6 +187,7 @@ export default function ScenarioComparePage() {
           </div>
         </div>
       )}
+      <EconomicScenarioPanel />
     </div>
   );
 }
