@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1130,
+      "evidence_count": 1131,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1011,6 +1011,7 @@
         "services/soil-service/test_terrain_d8.py",
         "services/supervisor-agent/answer_provenance.py",
         "services/supervisor-agent/main.py",
+        "services/supervisor-agent/mcp_client.py",
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/server_facts.py",
@@ -4370,7 +4371,7 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/raster-service/test_replaced_image.py"
       ],
-      "source_evidence_count": 1130,
+      "source_evidence_count": 1131,
       "target_evidence_count": 711,
       "static_supported": true,
       "runtime_verified": false
@@ -4951,5 +4952,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b4ea06fd611fa3b9eb8ec644b7cc4637c06ed92270e13e4994fbb989d4472fcc"
+  "content_sha256": "bae251513054fd00d8c1a7a904b72adf1d21657c835fc4f4a7284df1f60539e4"
 }

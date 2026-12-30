@@ -48,7 +48,12 @@ def classify_mcp_error(exc: BaseException) -> str:
     if "timeout" in name:
         return "timeout"
     if isinstance(exc, httpx.HTTPStatusError):
-        return "http_error"
+        return {
+            401: "authentication_error",
+            403: "access_denied",
+            424: "observation_unavailable",
+            429: "rate_limited",
+        }.get(exc.response.status_code, "http_error")
     if isinstance(exc, httpx.RequestError):
         return "network_error"
     return "unexpected_error"

@@ -8,6 +8,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -206,7 +207,7 @@ def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     client, _ = session
     monkeypatch.delenv("BRAIN_DIRECT_SATELLITE_FETCH_ENABLED", raising=False)
     observation = {
-        "date": "2026-05-18",
+        "date": "2026-05-18T08:30:00Z",
         "field_id": "f1",
         "tenant_id": "farm-a",
         "index": "ndvi",
@@ -264,6 +265,8 @@ def test_scoped_dated_observation_through_api(session, monkeypatch, question):
     "mismatch",
     [
         {"date": "2026-05-17"},
+        {"date": "2026-05-18Tnot-a-time"},
+        {"date": "2026-05-17T08:00:00Z"},
         {"date": None},
         {"quality_gate_passed": None},
         {"quality_gate_passed": False},
@@ -438,3 +441,39 @@ def test_api_rejects_oversized_query_before_routing(session):
     payload = {"query": "صحة " * 50000, "tenant_id": "farm-a", "user_id": "actor"}
     assert client.post("/v1/agent/query", json=payload).status_code == 422
     assert not asyncio.run(main._execution_journal.get_entries())
+
+
+@pytest.mark.parametrize(
+    ("status", "category", "phrase"),
+    [
+        (401, "authentication_error", "التحقق من هويتك"),
+        (403, "access_denied", "صلاحيات"),
+        (424, "observation_unavailable", "بيانات موثقة"),
+        (429, "rate_limited", "الحد المسموح"),
+        (503, "http_error", "خدمة البيانات"),
+    ],
+)
+def test_http_denial_and_unavailable_observations_are_distinct(
+    session, monkeypatch, status, category, phrase
+):
+    client, _ = session
+
+    async def read(*args):
+        request = httpx.Request("POST", "https://example.invalid/private-credential")
+        httpx.Response(status, request=request).raise_for_status()
+
+    monkeypatch.setattr(main.mcp_client, "call_tool", read)
+    result = query(client)
+    body = result.json()
+    assert body["structured_data"]["reason"] == category
+    assert phrase in body["response_ar"] and not body["sources"]
+    assert body["confidence"] == 0 and not body["actions_triggered"]
+    assert "private-credential" not in result.text
+
+
+def test_scene_day_matches_raster_utc_across_midnight():
+    from skills.remote_sensing_skill import _acquisition_day
+
+    assert _acquisition_day("2026-05-19T01:30:00+03:00") == "2026-05-18"
+    assert _acquisition_day("2026-05-18T21:00:00") == "2026-05-18"
+    assert _acquisition_day("2026-05-18T26:30:00Z") is None

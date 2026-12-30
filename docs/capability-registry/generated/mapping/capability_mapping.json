@@ -32,7 +32,7 @@
       "raw": 3935
     },
     "test_dependency_files": 2551,
-    "test_dependency_edges": 9170,
+    "test_dependency_edges": 9171,
     "test_dependency_bounded_files": 1439,
     "test_dependency_unresolved_relations": 47
   },
@@ -90194,17 +90194,22 @@
         {
           "source": "services/supervisor-agent/main.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "services/supervisor-agent/mcp_client.py",
           "kind": "import",
-          "line": 16
+          "line": 17
+        },
+        {
+          "source": "services/supervisor-agent/skills/remote_sensing_skill.py",
+          "kind": "import",
+          "line": 475
         },
         {
           "source": "services/supervisor-agent/tool_contracts.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         }
       ],
       "unresolved": []

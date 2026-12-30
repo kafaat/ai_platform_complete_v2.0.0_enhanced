@@ -273,6 +273,10 @@ def _degraded_response(
     المحاولة. confidence=0 يمنع البناء على بيانات غائبة."""
     elapsed = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
     messages = {
+        "authentication_error": "تعذّر التحقق من هويتك لدى مصدر البيانات. أعد تسجيل الدخول.",
+        "access_denied": "لا تسمح صلاحيات حسابك بقراءة البيانات المطلوبة.",
+        "observation_unavailable": "لم تتوفر بيانات موثقة للطلب. لم تصدر توصية.",
+        "rate_limited": "بلغت الطلبات الحد المسموح به. حاول مرة أخرى لاحقاً.",
         "market_price_unavailable": "لا يتوفر سعر موثّق بالريال اليمني لكل كيلوغرام لهذا المحصول. لا يمكن حساب الربح.",
         "economics_inputs_insufficient": "تنقص بيانات تكلفة الخطة الزراعية. تعذرت مقارنة العائد بين الخيارات.",
         "economics_inconsistent": "تعذّر التحقق من تطابق السعر والتكاليف مع بيانات الخطة. لم يصدر ترشيح.",

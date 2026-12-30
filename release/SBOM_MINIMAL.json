@@ -555,7 +555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c8bfefde39e37ef7e90bd5a5a2285b247f869700c5ebc7ff2f6679b280ccbf6a"
+          "content": "bf6c19683c94d947b9470541e7dfbed3dcf2cfe84f571eef83a450ab013aece1"
         }
       ],
       "name": "frontend/package-lock.json",
@@ -565,7 +565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4c1401093de709f29e22a1d94c1ff4de5386423dc0d5818e78594bb046dbead3"
+          "content": "078794453ba3d85d58c29a948811a368bb721873bdc5a4417ebf26a746716591"
         }
       ],
       "name": "frontend/package.json",
@@ -46065,7 +46065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b99bc7a4f71a048afc7cffa8845e813f652e6bee49975a0f60d003faafb5c9a3"
+          "content": "6db129dcd776d2dee3355b664fabce8fdefab159a24c5812f985c92147e966db"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -46075,7 +46075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "24b4d5f37dd09989e220ee73346b865e20b728c92ecb4dc665431d4d04d094e1"
+          "content": "0001f9f258ecb95e5988789f0cc94151ab4e14711216b197d81f7bbc9782bdc8"
         }
       ],
       "name": "services/supervisor-agent/mcp_client.py",
@@ -46205,7 +46205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dd95cc6ac7152f7360e14e2c9bf45fd2937a9d4fd9e3999623950863917fb9a3"
+          "content": "946dc4862751ea6cd59092fb7189720cf092ccfcff688690237a744c62f37fbe"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -46295,7 +46295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5b7abcf282ece3ee31a7ce115ab0e2fd1ea7260445763a81f10fc103e69f562"
+          "content": "0f91cc088169899cf215685dc8e0fe41d0170f9663c62b3f8d62611ffa6ac501"
         }
       ],
       "name": "services/supervisor-agent/test_skill_execution.py",

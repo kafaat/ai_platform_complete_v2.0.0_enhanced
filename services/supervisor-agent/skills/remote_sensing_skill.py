@@ -24,6 +24,21 @@ def _observed_day(value: Any) -> bool:
         return False
 
 
+def _acquisition_day(value: Any) -> str | None:
+    # raster-service may preserve a full acquisition timestamp instead of a day.
+    if _observed_day(value):
+        return value
+    if not isinstance(value, str) or value[10:11] != "T":
+        return None
+    try:
+        acquired = datetime.fromisoformat(value)
+        # Match raster_available_dates.utc_instant, including STAC's naive UTC timestamps.
+        utc = acquired.astimezone(UTC) if acquired.tzinfo else acquired.replace(tzinfo=UTC)
+        return utc.date().isoformat() if utc <= datetime.now(UTC) else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def _satellite_receipts(results: list) -> list[dict]:
     providers = {"fetch_sentinel2_l2a": "Sentinel-2 L2A", "fetch_sentinel1_grd": "Sentinel-1 GRD"}
     receipts = []
@@ -106,8 +121,9 @@ class RemoteSensingSkill:
             if not isinstance(ndvi_data, dict):
                 return unavailable
             acquired = ndvi_data.get("date")
-            if (acquired is not None and not _observed_day(acquired)) or (
-                requested != "latest" and acquired != requested
+            day = _acquisition_day(acquired)
+            if (acquired is not None and day is None) or (
+                requested != "latest" and day != requested
             ):
                 return unavailable
             if overview and not (
