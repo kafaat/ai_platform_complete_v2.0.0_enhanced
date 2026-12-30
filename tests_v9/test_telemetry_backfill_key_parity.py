@@ -1,6 +1,6 @@
 """Backfill and live bridge give a device reading the same idempotency key (review R01 F10).
 
-``scripts/soil/reconcile_historical.py`` keyed device_telemetry rows as
+``services/soil-service/historical_reconciliation.py`` keyed device_telemetry rows as
 ``device_telemetry:<id>:<prop>`` while the live platform bridge keys the same reading by
 (device, property, observed_at). Running the backfill after live ingestion therefore wrote
 every forwarded reading a second time. The script mirrors the bridge's key (it must not
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "services/sahool-platform"
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
-SCRIPT = ROOT / "scripts/soil/reconcile_historical.py"
+SCRIPT = ROOT / "services/soil-service/historical_reconciliation.py"
 
 pytestmark = pytest.mark.unit
 

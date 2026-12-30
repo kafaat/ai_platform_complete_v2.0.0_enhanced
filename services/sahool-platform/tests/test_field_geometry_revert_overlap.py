@@ -28,6 +28,11 @@ def _calls_in_order(fn) -> list[str]:
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
             if name == "_lock_and_reject_field_overlap":
                 names.append((node.lineno, node.col_offset, "guard"))
+            if (
+                name == "replace_geometry"
+                and ast.unparse(func) == "field_commands.replace_geometry"
+            ):
+                names.append((node.lineno, node.col_offset, "update"))
             if name == "execute" and any(
                 isinstance(a, ast.Constant) and "UPDATE fields" in str(a.value) for a in node.args
             ):
@@ -40,6 +45,7 @@ def test_geometry_writers_guard_overlap_before_they_update(writer):
     from api import main  # noqa: F401  (import the app before its routers, as production does)
     from api.routers import fields as mod
 
+    assert "update" in _calls_in_order(mod.field_commands.replace_geometry)
     order = _calls_in_order(getattr(mod, writer))
     assert "guard" in order, f"{writer} never calls _lock_and_reject_field_overlap"
     assert "update" in order

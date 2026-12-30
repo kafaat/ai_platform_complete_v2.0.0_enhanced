@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from shared.owner_calls import owner_db
 from shared.refused_request import short_faults
 
 LedgerNumber = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -117,7 +118,7 @@ class RevenueRecordIn(BaseModel):
             from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 
             await require_server_farm_scope(conn, user)
-            farm = await conn.fetchval(
+            farm = await owner_db(conn).fetchval(
                 """SELECT f.farm_id FROM seasons s JOIN fields f USING (tenant_id,field_id)
                    WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
                      AND s.harvest_farm_id=f.farm_id FOR SHARE OF f,s""",

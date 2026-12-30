@@ -57,21 +57,27 @@ async def exercise(dsn, per_field):
                 "CREATE TEMP TABLE weather_automation_cache (location_key text PRIMARY KEY, "
                 "data_json jsonb, fetched_at timestamptz) ON COMMIT DROP"
             )
-            assert await worker.register_location_on_tenant_connection(
-                conn, field_id="a", lat=FIRST[0], lon=FIRST[1]
-            )
-            assert not await worker.register_location_on_tenant_connection(
-                conn, field_id="a", lat=MOVED[0], lon=MOVED[1]
-            )
+
+            # Seed both historical schemas explicitly. The v343 registration
+            # command is deliberately immune to temporary-table shadowing.
+            async def seed(field_id, location):
+                return (
+                    await conn.execute(
+                        "INSERT INTO pg_temp.weather_automation_locations "
+                        "(location_key,field_id,lat,lon) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+                        worker._key_str(*location),
+                        field_id,
+                        *location,
+                    )
+                    == "INSERT 0 1"
+                )
+
+            assert await seed("a", FIRST)
+            assert not await seed("a", MOVED)
             assert await worker.is_registered_cell(conn, "a", *MOVED)
             assert not await worker.is_registered_cell(conn, "a", *OTHER_CELL)
             assert not await worker.is_registered_cell(conn, "b", *MOVED)
-            assert (
-                await worker.register_location_on_tenant_connection(
-                    conn, field_id="b", lat=MOVED[0], lon=MOVED[1]
-                )
-                is per_field
-            )
+            assert await seed("b", MOVED) is per_field
             started = await conn.fetchval("SELECT clock_timestamp()")
             payload = {"temperature_c": 28}
             await conn.execute(

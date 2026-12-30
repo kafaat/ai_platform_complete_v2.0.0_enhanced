@@ -288,6 +288,7 @@ async def test_a_pass_takes_several_fields_and_ends_before_the_next_period(monke
 @pytest.fixture
 async def pg_store(monkeypatch):
     import asyncpg
+    from api import weather_automation
 
     dsn = os.getenv("M4_TEST_DATABASE_URL")
     if not dsn:
@@ -298,9 +299,11 @@ async def pg_store(monkeypatch):
     admin = await asyncpg.connect(dsn)
     schema = "adv_" + uuid4().hex
     role = "role_" + schema
+    owner = "owner_" + schema
     try:
         await admin.execute(f"""CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
           CREATE ROLE {role} NOSUPERUSER NOBYPASSRLS NOLOGIN;
+          CREATE ROLE {owner} NOSUPERUSER NOBYPASSRLS NOLOGIN;
           CREATE SCHEMA {schema}; SET search_path TO {schema}, public;""")
         source = (ROOT / "migrations/init_v8.sql").read_text()
         await admin.execute(
@@ -320,6 +323,29 @@ async def pg_store(monkeypatch):
         GRANT USAGE ON SCHEMA {schema} TO {role};
         GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA {schema} TO {role};
         GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role}""")
+        # M4 builds one isolated schema per test. Install the real v343 registration
+        # function in it, without replacing public objects or giving the worker DML.
+        migration = (ROOT / "migrations/v343_weather_owner_commands.sql").read_text()
+        registration = migration.split("SET LOCAL ROLE sahool_weather_registration_owner;", 1)[
+            1
+        ].split("RESET ROLE;", 1)[0]
+        async with admin.transaction():
+            await admin.execute(f"""
+                REVOKE INSERT, UPDATE ON weather_automation_locations FROM {role};
+                GRANT USAGE, CREATE ON SCHEMA {schema} TO {owner};
+                GRANT SELECT(field_id, tenant_id) ON fields TO {owner};
+                GRANT INSERT(location_key, lat, lon, field_id) ON weather_automation_locations TO {owner};
+                SET LOCAL ROLE {owner};
+            """)
+            await admin.execute(registration.replace("public.", f"{schema}."))
+            await admin.execute(
+                f"GRANT EXECUTE ON FUNCTION {schema}.weather_register_cell(text,float8,float8,text) TO {role}"
+            )
+        monkeypatch.setattr(
+            weather_automation,
+            "_REGISTER_CELL_SQL",
+            weather_automation._REGISTER_CELL_SQL.replace("public.", f"{schema}."),
+        )
         await admin.execute("INSERT INTO fields VALUES ($1,'f',$2,16,44)", TENANT, json.dumps(GEOM))
         await admin.execute("INSERT INTO field_geometry_history VALUES ($1,'f',7)", TENANT)
 
@@ -341,7 +367,9 @@ async def pg_store(monkeypatch):
         monkeypatch.setenv(recovery.CDSE_RECOVERY_FLAG, "true")
         yield admin, scoped
     finally:
-        await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}")
+        await admin.execute(
+            f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}, {owner}"
+        )
         await admin.close()
 
 

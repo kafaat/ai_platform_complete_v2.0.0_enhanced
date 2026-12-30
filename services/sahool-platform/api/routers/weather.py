@@ -10,6 +10,7 @@ import json
 import os
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from math import atan, degrees, pi, sinh
 from time import monotonic
 from typing import Annotated, Literal
@@ -50,6 +51,8 @@ from api.weather_service_client import (
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
+
+decisions = import_module("services.agriai-engine.decision_commands")
 
 router = APIRouter()
 
@@ -2695,8 +2698,6 @@ async def weather_recommendation_from_operation_plan(
     if refusal is not None:
         raise HTTPException(status_code=422, detail=refusal)
     try:
-        import json as _json
-
         from api.decision_service_client import mirror_committed_weather_decisions
         from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
@@ -2706,24 +2707,20 @@ async def weather_recommendation_from_operation_plan(
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
             await refuse_unwritable_field(conn, user, req.field_id)  # it stores a decision
-            await conn.execute(
-                """INSERT INTO recommendations
-                    (rec_id, tenant_id, farm_id, field_id, crop, delivered, reason_ar,
-                     recommendation, cross_reference, provenance, issued_at)
-                   VALUES ($1, $2::uuid, $3, $4, $5, true, $6, $7::jsonb, $8::jsonb, $9::jsonb, now())""",
-                rec_id,
-                str(user.tenant_id),
-                req.farm_id,
-                req.field_id,
-                req.crop,
-                payload.get("reason_ar"),
-                _json.dumps(payload, ensure_ascii=False, default=str),
-                _json.dumps(
-                    {"operation_plan_top": plan.get("top_recommendation")},
-                    ensure_ascii=False,
-                    default=str,
-                ),
-                _json.dumps(payload.get("provenance") or {}, ensure_ascii=False, default=str),
+            await decisions.issue(
+                conn,
+                tenant=str(user.tenant_id),
+                rec_id=rec_id,
+                farm_id=req.farm_id,
+                field_id=req.field_id,
+                crop=req.crop,
+                delivered=True,
+                reason_ar=payload.get("reason_ar"),
+                recommendation=payload,
+                cross_reference={"operation_plan_top": plan.get("top_recommendation")},
+                provenance=payload.get("provenance"),
+                issued_at=None,
+                transaction_time=True,
             )
             await _emit_domain_event(
                 conn,

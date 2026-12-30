@@ -3,8 +3,9 @@
 
 export const FIELD_WORKSPACE_COMPLETION_CONTRACT = {
   context: ['field_id', 'season_id'],
-  tabs: ['overview', 'map', 'season', 'imagery', 'weather', 'irrigation', 'operations', 'recommendations', 'reports'],
+  tabs: ['overview', 'map', 'season', 'measurements', 'imagery', 'weather', 'irrigation', 'operations', 'recommendations', 'reports'],
   backendOwnedReads: [
+    '/api/v1/fields/{field_id}/workspace?section=measurements',
     '/api/v1/fields/{field_id}/readiness',
     '/api/v1/fields/{field_id}/data-completeness',
     '/api/v1/fields/{field_id}/unified-timeline',

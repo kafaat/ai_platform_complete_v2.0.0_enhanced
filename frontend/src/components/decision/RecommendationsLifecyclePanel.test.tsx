@@ -10,7 +10,10 @@ vi.mock('../../services/api', () => ({ kongApi: {} }));
 vi.mock('../../lib/inspectionSession', () => ({ assertInspectionSession: vi.fn() }));
 vi.mock('../../hooks/useRecommendationsLifecycle', () => ({
   isRecommendationsDisabled: () => false,
-  useRecommendationEngines: () => ({ data: undefined }),
+  useRecommendationEngines: () => ({ data: { engines: [{
+    id: 'salinity_caution', category: 'irrigation', name_ar: 'تنبيه الملوحة',
+    required_inputs: [], any_input: ['salinity_class', 'critical_ece'],
+  }] } }),
   useCapacityProfiles: () => ({ data: undefined }),
   useGenerateCandidates: () => candidate,
   useRecordRecommendationOutcome: () => ({ mutate: vi.fn() }),
@@ -29,7 +32,11 @@ const type = (box: RegExp, text: string) =>
   fireEvent.change(screen.getByPlaceholderText(box), { target: { value: text } });
 const press = () => fireEvent.click(screen.getByRole('button', { name: 'كيّف الخيارات' }));
 
-beforeEach(() => { econ.mutate.mockReset(); econ.reset.mockReset(); });
+beforeEach(() => {
+  candidate.data = undefined;
+  econ.mutate.mockReset();
+  econ.reset.mockReset();
+});
 afterEach(cleanup);
 
 it.each([['50', '٥٠٠', 50, 500], ['', '', null, null], ['٥٠', ' ', 50, null]])(
@@ -54,6 +61,11 @@ it.each([[AREA, 'المساحة'], [INCOME, 'الدخل السنويّ']])('refu
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('labels alternatives separately from mandatory inputs', () => {
+  render(<RecommendationsLifecyclePanel />);
+  expect(screen.getByText(/أحد المدخلات المطلوبة.*salinity_class أو critical_ece/)).toBeVisible();
+});
+
 it('never promotes an unverified client option even against a stale response', () => {
   candidate.data = {
     total_candidates: 1,
@@ -63,5 +75,4 @@ it('never promotes an unverified client option even against a stale response', (
   expect(screen.getByText(/تجربة/)).toBeTruthy();
   expect(screen.queryByText('ضمن المُقترَح')).toBeNull();
   expect(screen.getByText(/مقارنة افتراضيّة/)).toBeTruthy();
-  candidate.data = undefined;
 });

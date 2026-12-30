@@ -10,8 +10,8 @@ import { useState } from 'react';
 import { Database, Plus, Loader2 } from 'lucide-react';
 import { useMasterData, useCreateMasterData } from '../hooks/useApi';
 import { LoadingState, ErrorState } from '../components/StateViews';
-import { canManage } from '../lib/permissions';
-import { useAuthStore } from '../hooks/useAuth';
+import { can } from '../lib/permissions';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import type { MasterDataCategory, MasterDataEntry } from '../services/api';
 import { asApiError } from '../services/api';
 import { Card } from '../components/ds/atoms';
@@ -187,9 +187,14 @@ function EntriesTable({ category }: { category: MasterDataCategory }) {
 }
 
 export function MasterDataPage() {
+  // Discard drafts and modal state when the authenticated account or role changes.
+  const identity = useAuthSessionQueryIdentity();
+  return <MasterDataSession key={JSON.stringify(identity)} />;
+}
+
+function MasterDataSession() {
   const role = useAuthStore((s) => s.user?.role);
-  // إدارة فقط (owner/manager): البيانات المرجعيّة كتالوج إداريّ، لا يُحرّره غير الإدارة.
-  const mutable = canManage(role);
+  const mutable = can(role, 'manage', 'master-data');
   const [category, setCategory] = useState<MasterDataCategory>('crop');
 
   return (
@@ -231,7 +236,9 @@ export function MasterDataPage() {
         })}
       </div>
 
-      {mutable && <AddEntryForm key={category} category={category} />}
+      {mutable ? <AddEntryForm key={category} category={category} /> : (
+        <p className="text-sm" style={{ color: T.muted }}>للقراءة فقط</p>
+      )}
 
       <EntriesTable category={category} />
     </div>

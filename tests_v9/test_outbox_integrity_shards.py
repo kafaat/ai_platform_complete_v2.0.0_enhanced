@@ -84,8 +84,45 @@ def _after(call: list[str], option: str) -> str:
 
 def test_the_sharded_steps_are_found():
     assert list(STEPS) == ["Field task inspection", "Outbox event integrity"]
-    # Both single-database gates have independent collection checks.
-    assert COUNTED_STEPS.keys() - STEPS.keys() == {"Live proofs that", "Farm180 wheat scope,"}
+    # Each single-database gate has its own collection check.
+    assert COUNTED_STEPS.keys() - STEPS.keys() == {
+        "Live proofs that",
+        "Farm180 wheat scope,",
+        "Field ownership and",
+    }
+
+
+def test_field_ownership_step_has_its_own_copy_and_runs_all_cases():
+    step = COUNTED_STEPS["Field ownership and"]
+    env = step["env"]
+    assert env["FIELD_GEOMETRY_CERTIFICATION_REQUIRED"] == "1"
+    assert (
+        "CREATE DATABASE sahool_field_proofs OWNER sahool_test TEMPLATE sahool_test" in step["run"]
+    )
+    for key, user in (
+        ("TEST_DATABASE_URL", "sahool_app_test"),
+        ("TEST_DATABASE_ADMIN_URL", "sahool_test"),
+    ):
+        assert env[key].startswith(f"postgresql://{user}:")
+        assert env[key].endswith("/sahool_field_proofs")
+    (call,) = _shards(step["run"])
+    files = [arg for arg in call if arg.endswith(".py")]
+    assert files == [
+        "tests_v9/test_field_owner_commands_live_pg.py",
+        "tests_v9/test_harvest_finance_live_pg.py",
+        "tests_v9/test_weather_station_archive_live_pg.py",
+        "tests_v9/test_field_geometry_save_atomic_live_pg.py",
+        "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
+        "tests_v9/test_field_fact_consumers_live_pg.py",
+        "tests_v9/test_weather_owner_commands_live_pg.py",
+        "tests_v9/test_recommendation_writer_boundary_live_pg.py",
+        "tests_v9/test_selected_dispatch_handoff_live_pg.py",
+        "tests_v9/test_embedded_writer_commands.py",
+    ]
+    assert _after(call, "-m") == "integration"
+    assert call.count("--required-passes") == 1
+    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 157
+    assert not {"--deselect", "-k", "||", ";", "|", "&"} & set(call)
 
 
 def test_wheat_gate_requires_all_three_files_and_every_case():

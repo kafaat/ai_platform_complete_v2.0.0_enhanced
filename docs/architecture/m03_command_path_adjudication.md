@@ -12,6 +12,10 @@
 
 ---
 
+## تحديث القياس بعد نقل الكتابة إلى أوامر المالك
+
+تستدعي `services/sahool-platform/api/phase_runtime_store.py` الدالّة `enqueue_command` في `services/sahool-platform/api/owner_commands.py`. تنفّذ `public.write_actuator_command_outbox_enqueue` في `migrations/v307_r27_owner_write_functions.sql` الإدراج المشروط بمفتاح منع التكرار، ثم يتحقق المُستدعي من إيصال المستأجر والحقل والخطة. لذلك توجد قراءة تأكيد ولا يُستدل منها على وجود عامل تفريغ. يستخدم مسار الحافة `services/sahool-platform/api/routers/edge.py` الزوج `(tenant_id, idempotency_key)`. يبقى توصيل المفتاح إلى إيصال الجهاز بحاجة إلى إثبات ميداني. توثّق الأقسام التالية وضع المسارات وقت القياس الأصلي.
+
 ## ١. ما قِيس
 
 ### ١أ) `actuator_command_outbox` — صندوقٌ يُكتَب ولا يُقرأ

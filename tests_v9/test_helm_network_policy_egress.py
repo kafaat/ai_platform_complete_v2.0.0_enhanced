@@ -184,6 +184,7 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
     # SMTP_* and SMS_* name external providers; see _GATED_OUTBOUND.
     "sahool-auth": frozenset(
         {
+            "SAHOOL_OWNER_CALLS",  # local PostgreSQL routine switch, never a destination
             "ADMIN_PASSWORD",
             "AUTH_COOKIE_SAMESITE",
             "AUTH_COOKIE_SECURE",

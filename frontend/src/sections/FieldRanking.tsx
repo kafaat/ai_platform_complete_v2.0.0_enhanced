@@ -27,13 +27,14 @@ interface RawField {
   crop?: string;
   ndvi?: number | null;
   real_data?: boolean;
+  available?: boolean;
 }
 
 interface RankedField {
   id: string;
   name: string;
   crop?: string;
-  ndvi: number; // [0..1] صالح فقط (مُصفّى)
+  ndvi: number; // [-1..1] صالح فقط (مُصفّى)
 }
 
 // عدد المتصدّرين/المتأخّرين المُوسَّمين (يتكيّف مع القوائم الصغيرة كي لا
@@ -52,28 +53,24 @@ export default function FieldRanking() {
   // ألوان التمييز (gold/ndvi/حالات) ثابتة من T في النغمتين.
   const t = T_DARK;
 
+  const data = q.data as { fields?: RawField[] } | undefined;
+  const fields = !q.isError && !q.isLoading && Array.isArray(data?.fields) ? data.fields : undefined;
   const ranked = useMemo<RankedField[]>(() => {
-    const data = q.data as { fields?: RawField[] } | undefined;
-    const raw: RawField[] = Array.isArray(data?.fields) ? data.fields : [];
-    const mapped: { id: string; name: string; crop?: string; ndvi: number | null | undefined; real_data?: boolean }[] = raw.map((f) => ({
-      id: String(f.field_id ?? ''),
-      name: f.field_name || f.name || 'حقل',
-      crop: f.crop,
-      ndvi: f.ndvi,
-      real_data: f.real_data !== false,
-    }));
-    return mapped
-      // صدق المصدر: نُبقي فقط القيم العدديّة الصالحة (لا null/NaN/خارج النطاق).
-      .filter((f): f is RankedField =>
-        isRealData(f) && typeof f.ndvi === 'number' && Number.isFinite(f.ndvi) && f.ndvi >= -1 && f.ndvi <= 1)
-      .sort((a, b) => b.ndvi - a.ndvi);
-  }, [q.data]);
+    const result: RankedField[] = [];
+    for (const f of fields ?? []) {
+      if (!isRealData(f) || f.available === false) continue;
+      const ndvi = f.ndvi;
+      if (typeof ndvi !== 'number' || !Number.isFinite(ndvi) || ndvi < -1 || ndvi > 1) continue;
+      result.push({ id: String(f.field_id ?? ''), name: f.field_name || f.name || 'حقل', crop: f.crop, ndvi });
+    }
+    return result.sort((a, b) => b.ndvi - a.ndvi);
+  }, [fields]);
 
-  // هل استُبعِدت حقول تجريبيّة؟ (real_data===false) — لإظهار شارة صدق «عرض تجريبيّ».
-  const demoExcluded = useMemo(() => {
-    const data = q.data as { fields?: RawField[] } | undefined;
-    return hasDemoData(Array.isArray(data?.fields) ? data.fields : []);
-  }, [q.data]);
+  // يعلن الخادم available=false أيضاً عند غياب الرصد عن حقل حقيقيّ.
+  const demoExcluded = useMemo(() => hasDemoData(fields?.filter(f => f?.available !== false)), [fields]);
+  const noReadings = !!fields?.length && !ranked.length;
+  const countLabel = q.isLoading ? 'تحميل…' : !fields ? 'غير متاح'
+    : noReadings ? 'لا قراءات' : `${ranked.length} حقل`;
 
   const summary = useMemo(() => {
     if (ranked.length === 0) return null;
@@ -107,7 +104,7 @@ export default function FieldRanking() {
         <div className="flex items-center gap-2">
           {demoExcluded ? <DemoBadge label="حقول تجريبيّة مُستبعَدة" /> : null}
           <Pill tone="info" icon={<TrendingUp style={{ width: 12, height: 12 }} />}>
-            {ranked.length} حقل
+            {countLabel}
           </Pill>
         </div>
       }
@@ -122,8 +119,8 @@ export default function FieldRanking() {
       <Card pad={14} style={{ marginBottom: 10 }}>
         <SectionLabel
           action={
-            <Badge tone={q.isLoading ? 'neutral' : q.isError ? 'danger' : 'ok'}>
-              {q.isLoading ? 'تحميل…' : q.isError ? 'خطأ' : `${ranked.length} حقل`}
+            <Badge tone={q.isLoading ? 'neutral' : !fields ? 'danger' : noReadings ? 'warn' : 'ok'}>
+              {countLabel}
             </Badge>
           }
         >
@@ -132,7 +129,7 @@ export default function FieldRanking() {
 
         {q.isLoading ? (
           <div style={{ color: t.muted, fontSize: 12, padding: '8px 0' }}>جارٍ تحميل ترتيب الحقول…</div>
-        ) : q.isError ? (
+        ) : !fields ? (
           <div className="flex flex-col items-center" style={{ gap: 8, padding: '12px 0' }}>
             <span style={{ color: T.danger, fontSize: 12, textAlign: 'center' }}>
               تعذّر جلب بيانات NDVI — تحقّق من خدمة الغطاء النباتيّ/البوّابة.
@@ -196,7 +193,7 @@ export default function FieldRanking() {
 
         {q.isLoading ? (
           <div style={{ color: t.muted, fontSize: 12, padding: '8px 0' }}>—</div>
-        ) : q.isError ? (
+        ) : !fields ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>
             تعذّر جلب بيانات NDVI — تحقّق من خدمة الغطاء النباتيّ/البوّابة.
           </div>

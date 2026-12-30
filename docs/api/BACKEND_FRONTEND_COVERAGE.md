@@ -10,12 +10,37 @@
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
 | admin | 19 | 9 |
-| agronomist | 216 | 209 |
-| farmer | 242 | 194 |
-| internal | 455 | 131 |
-| manager | 55 | 54 |
+| agronomist | 208 | 202 |
+| farmer | 241 | 195 |
+| internal | 455 | 132 |
+| manager | 61 | 59 |
+| owner | 3 | 3 |
 
-العقد الملزِم (core): 473 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 490 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+
+## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل
+
+تُعرض صلاحيات الدور عندما يتحقق الاختبار من مطابقتها لمصفوفة الخادم. قد تتطلب العملية منحًا إضافية للمزرعة أو للاختصاص.
+
+| الطلب | الملف | الصلاحية | الأدوار |
+|---|---|---|---|
+| `POST /api/v1/calibration/fields/{field_id}/irrigation-raw` | `frontend/src/services/api/irrigationCalibration.ts` | CALIBRATION_RUN | owner, manager, agronomist |
+| `POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | `frontend/src/services/api/planActions.ts` | DECISION_EXECUTE | owner, manager |
+| `POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | `frontend/src/services/api/decisionOperations.ts` | DECISION_DISPATCH_AUTHORIZE | owner, manager |
+| `POST /api/v1/execution-requests/{execution_request_id}/verify-outcome` | `frontend/src/services/api/decisionOperations.ts` | DECISION_EXECUTE | owner, manager |
+| `GET /api/v1/fields/{field_id}/indicator-observations/{view}` | `frontend/src/services/api/indicatorObservations.ts` | — | — |
+| `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` | `frontend/src/services/waterQuality.ts` | IRRIGATION_MANAGE | owner, manager, agronomist |
+| `POST /api/v1/learning/activation-requests` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_REQUEST | owner, manager |
+| `POST /api/v1/learning/activation-requests/{activation_request_id}/review` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `GET /api/v1/learning/calibration-dataset` | `frontend/src/services/api/calibrationSummary.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/learning/evaluation-runs` | `frontend/src/services/api/modelRelease.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `GET /api/v1/learning/governed-proposals` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `POST /api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | `frontend/src/services/api/governedLearning.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
+| `POST /api/v1/learning/promotion-decisions` | `frontend/src/services/api/modelRelease.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/outcomes/{outcome_id}/learning-attribution` | `frontend/src/services/api/decisionOperations.ts` | DECISION_LEARNING_ATTRIBUTE | owner, manager |
+| `POST /api/v1/realtime/xiaozhi/leases` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | verified_user_and_field_consent | — |
+| `DELETE /api/v1/realtime/xiaozhi/leases/{session_id}` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | lease_owner | — |
+| `POST /api/v1/scenario/economics` | `frontend/src/services/api/economicScenarios.ts` | — | — |
 
 ## الجدول الكامل
 
@@ -131,7 +156,7 @@
 | `/api/v1/crops/{crop_id}/operations-calendar` | agronomist | ✅ |
 | `/api/v1/cultural-calendar` | farmer | ✅ |
 | `/api/v1/data-readiness` | manager | ✅ |
-| `/api/v1/decision/dispatch/consume` | agronomist | POST pending |
+| `/api/v1/decision/dispatch/consume` | manager | POST pending |
 | `/api/v1/decision/dispatch/decisions` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/evaluate` | agronomist | ✅ |
 | `/api/v1/decision/dispatch/execute` | agronomist | POST pending |
@@ -385,7 +410,7 @@
 | `/api/v1/irrigation/valves` | farmer | ✅ |
 | `/api/v1/irrigation/valves/{valve_id}/state` | farmer | ✅ |
 | `/api/v1/irrigation/water-analysis` | farmer | ✅ |
-| `/api/v1/irrigation/water-sources/{source_id}/quality-samples` | farmer | POST web |
+| `/api/v1/irrigation/water-sources/{source_id}/quality-samples` | agronomist | POST web |
 | `/api/v1/lab/samples` | agronomist | ✅ |
 | `/api/v1/lab/samples/{sample_id}/transition` | agronomist | ✅ |
 | `/api/v1/lab/soil-results` | agronomist | ✅ |
@@ -393,16 +418,16 @@
 | `/api/v1/learning/activation-commands/{activation_command_id}/claim` | agronomist | — |
 | `/api/v1/learning/activation-commands/{activation_command_id}/receipt` | agronomist | — |
 | `/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command` | agronomist | — |
-| `/api/v1/learning/activation-requests` | agronomist | POST web |
-| `/api/v1/learning/activation-requests/{activation_request_id}/review` | agronomist | POST web |
+| `/api/v1/learning/activation-requests` | manager | POST web |
+| `/api/v1/learning/activation-requests/{activation_request_id}/review` | owner | POST web |
 | `/api/v1/learning/activation-status` | agronomist | ✅ |
-| `/api/v1/learning/calibration-dataset` | agronomist | GET web |
-| `/api/v1/learning/evaluation-runs` | agronomist | POST web |
+| `/api/v1/learning/calibration-dataset` | manager | GET web |
+| `/api/v1/learning/evaluation-runs` | manager | POST web |
 | `/api/v1/learning/external-prior-blend` | agronomist | ✅ |
-| `/api/v1/learning/governed-proposals` | agronomist | GET web |
-| `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | agronomist | POST web |
+| `/api/v1/learning/governed-proposals` | owner | GET web |
+| `/api/v1/learning/governed-proposals/{kind}/{proposal_id}/review` | owner | POST web |
 | `/api/v1/learning/prediction-calibration` | agronomist | ✅ |
-| `/api/v1/learning/promotion-decisions` | agronomist | POST web |
+| `/api/v1/learning/promotion-decisions` | manager | POST web |
 | `/api/v1/learning/summary` | agronomist | ✅ |
 | `/api/v1/lifecycle/validate-transition` | internal | — |
 | `/api/v1/lineage/link` | agronomist | ✅ |
@@ -428,7 +453,7 @@
 | `/api/v1/orchard/plan` | farmer | ✅ |
 | `/api/v1/outcome/measure` | agronomist | ✅ |
 | `/api/v1/outcome/record` | agronomist | ✅ |
-| `/api/v1/outcomes/{outcome_id}/learning-attribution` | agronomist | POST web |
+| `/api/v1/outcomes/{outcome_id}/learning-attribution` | manager | POST web |
 | `/api/v1/pest-escalation/run` | agronomist | ✅ |
 | `/api/v1/planting/check` | agronomist | ✅ |
 | `/api/v1/planting/crops` | agronomist | ✅ |
@@ -453,8 +478,8 @@
 | `/api/v1/realtime/internal/jobs/{session_id}` | internal | — |
 | `/api/v1/realtime/sessions` | farmer | ✅ |
 | `/api/v1/realtime/sessions/{session_id}` | farmer | ✅ |
-| `/api/v1/realtime/xiaozhi/leases` | farmer | — |
-| `/api/v1/realtime/xiaozhi/leases/{session_id}` | farmer | — |
+| `/api/v1/realtime/xiaozhi/leases` | farmer | ✅ |
+| `/api/v1/realtime/xiaozhi/leases/{session_id}` | farmer | ✅ |
 | `/api/v1/recommendations` | farmer | ✅ |
 | `/api/v1/recommendations/candidates` | farmer | ✅ |
 | `/api/v1/recommendations/capacity-profiles` | farmer | ✅ |
@@ -1006,5 +1031,5 @@
 | `/v1/webhook/odoo` | internal | — |
 | `/v1/workflow/{workflow_id}` | internal | — |
 | `/v1/zones/classify` | internal | — |
-| `/xiaozhi/v1/` | internal | — |
+| `/xiaozhi/v1/` | internal | ✅ |
 | `/{approval_id}/persist` | internal | — |

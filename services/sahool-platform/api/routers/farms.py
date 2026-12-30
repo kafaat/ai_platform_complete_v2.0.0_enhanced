@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import FarmCreateRequest
 from api.command_store import CommandStore
+from api.field_owner import fields as field_commands
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import (
     _db_unavailable,
@@ -46,25 +47,8 @@ async def create_farm(
         async with tenant_connection(user) as conn:
 
             async def _work():
-                await conn.execute(
-                    """INSERT INTO farms
-                        (farm_id, tenant_id, name, location, area_ha, centroid_lat, centroid_lon,
-                         country, region, timezone, units, currency, description, activity_type)
-                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)""",
-                    farm_id,
-                    str(user.tenant_id),
-                    req.name,
-                    req.location,
-                    req.area_ha,
-                    req.centroid_lat,
-                    req.centroid_lon,
-                    req.country,
-                    req.region,
-                    req.timezone,
-                    req.units,
-                    req.currency,
-                    req.description,
-                    req.activity_type,
+                await field_commands.create_farm(
+                    conn, farm_id=farm_id, tenant_id=str(user.tenant_id), **req.model_dump()
                 )
                 # حدث إنشاء المزرعة (معلَم تأهيل): يُمكّن مستهلكي الأحداث من التفاعل
                 # (إشعار/تهيئة لاحقة). نفس المعاملة (outbox) — فشل الإصدار لا يكسر الحفظ.

@@ -51,9 +51,21 @@ def test_bridge_functions_exist_with_conflict_and_tenant() -> None:
     assert "async def insert_stac_item" in src
     # ON CONFLICT على المفاتيح الفريدة الصحيحة (v114).
     assert "ON CONFLICT (tenant_id, field_id, product_date, index_type, cog_url)" in src
-    assert "ON CONFLICT (tenant_id, scene_id)" in src
-    # ضبط سياق المستأجِر قبل الإدراج (احترام RLS FORCE + WITH CHECK).
-    assert src.count("set_config('app.current_tenant'") >= 2
+    assert 'imagery = import_module("services.sahool-platform.owner_commands.imagery")' in src
+    owner = (REPO / "services/sahool-platform/owner_commands/imagery.py").read_text(
+        encoding="utf-8"
+    )
+    record = owner.split("async def record_scene(", 1)[1].split("\nasync def ", 1)[0]
+    assert "INSERT INTO stac_item_registry" in record
+    assert "ON CONFLICT (tenant_id, scene_id)" in record
+    # Both entry points must set the tenant on the connection used for the write.
+    stac = src.split("async def insert_stac_item(", 1)[1].split("\nasync def ", 1)[0]
+    registry = src.split("async def upsert_raster_registry_entry(", 1)[1].split("\nasync def ", 1)[
+        0
+    ]
+    assert "set_config('app.current_tenant'" in registry
+    assert stac.index("set_config('app.current_tenant'") < stac.index("await imagery.record_scene(")
+    assert "await imagery.record_scene( conn, str(tenant_id), scene_id," in " ".join(stac.split())
 
 
 def test_quality_score_clamped_to_0_100() -> None:

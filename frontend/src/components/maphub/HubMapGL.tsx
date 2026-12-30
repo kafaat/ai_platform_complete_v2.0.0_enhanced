@@ -350,7 +350,8 @@ export default function HubMapGL({
   // ── إنشاء الخريطة مرّة واحدة (حارس double-init لـStrictMode) ──────────
   useEffect(() => {
     if (mapRef.current || !containerRef.current) return;
-    // MapLibre 6 creates WebGL2 on its own canvas. A separate probe can exhaust contexts.
+    // MapLibre 6 opens WebGL2 and cleans its container on failure. The catch below
+    // also covers unsupported GPUs without allocating a second WebGL context.
 
     const { url, attribution } = basemapTileSpec(basemapId);
     let map: maplibregl.Map;

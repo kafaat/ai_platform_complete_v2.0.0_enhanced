@@ -87,7 +87,8 @@ class AppRoute {
   final List<String> aliases;
   final bool fullscreenDialog;
 
-  bool allows(AppRole role) => allowedRoles == null || allowedRoles!.contains(role);
+  bool allows(AppRole? role) =>
+      allowedRoles == null || (role != null && allowedRoles!.contains(role));
 }
 
 /// ما تُصدِّره كلّ ميزة من ملفّ مساراتها.

@@ -24,9 +24,9 @@ api/recommendations_hub.py — مُجمِّع التوصيات الموحَّد 
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -108,6 +108,7 @@ class RecommendationContext:
     # ECe حرجةٌ لا يُظهرها صنفُ السطح: من عمقٍ آخر أو تجاوزت عمرها (soil_lab.critical_ece).
     critical_ece: dict | None = None
     crop_vigor: float | None = None  # 0..1 (مرجعيّة فقط)
+    rain_from_forecast: bool = False
 
     def apply_operational_truths(self, field_state: dict) -> None:
         """Stage F: يملأ الحقول أعلاه من الحالة القانونيّة؛ الغياب ⇒ None."""
@@ -278,7 +279,12 @@ def _disease_rec(ctx: RecommendationContext) -> Recommendation | None:
         category="disease",
         priority=priority,
         title_ar=title,
-        detail_ar=risk["advice_ar"],
+        detail_ar=(
+            "تقدير مبني على المطر المتوقع لغياب سجل الأيام الثلاثة الماضية. "
+            if ctx.rain_from_forecast
+            else ""
+        )
+        + risk["advice_ar"],
         source="api.weather_advice.disease_risk (agro-met، نقيّ ومُختبَر)",
     )
 
@@ -394,9 +400,8 @@ def _salinity_caution_rec(ctx: RecommendationContext) -> Recommendation | None:
 class RecommendationEngine:
     """وصف محرّك توصية واحد ضمن السجلّ (metadata قابلة للاستبطان).
 
-    required_inputs: أسماء حقول RecommendationContext التي يحتاجها المحرّك فعليّاً
-    (مُشتَقّة بصدق من بوّابة كلّ بنّاء). metadata فقط — لا تُستخدَم للبوّابة كي يبقى
-    السلوك مطابقاً؛ البنّاء يبوّب ذاتيّاً. عند عدم اليقين استخدِم () فيعمل دائماً.
+    required_inputs are conjunctive. any_input describes alternative evidence.
+    Builders retain the domain-specific tests (e.g. applicable crop and stage).
     """
 
     id: str
@@ -405,6 +410,7 @@ class RecommendationEngine:
     builder: Callable[[RecommendationContext], Recommendation | None]
     required_inputs: tuple[str, ...] = ()
     default_enabled: bool = True
+    any_input: tuple[str, ...] = ()
 
 
 # السجلّ — يحفظ نفس ترتيب تشغيل البنّائين السابق (قبل الفرز) كي لا يتغيّر الإخراج.
@@ -419,15 +425,14 @@ _REGISTRY: list[RecommendationEngine] = [
         # الشريحة — قاعدةٌ حقيقيّةٌ تحت وصفٍ يُطمئن. وكان الوصفُ «بقيّة المدخلات لها
         # قيم افتراضيّة» صادقاً حين كانت `rain_recent_mm: float = 0.0`، وذلك
         # الافتراضُ نفسُه هو الكذبة: «لا بيانات مطر» تُقرأ «لا مطر».
-        required_inputs=("et0_mm", "rain_recent_mm", "forecast_rain_mm"),
+        required_inputs=("stage", "et0_mm", "rain_recent_mm", "forecast_rain_mm"),
     ),
     RecommendationEngine(
         id="fertilizer",
         name_ar="التسميد",
         category="fertilizer",
         builder=_fertilizer_rec,
-        # لا بوّابة — يعمل دائماً (المرحلة افتراضيّاً mid). لذا () بصدق.
-        required_inputs=(),
+        required_inputs=("stage",),
     ),
     RecommendationEngine(
         id="disease",
@@ -452,7 +457,7 @@ _REGISTRY: list[RecommendationEngine] = [
         category="irrigation",
         builder=_salinity_caution_rec,
         # يبوّب على صنف الملوحة (critical) من الحالة الموحّدة.
-        required_inputs=("salinity_class", "critical_ece"),
+        any_input=("salinity_class", "critical_ece"),
     ),
 ]
 
@@ -472,38 +477,96 @@ def list_engines() -> list[dict]:
             "name_ar": e.name_ar,
             "category": e.category,
             "required_inputs": list(e.required_inputs),
+            "any_input": list(e.any_input),
             "default_enabled": e.default_enabled,
         }
         for e in _REGISTRY
     ]
 
 
-def build_recommendations(
-    ctx: RecommendationContext, *, enabled_ids: set[str] | None = None
-) -> list[Recommendation]:
-    """يبني قائمة التوصيات الموحَّدة من السياق، مفروزة بالأولويّة (الأعلى أولاً).
+@dataclass(frozen=True)
+class EngineResult:
+    id: str
+    status: str
+    missing: tuple[str, ...] = ()
+    reason_code: str | None = None
 
-    دالّة نقيّة (لا شبكة، لا قاعدة) — تُختبَر offline. تمرّ على السجلّ بنفس ترتيب
-    البنّائين السابق، وتشغّل كلّ محرّك مُفعَّل فيُرجع توصيته أو None إن غاب مصدرها
-    (تدهور رشيق بلا تلفيق). الفرز ثابت: الأولويّة ثمّ السلامة ثمّ ترتيب الفئة.
+    def to_dict(self) -> dict:
+        row = {"id": self.id, "status": self.status, "missing": list(self.missing)}
+        if self.reason_code:
+            row["reason_code"] = self.reason_code
+        return row
 
-    enabled_ids: سياسة التفعيل لكلّ مُعرّف.
-      • None  ⇒ تُفعَّل المحرّكات بحسب default_enabled (السلوك الافتراضيّ الأصليّ).
-      • set() ⇒ لا محرّك يعمل (قائمة فارغة).
-      • مجموعة مُعرّفات ⇒ تعمل المحرّكات الموجودة فيها فقط.
-    لا نبوّب على required_inputs (metadata فقط) كي يبقى السلوك مطابقاً تماماً حين
-    enabled_ids=None — البنّاء يبوّب ذاتيّاً.
-    """
+
+@dataclass
+class Evaluation:
+    recommendations: list[Recommendation]
+    engines: list[EngineResult]
+
+    @property
+    def partial(self) -> bool:
+        return any(
+            e.status in {"missing_data", "failed", "unavailable", "blocked"}
+            or e.reason_code == "forecast_rain_fallback"
+            for e in self.engines
+        )
+
+
+def evaluate_recommendations(
+    ctx: RecommendationContext,
+    *,
+    enabled_ids: set[str] | None = None,
+    unavailable: frozenset[str] = frozenset(),
+) -> Evaluation:
+    """Isolate pure builders only. Database, authorization and scope errors belong upstream."""
     recs: list[Recommendation] = []
+    results: list[EngineResult] = []
     for engine in _REGISTRY:
-        if enabled_ids is not None:
-            if engine.id not in enabled_ids:
-                continue
-        elif not engine.default_enabled:
+        enabled = engine.default_enabled if enabled_ids is None else engine.id in enabled_ids
+        if not enabled:
+            results.append(EngineResult(engine.id, "disabled"))
             continue
-        rec = engine.builder(ctx)
-        if rec is not None:
-            recs.append(rec)
+        missing = tuple(k for k in engine.required_inputs if getattr(ctx, k) is None)
+        if engine.any_input and not any(getattr(ctx, k) for k in engine.any_input):
+            missing += engine.any_input
+        if missing:
+            if unavailable.intersection(missing):
+                results.append(
+                    EngineResult(engine.id, "unavailable", missing, "source_unavailable")
+                )
+            else:
+                results.append(EngineResult(engine.id, "missing_data", missing))
+            continue
+        try:
+            rec = engine.builder(deepcopy(ctx))
+            if rec is None:
+                status = "not_applicable" if engine.id in {"yield", "fertilizer"} else "no_action"
+            else:
+                if not isinstance(rec, Recommendation) or rec.category != engine.category:
+                    raise ValueError("invalid_engine_result")
+                recs.append(rec)
+                status = "ready"
+            fallback = engine.id == "disease" and ctx.rain_from_forecast and status == "ready"
+            results.append(
+                EngineResult(
+                    engine.id, status, reason_code="forecast_rain_fallback" if fallback else None
+                )
+            )
+        except (PermissionError, MemoryError, RecursionError):
+            raise
+        except Exception as error:
+            # No remote calls or permissions inside a builder. Do not return exception text.
+            logging.error("recommendation engine %s failed (%s)", engine.id, type(error).__name__)
+            results.append(EngineResult(engine.id, "failed", reason_code="engine_failed"))
+
+    if any(e.id == "salinity_caution" and e.status == "failed" for e in results):
+        recs = [r for r in recs if r.category != "irrigation" or r.safety]
+        results = [
+            EngineResult(e.id, "blocked", reason_code="salinity_check_failed")
+            if e.id == "irrigation" and e.status == "ready"
+            else e
+            for e in results
+        ]
     cat_order = {c: i for i, c in enumerate(CATEGORIES)}
     # الفرز: الأولويّة، ثمّ تنبيهات السلامة (من الحالة الموحّدة) أوّلاً عند التعادل،
     # ثمّ ترتيب الفئة — كي لا يُدفَن تنبيه السلامة تحت توصية ريّ بنفس الأولويّة.
@@ -514,7 +577,14 @@ def build_recommendations(
             cat_order.get(r.category, 99),
         )
     )
-    return recs
+    return Evaluation(recs, results)
+
+
+def build_recommendations(
+    ctx: RecommendationContext, *, enabled_ids: set[str] | None = None
+) -> list[Recommendation]:
+    """Compatibility view for consumers that only render cards."""
+    return evaluate_recommendations(ctx, enabled_ids=enabled_ids).recommendations
 
 
 # ─── persistence helpers for the recommendations router (S-H2; router size ceiling) ───
@@ -548,11 +618,6 @@ def with_persisted_flag(body, persisted: bool):
 
 
 # ─── Pure helpers of the recommendations router (moved here to keep it under 800 lines) ───
-
-
-def jsonb_text(value) -> str:
-    """تسلسل آمن لحقل JSONB (يقبل None ⇒ {})."""
-    return json.dumps(value or {}, ensure_ascii=False, default=str)
 
 
 def record_canonical_context(enriched: dict, canonical_context: dict) -> None:

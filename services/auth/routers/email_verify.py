@@ -10,12 +10,16 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Annotated
 
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from session_tokens import ORIGINAL_METHOD_HEADER, refuse_unknown_revocation
+
+identity = import_module("services.sahool-platform.owner_commands.identity")
+
 
 router = APIRouter()
 
@@ -95,8 +99,8 @@ async def verify_confirm(
     # نجاح: نُثبّت العلَم في القاعدة أوّلاً ثم نستهلك الرمز — لو فشل التحديث يبقى
     # الرمز صالحاً لإعادة المحاولة (لا نخسره). الهاتف غير المدعوم رُفض أعلاه.
     async with main._acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET verified_email=TRUE, updated_at=NOW() WHERE id=$1",
+        await identity.verify_email(
+            conn,
             user_id,
         )
     await main._redis.delete(key)

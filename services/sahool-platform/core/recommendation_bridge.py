@@ -416,28 +416,53 @@ RUNTIME_REFUSAL_STATUS = "refused_canonical_state_not_passed_to_engine"
 
 
 class CanonicalStateNotPassedToEngine(RuntimeError):
-    """The guarded path read ``canonical_field_state`` but the engine has no input for it."""
+    """This request has no complete supported owner assessment."""
 
 
-def _runtime_engine(req, api_req):
-    """The engine callable handed to the guarded pipeline — it refuses instead of computing.
-
-    The pipeline hands it ``prepared["canonical_field_state"]``, the state read on the
-    tenant connection. The production engine cannot take that state: neither
-    ``handle_recommendation_request`` nor ``orchestrate_recommendation`` has an input for
-    it (pinned by ``test_the_refusal_precondition_still_holds``). Calling the engine with
-    ``api_req`` therefore computed a recommendation WITHOUT the state that was read —
-    ``depletion_mm`` 10 or 120 gave an identical engine input — while the path presented
-    it as the guarded, state-backed result. Until the engine gains such an input, this
-    callable raises before the engine runs, so no recommendation and no event is produced.
-    """
-    del req, api_req  # kept in the signature: the engine call they feed is not wired yet
+def _runtime_engine(req, api_req, *, assessment=None):
+    """Only a projection derived from the prepared server state can enter the engine."""
 
     def _engine(prepared: dict) -> dict:
-        raise CanonicalStateNotPassedToEngine(
-            "the recommendation engine has no input for canonical_field_state; "
-            "refusing rather than computing without the state that was read"
-        )
+        from dataclasses import replace
+
+        from core.api_adapter import handle_recommendation_request
+
+        state = prepared.get("canonical_field_state")
+        if (
+            assessment is None
+            or not isinstance(state, dict)
+            or _runtime_state_block(state, tenant_id=api_req.user.tenant_id, field_id=req.field_id)
+            or state.get("state_digest") != assessment.state_digest
+            or state.get("season_id") != assessment.season
+            or "validation" not in api_req.payload
+        ):
+            raise CanonicalStateNotPassedToEngine("unsupported_canonical_water_state")
+        response = handle_recommendation_request(replace(api_req, canonical_field_state=assessment))
+        if response.status_code != 200:
+            return {
+                "status_code": response.status_code,
+                "body": {"persisted": False, "delivered": False, "detail": "preview_refused"},
+            }
+        recommendation = response.body.get("recommendation") or {}
+        summary = recommendation.get("water_assessment")
+        if not summary:
+            raise CanonicalStateNotPassedToEngine("missing_water_assessment")
+        return {
+            "status_code": 200,
+            "body": {
+                "persisted": False,
+                "requires_review": True,
+                "delivered": False,
+                "season_id": assessment.season,
+                "operational_allowed": False,
+                "recommendation": {
+                    "status": recommendation.get("status"),
+                    "quality_grade": recommendation.get("quality_grade"),
+                    "water_assessment": summary,
+                    "requires_review": True,
+                },
+            },
+        }
 
     return _engine
 
@@ -562,7 +587,7 @@ def _runtime_refusal_outcome() -> tuple[int, dict]:
         },
         "detail": (
             "The guarded recommendation path read the canonical field state, but the "
-            "recommendation engine has no input for it, so no recommendation was computed."
+            "water assessment is unsupported or incomplete. No recommendation was issued."
         ),
     }
 
@@ -588,6 +613,8 @@ def _runtime_pipeline_outcome(result) -> tuple[int, dict]:
         },
         **(recommendation.get("body") or {}),
     }
+    if result.status == "preview":
+        payload["runtime_pipeline"]["canonical_field_state_passed_to_engine"] = True
     status_code = int(recommendation.get("status_code") or 200)
     if result.status == "blocked_missing_field_state":
         status_code = 422

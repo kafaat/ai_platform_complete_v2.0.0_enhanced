@@ -34,6 +34,8 @@ async def readyz():
     # جاهزيّة حقيقيّة: حين تُضبط DATABASE_URL يجب أن يكون pool القاعدة حيّاً
     # (تسجيل أوامر الأجهزة يعتمد عليه). نتحقّق بـSELECT 1؛ تعذُّره ⇒ 503 لا «جاهز» كاذب.
     # حين لا DATABASE_URL مضبوطة (وضع متدرّج معلَن: تسجيل الأوامر معطّل) ⇒ جاهز بصدق.
+    if main.DATABASE_URL and main._pool is None:
+        raise HTTPException(503, {"status": "not_ready", "reason": "db"})
     if main._pool is not None:
         try:
             async with main._db() as conn:

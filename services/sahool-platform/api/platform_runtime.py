@@ -53,6 +53,7 @@ from api.field_context import (
     _latest_soil_moisture,
     alert_rain_context,
 )
+from api.field_owner import fields as field_commands
 from api.manual_converter import ApplicationMethod, EquipmentSpec
 from api.prescriptions import PrescriptionGenerator
 from api.trueup import TrueUpEngine
@@ -310,29 +311,7 @@ def _clamp_list_window(
     return lim, off
 
 
-def _build_versioned_update(
-    set_clause: str, values: list, field_id: str, base_version: int | None
-) -> tuple[str, list]:
-    """يبني UPDATE الحقل مع رفع row_version دائماً + حارس تزامن تفاؤليّ اختياريّ — نقيّ.
-
-    - يُلحق ``row_version = row_version + 1`` بجملة SET فيتغيّر الإصدار كلّ كتابة.
-    - field_id يأخذ placeholder ``${len(values)+1}`` في WHERE.
-    - إن مُرِّر ``base_version`` (اختيار العميل): يُضاف ``AND row_version = ${…+2}``
-      فلا يطابق الصفّ إلّا إن لم يتغيّر منذ قراءة العميل ⇒ كتابة قديمة تُصيب 0 صفّ
-      (يترجمها الـendpoint إلى 409). غيابه ⇒ سلوك سابق (لا فحص، متوافق رجعيّاً).
-
-    يُرجِع (sql, exec_values). لا I/O.
-    """
-    field_idx = len(values) + 1
-    sql = (
-        f"UPDATE fields SET {set_clause}, row_version = row_version + 1 "
-        f"WHERE field_id = ${field_idx}"
-    )
-    exec_values = [*values, field_id]
-    if base_version is not None:
-        sql += f" AND row_version = ${field_idx + 1}"
-        exec_values.append(base_version)
-    return sql, exec_values
+_build_versioned_update = field_commands.versioned_update
 
 
 # تطبيع الأدوار عبر حدود الخدمات: خدمة auth تُصدر admin/expert/farmer، والنواة

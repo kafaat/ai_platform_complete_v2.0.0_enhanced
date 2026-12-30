@@ -10,6 +10,7 @@ export function PlanActions({ plan, reviewer, reload, field }: {
   const context = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
   const lock = useRef(false);
   const [pending, wait] = useState(false);
+  const [reason, setReason] = useState('');
   const [uncertain, warn] = useState(false);
   if (!context || !canOperate(context)) return null;
   const ctx = context;
@@ -48,11 +49,14 @@ export function PlanActions({ plan, reviewer, reload, field }: {
           <p>تحقّق ميداني للطلب {r.execution_request_id} · الإيصال {r.receipt_id}</p>
           <label>نتيجة الرصد <select required name="state" defaultValue="">
             <option value="">اختر النتيجة</option>
-            {r.request_state === 'accepted' && <option value="verified_success">نجاح متحقّق</option>}
+            {r.request_state === 'accepted' && r.target_type === 'task' && <option value="verified_success">نجاح متحقّق</option>}
             <option value="verified_failure">فشل متحقّق</option>
           </select></label>
           <label>مرجع لقطة الدليل <input required name="snapshot" pattern=".*\S.*" /></label>
-          <label>ما رُصد فعلاً <input required name="observation" pattern=".*\S.*" /></label>
+          <p>يجب أن يسجّل القياس شخص مستقل عن مقدّم الطلب.</p>
+          <label>القياس <input required name="measurement" pattern=".*\S.*" maxLength={200} /></label>
+          <label>القيمة المرصودة <input required name="observed_value" type="number" step="any" /></label>
+          <label>وحدة القياس <input required name="unit" pattern=".*\S.*" maxLength={200} /></label>
           <button disabled={pending} type="submit">تثبيت النتيجة الميدانية</button>
         </form>)}
       {requests.filter(r => verifiedLabel(plan, r)).map(r =>
@@ -72,8 +76,11 @@ export function PlanActions({ plan, reviewer, reload, field }: {
   return <div className="space-y-2 rounded border p-3">
     <p>سياسة الإرسال {refs.policy_version} · الطقس {refs.weather_snapshot_id} · الموارد {refs.resource_snapshot_id}</p>
     <p>تنتهي صلاحية الدليل في {new Date(refs.valid_until).toLocaleString('ar')}</p>
-    <button type="button" className="rounded border px-3 py-2" disabled={pending}
-      onClick={() => save(() => authorizeReviewedPlan(ctx, plan))}>حفظ التفويض فقط</button>
+    <label className="block">سبب تفويض هذه الخطة
+      <input required maxLength={2000} disabled={pending} value={reason} onChange={e => setReason(e.target.value)} />
+    </label>
+    <button type="button" className="rounded border px-3 py-2" disabled={pending || !reason.trim()}
+      onClick={() => save(() => authorizeReviewedPlan(ctx, plan, reason))}>حفظ التفويض فقط</button>
   </div>;
 }
 

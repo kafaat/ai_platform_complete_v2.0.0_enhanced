@@ -599,6 +599,7 @@ async def _current_salinity_proof(
     field_id: str,
     now: datetime,
     raise_on_read_error: bool = False,
+    include_lab_ph: bool = False,
     round_for_display: bool = True,
 ) -> dict[str, Any] | None:
     """Apply the existing H5 gate to the current tenant-scoped owner bindings.
@@ -609,7 +610,8 @@ async def _current_salinity_proof(
     import asyncpg
 
     try:
-        bindings = await resolve_active_bindings(conn, field_id, now=now)
+        options = {"include_lab_ph": True} if include_lab_ph else {}
+        bindings = await resolve_active_bindings(conn, field_id, now=now, **options)
         if not bindings:
             return {"mode": "unbound_no_active_source_assignment", "enforced": False}
         verdicts = []
@@ -625,8 +627,15 @@ async def _current_salinity_proof(
                 unvalidated_hazard_present=binding.get("unvalidated_hazard_present", False),
                 late_hazard_present=binding.get("late_hazard_present", False),
             )
+            # Observation coverage is opt-in. Preserve the solver and pre-open proofs.
+            lab = (
+                {"certified_lab_ph": (quality or {}).get("certified_lab_ph")}
+                if include_lab_ph
+                else {}
+            )
             verdicts.append(
                 {
+                    **lab,
                     "water_source_id": binding["water_source_id"],
                     "water_quality_sample_id": binding.get("water_quality_sample_id"),
                     "sampled_at": (quality or {}).get("sampled_at"),

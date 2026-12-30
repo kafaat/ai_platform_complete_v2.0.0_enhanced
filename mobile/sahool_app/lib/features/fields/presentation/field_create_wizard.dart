@@ -380,7 +380,7 @@ class _FieldCreateWizardState extends State<FieldCreateWizard> {
 
   @override
   Widget build(BuildContext context) {
-    final allowed = widget.canCreate ?? canMutate(currentRole());
+    final allowed = widget.canCreate ?? canCreateField(currentRole());
     if (!allowed) {
       return const AppScaffold(
         title: 'حقل جديد',

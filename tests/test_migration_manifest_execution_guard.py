@@ -74,6 +74,10 @@ def test_the_runner_executes_each_migration_once() -> None:
     assert not duplicated, f"ترحيل موصول أكثر من مرّة: {duplicated}"
 
 
+def test_runner_preserves_manifest_order() -> None:
+    assert _executed() == _declared(), "ترتيب التنفيذ في run_migrations.sql يختلف عن MANIFEST.txt"
+
+
 def test_rls_final_hardening_stays_last_in_both_records() -> None:
     # v206 يُعيد تغطية RLS على كلّ ما سبقه؛ إدراج ترحيل بعده يترك جداوله بلا تغطية.
     assert _declared()[-1] == "v206_rls_final_hardening.sql"

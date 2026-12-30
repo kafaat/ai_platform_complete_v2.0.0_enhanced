@@ -246,9 +246,13 @@ def test_an_outcome_belongs_to_the_field_of_its_decision():
     )
     outcome = _run(
         verify_execution_outcome(
-            tenant_id=tenant, execution_request_id=seeded.rid, verified_by="u", payload=payload
+            tenant_id=tenant,
+            execution_request_id=seeded.rid,
+            verified_by="reviewer",
+            payload=payload,
         )
     )
+    assert outcome["status"] == "ok", outcome
     assert _run(stored(outcome["outcome_id"])) == (field, "ibb")
     counts = _run(field_evidence_counts(tenant, [field, "another"]))
     assert (counts[field]["outcomes"], counts[field]["successes"]) == (1, 1)
