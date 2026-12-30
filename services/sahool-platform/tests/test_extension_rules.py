@@ -400,6 +400,59 @@ async def test_a_field_with_an_accepted_intervention_is_no_comparison_field_from
     assert refused == (422, "control_received_intervention")
 
 
+async def _second_season(journal, sown=50):
+    """Another record of the control's crop, over the same days or sown ``sown`` days ago."""
+    control = journal.control
+    await journal.season(control + "new", status="closed")
+    await journal.db.execute(
+        """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,
+                               sowing_date,season_end)
+           SELECT tenant_id,field_id,$2,'active',irrigation_type,crops,$3,season_end
+             FROM seasons WHERE season_id=$1""",
+        control + "new",
+        control + "next",
+        date.today() - timedelta(days=sown),
+    )
+    return control + "next"
+
+
+@pytest.mark.parametrize("sown", [50, 30])
+async def test_a_second_season_over_the_same_days_does_not_hide_an_intervention(journal, sown):
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    await journal.answer(field=control)
+    second = await _second_season(journal, sown)
+    await journal.register()
+    refused = await journal.refused(
+        "engineer", "baseline", **journal.pair(control_season_id=second)
+    )
+    assert refused == (422, "control_received_intervention")
+
+
+async def test_an_intervention_after_the_baseline_is_seen_in_a_second_season_too(journal):
+    """The baseline names the second record; the intervention is accepted under the first."""
+    control = journal.control
+    await journal.register(control)
+    await journal.baseline(control, journal.third)
+    await journal.recommend(control)
+    second = await _second_season(journal)
+    await journal.register()
+    await journal.consent()
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=second))
+    for step in ("recommend", "answer", "finish", "verify"):
+        await getattr(journal, step)()
+    await journal.season(second, status="closed")
+    await journal.season(control + "new", status="active")
+    await journal.answer(field=control)
+    await journal.close()
+    results = journal.results()
+    results["control"] = dict(results["control"], season_id=second)
+    refused = await journal.refused("engineer", "impact", **results)
+    assert refused == (422, "control_received_intervention")
+
+
 async def test_an_intervention_of_another_season_does_not_spoil_the_comparison(journal):
     """The control was treated in a season that ended before the compared one was sown."""
     control = journal.control
@@ -407,22 +460,21 @@ async def test_an_intervention_of_another_season_does_not_spoil_the_comparison(j
     await journal.baseline(control, journal.third)
     await journal.recommend(control)
     await journal.answer(field=control)
-    await journal.season(control + "new", status="closed")
-    await journal.db.execute(
-        """INSERT INTO seasons(tenant_id,field_id,season_id,status,irrigation_type,crops,
-                               sowing_date,season_end)
-           SELECT tenant_id,field_id,$2,'active',irrigation_type,crops,sowing_date,season_end
-             FROM seasons WHERE season_id=$1""",
-        control + "new",
-        control + "next",
-    )
+    second = await _second_season(journal)
     await journal.season(
         control + "new",
         sowing_date=date.today() - timedelta(days=200),
         season_end=date.today() - timedelta(days=100),
     )
+    # Events are append-only: only a disabled trigger can date this one inside its season.
+    async with journal.db.transaction():
+        await journal.db.execute("SET LOCAL session_replication_role = replica")
+        await journal.db.execute(
+            "UPDATE extension_events SET recorded_at=recorded_at-interval '150 days' WHERE field_id=$1",
+            control,
+        )
     await journal.register()
-    await journal.send("engineer", "baseline", **journal.pair(control_season_id=control + "next"))
+    await journal.send("engineer", "baseline", **journal.pair(control_season_id=second))
 
 
 async def test_a_refused_intervention_leaves_the_comparison_field_as_it_was(journal):
