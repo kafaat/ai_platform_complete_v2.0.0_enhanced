@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
-import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { canAccess } from '../lib/permissions';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -50,12 +50,7 @@ async function ask() {
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  clearSessionStorage();
-  useAuthStore.setState(useAuthStore.getInitialState());
-});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('advisor model choice', () => {
   afterEach(() => localStorage.removeItem(modelStorageKey));

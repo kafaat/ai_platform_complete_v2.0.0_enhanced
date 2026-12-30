@@ -7,8 +7,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../hooks/useAuth';
-import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -33,12 +32,7 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  clearSessionStorage();
-  useAuthStore.setState(useAuthStore.getInitialState());
-});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
@@ -57,6 +51,8 @@ describe('approvals console role gating', () => {
     sessionStorage.setItem(STORAGE_KEYS.tenantId, 'other');
     show();
     await screen.findByText('طلبات وكيل الذكاء المعلّقة', { exact: false });
+    expect(screen.getByText(/تعذّر التحقق من جلسة قراءة القرارات/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
     expect(paths(read)).not.toContain(dispatchPath);
     expect(read.mock.calls.some(([, config]) => typeof config?.params === 'object' && config.params !== null && 'workflow' in config.params)).toBe(false);
     expect(screen.queryByText('مراجعة طلبات تفعيل النماذج')).not.toBeInTheDocument();

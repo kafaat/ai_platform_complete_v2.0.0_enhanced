@@ -11,6 +11,7 @@ export function session(role: string, tenant = 'A', id = 17, token: string | nul
   useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: !!token, token, isDemoMode: false });
 }
 
-export function clearSessionStorage() {
+export function resetSession() {
+  useAuthStore.setState(useAuthStore.getInitialState());
   for (const key of Object.values(STORAGE_KEYS)) sessionStorage.removeItem(key);
 }
