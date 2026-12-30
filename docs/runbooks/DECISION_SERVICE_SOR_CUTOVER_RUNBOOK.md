@@ -31,8 +31,8 @@ sahool-platform = orchestrator/BFF and compatibility facade
 1. Deploy the decision-service image that includes:
    - `services/decision-service/migration_runner.py`
    - `services/decision-service/backfill.py`
-   - **the full** `services/decision-service/migrations/` set (`001_decision_sor.sql` … — 31 files at
-     the time of writing; the set **grows**, so measure it with
+   - **the full** `services/decision-service/migrations/` set (`001_decision_sor.sql` … — 43 files
+     on 2026-12-30; the set **grows**, so measure it with
      `ls services/decision-service/migrations/*.sql | wc -l` rather than trusting this number)
    - `scripts/deploy/decision_service_migrate.sh` — the single supported way to apply them
 2. Confirm `DATABASE_URL` points to the intended decision database.
@@ -93,7 +93,8 @@ This must show no decision-side count deficit before cutover.
 `DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
 characters or more) on both. Without them, in production, every irrigation opening is refused with
 `claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
-start. Details: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+start, and the Helm values name none of the three: add them by hand. Details:
+[P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
 
 Set the SoR flag only in staging first:
 

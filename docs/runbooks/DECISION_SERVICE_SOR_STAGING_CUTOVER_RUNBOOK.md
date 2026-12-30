@@ -240,7 +240,8 @@ Leave `DECISION_SERVICE_OUTBOX_VERIFIED` unset.
 `DECISION_CLAIM_AUTH_DATABASE_URL` on the platform and the same `DECISION_CLAIM_AUTHORITY_KEY` (32
 characters or more) on both. Without them, in production, every irrigation opening is refused with
 `claim_authority_unavailable`; closing still works. Only `docker-compose.production.yml` checks them at
-start. Details: [P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
+start, and the Helm values name none of the three: add them by hand. Details:
+[P1_LIVE_OPERATIONS_AR](../plans/P1_LIVE_OPERATIONS_AR.md) (C05).
 
 **4b. The flag, with the outbox gate still missing.** Set `DECISION_SERVICE_SOR_ENABLED=true` and
 redeploy. `/readyz` must show `sor_capability.mode: persisted`,
