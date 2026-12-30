@@ -368,7 +368,8 @@ async def test_profile_choices_scope_and_revision(monkeypatch):
 
         async def fetchval(self, query, *args):
             assert query.startswith("SELECT")
-            if "FROM prescriptions" in query:
+            if "prescription_id" in query:
+                assert "WHERE field_id = $1 AND prescription_id = $2" in query
                 assert args == ("F", "R")
             return 1
 
@@ -422,7 +423,8 @@ async def test_profile_revision_change_requires_new_review(monkeypatch):
 
     class Changed(_FakeConn):
         async def fetchrow(self, sql, *args):
-            if "FROM prescriptions" in sql:
+            if args == ("R", "F"):
+                assert "WHERE prescription_id = $1 AND field_id = $2" in sql
                 return dict(
                     prescription_id="R",
                     field_id="F",

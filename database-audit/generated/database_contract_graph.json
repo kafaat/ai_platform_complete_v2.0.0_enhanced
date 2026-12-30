@@ -21477,8 +21477,7 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/routers/prescriptions.py",
-        "services/sahool-platform/tests/test_prescriptions_router.py"
+        "services/sahool-platform/api/routers/prescriptions.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/prescriptions.py",
