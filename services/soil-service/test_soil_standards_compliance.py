@@ -941,3 +941,61 @@ def test_profile_ref_identity_preserves_distinct_explicit_editions():
     assert [row.standard_ref for row in report.results] == ["TEST-STD@v1", "TEST-STD@v2"]
     assert report.counts["pass"] == 2
     assert report.legally_binding is False
+
+
+@pytest.mark.parametrize(
+    "value, verdict, clause_status",
+    [(1.0, "compliant", "pass"), (5.0, "non_compliant", "fail")],
+)
+def test_dated_supersession_preserves_only_the_proven_historical_window(
+    value, verdict, clause_status
+):
+    # Synthetic standard and adoption, not a local approval of an actual standard.
+    reg = StandardsRegistry()
+    cutoff = date(2026, 1, 1)
+    prior = date(2025, 12, 31)
+    reg.register(
+        _std(
+            "v1",
+            date(2000, 1, 1),
+            status="superseded",
+            superseded_by="TEST-STD@v2",
+            effective_to=cutoff,
+        )
+    )
+    reg.register(_std("v2", cutoff, upper=2.0))
+    adoption = StandardAdoption(
+        "TEST-STD",
+        "adopted",
+        authority="synthetic test authority",
+        reference="synthetic test adoption",
+        adopted_on=date(2010, 1, 1),
+        version="v1",
+    )
+    reg.register_profile(
+        ComplianceProfile("P-window", "YE", ("TEST-STD@v1",), adoption=(adoption,))
+    )
+    reg.register_profile(ComplianceProfile("P-reference", "YE", ("TEST-STD",)))
+    reg.register_profile(
+        ComplianceProfile("P-floating", "YE", ("TEST-STD",), adoption=(adoption,))
+    )
+    obs = [_obs("ece_ds_m", value, "dS/m", observed_on=prior)]
+
+    assert reg.current("TEST-STD", prior).version == "v1"
+    before = evaluate_profile(reg, "P-window", obs, on=prior)
+    assert before.verdict == verdict and before.legally_binding is True
+    assert before.results[0].status == clause_status
+    assert before.standards["TEST-STD@v1"]["in_force_on_evaluation_date"] is True
+
+    reference = evaluate_profile(reg, "P-reference", obs, on=prior)
+    assert reference.verdict == verdict and reference.legally_binding is False
+
+    after = evaluate_profile(reg, "P-window", obs, on=cutoff)
+    assert after.verdict == "incomplete" and after.legally_binding is False
+    assert after.results[0].reason == "standard_not_in_force:superseded"
+    assert after.standards["TEST-STD@v1"]["in_force_on_evaluation_date"] is False
+
+    assert reg.current("TEST-STD", cutoff).version == "v2"
+    successor = evaluate_profile(reg, "P-floating", obs, on=cutoff)
+    assert successor.standards["TEST-STD@v2"]["adoption"] == "reference_only"
+    assert successor.legally_binding is False
