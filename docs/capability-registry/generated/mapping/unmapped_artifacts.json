@@ -3356,6 +3356,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/test/fixtures/decisionSession.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/test/fixtures/uiContractP1.server.json",
     "kind": "web"
   },

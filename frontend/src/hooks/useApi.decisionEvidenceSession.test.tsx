@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider, onlineManager, type UseQueryResult } 
 import type { PropsWithChildren } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { kongApi } from '../services/api';
-import { useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useDecisionAgronomicEvidence, useDecisionReviewQueue, usePendingAgentApprovals, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
+import { useEvaluateDispatch, useMeasureOutcome, useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies, useDecisionAgronomicEvidence, useDecisionReviewQueue, usePendingAgentApprovals, useReviewDecisionCandidate, useDecideAgentApproval } from './useApi';
 import { useAuthStore } from './useAuth';
 
 function setSession(tenant: string, token: string, account = 17, role = 'agronomist') {
@@ -261,4 +261,53 @@ it('aborts both in-flight reviews and refuses late acknowledgments after switchi
     resolvers.forEach(resolve => resolve({ data: { persisted: true } }));
     await rejections;
   });
+});
+
+it.each([useDispatchQueue, useDispatchDecisions, useDecisionLedger, useDecisionPolicies])(
+  'disables a historical read without exposing cached data or allowing manual refresh %s',
+  async (useHistory) => {
+    const { wrapper, get } = setup();
+    get.mockResolvedValueOnce({ data: { marker: 'history' } });
+    const { result, rerender } = renderHook(
+      (enabled: boolean): UseQueryResult<unknown> => useHistory(enabled),
+      { wrapper, initialProps: true },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender(false);
+    expect(result.current.data).toBeUndefined();
+    await act(async () => { await result.current.refetch(); });
+    expect(get).toHaveBeenCalledTimes(1);
+  },
+);
+
+function useRuntimeCommands() {
+  return { preview: useEvaluateDispatch(), measure: useMeasureOutcome() };
+}
+const preview = { recommendation_id: 'r1', action_type: 'irrigation', risk_level: 'LOW' };
+const measure = { decision_id: 'd1', planned: {}, actual: {} };
+
+it('blocks both runtime commands if stored tenant changes before sending', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: {} });
+  const { result } = renderHook(useRuntimeCommands, { wrapper });
+  sessionStorage.setItem('sahool_tenant_id', 'tenant-b');
+  await act(async () => {
+    await expect(result.current.preview.mutateAsync(preview)).rejects.toThrow('Dispatch preview session changed');
+    await expect(result.current.measure.mutateAsync(measure)).rejects.toThrow('Outcome measurement session changed');
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('binds both runtime commands to the active tenant and account', async () => {
+  const { wrapper } = setup();
+  const post = vi.spyOn(kongApi, 'post').mockResolvedValue({ data: {} });
+  const { result } = renderHook(useRuntimeCommands, { wrapper });
+  await act(async () => {
+    await result.current.preview.mutateAsync(preview);
+    await result.current.measure.mutateAsync(measure);
+  });
+  expect(post.mock.calls.map(([url, , config]) => [url, config?.expectedAuthScope])).toEqual([
+    ['/api/v1/decision/dispatch/evaluate', JSON.stringify(['tenant-a', '17'])],
+    ['/api/v1/outcome/measure', JSON.stringify(['tenant-a', '17'])],
+  ]);
 });
