@@ -1,5 +1,4 @@
 // صورٌ تعذّرت قراءتها تُسمّى، ولا تظهر كأنّ الحقل بلا صور.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sahool_app/features/crop_season/data/season_models.dart';
 import 'package:sahool_app/features/crop_season/presentation/season_state_screen.dart';
@@ -60,6 +59,15 @@ void main() {
     await _open(t, const {
       'evidence_missing': ['ndvi'],
       'imagery_unavailable': <String, dynamic>{},
+    });
+    expect(find.text(_ndviLabel), findsOneWidget);
+    expect(find.text(kImageryUnreadAr), findsNothing);
+    expect(find.text(kNdmiUnreadAr), findsNothing);
+  });
+
+  testWidgets('a server that sends no imagery state is read as before', (t) async {
+    await _open(t, const {
+      'evidence_missing': ['ndvi'],
     });
     expect(find.text(_ndviLabel), findsOneWidget);
     expect(find.text(kImageryUnreadAr), findsNothing);
