@@ -156,7 +156,7 @@ async def _optional_active_season(
         row = await context_reads.read_ai_context_active_season(conn, field_id, tenant_id)
         return (_normalise_row_dict(row["payload"]) if row else None), None
     except Exception as exc:  # noqa: BLE001
-        return None, f"تعذّر جلب الموسم النشط: {exc}"
+        return None, f"تعذّر جلب الموسم النشط ({type(exc).__name__})"
 
 
 async def _optional_events(
@@ -190,7 +190,11 @@ async def _optional_events(
             ],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "events": [], "total": 0}, f"تعذّر جلب timeline الأحداث: {exc}"
+        return {
+            "available": False,
+            "events": [],
+            "total": 0,
+        }, f"تعذّر جلب timeline الأحداث ({type(exc).__name__})"
 
 
 async def _optional_drawings(
@@ -240,7 +244,7 @@ async def _optional_drawings(
             "features": [],
             "counts_by_kind": {},
             "total": 0,
-        }, f"تعذّر جلب هندسات الرسم: {exc}"
+        }, f"تعذّر جلب هندسات الرسم ({type(exc).__name__})"
 
 
 async def _optional_alerts(
@@ -263,7 +267,11 @@ async def _optional_alerts(
             "provenance": [_source_provenance("alerts", "available", table="alerts", total=total)],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التنبيهات: {exc}"
+        return {
+            "available": False,
+            "items": [],
+            "total": 0,
+        }, f"تعذّر جلب التنبيهات ({type(exc).__name__})"
 
 
 async def _optional_recommendations(
@@ -296,7 +304,11 @@ async def _optional_recommendations(
             ],
         }, None
     except Exception as exc:  # noqa: BLE001
-        return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التوصيات: {exc}"
+        return {
+            "available": False,
+            "items": [],
+            "total": 0,
+        }, f"تعذّر جلب التوصيات ({type(exc).__name__})"
 
 
 async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquisition: str):

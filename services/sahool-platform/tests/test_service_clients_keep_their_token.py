@@ -13,9 +13,12 @@ import sys
 import threading
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from api import alert_senders, decision_service_client, raster_service_client
+from api import alert_senders, decision_service_client, lab_store, raster_service_client
+from api.alert_delivery import ChannelMessage
+from api.routers import field_ai_context, fields
 from core.alert_delivery import WebhookChannel
 from fastapi import HTTPException
 
@@ -108,6 +111,67 @@ def test_the_address_of_the_alert_webhook_is_not_told_to_the_reader_of_the_analy
 def test_a_provider_key_is_not_quoted_in_the_delivery_record(path, headers, answer, said):
     with _listener(answer) as url:
         assert alert_senders._post_json(url + path, {}, headers) == (False, said)
+
+
+def _message(channel):
+    return ChannelMessage(channel, "high", "to@farm", "عنوان", "نصّ")
+
+
+def test_the_mail_and_push_libraries_text_is_not_kept_in_the_delivery_record(monkeypatch):
+    def refused(*_, **__):
+        raise RuntimeError(f"login refused for {TOKEN}")
+
+    async def push(*_):
+        refused()
+
+    monkeypatch.setattr(alert_senders, "SMTP_HOST", "mail")
+    monkeypatch.setattr(alert_senders, "SMTP_USER", "user")
+    monkeypatch.setattr(alert_senders.smtplib, "SMTP", refused)
+    monkeypatch.setattr(alert_senders, "fcm_push_active", lambda: True)
+    monkeypatch.setattr(alert_senders, "send_push", push)
+    assert alert_senders._send_email(_message("email")) == (
+        alert_senders.CHANNEL_EMAIL,
+        False,
+        "smtp_error: RuntimeError",
+    )
+    assert alert_senders._send_push(_message("push")) == (
+        alert_senders.CHANNEL_PUSH,
+        False,
+        "push fcm_v1_error: RuntimeError",
+    )
+
+
+@pytest.mark.parametrize(
+    ("reader", "more"),
+    [
+        ("_optional_active_season", ()),
+        ("_optional_events", (5,)),
+        ("_optional_drawings", ()),
+        ("_optional_alerts", ()),
+        ("_optional_recommendations", ()),
+    ],
+)
+async def test_the_advisor_is_told_which_read_failed_and_not_the_database_text(reader, more):
+    class _Down:
+        def __getattr__(self, _name):
+            raise ConnectionError(f"could not reach db.internal as {TOKEN}")
+
+    _, warning = await getattr(field_ai_context, reader)(_Down(), "f", "t", *more)
+    assert warning.startswith("تعذّر جلب ") and warning.endswith(" (ConnectionError)")
+
+
+async def test_a_failed_soil_or_timeline_read_does_not_quote_the_database(monkeypatch):
+    def down(*_, **__):
+        raise ConnectionError(f"could not reach db.internal as {TOKEN}")
+
+    warnings = []
+    user = SimpleNamespace(tenant_id="t")
+    await lab_store.read_approved_soil_lab(SimpleNamespace(transaction=down), user, "f", warnings)
+    assert warnings == ["تعذّر جلب تحليل التربة المعتمد (ConnectionError)"]
+    monkeypatch.setattr(fields.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(fields, "tenant_connection", down)
+    answer = await fields.field_unified_timeline("f", user=user)
+    assert answer["error"] == "تعذّر جلب الخطّ الزمنيّ (ConnectionError)"
 
 
 async def test_a_refused_header_is_not_kept_with_the_relayed_dispatch(monkeypatch):

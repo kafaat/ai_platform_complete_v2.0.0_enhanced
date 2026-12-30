@@ -1400,7 +1400,7 @@ async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> d
             }
     except Exception as exc:  # noqa: BLE001
         rows, failed = [], True
-        warnings.append(f"تعذّر جلب تحليل التربة المعتمد: {exc}")
+        warnings.append(f"تعذّر جلب تحليل التربة المعتمد ({type(exc).__name__})")
     block = approved_soil_lab_block(field_id, tenant_id, rows)
     if failed:
         block["reason"] = "approved_soil_lab_read_failed"
