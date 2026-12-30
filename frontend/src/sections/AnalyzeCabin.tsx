@@ -131,6 +131,7 @@ export default function AnalyzeCabin() {
   const seasons = Array.isArray(seasonsQ.data) ? seasonsQ.data : [];
   // الموسم الجاري وحده: تقدير موسمٍ أقدم لا يُعرض مكان تقديره الغائب.
   const simSeason = seasons.find((s) => s.status === 'active') ?? seasons[0];
+  const seasonDay = simSeason?.sowing_date ?? simSeason?.season_end;
 
   return (
     <FieldCabin
@@ -347,7 +348,7 @@ export default function AnalyzeCabin() {
                 <Sprout style={{ width: 16, height: 16, color: T.green }} />
                 <span style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>
                   {Array.isArray(simSeason.crops) && simSeason.crops.length ? simSeason.crops.join('، ') : 'موسم'}
-                  {simSeason.sowing_date ? ` ${simSeason.sowing_date.slice(0, 4)}` : ''}
+                  {seasonDay ? ` ${seasonDay.slice(0, 4)}` : ''}
                 </span>
               </span>
               <Badge tone={severityTone(simSeason.status)}>{simSeason.status || '—'}</Badge>

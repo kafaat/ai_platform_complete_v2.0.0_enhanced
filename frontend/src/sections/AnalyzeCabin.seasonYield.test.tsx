@@ -50,5 +50,8 @@ describe('AnalyzeCabin estimated yield', () => {
     const { container } = render(<AnalyzeCabin />);
     expect(container.textContent).toContain('قمح 2025');
     expect(container.textContent).toMatch(/4[,٬]?321|٤[,٬]?٣٢١/);
+    cleanup();
+    st.seasons = [season({ sowing_date: null, season_end: '2024-05-01' })];
+    expect(render(<AnalyzeCabin />).container.textContent).toContain('قمح 2024');
   });
 });
