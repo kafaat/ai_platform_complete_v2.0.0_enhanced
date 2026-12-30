@@ -83,9 +83,9 @@ it('E02 task failed delivery accepts only an observed failure', async () => {
 });
 
 it.each([
-  ['independent_verifier_required', /أنت من طلب هذا التنفيذ/, false],
-  ['receipt_mismatch', /لم يتأكد الحفظ/, true],
-] as const)('E02 tells the requester that another person must verify (%s)', async (reason, said, uncertain) => {
+  ['independent_verifier_required', false, expect.stringContaining('أنت من طلب هذا التنفيذ')],
+  ['receipt_mismatch', true, undefined],
+] as const)('E02 hands the page why the save was refused (%s)', async (reason, uncertain, refused) => {
   api.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: { detail: reason } } } });
   show({ ...plan, authorization: { ...grant, requests: [{ ...row, target_type: 'task' }] } });
   for (const [name, value] of [['نتيجة الرصد','verified_success'],['مرجع لقطة الدليل','obs'],
@@ -93,8 +93,8 @@ it.each([
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
   }
   fireEvent.click(screen.getByText('تثبيت النتيجة الميدانية'));
-  expect(await screen.findByRole('alert')).toHaveTextContent(said);
-  await waitFor(() => expect(api.reload).toHaveBeenCalledWith(uncertain));
+  await waitFor(() => expect(api.reload).toHaveBeenCalledWith(uncertain, refused));
+  expect(Boolean(screen.queryByText(/لم يتأكد الحفظ/))).toBe(uncertain);
 });
 
 it.each(['task', 'equipment', null] as const)('E02 only an accepted task permits success (%s)', target => {

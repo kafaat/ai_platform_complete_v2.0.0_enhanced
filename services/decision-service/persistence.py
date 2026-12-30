@@ -2276,6 +2276,15 @@ async def review_decision(
         await conn.close()
 
 
+def _dispatch_policy_over(decision: Any, now: datetime) -> bool:
+    """The approved dispatch policy of this decision has ended, or cannot be read. A decision
+    without one has nothing that ends."""
+    if not isinstance(decision, dict) or "dispatch_evidence" not in decision:
+        return False
+    refs = _dispatch_evidence(decision)
+    return refs is None or _plan_expired(refs["valid_until"], now)
+
+
 def _human_task_target(plan: Any, field_id: str) -> str | None:
     """A single explicit human target only. Never reinterpret a device as a task provider."""
     resources = _jsonish(plan.get("required_resources"))
@@ -5191,9 +5200,6 @@ async def create_execution_request(
                 return {"status": "conflict", "reason": "human_target_mismatch"}
             if payload.target_type == "task":
                 if isinstance(decision, dict) and "dispatch_evidence" in decision:
-                    refs = _dispatch_evidence(decision)
-                    if not refs or _plan_expired(refs["valid_until"], datetime.now(UTC)):
-                        return {"status": "conflict", "reason": "dispatch_policy_expired"}
                     field = auth["decision_field_id"]
                     if payload.target_id != _human_task_target(
                         auth, field
@@ -5214,11 +5220,23 @@ async def create_execution_request(
             waits = _acts(payload.target_type, layers) and not _sends_a_person_to_stop(
                 auth, payload.target_type, layers
             )
+
+            async def requested_already() -> bool:
+                """Under another key. Then nothing new can come of this one, whatever became of the
+                field or of its time, and it is answered below as such."""
+                return await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM decision_execution_requests"
+                    " WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2"
+                    " AND COALESCE(run_opening, 0) = $3)",
+                    tenant_id,
+                    dispatch_authorization_id,
+                    layers[1][automatic_run.OPENING_KEY] if opens_a_run else 0,
+                )
+
             if waits:
                 # What the approved dispatch policy allowed until a time opens nothing after it.
-                if isinstance(decision, dict) and "dispatch_evidence" in decision:
-                    refs = _dispatch_evidence(decision)
-                    if not refs or _plan_expired(refs["valid_until"], datetime.now(UTC)):
+                if _dispatch_policy_over(decision, datetime.now(UTC)):
+                    if not await requested_already():
                         return {"status": "conflict", "reason": "dispatch_policy_expired"}
                 if refused := _stored_advice_refusal(
                     auth["advice_source"],
@@ -5236,16 +5254,7 @@ async def create_execution_request(
                     layers=layers,
                     plan_zones=auth["target_zone_ids"],
                 ):
-                    # Requested already, under another key? Then nothing new can come of this one,
-                    # whatever became of the field, and it is answered below as such.
-                    if not await conn.fetchval(
-                        "SELECT EXISTS (SELECT 1 FROM decision_execution_requests"
-                        " WHERE tenant_id=$1::uuid AND dispatch_authorization_id=$2"
-                        " AND COALESCE(run_opening, 0) = $3)",
-                        tenant_id,
-                        dispatch_authorization_id,
-                        layers[1][automatic_run.OPENING_KEY] if opens_a_run else 0,
-                    ):
+                    if not await requested_already():
                         return question
             if waits and (
                 refusal := await _ledger_opening_refusal(
@@ -5686,7 +5695,7 @@ async def claim_execution_request(
                 run_over = run_over or "closing_plan_opens_nothing"
                 if not prior:
                     return {"status": "conflict", "reason": "closing_plan_opens_nothing"}
-            evidence_end = None
+            evidence_end = policy = None
             if _acts(request["target_type"], layers) and not _sends_a_person_to_stop(
                 plan, request["target_type"], layers
             ):
@@ -5700,6 +5709,8 @@ async def claim_execution_request(
                 if refused and not prior:
                     return refused
                 run_over = run_over or (refused and refused["reason"])
+                # The approved dispatch policy may have ended since the request: asked below.
+                policy = _jsonish(plan["advice_source"]).get("decision_value")
                 # 042 deadlines always apply, including rows created before 043. A
                 # later policy can require an attestation, never extend the expiry.
                 evidence_end = request.get("advice_valid_until")
@@ -5745,6 +5756,10 @@ async def claim_execution_request(
                 planned_end = min(planned_end or evidence_end, evidence_end)
                 if evidence_end <= now:
                     run_over = run_over or FARM_AGE_REFUSED
+            if _dispatch_policy_over(policy, now):
+                run_over = run_over or "dispatch_policy_expired"
+            elif policy_end := _as_utc((_dispatch_evidence(policy) or {}).get("valid_until")):
+                planned_end = min(planned_end or policy_end, policy_end)
             if run_over and not prior:
                 return {"status": "conflict", "reason": run_over}
             at_dispatch = {

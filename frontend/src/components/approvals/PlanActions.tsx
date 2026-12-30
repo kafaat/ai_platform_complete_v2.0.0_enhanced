@@ -5,15 +5,17 @@ import { refusalOf } from '../../lib/decisionRefusal';
 import type { IrrigationWorkflowCandidate, PlanHistory } from '../../services/api/decisionPlanHistory';
 import { planReviewedTask, reviewedTask, attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
+/** ``refused``: سبب رفضٍ معروف، تعرضه الصفحة لأنّ إعادة القراءة تستبدل هذا الجزء. */
+export type Reload = (uncertain: boolean, refused?: string) => Promise<unknown>;
+
 export function PlanActions({ plan, reviewer, reload, field }: {
-  field: string; plan: PlanHistory; reviewer: string; reload: (uncertain: boolean) => Promise<unknown>;
+  field: string; plan: PlanHistory; reviewer: string; reload: Reload;
 }) {
   const context = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
   const lock = useRef(false);
   const [pending, wait] = useState(false);
   const [reason, setReason] = useState('');
   const [uncertain, warn] = useState(false);
-  const [refused, refuse] = useState('');
   if (!context || !canOperate(context)) return null;
   const ctx = context;
   const refs = currentRefs(plan);
@@ -23,20 +25,19 @@ export function PlanActions({ plan, reviewer, reload, field }: {
     lock.current = true;
     wait(true);
     let unknown = false;
+    let refused: string | undefined;
     try {
       await send();
     } catch (error) {
-      const said = refusalOf(error);
-      unknown = !said;
-      if (said) refuse(said);
-      else warn(true);
+      refused = refusalOf(error);
+      unknown = !refused;
+      warn(unknown);
     } finally {
       // The authoritative read replaces this view, even after a lost response.
-      if (inspectionSessionMatches(ctx)) await reload(unknown);
+      if (inspectionSessionMatches(ctx)) await reload(unknown, refused);
     }
   }
 
-  if (refused) return <p role="alert">{refused}</p>;
   if (uncertain) return <p role="alert">لم يتأكد الحفظ. حدّث السجل قبل أي محاولة أخرى.</p>;
   if (plan.authorization) {
     const target = humanTarget(plan);
@@ -90,7 +91,7 @@ export function PlanActions({ plan, reviewer, reload, field }: {
 }
 
 export function TaskPlanning({candidate, reload}: {
-  candidate: IrrigationWorkflowCandidate; reload: (uncertain: boolean) => Promise<unknown>;
+  candidate: IrrigationWorkflowCandidate; reload: Reload;
 }) {
   const ctx = inspectionScope(useAuthSessionQueryIdentity(), useAuthStore(s => s.token));
   const locked = useRef(false);
