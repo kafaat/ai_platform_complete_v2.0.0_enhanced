@@ -16,7 +16,7 @@
 // يبقى على NDVI + التنبيهات حصراً. الحالات (تحميل/خطأ/فراغ) صريحة. قراءة فقط.
 //
 // ── صيغة الدرجة (شفّافة، تنازليّاً: الأشدّ مشكلةً أوّلاً) ──────────────
-//   ndviGap  = ndvi صالح في [0,1] ? (1 - clamp(ndvi,0,1)) : 0   // [0,1]
+//   ndviGap  = ndvi صالح في [-1,1] ? (1 - clamp(ndvi,0,1)) : 0   // [0,1]
 //   alertW   = Σ على التنبيهات المفتوحة للحقل من وزن الشدّة:
 //                حرِج (critical/high) = 1.0 · تحذير (warning/medium) = 0.6 · معلومة = 0.3
 //   score    = NDVI_WEIGHT·ndviGap + alertW            // NDVI_WEIGHT = 1
@@ -61,13 +61,14 @@ interface RawField {
   crop?: string;
   ndvi?: number | null;
   real_data?: boolean;
+  available?: boolean;
 }
 
 interface ProblemField {
   id: string;
   name: string;
   crop?: string;
-  ndvi: number | null;   // صالح [0,1] أو null (لا قراءة)
+  ndvi: number | null;   // صالح [-1,1] أو null (لا قراءة)
   ndviGap: number;       // [0,1] (0 إن لا NDVI صالح)
   alertCount: number;    // عدد التنبيهات المفتوحة للحقل
   alertWeight: number;   // مجموع أوزان الشدّة
@@ -79,51 +80,60 @@ const fmtNdvi = (v: number) => v.toFixed(2);
 export default function ProblemFields() {
   const ndviQ = useAllFieldsNdvi();
   const alertsQ = useAlerts();
+  const data = ndviQ.data as { fields?: RawField[] } | undefined;
+  const fields = !ndviQ.isLoading && !ndviQ.isError && Array.isArray(data?.fields) ? data.fields : undefined;
+  const alerts = !alertsQ.isLoading && !alertsQ.isError && Array.isArray(alertsQ.data) ? alertsQ.data : undefined;
 
   // تجميع التنبيهات المفتوحة حسب field_id (null لا يُنسَب لحقل) → {count, weight}.
   const alertsByField = useMemo(() => {
-    const list: AlertRecord[] = Array.isArray(alertsQ.data) ? alertsQ.data : [];
     const m = new Map<string, { count: number; weight: number }>();
-    for (const a of list) {
-      if (a.field_id == null || !isOpenAlert(a)) continue;
-      const k = String(a.field_id);
+    for (const a of alerts ?? []) {
+      if (!a?.field_id || !isOpenAlert(a)) continue;
+      const k = String(a.field_id).trim();
+      if (!k) continue;
       const prev = m.get(k) ?? { count: 0, weight: 0 };
       prev.count += 1;
       prev.weight += severityWeight(a.severity);
       m.set(k, prev);
     }
     return m;
-  }, [alertsQ.data]);
+  }, [alerts]);
 
   // بناء كلّ الحقول مع درجتها، ثمّ إبقاء «المشكلات» فقط (score > 0) مرتّبة تنازليّاً.
-  const problems = useMemo<ProblemField[]>(() => {
-    const data = ndviQ.data as { fields?: RawField[] } | undefined;
-    const raw: RawField[] = Array.isArray(data?.fields) ? data.fields : [];
-    return raw
-      .map((f): ProblemField => {
-        const id = String(f.field_id ?? '');
-        const ndviRaw = isRealData(f) ? f.ndvi : null;
-        const ndviValid =
-          typeof ndviRaw === 'number' && Number.isFinite(ndviRaw) && ndviRaw >= -1 && ndviRaw <= 1;
-        const ndvi = ndviValid ? (ndviRaw as number) : null;
-        const ndviGap = ndvi != null ? clamp01(1 - ndvi) : 0;
-        const al = alertsByField.get(id) ?? { count: 0, weight: 0 };
-        const score = NDVI_WEIGHT * ndviGap + al.weight;
-        return {
-          id,
-          name: f.field_name || f.name || 'حقل',
-          crop: f.crop,
-          ndvi,
-          ndviGap,
-          alertCount: al.count,
-          alertWeight: al.weight,
-          score,
-        };
-      })
-      // صدق المصدر: حقل بلا NDVI منخفض حقيقيّ وبلا تنبيه مفتوح ليس مشكلة.
-      .filter((f) => f.score > 0)
-      .sort((a, b) => b.score - a.score);
-  }, [ndviQ.data, alertsByField]);
+  const { problems, missingReadings } = useMemo(() => {
+    // قد تتاح التنبيهات قبل قائمة الغطاء النباتي أو من دونها.
+    const byId = new Map<string, RawField>();
+    for (const f of fields ?? []) {
+      const id = String(f?.field_id ?? '').trim();
+      if (id) byId.set(id, f);
+    }
+    for (const id of alertsByField.keys()) {
+      if (!byId.has(id)) byId.set(id, { field_id: id });
+    }
+    const scored = Array.from(byId, ([id, f]): ProblemField => {
+      const ndviRaw = isRealData(f) && f.available !== false ? f.ndvi : null;
+      const ndviValid =
+        typeof ndviRaw === 'number' && Number.isFinite(ndviRaw) && ndviRaw >= -1 && ndviRaw <= 1;
+      const ndvi = ndviValid ? (ndviRaw as number) : null;
+      const ndviGap = ndvi != null ? clamp01(1 - ndvi) : 0;
+      const al = alertsByField.get(id) ?? { count: 0, weight: 0 };
+      const score = NDVI_WEIGHT * ndviGap + al.weight;
+      return {
+        id,
+        name: f.field_name || f.name || `حقل ${id}`,
+        crop: f.crop,
+        ndvi,
+        ndviGap,
+        alertCount: al.count,
+        alertWeight: al.weight,
+        score,
+      };
+    });
+    return {
+      problems: scored.filter(f => f.score > 0).sort((a, b) => b.score - a.score),
+      missingReadings: scored.some(f => f.ndvi == null) || fields?.some(f => !f?.field_id),
+    };
+  }, [fields, alertsByField]);
 
   const summary = useMemo(() => {
     if (problems.length === 0) return null;
@@ -135,8 +145,11 @@ export default function ProblemFields() {
   const selected = problems.find((f) => f.id === selectedId) ?? problems[0];
   const diseaseQ = useDiseaseRisk(selected?.id || undefined);
 
-  const loading = ndviQ.isLoading || alertsQ.isLoading;
-  const error = ndviQ.isError || alertsQ.isError;
+  const loading = !summary && (ndviQ.isLoading || alertsQ.isLoading);
+  const error = !fields && !alerts;
+  const partial = !fields || !alerts || missingReadings;
+  const status = loading ? 'تحميل…' : error ? 'غير متاح' : partial ? 'نتائج جزئية' : `${problems.length} حقل`;
+  const emptyMessage = partial ? 'لا تكفي البيانات المتاحة لتأكيد غياب المشكلات.' : 'لا حقول بمشكلات.';
 
   // نغمة شدّة الحقل من درجته (للوسم): الأشدّ danger، المتوسّط warn.
   const fieldTone = (score: number): 'danger' | 'warn' => (score >= 0.5 ? 'danger' : 'warn');
@@ -148,7 +161,7 @@ export default function ProblemFields() {
       subtitle="ترتيب مركّب: NDVI حقيقي منخفض + التنبيهات المفتوحة — الأشدّ أوّلاً"
       headerRight={
         <Pill tone="danger" icon={<AlertTriangle style={{ width: 12, height: 12 }} />}>
-          {problems.length} حقل
+          {status}
         </Pill>
       }
       note={
@@ -163,20 +176,28 @@ export default function ProblemFields() {
       <Card pad={14} style={{ marginBottom: 10 }}>
         <SectionLabel
           action={
-            <Badge tone={loading ? 'neutral' : error ? 'danger' : problems.length ? 'warn' : 'ok'}>
-              {loading ? 'تحميل…' : error ? 'خطأ' : `${problems.length} حقل`}
+            <Badge tone={loading ? 'neutral' : error ? 'danger' : partial || problems.length ? 'warn' : 'ok'}>
+              {status}
             </Badge>
           }
         >
           الملخّص
         </SectionLabel>
 
+        {!loading && !error && partial && (
+          <div role="status" style={{ color: T.muted, fontSize: 12, padding: '8px 0' }}>
+            {!fields && 'بيانات NDVI غير متاحة حاليًا. '}
+            {fields && missingReadings && 'قراءات NDVI ناقصة لبعض الحقول. '}
+            {!alerts && 'التنبيهات غير متاحة حاليًا. '}
+            الترتيب حسب الإشارات المتاحة فقط.
+          </div>
+        )}
         {loading ? (
           <div style={{ color: T.muted, fontSize: 12, padding: '8px 0' }}>جارٍ تحميل حقول المشكلات…</div>
         ) : error ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>تعذّر تحميل بيانات الحقول/التنبيهات.</div>
         ) : !summary ? (
-          <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>لا حقول بمشكلات.</div>
+          <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>{emptyMessage}</div>
         ) : (
           <StatGrid
             cols={2}
@@ -189,7 +210,7 @@ export default function ProblemFields() {
               },
               {
                 label: 'الأشدّ',
-                value: summary.worst.name,
+                value: <span style={{ overflowWrap: 'anywhere' }}>{summary.worst.name}</span>,
                 color: T.danger,
                 icon: <Flame style={{ width: 16, height: 16, color: T.danger }} />,
               },
@@ -215,7 +236,7 @@ export default function ProblemFields() {
         ) : error ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>تعذّر تحميل الترتيب.</div>
         ) : problems.length === 0 ? (
-          <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>لا حقول بمشكلات.</div>
+          <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>{emptyMessage}</div>
         ) : (
           <div>
             {problems.map((f, i) => {
@@ -243,7 +264,7 @@ export default function ProblemFields() {
                     >
                       {i + 1}
                     </span>
-                    <span style={{ color: T.ink, fontSize: 13, fontWeight: 700, flex: 1 }}>
+                    <span style={{ color: T.ink, fontSize: 13, fontWeight: 700, flex: 1, overflowWrap: 'anywhere' }}>
                       {f.name}
                       {f.crop && (
                         <span style={{ color: T.faint, fontSize: 11, fontWeight: 500, marginInlineStart: 6 }}>{f.crop}</span>
@@ -299,7 +320,7 @@ export default function ProblemFields() {
               </span>
             }
           >
-            مخاطر الأمراض · {selected.name}
+            مخاطر الأمراض · <span style={{ overflowWrap: 'anywhere' }}>{selected.name}</span>
           </SectionLabel>
 
           {diseaseQ.isLoading ? (

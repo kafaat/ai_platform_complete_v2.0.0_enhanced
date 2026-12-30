@@ -52,6 +52,7 @@ class ApiService {
   Future<Map<String, dynamic>> askAgent(
     String query, {
     String? fieldId,
+    String? selectedImageryDate,
     IdempotencyKey? idempotencyKey,
     int? expectedSessionGeneration,
     ApiClient? client,
@@ -62,6 +63,10 @@ class ApiService {
       data: {
         'question': query,
         if (fieldId != null && fieldId.isNotEmpty) 'field_id': fieldId,
+        if (fieldId != null &&
+            fieldId.isNotEmpty &&
+            selectedImageryDate != null)
+          'selected_imagery_date': selectedImageryDate,
         'language': 'ar',
         'final_k': 5,
       },

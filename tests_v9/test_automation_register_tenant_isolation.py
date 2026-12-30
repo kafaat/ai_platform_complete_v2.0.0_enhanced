@@ -53,7 +53,7 @@ class _TenantConn:
 
     async def execute(self, sql, *args):
         self.calls.append((sql, args))
-        return "INSERT 0 1"
+        return "SELECT 1"
 
 
 class _JobsPoolMustNotBeUsed:
@@ -92,7 +92,7 @@ async def test_foreign_field_is_rejected_and_nothing_is_written(wired):
             lat=15.0, lon=44.0, field_id="f-of-another-tenant", user=_user()
         )
     assert e.value.status_code == 404
-    assert not any("weather_automation_locations" in sql for sql, _ in wired.conn.calls)
+    assert not any("weather_register_cell" in sql for sql, _ in wired.conn.calls)
     assert wired.wa.registered_count() == 0
 
 
@@ -104,12 +104,14 @@ async def test_owned_field_is_written_on_the_tenant_connection_not_the_jobs_pool
     assert out["registered"] is True and out["field_id"] == "f-own"
     assert wired.opened, "لم يُفتح اتّصال المستأجِر"
     inserts = [
-        (s, a) for s, a in wired.conn.calls if s.startswith("INSERT INTO weather_automation")
+        (s, a)
+        for s, a in wired.conn.calls
+        if s.startswith("SELECT 1 WHERE public.weather_register_cell")
     ]
     assert len(inserts) == 1
     sql, args = inserts[0]
     # لا سرقة لارتباط صفّ قائم (قد يملكه مستأجِرٌ آخر غير مرئيّ تحت FORCE RLS).
-    assert "DO NOTHING" in sql and "DO UPDATE" not in sql
+    assert "public.weather_register_cell" in sql and "UPDATE" not in sql
     assert args[-1] == "f-own"
     # الذاكرة تُحدَّث بعد الالتزام فقط.
     assert wired.wa.registered_count() == 1
@@ -259,8 +261,8 @@ async def test_weather_conflict_answers_from_the_callers_own_row(
     original_fetchval = wired.conn.fetchval
 
     async def conflict(sql, *args):
-        assert "DO NOTHING" in sql and "ON CONFLICT (location_key)" not in sql
-        return "INSERT 0 0"
+        assert sql.startswith("SELECT 1 WHERE public.weather_register_cell")
+        return "SELECT 0"
 
     async def readback(sql, *args):
         if "weather_automation_locations" not in sql:
@@ -349,20 +351,18 @@ class _TenantView:
         return 1 if hit else None
 
     async def execute(self, sql, *args):
-        assert sql.lstrip().startswith("INSERT INTO weather_automation_locations"), sql
+        assert sql.lstrip().startswith("SELECT 1 WHERE public.weather_register_cell"), sql
         key, lat, lon, field_id = args
         # WITH CHECK of the v73 policy: the field belongs to the writing tenant.
         assert self.db.fields.get(field_id) == self.tenant
         row = {"location_key": key, "lat": lat, "lon": lon, "field_id": field_id}
-        # The unique index ignores RLS: a conflict is judged on every tenant's rows. A named
-        # conflict target is the arbiter; without one, the table's unique key (v309) is.
-        clause = sql.split("ON CONFLICT", 1)[1]
-        target = clause.split("(", 1)[1].split(")", 1)[0] if clause.lstrip().startswith("(") else ""
-        columns = [c.strip() for c in target.split(",")] if target else list(self.db.unique_key)
+        # Model the owner's v309 per-field uniqueness. Actual PostgreSQL
+        # ownership, retries and conflicts run in test_weather_owner_commands_live_pg.
+        columns = self.db.unique_key
         if any(all(other[c] == row[c] for c in columns) for other in self.db.rows):
-            return "INSERT 0 0"
+            return "SELECT 0"
         self.db.rows.append(row)
-        return "INSERT 0 1"
+        return "SELECT 1"
 
 
 def _tenant_user(tenant: str):
@@ -563,7 +563,7 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
             return rows if not requested else list(reversed(rows))
 
         async def execute(self, sql, *args):
-            assert sql.startswith("INSERT INTO weather_automation_cache"), sql
+            assert sql.startswith("SELECT public.weather_publish_cell"), sql
             persisted.append(json.loads(args[1]))
 
     class _JobsPool:

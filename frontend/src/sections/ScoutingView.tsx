@@ -74,14 +74,17 @@ export default function ScoutingView() {
     [taxQ.data],
   );
 
+  const issuesKnown = !!crop && !cropQ.isLoading && !cropQ.isError && Array.isArray(cropQ.data?.issues);
+  const guideKnown = !taxQ.isLoading && !taxQ.isError && Array.isArray(taxQ.data?.nutrient_guide);
+
   return (
     <FieldCabin
       eyebrow="الاستكشاف الميدانيّ"
       title="ملاحظات الاستكشاف"
       subtitle="المشاكل الشائعة لمحصول الحقل — تصنيف يمنيّ منسَّق (rule-based)"
       headerRight={
-        <Pill tone="warn" icon={<ListChecks style={{ width: 12, height: 12 }} />}>
-          {issues.length} ملاحظة
+        <Pill tone={issuesKnown && issues.length ? 'warn' : 'neutral'} icon={<ListChecks style={{ width: 12, height: 12 }} />}>
+          {issuesKnown ? issues.length : MISSING} ملاحظة
         </Pill>
       }
       note={
@@ -143,8 +146,8 @@ export default function ScoutingView() {
       <Card pad={14} style={{ marginBottom: 10 }}>
         <SectionLabel
           action={
-            <Badge tone={cropQ.isLoading ? 'neutral' : cropQ.isError ? 'danger' : issues.length ? 'warn' : 'neutral'}>
-              {cropQ.isLoading ? 'تحميل…' : cropQ.isError ? 'خطأ' : `${issues.length}`}
+            <Badge tone={!crop || cropQ.isLoading ? 'neutral' : !issuesKnown ? 'danger' : issues.length ? 'warn' : 'neutral'}>
+              {!crop ? MISSING : cropQ.isLoading ? 'تحميل…' : issuesKnown ? issues.length : 'خطأ'}
             </Badge>
           }
         >
@@ -153,11 +156,11 @@ export default function ScoutingView() {
 
         {!crop ? (
           <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>
-            لا ملاحظات استكشاف — لا محصول مُسجَّل لهذا الحقل.
+            {selected ? 'لا محصول مُسجَّل لهذا الحقل.' : 'اختر حقلاً لعرض تصنيف المحصول.'}
           </div>
         ) : cropQ.isLoading ? (
           <div style={{ color: T.muted, fontSize: 12, padding: '8px 0' }}>جارٍ تحميل المشاكل الشائعة…</div>
-        ) : cropQ.isError ? (
+        ) : !issuesKnown ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>تعذّر تحميل تصنيف المحصول.</div>
         ) : issues.length === 0 ? (
           <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>
@@ -195,8 +198,8 @@ export default function ScoutingView() {
       <Card pad={14}>
         <SectionLabel
           action={
-            <Badge tone={taxQ.isLoading ? 'neutral' : taxQ.isError ? 'danger' : nutrientGuide.length ? 'ok' : 'neutral'}>
-              {taxQ.isLoading ? 'تحميل…' : taxQ.isError ? 'خطأ' : `${nutrientGuide.length}`}
+            <Badge tone={taxQ.isLoading ? 'neutral' : !guideKnown ? 'danger' : nutrientGuide.length ? 'ok' : 'neutral'}>
+              {taxQ.isLoading ? 'تحميل…' : guideKnown ? nutrientGuide.length : 'خطأ'}
             </Badge>
           }
         >
@@ -205,7 +208,7 @@ export default function ScoutingView() {
 
         {taxQ.isLoading ? (
           <div style={{ color: T.muted, fontSize: 12, padding: '8px 0' }}>جارٍ تحميل الدليل…</div>
-        ) : taxQ.isError ? (
+        ) : !guideKnown ? (
           <div style={{ color: T.danger, fontSize: 12, padding: '8px 0' }}>تعذّر تحميل دليل العناصر.</div>
         ) : nutrientGuide.length === 0 ? (
           <div style={{ color: T.muted, fontSize: 13, padding: '6px 0' }}>لا دليل عناصر متاح.</div>

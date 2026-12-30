@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from titiler.application.main import app
 
-from shared.runtime_identity import load_build_identity
+from shared.runtime_identity import http_build_identity as load_build_identity
 
 
 @app.get("/runtime-identity", include_in_schema=False)

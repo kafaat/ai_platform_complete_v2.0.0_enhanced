@@ -31,7 +31,10 @@ sys.path.insert(0, str(ROOT))
 from api.field_workspace_completion_contract import (  # noqa: E402
     FIELD_WORKSPACE_COMPLETION_CONTRACT,
 )
-from api.field_workspace_route_contract import FIELD_WORKSPACE_ROUTE_OWNERSHIP  # noqa: E402
+from api.field_workspace_route_contract import (  # noqa: E402
+    FIELD_WORKSPACE_OVERVIEW,
+    FIELD_WORKSPACE_ROUTE_OWNERSHIP,
+)
 
 # Query parameters are part of the caller contract, never of a mounted FastAPI path.
 ROUTE_OWNERS = {
@@ -41,6 +44,8 @@ FIELD_WORKSPACE_ROUTES = set(ROUTE_OWNERS)
 
 REQUIRED_FRONTEND = [
     "frontend/src/sections/FieldWorkspaceRouteShell.tsx",
+    "frontend/src/sections/FieldMeasurementsPanel.tsx",
+    "frontend/src/services/api/fieldMeasurements.ts",
     "frontend/src/sections/FieldWorkspaceTabs.tsx",
     "frontend/src/sections/FieldWorkspaceContextBanner.tsx",
     "frontend/src/sections/FieldWorkspaceDataPanels.tsx",
@@ -133,12 +138,16 @@ def check_openapi() -> None:
         if path not in paths or method.lower() not in paths[path]:
             fail(f"OpenAPI missing {route}")
         declared = {
-            p["name"]
+            p["name"]: p["schema"]
             for p in paths[path][method.lower()].get("parameters", [])
             if p["in"] == "query"
         }
-        if query and any(pair.partition("=")[0] not in declared for pair in query.split("&")):
-            fail(f"OpenAPI missing query binding for {route}")
+        for pair in query.split("&") if query else ():
+            key, _, value = pair.partition("=")
+            if key not in declared:
+                fail(f"OpenAPI missing query binding for {route}")
+            if not value.startswith("{") and value not in declared[key].get("enum", ()):
+                fail(f"OpenAPI missing query option for {route}")
     ok("OpenAPI exposes all Field Workspace route contracts")
 
 
@@ -147,7 +156,7 @@ def check_fields_router_budget() -> None:
     text = fields_py.read_text(encoding="utf-8")
     forbidden_paths = [
         route.split(" ", 1)[1]
-        for route in FIELD_WORKSPACE_ROUTES
+        for route in FIELD_WORKSPACE_ROUTES - {FIELD_WORKSPACE_OVERVIEW}
         if route.startswith("GET ")
         and route
         not in FIELD_WORKSPACE_COMPLETION_CONTRACT["fields_router_allowed_workspace_routes"]

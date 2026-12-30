@@ -682,46 +682,6 @@
       "importance_tier": "none",
       "intended_consumer": "machine",
       "owner": "auth"
-    },
-    {
-      "endpoint": "/api/v1/realtime/xiaozhi/leases",
-      "methods": [
-        "post@services/realtime-session/realtime_session/xiaozhi_gateway.py"
-      ],
-      "reason": "بوابة Xiaozhi الخاصة ترفض Origin وتبقى معطلة افتراضياً. تستخدم صفحة الأجهزة وسيط /api/v1/realtime/device-provisioning لتسليم جلسة مؤقتة إلى مستقبل موثوق وإلغائها دون كشف اعتماد الجهاز للمتصفح. يبقى الإعفاء الخاص بالوصول المباشر حتى اعتماد المستقبل واختبار الجهاز وفق docs/runbooks/FARM_LINKS_AR.md.",
-      "audience": "farmer",
-      "reason_category": "backlog-ui",
-      "priority": "medium",
-      "ui_effort": "panel",
-      "ui_surface_hint": "host:frontend/src/sections/DevicesPage.tsx",
-      "criticality": "informational",
-      "importance": 40,
-      "importance_tier": "P2-متوسّط",
-      "intended_consumer": "human",
-      "owner": "realtime-session",
-      "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "expiry": "2027-03-31",
-      "temporary": true
-    },
-    {
-      "endpoint": "/api/v1/realtime/xiaozhi/leases/{session_id}",
-      "methods": [
-        "delete@services/realtime-session/realtime_session/xiaozhi_gateway.py"
-      ],
-      "reason": "بوابة Xiaozhi الخاصة ترفض Origin وتبقى معطلة افتراضياً. تستخدم صفحة الأجهزة وسيط /api/v1/realtime/device-provisioning لتسليم جلسة مؤقتة إلى مستقبل موثوق وإلغائها دون كشف اعتماد الجهاز للمتصفح. يبقى الإعفاء الخاص بالوصول المباشر حتى اعتماد المستقبل واختبار الجهاز وفق docs/runbooks/FARM_LINKS_AR.md.",
-      "audience": "farmer",
-      "reason_category": "backlog-ui",
-      "priority": "medium",
-      "ui_effort": "panel",
-      "ui_surface_hint": "host:frontend/src/sections/DevicesPage.tsx",
-      "criticality": "informational",
-      "importance": 40,
-      "importance_tier": "P2-متوسّط",
-      "intended_consumer": "human",
-      "owner": "realtime-session",
-      "tracking": "XIAOZHI-DEVICE-LEASE-UI",
-      "expiry": "2027-03-31",
-      "temporary": true
     }
   ]
 }

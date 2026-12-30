@@ -238,11 +238,16 @@ async def insert_field_validation(pool, *, payload: dict):
 
 
 async def get(pool, *, table: str, id_column: str, record_id: str, tenant_id: str):
+    spec = _EVIDENCE.get(table) or _PRODUCTS.get(table)
+    if spec is None or spec[0] != id_column:
+        raise ValueError("unsupported_soil_read")
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             row = await conn.fetchrow(
-                f"SELECT payload FROM {table} WHERE {id_column}=$1", record_id
+                f"SELECT payload FROM {table} WHERE {id_column}=$1 AND tenant_id::text=$2",
+                record_id,
+                tenant_id,
             )
             if not row:
                 return None
@@ -623,12 +628,15 @@ def _verify_learning_content(payload: dict, records: dict) -> None:
 
 
 async def list_field(pool, *, table: str, tenant_id: str, field_id: str, limit: int = 100):
+    if table not in _EVIDENCE and table != "soil_learning_attributions":
+        raise ValueError("unsupported_soil_field_read")
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             rows = await conn.fetch(
-                f"SELECT payload FROM {table} WHERE field_id=$1 ORDER BY created_at DESC LIMIT $2",
+                f"SELECT payload FROM {table} WHERE field_id=$1 AND tenant_id::text=$2 ORDER BY created_at DESC LIMIT $3",
                 field_id,
+                tenant_id,
                 limit,
             )
             return [

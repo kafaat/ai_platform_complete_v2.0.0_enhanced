@@ -8,7 +8,6 @@ adapter over the durable tables from migrations v114.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from datetime import date
 from pathlib import Path
@@ -35,7 +34,8 @@ from api.api_models import (
     YieldStabilityRequest,
     ZonesRouteRequest,
 )
-from api.farm_scope import person_uuid, require_workspace_link
+from api.farm_scope import person_uuid, refuse_ungranted_write, require_workspace_link
+from api.field_owner import editing
 from api.platform_runtime import UserSchema, _db_unavailable, require_permission, tenant_connection
 from api.raster_service_client import register_cog_asset
 from api.seed_and_practices import sowing_depth_spatial_advisory
@@ -54,7 +54,6 @@ from shared.gis.phase5_runtime import (
     OGC_CONFORMANCE,
     STAC_CONFORMANCE,
     ai_boundary_extraction_plan,
-    apply_undo_redo,
     build_scene_processing_plan,
     filter_records_for_stac,
     management_zone_summary,
@@ -308,60 +307,23 @@ async def summarize_management_zones(
 async def editing_session_undo_redo(
     req: UndoRedoRequest,
     workspace_field: str | None = None,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
             await farm_scope.require_gis_editor(conn, user, req.field_id, workspace_field)
-            row = await conn.fetchrow(
-                """
-                SELECT undo_stack, redo_stack, viewport, enabled_layers, active_tool
-                  FROM geometry_editing_sessions
-                 WHERE tenant_id=$1::uuid AND field_id=$2 AND user_id=$3::uuid
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-            )
-            current = (
-                gis.decode_gis_row(row)
-                if row
-                else {
-                    "undo_stack": [],
-                    "redo_stack": [],
-                    "viewport": {},
-                    "enabled_layers": [],
-                    "active_tool": None,
-                }
-            )
             if req.action == "push" and not req.event:
-                raise HTTPException(422, "event required")
-            updated = apply_undo_redo(current, action=req.action, event=req.event)
-            saved = await conn.fetchrow(
-                """
-                INSERT INTO geometry_editing_sessions
-                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
-                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())
-                ON CONFLICT (tenant_id, field_id, user_id)
-                DO UPDATE SET undo_stack = EXCLUDED.undo_stack,
-                              redo_stack = EXCLUDED.redo_stack,
-                              updated_at = now()
-                RETURNING field_id, undo_stack, redo_stack, updated_at
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                json.dumps(updated.get("viewport") or {}),
-                json.dumps(updated.get("enabled_layers") or []),
-                updated.get("active_tool"),
-                json.dumps(updated["undo_stack"]),
-                json.dumps(updated["redo_stack"]),
+                raise HTTPException(status_code=422, detail="editing_event_required")
+            return await editing.apply_action(
+                conn,
+                tenant_id=str(user.tenant_id),
+                field_id=req.field_id,
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                action=req.action,
+                event=req.event,
             )
-        return {
-            **gis.decode_gis_row(saved),
-            "can_undo": bool(updated["undo_stack"]),
-            "can_redo": bool(updated["redo_stack"]),
-        }
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -372,7 +334,7 @@ async def editing_session_undo_redo(
 async def register_cog(
     req: CogRegistryRequest,
     workspace_field: str | None = None,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     """Register a COG through raster-service, the owner of ``raster_registry`` (D1).
 
@@ -408,6 +370,7 @@ async def register_cog(
     payload["quality_score"] = quality.score
     payload["metadata"] = {**req.metadata, "quality": quality.__dict__}
     try:
+        await refuse_ungranted_write(user, field_id=req.field_id)
         data = await register_cog_asset(tenant_id=str(user.tenant_id), payload=payload)
     except HTTPException:
         raise
@@ -560,37 +523,22 @@ async def raster_cog_tile(
 async def upsert_editing_session(
     req: EditingSessionRequest,
     workspace_field: str | None = None,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
             await farm_scope.require_gis_editor(conn, user, req.field_id, workspace_field)
-            row = await conn.fetchrow(
-                """
-                INSERT INTO geometry_editing_sessions
-                    (tenant_id, field_id, user_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at)
-                VALUES ($1::uuid, $2, $3::uuid, $4::jsonb, $5::jsonb, $6, $7::jsonb, $8::jsonb, now())
-                ON CONFLICT (tenant_id, field_id, user_id)
-                DO UPDATE SET viewport = EXCLUDED.viewport,
-                              enabled_layers = EXCLUDED.enabled_layers,
-                              active_tool = EXCLUDED.active_tool,
-                              undo_stack = CASE WHEN $9 THEN EXCLUDED.undo_stack ELSE geometry_editing_sessions.undo_stack END,
-                              redo_stack = CASE WHEN $10 THEN EXCLUDED.redo_stack ELSE geometry_editing_sessions.redo_stack END,
-                              updated_at = now()
-                RETURNING id, field_id, viewport, enabled_layers, active_tool, undo_stack, redo_stack, updated_at
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                json.dumps(req.viewport),
-                json.dumps(req.enabled_layers),
-                req.active_tool,
-                json.dumps(req.undo_stack),
-                json.dumps(req.redo_stack),
-                "undo_stack" in req.model_fields_set,
-                "redo_stack" in req.model_fields_set,
+            row = await editing.save(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                **req.model_dump(exclude={"undo_stack", "redo_stack"}),
+                undo_stack=req.undo_stack if "undo_stack" in req.model_fields_set else None,
+                redo_stack=req.redo_stack if "redo_stack" in req.model_fields_set else None,
             )
-        return gis.decode_gis_row(row)
+        return dict(row)
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -601,36 +549,26 @@ async def upsert_editing_session(
 async def acquire_geometry_lock(
     req: LockRequest,
     workspace_field: str | None = None,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
             await farm_scope.require_gis_editor(
                 conn, user, req.field_id, workspace_field, acquiring=True
             )
-            row = await conn.fetchrow(
-                """
-                INSERT INTO geometry_locks (tenant_id, field_id, locked_by, locked_at, expires_at, reason)
-                VALUES ($1::uuid, $2, $3::uuid, now(), now() + ($4::int || ' seconds')::interval, $5)
-                ON CONFLICT (tenant_id, field_id) DO UPDATE
-                    SET locked_by = EXCLUDED.locked_by,
-                        locked_at = now(),
-                        expires_at = EXCLUDED.expires_at,
-                        reason = EXCLUDED.reason
-                  WHERE geometry_locks.expires_at < now() OR geometry_locks.locked_by = EXCLUDED.locked_by
-                RETURNING field_id, locked_by, locked_at, expires_at, reason
-                """,
-                str(user.tenant_id),
-                req.field_id,
-                person_uuid(user.tenant_id, user.user_id),
-                req.ttl_seconds,
-                req.reason,
+            row = await editing.lock(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                **req.model_dump(),
             )
         if row is None:
             raise HTTPException(
                 status_code=409, detail="Geometry is locked by another active editor"
             )
         return {"locked": True, **dict(row)}
+    except editing.UnavailableField as exc:
+        raise HTTPException(status_code=404, detail="field_not_found") from exc
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -641,17 +579,17 @@ async def acquire_geometry_lock(
 async def release_geometry_lock(
     field_id: str,
     workspace_field: str | None = None,
-    user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
     try:
         async with tenant_connection(user) as conn:
-            # Release only one's own lock, including after a feature is switched off.
             farm_scope.match_workspace_field(workspace_field, field_id)
-            deleted = await conn.fetchval(
-                "DELETE FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 AND locked_by=$3::uuid RETURNING 1",
-                str(user.tenant_id),
-                field_id,
-                person_uuid(user.tenant_id, user.user_id),
+            await farm_scope.refuse_ungranted_field(conn, user, field_id)
+            deleted = await editing.unlock(
+                conn,
+                tenant_id=str(user.tenant_id),
+                user_id=person_uuid(user.tenant_id, user.user_id),
+                field_id=field_id,
             )
         return {"released": bool(deleted)}
     except HTTPException:

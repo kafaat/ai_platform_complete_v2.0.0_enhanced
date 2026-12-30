@@ -1,17 +1,10 @@
-"""The notification delivery state machine, in one place for every writer of the table.
+"""The notification delivery state machine for the platform's two write paths.
 
-``notification_delivery`` (v83) has two writers:
-
-- the platform receipt route ``POST /api/v1/notifications/delivery``
-  (``services/sahool-platform/api/routers/notifications.py``), an ``INSERT … ON CONFLICT …
-  DO UPDATE … WHERE``;
-- the notification agent's channel delivery (``agents/notification/agent.py``,
-  ``_deliver_channel``), an ``UPDATE`` after the provider call.
-
-Both build their guard from :func:`transition_guard_sql`, so PostgreSQL applies the same rule
-to both under the row lock. A refused transition writes nothing, whatever the caller checked
-in Python first (lab follow-up on #1468: the rule lived in one statement while a second writer
-updated the table directly).
+Since DW-01 (ADR-0043), the platform owns the public receipt and the internal
+attempt routes. The notification agent calls the latter over HTTP. It does
+not own claim SQL. Both paths use :func:`transition_guard_sql`
+so PostgreSQL applies the same transition rule under the row lock. A refused
+transition writes nothing, whatever the caller checked in Python first.
 
 The rule:
 
@@ -69,26 +62,3 @@ def transition_guard_sql(current: str, wanted: str, current_error: str, wanted_e
         f"AND {current_error} IS DISTINCT FROM {wanted_error})"
     )
     return "(" + "\n        OR ".join(clauses) + ")"
-
-
-# DW-01 (v313): the platform's claim and report statements, here so that every reader of the
-# claim protocol (the platform route and the broker rollout test) runs the same SQL.
-CLAIM_SQL = """UPDATE notification_delivery
-    SET claim_token = gen_random_uuid(),
-        claimed_until = now() + make_interval(secs => $4)
-  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3
-    AND status NOT IN ('sent', 'delivered')
-    AND (claimed_until IS NULL OR claimed_until < now())
-  RETURNING status, claim_token"""
-
-REPORT_SQL = f"""UPDATE notification_delivery
-    SET status = $5, error = $6, updated_at = now(), claim_token = NULL, claimed_until = NULL
-  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3 AND claim_token = $4::uuid
-    AND {transition_guard_sql("status", "$5", "error", "$6")}
-  RETURNING delivery_id, status, updated_at"""
-
-ENSURE_ROW_SQL = (
-    "INSERT INTO notification_delivery (tenant_id, alert_key, channel, status, error) "
-    "VALUES ($1::uuid, $2, $3, 'queued', $4) "
-    "ON CONFLICT (tenant_id, alert_key, channel) DO NOTHING"
-)

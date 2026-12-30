@@ -47,6 +47,7 @@ from api.canonical_salinity_state import (
 from api.field_season_projection import first_season_crop
 from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
+from shared.owner_calls import owner_db
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ _json = decode_jsonb
 async def load_active_season_id(conn: Any, *, field_id: str) -> str | None:
     row = await conn.fetchrow(
         "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
-        "ORDER BY sowing_date DESC NULLS LAST LIMIT 1",
+        "ORDER BY created_at DESC, season_id LIMIT 1",
         field_id,
     )
     return str(row["season_id"]) if row else None
@@ -168,6 +169,16 @@ async def load_phenology_state(
     conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
 ) -> CanonicalPhenologyState | None:
     """Return current owner-bound context, with no fallback to older stored projections."""
+    qualified = await _phenology_with_evidence(
+        conn, field_id=field_id, season_id=season_id, as_of=as_of
+    )
+    return qualified[0] if qualified else None
+
+
+async def _phenology_with_evidence(
+    conn: Any, *, field_id: str, season_id: str, as_of: datetime | None = None
+) -> tuple[CanonicalPhenologyState, str | None] | None:
+    """Read one immutable projection and its matching, current agronomist witness."""
     cutoff = as_of if as_of is not None else datetime.now(UTC)
     if cutoff.tzinfo is None or cutoff.utcoffset() is None:
         raise ValueError("phenology read cutoff must be timezone-aware")
@@ -178,6 +189,7 @@ async def load_phenology_state(
                s.sowing_date AS owner_sowing_date, s.season_end AS owner_season_end,
                s.status AS owner_status,
                observations.has_current_observation, observations.has_omitted_observation,
+               observations.agronomist_ref,
                EXISTS (
                    SELECT 1 FROM events e
                    WHERE e.tenant_id=p.tenant_id AND e.entity_type='field'
@@ -190,14 +202,19 @@ async def load_phenology_state(
         JOIN seasons s USING (tenant_id, field_id, season_id)
         JOIN fields f USING (tenant_id, field_id)
         CROSS JOIN LATERAL (
-            SELECT bool_or(p.observation_ids ? o.observation_id
-                           AND p.evidence_digests ? o.evidence_digest
-                           AND o.stage=p.observed_stage AND o.confidence >= $5
-                           AND o.observed_at >= $4
-                           AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date
-                   ) AS has_current_observation,
+            SELECT bool_or(proof.matches) AS has_current_observation,
+                   min(o.observation_id) FILTER (
+                       WHERE proof.matches AND o.source='agronomist'
+                   ) AS agronomist_ref,
                    bool_or(NOT (p.observation_ids ? o.observation_id)) AS has_omitted_observation
             FROM phenology_observations o
+            CROSS JOIN LATERAL (
+                SELECT p.observation_ids ? o.observation_id
+                       AND p.evidence_digests ? o.evidence_digest
+                       AND o.stage=p.observed_stage AND o.confidence >= $5
+                       AND o.observed_at >= $4
+                       AND (o.observed_at AT TIME ZONE 'UTC')::date >= p.sowing_date AS matches
+            ) proof
             WHERE o.tenant_id=p.tenant_id AND o.field_id=p.field_id
               AND o.season_id=p.season_id AND o.crop_id=p.crop_id
               AND o.cultivar_id IS NOT DISTINCT FROM p.cultivar_id
@@ -232,7 +249,7 @@ async def load_phenology_state(
         return None
     if row["status"] == "observed" and not row["has_current_observation"]:
         return None
-    return CanonicalPhenologyState(
+    state = CanonicalPhenologyState(
         tenant_id=str(row["tenant_id"]),
         field_id=row["field_id"],
         season_id=row["season_id"],
@@ -254,6 +271,9 @@ async def load_phenology_state(
         limitations=tuple(_json(row["limitations"], [])),
         state_digest=row["state_digest"],
     )
+
+    ref = row.get("agronomist_ref") if state.status == "observed" else None
+    return state, ref
 
 
 async def load_salinity_state(
@@ -336,15 +356,29 @@ async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
     season_id = await load_active_season_id(conn, field_id=field_id)
     if not season_id:
         return {"season_id": None, "phenology": None, "salinity": None, "nutrients": None}
-    phenology = await load_phenology_state(conn, field_id=field_id, season_id=season_id)
-    salinity = await load_salinity_state(conn, field_id=field_id, season_id=season_id)
-    nutrients = await load_nutrient_ledger(conn, field_id=field_id, season_id=season_id)
-    return {
-        "season_id": season_id,
-        "phenology": phenology,
-        "salinity": salinity,
-        "nutrients": nutrients,
-    }
+    from api.optional_evidence import read_optional
+
+    limitations = []
+    context = {"season_id": season_id, "limitations": limitations}
+    phenology = await read_optional(
+        conn,
+        "phenology",
+        limitations,
+        _phenology_with_evidence,
+        field_id=field_id,
+        season_id=season_id,
+    )
+    context["phenology"] = phenology[0] if phenology else None
+    if phenology and phenology[1]:
+        context["agronomist_stage_ref"] = phenology[1]
+    for name, reader in (
+        ("salinity", load_salinity_state),
+        ("nutrients", load_nutrient_ledger),
+    ):
+        context[name] = await read_optional(
+            conn, name, limitations, reader, field_id=field_id, season_id=season_id
+        )
+    return context
 
 
 def _inserted(status: str) -> bool:
@@ -1080,7 +1114,7 @@ async def _resolve_irrigation_capability_graph(
 ):
     """Resolve the current owner-bound graph without publishing or writing it."""
     now = datetime.now(UTC)
-    owner = await conn.fetchrow(
+    owner = await owner_db(conn).fetchrow(
         """
         SELECT p.field_id, p.season_id, w.id AS well_id, ws.id AS water_source_id
         FROM irrigation_projects p

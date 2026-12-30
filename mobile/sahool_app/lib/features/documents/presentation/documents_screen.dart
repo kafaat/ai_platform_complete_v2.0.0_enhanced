@@ -2,7 +2,7 @@
 // الوثائق: سجلّ بيانات وصفيّة (عقود/تقارير/صور/خرائط/نتائج مخبريّة) عبر
 // /api/v1/documents. صدق: سجلّ metadata فقط — الملفّ الفعليّ في تخزين الكائنات
 // وstorage_ref مرجعه؛ التسجيل لا يرفع ملفّاً. القراءة لمن يصل الشاشة، والتسجيل
-// لأدوار الإدارة (canManage = document:manage في الويب)؛ الخادم يفرض RBAC.
+// للمالك والمدير والمهندس الزراعي وفق صلاحية document:manage في الخادم.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
@@ -66,7 +66,7 @@ class DocumentsScreen extends StatelessWidget {
       create: (_) => DocumentsCubit(docsApi)..load(),
       child: _DocumentsView(
         api: docsApi,
-        canWrite: canManage(role ?? currentRole()),
+        canWrite: canRegisterDocument(role ?? currentRole()),
       ),
     );
   }
@@ -117,6 +117,8 @@ class _DocumentsView extends StatelessWidget {
         builder: (context, state) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!canWrite)
+              const Text('للقراءة فقط', textAlign: TextAlign.center),
             _CategoryChips(
               selected: state.category,
               onSelected: cubit.setCategory,

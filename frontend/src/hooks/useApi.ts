@@ -111,6 +111,7 @@ import {
 } from '../services/api';
 import { useAuthQueryIdentity, useAuthSessionQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
 import { getAccessToken, getAuthScope } from '../lib/authStorage';
+import { can, canAccess } from '../lib/permissions';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
@@ -2430,14 +2431,16 @@ export function useDiseaseRisk(fieldId?: string): UseQueryResult<DiseaseRisk, Er
 // الاستعلام لتعرض الواجهة حالة صادقة. مُفعَّل فقط مع fieldId.
 export function useFieldRecommendations(
   fieldId?: string,
+  seasonId?: string,
 ): UseQueryResult<FieldRecommendationsResult, Error> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
   return useQuery<FieldRecommendationsResult, Error>({
-    queryKey: QK.fieldRecs(tid, fieldId ?? 'none'),
-    queryFn:  () => fetchFieldRecommendations(fieldId as string),
-    staleTime:10 * 60_000,
-    retry:    false,
-    enabled:  !!fieldId,
+    queryKey: [...QK.fieldRecs(scope?.identity[0] ?? 'default', fieldId ?? 'none'), scope?.identity, seasonId],
+    queryFn: scope && fieldId
+      ? ({ signal }) => fetchFieldRecommendations(fieldId, { signal, expectedAuthScope: scope.authScope, seasonId })
+      : skipToken,
+    staleTime: 10 * 60_000,
+    retry: false,
   });
 }
 
@@ -2840,9 +2843,15 @@ export function usePestEscalation() {
 }
 
 // توصية لحقل — المحرّك الحقيقيّ (validation يُبنى خادميّاً). لا سيناريو مفبرَك.
-export function useFieldRecommendation() {
-  return useMutation<RecommendationResult, Error, FieldRecommendationInput>({
-    mutationFn: (payload) => getFieldRecommendation(payload),
+export function useFieldRecommendation(seasonId?: string) {
+  const scope = usePrecisionScope();
+  return useMutation<RecommendationResult, Error, { payload: FieldRecommendationInput; idempotencyKey: string }>({
+    retry: false,
+    networkMode: 'always', // never queue an offline POST to replay after the user changes field
+    mutationFn: ({ payload, idempotencyKey }) => {
+      if (!scope || scope.authScope !== getAuthScope()) throw new Error('session changed');
+      return getFieldRecommendation(payload, { expectedAuthScope: scope.authScope, seasonId, idempotencyKey });
+    },
   });
 }
 
@@ -3172,16 +3181,27 @@ export function useDeleteSchedule(): UseMutationResult<void, Error, string> {
 // ── Master Data: كتالوج البيانات المرجعيّة (tenant-scoped + RBAC master_data) ──
 // لا fallback وهميّ: عند الخطأ (503 DB مُعطَّلة / 403 RBAC / انقطاع) يُرفض الاستعلام
 // لتعرض الواجهة حالة خطأ صادقة بدل بيانات مرجعيّة مُلفَّقة تُبنى عليها قرارات.
+// Documents are restricted by field grants even within a single tenant.
+// Never reuse a previous account's rows, including during a role change.
+function useRecordScope(resource: 'master-data' | 'documents', write = false) {
+  const scope = usePrecisionScope();
+  const role = scope?.identity[2] ?? undefined;
+  if (!scope || !canAccess(role, resource) || (write && !can(role, 'manage', resource))) return null;
+  return scope;
+}
+
 export function useMasterData(
   category: MasterDataCategory,
 ): UseQueryResult<MasterDataEntry[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('master-data');
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<MasterDataEntry[]>({
-    queryKey: QK.masterData(tid, category),
-    queryFn:  () => fetchMasterData(category),
+    queryKey: [...QK.masterData(tid, category), scope?.identity],
+    queryFn: scope && category ? ({ signal }) =>
+      fetchMasterData(category, { signal, expectedAuthScope: scope.authScope }) : skipToken,
     staleTime:5 * 60_000,
     retry:    false,
-    enabled:  !!category,
+    enabled:  !!scope && !!category,
   });
 }
 
@@ -3191,9 +3211,13 @@ export function useCreateMasterData(): UseMutationResult<
   MasterDataEntry, Error, MasterDataCreateInput
 > {
   const qc = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('master-data', true);
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<MasterDataEntry, Error, MasterDataCreateInput>({
-    mutationFn: (payload) => createMasterDataEntry(payload),
+    mutationFn: (payload) => runScopedSessionMutation(
+      scope, token, options => createMasterDataEntry(payload, options), 'Master data',
+    ),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: QK.masterData(tid, vars.category) });
     },
@@ -3207,11 +3231,14 @@ export function useDocuments(
   category?: DocumentCategory,
   fieldId?: string,
 ): UseQueryResult<DocumentRecord[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('documents');
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<DocumentRecord[]>({
-    queryKey: QK.documents(tid, category, fieldId),
-    queryFn:  () => listDocuments({ category, field_id: fieldId }),
-    staleTime:5 * 60_000,
+    queryKey: [...QK.documents(tid, category, fieldId), scope?.identity],
+    queryFn: scope ? ({ signal }) =>
+      listDocuments({ category, field_id: fieldId }, { signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
     retry:    false,
   });
 }
@@ -3220,9 +3247,13 @@ export function useDocuments(
 // بعد النجاح نُبطِل كاش الوثائق للمستأجِر الحاليّ ليُعاد الجلب.
 export function useCreateDocument(): UseMutationResult<DocumentRecord, Error, DocumentCreateInput> {
   const qc = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = useRecordScope('documents', true);
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<DocumentRecord, Error, DocumentCreateInput>({
-    mutationFn: (payload) => createDocument(payload),
+    mutationFn: (payload) => runScopedSessionMutation(
+      scope, token, options => createDocument(payload, options), 'Document',
+    ),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: ['documents', tid] }); },
   });
 }

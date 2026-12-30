@@ -50,6 +50,13 @@ RUN pip install --no-cache-dir --timeout 300 --retries 10 --require-hashes -r /t
 # الكود: api/ + core/ + knowledge/ + data/ (main.py يستورد من core/)
 COPY shared/ /app/shared/
 COPY services/sahool-platform/ /app/
+# Shared ownership boundary: copy just the owner commands used in the same DB transaction.
+COPY services/agriai-engine/decision_commands.py services/agriai-engine/model_commands.py /app/services/agriai-engine/
+COPY services/field-management-service/feature_candidates.py /app/services/field-management-service/
+COPY services/field-management-service/field_commands/ /app/services/field-management-service/field_commands/
+COPY services/odoo-bridge/plugin_commands.py services/odoo-bridge/workflow_commands.py /app/services/odoo-bridge/
+COPY services/rag-retrieval/document_commands.py /app/services/rag-retrieval/
+COPY services/raster-service/evidence_commands.py /app/services/raster-service/
 # G3: shared/knowledge/source_registry.py يقرأ السجلّ من <جذر shared>/docs/architecture/؛
 # بدونه تُحجَب كلّ توصية ريّ ساعيّة (knowledge_context_unsatisfied). ملفٌّ واحد لا شجرة docs/
 # (مُستثنى بعينه في .dockerignore). The MPC knowledge registry must ship in the image.

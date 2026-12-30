@@ -12,9 +12,9 @@ Root kinds are DERIVED FROM THE TREE, never assumed:
     ``api/routers/*.py`` — auto-registered by ``pkgutil.iter_modules`` in
     ``api/router_registry.py``, so every module in that package is mounted.
 ``REACHABLE_FROM_REGISTERED_WORKER``
-    a module named in a compose ``command:`` as ``python -m api.<module>``.
+    a Compose launcher or a packaged command it imports and calls.
 ``REACHABLE_FROM_OPERATOR_CLI``
-    a ``scripts/ops/*.py`` entry point that imports platform code.
+    a ``scripts/ops/*.py`` entry point or the operator JetStream live gate.
 ``REACHABLE_FROM_EVENT_SUBSCRIBER``
     declared for the slices that will add one. The platform has no subscriber root
     distinct from its workers today, so this set is currently empty **by measurement**,
@@ -195,7 +195,6 @@ INHERITED_UNREACHABLE = frozenset(
         "core/review_fork.py",
         "core/salinity_capability.py",
         "core/schema_factory.py",
-        "core/sensor_intake.py",
         "core/sla_monitor.py",
         "core/soil_climate_sources.py",
         "core/soil_recommendations.py",
@@ -430,6 +429,126 @@ def operator_cli_roots(files: dict[str, Path], edges: dict[str, set[str]]) -> se
     return roots
 
 
+def _called_platform_imports(source: Path, files: dict[str, Path]) -> set[str]:
+    """An embedded module must both resolve literally and supply a called symbol."""
+    if not source.is_file():
+        return set()
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    if not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "importlib"
+        and any(item.name == "import_module" and not item.asname for item in node.names)
+        for node in tree.body
+    ):
+        return set()
+    names = _dotted_index(files)
+    roots = set()
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "import_module"
+            and len(node.value.args) == 1
+            and isinstance(node.value.args[0], ast.Constant)
+        ):
+            continue
+        module = str(node.value.args[0].value)
+        prefix = "services.sahool-platform."
+        rel = names.get(module.removeprefix(prefix))
+        if not module.startswith(prefix) or not rel:
+            continue
+        called = {
+            item.func.attr
+            for item in ast.walk(tree)
+            if isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Attribute)
+            and ast.unparse(item.func.value) == ast.unparse(node.targets[0])
+        }
+        exports = {
+            item.name
+            for item in ast.parse(files[rel].read_text(encoding="utf-8")).body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        }
+        if called & exports:
+            roots.add(rel)
+    return roots
+
+
+def embedded_command_roots(files: dict[str, Path]) -> set[str]:
+    """Follow the exact owner command COPY, Compose startup and consuming call."""
+    compose = ROOT / "docker-compose.v9.yml"
+    if not compose.is_file():
+        return set()
+    import yaml
+
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    roots = set()
+    for runtime in ("auth", "actuator-service", "raster-service"):
+        dockerfile = ROOT / "services" / runtime / "Dockerfile"
+        if not dockerfile.is_file():
+            continue
+        lines = dockerfile.read_text(encoding="utf-8").splitlines()
+        for spec in services.values():
+            build = spec.get("build")
+            if (
+                not isinstance(build, dict)
+                or build.get("context") != "."
+                or build.get("dockerfile") != dockerfile.relative_to(ROOT).as_posix()
+                or spec.get("entrypoint")
+            ):
+                continue
+            command = spec.get("command")
+            if not command:
+                command = next(
+                    (json.loads(line[4:]) for line in lines if line.startswith("CMD [")), []
+                )
+            if command[:2] == ["uvicorn", "main:app"]:
+                source = dockerfile.parent / "main.py"
+            elif command[:2] == ["python", "-m"] and len(command) >= 3:
+                source = dockerfile.parent / (command[2] + ".py")
+            else:
+                continue
+            if not source.is_file():
+                continue
+            consumers = [source]
+            # The actuator ASGI launcher registers routes in the runtime module.
+            if runtime == "actuator-service":
+                main = ast.unparse(ast.parse(source.read_text(encoding="utf-8")))
+                if (
+                    "import actuator_runtime as _runtime" in main
+                    and "_runtime.register_routers(" in main
+                ):
+                    consumers.append(dockerfile.parent / "actuator_runtime.py")
+            for consumer in consumers:
+                src = consumer.relative_to(ROOT).as_posix()
+                if not (
+                    {f"COPY services/{runtime}/ /app/", f"COPY {src} /app/{consumer.name}"}
+                    & set(lines)
+                ):
+                    continue
+                for rel in _called_platform_imports(consumer, files):
+                    path = "services/sahool-platform/" + rel
+                    if rel.startswith("owner_commands/") and f"COPY {path} /app/{path}" in lines:
+                        roots.add(rel)
+    return roots
+
+
+def projection_cli_roots(files: dict[str, Path]) -> set[str]:
+    """The operator's live JetStream command uses the worker's transaction helpers."""
+    gate = ROOT / "scripts/e2e/run_canonical_execution_learning_live_gate.sh"
+    command = "scripts/e2e/canonical_projection_jetstream_roundtrip.py"
+    if not gate.is_file() or not any(
+        line.strip().startswith(f"python {command} ")
+        for line in gate.read_text(encoding="utf-8").splitlines()
+    ):
+        return set()
+    source = ROOT / command
+    if not source.is_file() or "asyncio.run(main())" not in source.read_text(encoding="utf-8"):
+        return set()
+    return _called_platform_imports(source, files) & {"workers/projection_fixture_store.py"}
+
+
 def _closure(seeds: set[str], edges: dict[str, set[str]]) -> set[str]:
     seen: set[str] = set()
     stack = list(seeds)
@@ -449,9 +568,9 @@ def classify() -> dict[str, str]:
     # route-reachable even if a worker also imports it.
     buckets = (
         (MOUNTED_ROUTE, mounted_route_roots(files)),
-        (REGISTERED_WORKER, registered_worker_roots(files)),
+        (REGISTERED_WORKER, registered_worker_roots(files) | embedded_command_roots(files)),
         (EVENT_SUBSCRIBER, set()),
-        (OPERATOR_CLI, operator_cli_roots(files, edges)),
+        (OPERATOR_CLI, operator_cli_roots(files, edges) | projection_cli_roots(files)),
     )
     verdict: dict[str, str] = {rel: TERMINAL for rel in files}
     for label, seeds in buckets:

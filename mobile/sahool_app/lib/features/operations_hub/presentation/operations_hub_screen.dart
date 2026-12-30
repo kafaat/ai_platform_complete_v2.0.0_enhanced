@@ -30,7 +30,7 @@ const List<MenuSection> kHubSections = [
 /// الوجهات الظاهرة لدورٍ في المركز، بالأقسام وترتيبها.
 List<MapEntry<MenuSection, List<AppRoute>>> hubGroupsFor(
   AppRouter router,
-  AppRole role,
+  AppRole? role,
 ) {
   final menu = router.menuFor(role, sections: kHubSections.toSet());
   return [
@@ -56,7 +56,7 @@ class OperationsHubScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final groups = hubGroupsFor(
       router ?? AppRouter.instance,
-      role ?? normalizeRole(currentRole()),
+      role ?? knownTenantRole(currentRole()),
     );
     // ارتفاع البلاطة يتبع حجم الخطّ (1.3× و2×) بدل نسبة ثابتة تفيض.
     final scale = MediaQuery.textScalerOf(context).scale(1);

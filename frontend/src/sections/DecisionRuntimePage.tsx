@@ -88,13 +88,15 @@ function DecisionSession() {
           {/* سجلّ طابور الإشعارات البشرية السابق */}
           <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
             <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
-              <ListOrdered className="w-4 h-4 text-sky-300" aria-hidden="true" /> سجلّ طابور الإشعارات البشرية السابق
-              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {queueQ.isError ? '—' : queueQ.data?.count ?? '—'} في الصفحة</span>
+              <ListOrdered className="w-4 h-4 text-sky-300" aria-hidden="true" />
+              سجلّ طابور الإشعارات البشرية السابق
+              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {queueQ.isSuccess && !queueQ.data?.disabled ? queueQ.data?.count ?? '—' : '—'} في الصفحة</span>
             </div>
-            {queueQ.data?.disabled ? <p>قراءة الطابور غير مفعّلة.</p> : queueQ.isError ? <ErrorState title="تعذّر تحميل سجل الطابور" onRetry={() => { void queueQ.refetch(); }} /> : queueQ.isLoading ? (
+            <p className="text-[11px] mb-2" style={{ color: T.muted }}>عرض الطابور لا يغيّر حالته. انتظار التوزيع لا يؤكد وصول الإشعار أو تنفيذ المهمة.</p>
+            {queueQ.isError ? <ErrorState title="تعذّر تحميل طابور الأوامر" onRetry={() => { void queueQ.refetch(); }} /> : queueQ.data?.disabled ? <p>قراءة الطابور غير مفعّلة.</p> : queueQ.isLoading ? (
               <div className="text-[11px]" style={{ color: T.faint }}>جارٍ القراءة…</div>
             ) : (queueQ.data?.queued ?? []).length === 0 ? (
-              <div className="text-[11px]" style={{ color: T.muted }}>لا توجد سجلات قديمة معلّقة.</div>
+              <div className="text-[11px]" style={{ color: T.muted }}>لا توجد إشعارات معلّقة.</div>
             ) : (
               <div className="flex flex-col gap-1">
                 {(queueQ.data?.queued ?? []).slice(0, 6).map((d) => (
@@ -115,7 +117,7 @@ function DecisionSession() {
           <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
             <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
               <ScrollText className="w-4 h-4 text-amber-300" aria-hidden="true" /> سجلّ التنفيذ
-              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {ledgerQ.data?.count ?? '—'}</span>
+              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {ledgerQ.isSuccess ? ledgerQ.data?.count ?? '—' : '—'}</span>
             </div>
             {ledgerQ.isError ? <ErrorState title="تعذّر تحميل سجل التنفيذ" onRetry={() => { void ledgerQ.refetch(); }} /> : ledgerQ.isLoading ? <LoadingState /> : (ledgerQ.data?.ledger ?? []).length === 0 ? (
               <div className="text-[11px]" style={{ color: T.muted }}>لا نتائج تنفيذ مُسجَّلة بعد.</div>
@@ -135,7 +137,7 @@ function DecisionSession() {
           <section className="rounded-2xl border p-3" style={{ borderColor: T.line, background: 'rgba(2,6,23,.35)' }}>
             <div className="inline-flex items-center gap-2 text-sm font-bold mb-2" style={{ color: T.ink }}>
               <Shield className="w-4 h-4 text-violet-300" aria-hidden="true" /> سياسات القرار
-              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {policiesQ.data?.count ?? '—'}</span>
+              <span className="text-[11px] font-normal" style={{ color: T.faint }}>· {policiesQ.isSuccess ? policiesQ.data?.count ?? '—' : '—'}</span>
             </div>
             {policiesQ.isError ? <ErrorState title="تعذّر تحميل سياسات القرار" onRetry={() => { void policiesQ.refetch(); }} /> : policiesQ.isLoading ? <LoadingState /> : (policiesQ.data?.policies ?? []).length === 0 ? (
               <div className="text-[11px]" style={{ color: T.muted }}>لا سياسات مُعرَّفة — القرارات تخضع للحواجز الافتراضيّة فقط.</div>

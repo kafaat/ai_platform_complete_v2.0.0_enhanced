@@ -6,10 +6,10 @@ validate_migrations.py — فحص ثابت للـmigrations بلا PostgreSQL
 الـmigrations قبل أن يصل المستخدم لقاعدة حقيقيّة:
 
   ١. أقواس غير متوازنة
-  ٢. علامات اقتباس فرديّة غير متوازنة (خارج $$ ... $$)
+  ٢. علامات اقتباس أو تعليقات غير مغلقة
   ٣. CREATE INDEX على دالّة non-IMMUTABLE (date_trunc/now/current_*)
      — الخطأ الذي أصلحناه في v11 سابقاً
-  ٤. ON CONFLICT (col) بلا UNIQUE/PRIMARY KEY مطابق في نفس الملفّ
+  ٤. ON CONFLICT (col) بلا UNIQUE/PRIMARY KEY مطابق في ملفات البيان
   ٥. ملفّات MANIFEST مفقودة من القرص أو العكس
   ٦. جمل لا تنتهي بفاصلة منقوطة (تحذير)
 
@@ -19,19 +19,159 @@ validate_migrations.py — فحص ثابت للـmigrations بلا PostgreSQL
 import os
 import re
 import sys
+from functools import lru_cache
+from pathlib import Path
 
 MIG_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-def strip_dollar_quotes(sql: str) -> str:
-    """يزيل كتل $$ ... $$ (دوالّ PL/pgSQL) لتفادي عدّ اقتباساتها."""
-    return re.sub(r"\$\$.*?\$\$", "", sql, flags=re.DOTALL)
+_TOKEN = re.compile(r"""--|/\*|(?<![\w$])[eE]'|'|"|(?<![\w$])\$(?:[a-zA-Z_]\w*)?\$""")
+_COMMENT = re.compile(r"/\*|\*/")
+_CONTINUATION = re.compile(r"\s*\n\s*'")
+_CONCAT = re.compile(r"\s*\|\|")
+_QUOTED = {
+    "'": re.compile(r"(?:''|[^'])*'"),
+    "e'": re.compile(r"(?:''|\\[\s\S]|[^'\\])*'"),
+    '"': re.compile(r'(?:""|[^"])*"'),
+}
+
+
+def _scan(sql: str, issues: list[str], *, nested: bool = False) -> str:
+    """Mask values before checking SQL, including SQL inside executable dollar blocks.
+
+    Dollar delimiters are paired literally *before* scanning their contents.
+    This matters for the nested DDL arrays in v307/v310 and comments containing
+    other tags. Data such as '[)' or 'emit_event_with_threads(' is not syntax.
+    """
+    parts = []
+    pos = 0
+    executable = False
+    opens = closes = 0
+    while True:
+        token = _TOKEN.search(sql, pos)
+        chunk = sql[pos : token.start()] if token else sql[pos:]
+        parts.append(chunk)
+        opens += chunk.count("(")
+        closes += chunk.count(")")
+        if not token:
+            break
+        if chunk.strip():
+            executable = bool(re.search(r"\b(?:DO|AS|EXECUTE)\s*$", chunk, re.I))
+        pos = token.end()
+        mark = token.group().lower()
+        if mark == "--":
+            end = sql.find("\n", pos)
+            pos = end if end >= 0 else len(sql)
+        elif mark == "/*":
+            depth = 1
+            while depth:
+                delimiter = _COMMENT.search(sql, pos)
+                if not delimiter:
+                    issues.append("تعليق غير مغلق (/*)")
+                    pos = len(sql)
+                    break
+                pos = delimiter.end()
+                depth += 1 if delimiter.group() == "/*" else -1
+        elif mark in _QUOTED:
+            value = _QUOTED[mark].match(sql, pos)
+            if not value:
+                issues.append(
+                    'علامات اقتباس مزدوجة غير متوازنة (")'
+                    if mark == '"'
+                    else "علامات اقتباس فرديّة غير متوازنة (')"
+                )
+                pos = len(sql)
+                break
+            if mark == '"' and re.fullmatch(r"[a-zA-Z_]\w*", sql[pos : value.end() - 1]):
+                parts.append(sql[pos : value.end() - 1])
+            elif mark == "'" and executable:
+                # PostgreSQL joins adjacent literals separated by a newline
+                # (e.g. the two halves of EXECUTE SELECT EXISTS in v294).
+                body = sql[pos : value.end() - 1]
+                while more := _CONTINUATION.match(sql, value.end()):
+                    following = _QUOTED["'"].match(sql, more.end())
+                    if not following:
+                        break  # let the next iteration flag the unterminated quote
+                    body += sql[more.end() : following.end() - 1]
+                    value = following
+                if not _CONCAT.match(sql, value.end()):
+                    parts.extend((" ", _scan(body.replace("''", "'"), issues, nested=True), " "))
+            executable = False
+            pos = value.end()
+        else:
+            tag = token.group()  # PostgreSQL tags are case sensitive.
+            end = sql.find(tag, pos)
+            if end < 0:
+                issues.append(f"اقتباس غير مغلق ({tag})")
+                pos = len(sql)
+                break
+            body = sql[pos:end]
+            # A quoted function body or dynamic DDL is code. A dollar-quoted
+            # range, message or comparison operand is still just a literal.
+            if executable or (nested and re.match(r"\s*(?:CREATE|ALTER|INSERT|DO)\b", body, re.I)):
+                parts.extend((" ", _scan(body, issues, nested=True), " "))
+            executable = False
+            pos = end + len(tag)
+        parts.append(" ")
+    if opens != closes:
+        issues.append(f"أقواس غير متوازنة: {opens} ( مقابل {closes} )")
+    return "".join(parts)
 
 
 def strip_comments(sql: str) -> str:
-    sql = re.sub(r"--.*", "", sql)
-    sql = re.sub(r"/\*.*?\*/", "", sql, flags=re.DOTALL)
-    return sql
+    """Return the executable SQL for the cross-file key check."""
+    return _scan(sql, [])
+
+
+_TABLE = r"(?:public\s*\.\s*)?(\w+)"
+_COLUMNS = r"\(\s*(\w+(?:\s*,\s*\w+)*)\s*\)"
+
+
+def _columns(names: str) -> tuple[str, ...]:
+    return tuple(sorted(col.strip().lower() for col in names.split(",")))
+
+
+@lru_cache(maxsize=1)
+def _unique_keys(code: str) -> set[tuple[str, tuple[str, ...]]]:
+    """Collect simple keys by table, not just the first column of a conflict."""
+    keys = set()
+    for match in re.finditer(
+        r"\bCREATE\s+UNIQUE\s+INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?"
+        + _TABLE
+        + r"\s*(?:USING\s+\w+\s*)?"
+        + _COLUMNS,
+        code,
+        re.I,
+    ):
+        keys.add((match[1].lower(), _columns(match[2])))
+    for match in re.finditer(
+        r"\b(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?)"
+        + _TABLE
+        + r"([^;]*)",
+        code,
+        re.I,
+    ):
+        table, body = match[1].lower(), match[2].strip()
+        for key in re.finditer(r"\b(?:UNIQUE|PRIMARY\s+KEY)\s*" + _COLUMNS, body, re.I):
+            keys.add((table, _columns(key[1])))
+        # Remove nested type parameters, checks and constraints so a comma
+        # separates columns. Never treat a neighbouring column's key as ours.
+        body = body.removeprefix("(")
+        while "(" in body:
+            flat = re.sub(r"\([^()]*\)", " ", body)
+            if flat == body:
+                break
+            body = flat
+        for column in body.split(","):
+            inline = re.match(
+                r"\s*(?:ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?)?"
+                r"(\w+)\s+\w+\b.*?\b(?:UNIQUE|PRIMARY\s+KEY)\b",
+                column,
+                re.I | re.S,
+            )
+            if inline and inline[1].lower() not in {"add", "constraint"}:
+                keys.add((table, (inline[1].lower(),)))
+    return keys
 
 
 def check_file(path: str, all_code: str | None = None) -> list:
@@ -43,17 +183,7 @@ def check_file(path: str, all_code: str | None = None) -> list:
     يقتصر الفحص على نفس الملفّ (السلوك القديم).
     """
     issues = []
-    raw = open(path, encoding="utf-8").read()
-    code = strip_comments(raw)
-    no_dollar = strip_dollar_quotes(code)
-
-    # ١. أقواس متوازنة
-    if no_dollar.count("(") != no_dollar.count(")"):
-        issues.append(f"أقواس غير متوازنة: {no_dollar.count('(')} ( مقابل {no_dollar.count(')')} )")
-
-    # ٢. اقتباسات فرديّة متوازنة (خارج $$)
-    if no_dollar.count("'") % 2 != 0:
-        issues.append("علامات اقتباس فرديّة غير متوازنة (')")
+    code = _scan(Path(path).read_text(encoding="utf-8"), issues)
 
     # ٣. CREATE INDEX على دالّة non-IMMUTABLE
     for m in re.finditer(r"CREATE\s+(?:UNIQUE\s+)?INDEX[^;]+;", code, re.IGNORECASE | re.DOTALL):
@@ -65,18 +195,12 @@ def check_file(path: str, all_code: str | None = None) -> list:
 
     # ٤. ON CONFLICT (col) — تحقّق وجود UNIQUE/PK على نفس العمود (عبر كلّ الـmigrations إن توفّر)
     scope = all_code if all_code is not None else code
-    for m in re.finditer(r"ON\s+CONFLICT\s*\(\s*([a-zA-Z_][\w,\s]*)\)", code, re.IGNORECASE):
-        cols = m.group(1).replace(" ", "")
-        first = cols.split(",")[0]
-        # UNIQUE (قيد أو فهرس، شامل الجزئيّ) أو PRIMARY KEY يغطّي هذا العمود — في أيّ migration.
-        has_unique = (
-            re.search(r"UNIQUE[^;,]*\b" + re.escape(first), scope, re.IGNORECASE)
-            or re.search(r"PRIMARY\s+KEY[^;,]*\b" + re.escape(first), scope, re.IGNORECASE)
-            or re.search(re.escape(first) + r"[^;]*PRIMARY\s+KEY", scope, re.IGNORECASE)
-        )
-        if not has_unique:
+    for m in re.finditer(r"\bON\s+CONFLICT\s*" + _COLUMNS, code, re.I):
+        cols = re.sub(r"\s", "", m[1])
+        statement = code[code.rfind(";", 0, m.start()) + 1 : m.start()]
+        targets = re.findall(r"\bINSERT\s+INTO\s+" + _TABLE, statement, re.I)
+        if not targets or (targets[-1].lower(), _columns(cols)) not in _unique_keys(scope):
             issues.append(f"ON CONFLICT ({cols}) بلا UNIQUE/PK مطابق واضح (تحقّق يدويّاً)")
-
     return issues
 
 
@@ -106,7 +230,7 @@ def main():
     print("═══ فحص ثابت للـmigrations ═══\n")
     # تجميع كلّ الـmigrations لفحص ON CONFLICT عبر الملفّات (القيد/الفهرس قد يسبق الاستخدام).
     all_code = "\n".join(
-        strip_comments(open(os.path.join(MIG_DIR, f), encoding="utf-8").read())
+        strip_comments(Path(MIG_DIR, f).read_text(encoding="utf-8"))
         for f in manifest
         if os.path.exists(os.path.join(MIG_DIR, f))
     )

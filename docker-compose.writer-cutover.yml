@@ -1,0 +1,41 @@
+# Optional overlay after the restricted owner routines have been installed in a
+# staging database. Supply each URL through the environment's secret store.
+services:
+  sahool-platform:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${PLATFORM_DATABASE_URL:?sahool_platform login required}
+  sahool-auth:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${AUTH_OWNER_DATABASE_URL:?sahool_auth_api login required}
+  sahool-raster-service:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${RASTER_OWNER_DATABASE_URL:?sahool_raster_api login required}
+  sahool-raster-backfill-scan-worker:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${RASTER_OWNER_DATABASE_URL:?sahool_raster_api login required}
+      JOBS_DATABASE_URL: ${RASTER_OWNER_DATABASE_URL:?sahool_raster_api login required}
+      RASTER_BACKFILL_TENANTS: ${RASTER_BACKFILL_TENANTS:?approved tenant IDs required}
+  sahool-weather-signal-engine:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      WEATHER_SIGNAL_WRITER_DATABASE_URL: ${WEATHER_SIGNAL_WRITER_DATABASE_URL:?sahool_weather_signal_api login required}
+      JOBS_DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?restricted reader required}
+      DATABASE_URL: ${WEATHER_SIGNAL_READER_DATABASE_URL:?restricted reader required}
+  sahool-actuator-service:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${ACTUATOR_OWNER_DATABASE_URL:?sahool_actuator_api login required}
+  sahool-model-registry-worker:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${PLATFORM_LEASE_DATABASE_URL:?sahool_platform_lease login required}
+      JOBS_DATABASE_URL: ${PLATFORM_LEASE_DATABASE_URL:?sahool_platform_lease login required}
+  sahool-plugin-runtime-worker:
+    environment:
+      SAHOOL_OWNER_CALLS: required
+      DATABASE_URL: ${PLATFORM_LEASE_DATABASE_URL:?sahool_platform_lease login required}
+      JOBS_DATABASE_URL: ${PLATFORM_LEASE_DATABASE_URL:?sahool_platform_lease login required}

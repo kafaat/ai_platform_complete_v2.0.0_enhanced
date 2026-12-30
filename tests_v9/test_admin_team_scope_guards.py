@@ -18,6 +18,18 @@ INVITES_PATH = ROOT / "services/auth/routers/invitations.py"
 USERS = USERS_PATH.read_text(encoding="utf-8")
 DENIALS = DENIALS_PATH.read_text(encoding="utf-8")
 INVITES = INVITES_PATH.read_text(encoding="utf-8")
+IDENTITY = (ROOT / "services/sahool-platform/owner_commands/identity.py").read_text(
+    encoding="utf-8"
+)
+
+
+def _function(source, name):
+    node = next(
+        fn
+        for fn in ast.parse(source).body
+        if isinstance(fn, ast.AsyncFunctionDef) and fn.name == name
+    )
+    return ast.get_source_segment(source, node)
 
 
 def _team_validator():
@@ -57,15 +69,25 @@ def test_users_list_has_tenant_predicate():
 
 def test_privileged_role_mutation_rejected():
     assert "not main.is_inviteable_role(role)" in USERS
-    assert "role NOT IN ('owner','admin')" in USERS
+    assert 'identity = import_module("services.sahool-platform.owner_commands.identity")' in USERS
+    for name, update, scope in (
+        ("change_role", "UPDATE users SET role=$1", "WHERE id=$2 AND tenant_id=$3::uuid"),
+        ("deactivate", "UPDATE users SET active=FALSE", "WHERE id=$1 AND tenant_id=$2::uuid"),
+    ):
+        command = _function(IDENTITY, name)
+        assert update in command and scope in command
+        assert "role NOT IN ('owner','admin')" in command
     assert USERS.count("WHERE id=$1 AND tenant_id=$2::uuid FOR UPDATE") == 2
 
 
 def test_revoke_before_account_update():
     revoke = "await main.revoke_all_user_sessions(user_id)"
     assert USERS.count(revoke) == 2
-    assert USERS.index(revoke) < USERS.index("UPDATE users SET role=")
-    assert "if main._redis is None:" in USERS
+    for handler, command in (("change_role", "change_role"), ("deactivate_user", "deactivate")):
+        body = _function(USERS, handler)
+        assert body.index("if main._redis is None:") < body.index(revoke)
+        assert body.index(revoke) < body.index(f"await identity.{command}(")
+        assert "UPDATE users SET" not in body
 
 
 def test_denial_endpoint_only_returns_tenant_records():
@@ -74,9 +96,23 @@ def test_denial_endpoint_only_returns_tenant_records():
 
 
 def test_invitation_consumption_is_atomic():
-    assert "async with main._acquire() as conn, conn.transaction():" in INVITES
-    assert "FOR UPDATE" in INVITES
-    assert "AND status='pending' RETURNING id" in INVITES
+    assert 'identity = import_module("services.sahool-platform.owner_commands.identity")' in INVITES
+    body = _function(INVITES, "accept_invitation")
+    tree = ast.parse(body)
+    transaction = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncWith)
+        and [ast.unparse(item.context_expr) for item in node.items]
+        == ["main._acquire()", "conn.transaction()"]
+    )
+    scoped = ast.get_source_segment(body, transaction)
+    assert scoped.index("FOR UPDATE") < scoped.index("await identity.create_invited_user(")
+    assert scoped.index("await identity.create_invited_user(") < scoped.index(
+        "await identity.accept_invitation("
+    )
+    assert "if consumed is None:" in scoped
+    assert "AND status='pending' RETURNING id" in _function(IDENTITY, "accept_invitation")
 
 
 @pytest.mark.parametrize("role", ["owner", "admin"])

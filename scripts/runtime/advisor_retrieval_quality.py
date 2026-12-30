@@ -147,6 +147,7 @@ def measure(judgments, observations, approvals, transport=None):
         _require(results.keys() == expected.keys(), "transport_query_mismatch")
 
     scores, held = [], Counter()
+    queries_with_support_at_k = 0
     cited = linked = supported = eligible = uncited = 0
     for digest, capture in captures.items():
         review, advisor = expected[digest], capture["advisor"]
@@ -201,6 +202,8 @@ def measure(judgments, observations, approvals, transport=None):
         scores.append(metrics(list(hits), grades, k))
         uncited += not citations
         seen = set()
+        top_k = set(list(hits)[:k])
+        supported_at_k = False
         for row in citations:
             key = _key(row, scope)
             _require(key not in seen, "duplicate_citation")
@@ -226,7 +229,10 @@ def measure(judgments, observations, approvals, transport=None):
                 and _eligibility(row, scope, approvals) is None
             ):
                 linked += 1
-                supported += grades[key] > 0 and labels[key]["supports_answer"]
+                if grades[key] > 0 and labels[key]["supports_answer"]:
+                    supported += 1
+                    supported_at_k |= key in top_k
+        queries_with_support_at_k += supported_at_k
 
     blockers = []
     if not approvals:
@@ -235,6 +241,8 @@ def measure(judgments, observations, approvals, transport=None):
         blockers.append("no_approved_hit")
     if uncited:
         blockers.append("answers_without_citations")
+    if queries_with_support_at_k != len(scores):
+        blockers.append("query_without_supported_citation_at_k")
     if cited != supported:
         blockers.append("unsupported_citations")
     return {
@@ -243,6 +251,7 @@ def measure(judgments, observations, approvals, transport=None):
         "query_count": len(scores),
         "k": k,
         "ranking_macro": {key: fmean(s[key] for s in scores) for key in scores[0]},
+        "queries_with_supported_citation_at_k": queries_with_support_at_k,
         "approved_hits": eligible,
         "held_hits": dict(held),
         "citations": cited,

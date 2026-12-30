@@ -42,7 +42,10 @@ class AuthService {
   String? get userId => _userId;
   Map<String, dynamic>? get userProfile => _userProfile;
 
-  int _generation = 0;
+  final _sessionChanges = ValueNotifier<int>(0);
+  ValueListenable<int> get sessionChanges => _sessionChanges;
+  int get _generation => _sessionChanges.value;
+  set _generation(int value) => _sessionChanges.value = value;
 
   /// جيل الجلسة: يرتفع عند الاستعادة والدخول وتبديل الحساب والخروج والمسح، ولا
   /// يتغيّر بتجديد رمز الوصول داخل الجلسة نفسها.

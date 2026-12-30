@@ -30,7 +30,12 @@ from api.canonical_well_capability import (
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
-from api.farm_scope import on_visible_field, refuse_ungranted_field, refuse_ungranted_row
+from api.farm_scope import (
+    on_visible_field,
+    refuse_ungranted_field,
+    refuse_ungranted_row,
+    require_water_source_access,
+)
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_commissioning_runtime import newest_commissioning_records
 from api.irrigation_models import (
@@ -57,6 +62,7 @@ from api.soil_moisture_advisor import (
     list_soil_types,
 )
 from api.water_ledger_auto import run_closed_sql
+from api.water_quality_review import ReviewedWaterMeasurement, require_reviewed_source
 
 router = APIRouter()
 
@@ -609,7 +615,7 @@ def irrigation_water_analysis(
 @router.post("/api/v1/irrigation/water-sources/{source_id}/quality-samples", status_code=201)
 async def record_water_quality_sample(
     source_id: str,
-    req: WaterQualitySampleRequest,
+    req: WaterQualitySampleRequest | ReviewedWaterMeasurement,
     field_id: str | None = None,
     assignment_revision: str | None = None,
     idem: str | None = Depends(_idem_key),
@@ -630,6 +636,15 @@ async def record_water_quality_sample(
         source_id = str(uuid.UUID(source_id))
     except ValueError:
         raise HTTPException(status_code=404, detail="water source not found") from None
+    review = req if isinstance(req, ReviewedWaterMeasurement) else None
+    if review:
+        # A preliminary measurement binds its own reviewed field, source and affected farms.
+        # Assignment revisions belong to the separate laboratory/approval contract.
+        if field_id is not None or assignment_revision is not None:
+            raise HTTPException(422, "ambiguous_water_source_scope")
+        req = review.sample
+        if not idem or req.quality != "measured" or req.approves_sample_id or req.rejects_sample_id:
+            raise HTTPException(422, "water_source_keyed_measurement_required")
     decides = (
         req.quality in WQ_DECISION_GRADE_QUALITIES
         or req.approves_sample_id is not None
@@ -649,13 +664,28 @@ async def record_water_quality_sample(
         async with tenant_connection(user) as conn:
             from api.irrigation_source_binding import require_sample_scope
 
-            await require_sample_scope(conn, user, source_id, field_id, assignment_revision, idem)
+            if not review:
+                # Legacy requests have no selected field. Check every affected farm before
+                # the project-only check, then recheck grants after any idempotency wait.
+                if field_id is None:
+                    await require_water_source_access(conn, user, source_id)
+                await require_sample_scope(
+                    conn, user, source_id, field_id, assignment_revision, idem
+                )
 
-            async def _work():
+            async def check_access(result=None):
+                if review:
+                    await require_reviewed_source(conn, user, source_id, review)
+                else:
+                    await require_water_source_access(conn, user, source_id)
                 if decides:
                     await require_current_specialty(conn, user, "water_quality")
+                return result
+
+            async def _work():
+                await check_access()
                 try:
-                    sample = await record_water_quality(
+                    result = await record_water_quality(
                         conn,
                         req,
                         tenant_id=str(user.tenant_id),
@@ -664,13 +694,23 @@ async def record_water_quality_sample(
                         actor_id=str(user.user_id),
                         now=now,
                     )
+                    if review:
+                        # Insertion may have waited on the database. A changed target rolls
+                        # back the sample and its command together.
+                        await check_access()
+                        result.update(
+                            field_id=review.field_id,
+                            scope_digest=review.expected_scope_digest,
+                            above_limit=review.above_limit,
+                        )
+                        return result
                     if req.rejects_sample_id is None:
                         from api.persisted_canonical_repositories import enqueue_water_projection
 
                         return await enqueue_water_projection(
-                            conn, str(user.tenant_id), field_id, sample
+                            conn, str(user.tenant_id), field_id, result
                         )
-                    return sample
+                    return result
                 except WaterQualityRefused as refused:
                     if refused.status == 404 and refused.error == "water source not found":
                         raise HTTPException(status_code=404, detail=refused.error) from None
@@ -690,8 +730,10 @@ async def record_water_quality_sample(
                     # The source is part of the request: one key reused on another source is
                     # a 409 payload mismatch, never A's sample returned for B.
                     request_digest=model_digest(
-                        req, [source_id, field_id, assignment_revision] if field_id else source_id
+                        review or req,
+                        [source_id, field_id, assignment_revision] if field_id else source_id,
                     ),
+                    present_replay=check_access,
                 )
             return await _work()
     except HTTPException:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json as _json
 import os
 import uuid as _uuid
+from importlib import import_module
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -25,6 +26,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+
+decisions = import_module("services.agriai-engine.decision_commands")
 
 router = APIRouter()
 
@@ -84,21 +87,16 @@ async def create_policy(
     policy_id = "pol_" + _uuid.uuid4().hex[:16]
     try:
         async with tenant_connection(user) as conn:
-            await conn.execute(
-                """INSERT INTO decision_policies
-                    (policy_id, tenant_id, name, scope, effect, priority, enabled, created_by)
-                   VALUES ($1, $2::uuid, $3, $4::jsonb, $5::jsonb, $6, $7, $8)""",
-                policy_id,
-                str(user.tenant_id),
-                req.name,
-                _json.dumps(req.scope),
-                _json.dumps(req.effect),
-                req.priority,
-                req.enabled,
-                str(user.user_id),
-            )
-            row = await conn.fetchrow(
-                "SELECT * FROM decision_policies WHERE policy_id = $1", policy_id
+            row = await decisions.create_policy(
+                conn,
+                tenant=str(user.tenant_id),
+                policy_id=policy_id,
+                actor=str(user.user_id),
+                name=req.name,
+                scope=req.scope,
+                effect=req.effect,
+                priority=req.priority,
+                enabled=req.enabled,
             )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("إنشاء سياسة القرار", e) from e

@@ -1,11 +1,12 @@
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL — CalibrationPage (حالة المعايرة الإقليميّة، يستهلك GET /api/v1/calibration)
-// لوحة قراءة فقط: لكلّ إقليم يمنيّ، هل ثوابته الأغرونوميّة مُتحقَّق منها ميدانيّاً
+// الجدول للقراءة، وتوجد معاينة منفصلة لمعايرة الري لدى المخوّلين. لكلّ إقليم يمنيّ، هل ثوابته الأغرونوميّة مُتحقَّق منها ميدانيّاً
 // أم ما تزال افتراضات FAO عامّة؟ فيرى المستخدم بالضبط أين تنقص بيانات المعايرة
 // الحقيقيّة. صدق: الأقاليم غير المُتحقَّق منها (validated=false) ترث الافتراضات
 // العامّة وتحتاج بيانات حقليّة — بانر كهرمانيّ صريح، لا أرقام قاطعة مُلفَّقة.
 // ═══════════════════════════════════════════════════════════════
 import { Activity, AlertTriangle, RefreshCw, CheckCircle2, XCircle } from 'lucide-react';
+import IrrigationCalibrationPanel from './IrrigationCalibrationPanel';
 import { useCalibration } from '../hooks/useApi';
 import type { CalibrationProfile } from '../services/api';
 import { ErrorState, LoadingState } from '../components/StateViews';
@@ -96,6 +97,8 @@ export default function CalibrationPage() {
         لكلّ إقليم يمنيّ: هل ثوابته الأغرونوميّة <span className="text-sahool-green-dark">مُتحقَّق منها ميدانيّاً</span> أم ما تزال
         <span className="text-ops-warning"> افتراضات FAO عامّة</span>؟ تُظهر هذه اللوحة بالضبط أين تنقص بيانات المعايرة الحقيقيّة.
       </p>
+
+      <IrrigationCalibrationPanel />
 
       {isLoading && <LoadingState message="جارٍ جلب حالة المعايرة…" />}
       {isError && <ErrorState title="تعذّر جلب حالة المعايرة" onRetry={() => refetch()} />}

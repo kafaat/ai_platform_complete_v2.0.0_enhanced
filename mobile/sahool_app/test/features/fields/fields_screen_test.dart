@@ -97,16 +97,18 @@ void main() {
 
   testWidgets('empty: editors get an "add field" CTA to the wizard route; '
       'viewers do not', (t) async {
-    await t.pumpWidget(screen(backend(fields: [])));
+    await t.pumpWidget(screen(backend(fields: []), role: AppRole.manager));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('fields_empty')), findsOneWidget);
     await t.tap(find.text('إضافة حقل'));
     await t.pumpAndSettle();
     expect(find.text('wizard'), findsOneWidget);
 
-    await t.pumpWidget(screen(backend(fields: []), role: AppRole.viewer));
-    await t.pumpAndSettle();
-    expect(find.text('إضافة حقل'), findsNothing);
+    for (final role in [AppRole.viewer, AppRole.worker, AppRole.agronomist]) {
+      await t.pumpWidget(screen(backend(fields: []), role: role));
+      await t.pumpAndSettle();
+      expect(find.text('إضافة حقل'), findsNothing, reason: role.name);
+    }
   });
 
   testWidgets('priority sort uses farm and per-field queues', (t) async {

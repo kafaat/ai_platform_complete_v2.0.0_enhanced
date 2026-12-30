@@ -1586,9 +1586,16 @@ def _v18_emit_event() -> str:
     return v18[start : v18.index("$$ LANGUAGE plpgsql;", start) + len("$$ LANGUAGE plpgsql;")]
 
 
-def _v318() -> str:
-    name = "v318_event_identity_and_trace_threads.sql"
-    return (ROOT / "migrations" / name).read_text(encoding="utf-8")
+_EMITTER_MIGRATIONS = (
+    "migrations/v318_event_identity_and_trace_threads.sql",
+    "migrations/v347_field_lifecycle_season_identity.sql",
+)
+
+
+def _replay_emitter() -> str:
+    # v318 recreates the emitter with a UUID variable. Restore v347's text-season
+    # declaration on each replay, just as the ordered manifest does.
+    return "\n".join((ROOT / name).read_text(encoding="utf-8") for name in _EMITTER_MIGRATIONS)
 
 
 def test_a_manifest_rerun_keeps_one_emit_event_fills_the_keys_and_keeps_order(tmp_path):
@@ -1624,7 +1631,7 @@ def test_a_manifest_rerun_keeps_one_emit_event_fills_the_keys_and_keeps_order(tm
                 )
 
             assert [r["aggregate_key"] for r in await keys()] == [None] * 4, "v18 wrote a key"
-            await s.admin.execute(_v318())  # the next full pass
+            await s.admin.execute(_replay_emitter())  # the next full pass
             key = f"{tenant}:equipment:v-r"
             assert [r["aggregate_key"] for r in await keys()] == [None, key, key, key]
             sigs = await s.admin.fetch(
@@ -1710,7 +1717,9 @@ def test_the_code_emits_and_claims_on_a_database_without_v318(tmp_path, monkeypa
             # v318 is then applied under the running platform: "no v318" is an answer to ask
             # again, not one to keep, for the emitter and for the relay.
             assert not await event_bus._outbox_has_aggregate_key(admin)
-            await admin.execute(_v318().replace("\nBEGIN;", "\n").replace("\nCOMMIT;", "\n"))
+            await admin.execute(
+                _replay_emitter().replace("\nBEGIN;", "\n").replace("\nCOMMIT;", "\n")
+            )
             assert not await event_bus._outbox_has_aggregate_key(admin), "asked on every claim"
             monkeypatch.setattr(event_bus, "_EMIT_THREADS_RECHECK_SECONDS", 0.0)
             assert await event_bus._outbox_has_aggregate_key(admin), "the relay kept the old answer"
@@ -1845,7 +1854,7 @@ def test_v318_that_cannot_take_its_locks_changes_nothing_and_can_run_again(tmp_p
         proc = await asyncio.create_subprocess_exec(
             *("psql", "-h", dsn.hostname, "-p", str(dsn.port), "-U", dsn.username),
             *("-d", dsn.path.lstrip("/"), "-v", "ON_ERROR_STOP=1", "-q"),
-            *("-f", "migrations/v318_event_identity_and_trace_threads.sql"),
+            *(arg for name in _EMITTER_MIGRATIONS for arg in ("-f", name)),
             cwd=ROOT,
             env={**os.environ, "PGPASSWORD": dsn.password or ""},
             stdin=asyncio.subprocess.DEVNULL,
@@ -1894,11 +1903,13 @@ def test_v318_that_cannot_take_its_locks_changes_nothing_and_can_run_again(tmp_p
             # comparison may not depend on it, whatever ran on this database before.
             for _ in range(2):
                 await admin.execute(undo)
-                await admin.execute(_v318())
+                await admin.execute(_replay_emitter())
                 assert await schema(admin) == with_v318, "the comparison depends on the row order"
         finally:
             await reader.close()
-            await admin.execute(_v318())  # idempotent: the other cases need it whatever happened
+            await admin.execute(
+                _replay_emitter()
+            )  # idempotent: the other cases need it whatever happened
             await admin.close()
 
     asyncio.run(case())

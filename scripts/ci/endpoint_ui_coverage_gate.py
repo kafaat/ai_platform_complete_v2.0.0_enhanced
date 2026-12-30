@@ -44,12 +44,46 @@ ROUTE_RE = re.compile(
 FRONTEND_ROOTS = ("frontend/src", "mobile/sahool_app/lib")
 
 # الجماهير المواجِهة للمستخدم — يجب أن يكون كلّ مسار منها في العقد (بدليل) أو مُعفى صراحةً.
-USER_FACING_AUDIENCES = frozenset({"farmer", "agronomist", "manager", "admin"})
+USER_FACING_AUDIENCES = frozenset({"farmer", "agronomist", "manager", "admin", "owner"})
 
 # ملفّات «سرد-فقط» تُقصى من corpus الدليل: تسرد مسارات دون استدعائها فعلاً، فاعتبارها
 # دليل تغطية يُنتِج «تغطية وهميّة» (مسار مغطّى بلا شاشة). backendCoverageRegistry
 # سجلّ توثيق config صريح (٨٥ مساراً، صفر استدعاء). أضِف أيّ سجلّ مماثل هنا.
-PHANTOM_EVIDENCE_FILES = ("config/backendCoverageRegistry.ts",)
+PHANTOM_EVIDENCE_FILES = (
+    "config/backendCoverageRegistry.ts",
+    "sections/fieldWorkspaceCompletionContract.ts",
+)
+
+
+def runtime_source(path: Path) -> bool:
+    return path.suffix.lower() in {".ts", ".tsx", ".js", ".jsx", ".dart"} and production_client(
+        path.relative_to(REPO)
+    )
+
+
+def client_call(entry: dict) -> bool:
+    """Require method and full URL template together in the client owning a new binding."""
+    path = REPO / entry["client_file"]
+    if not path.is_file() or not runtime_source(path):
+        return False
+    source = _LINE_COMMENT.sub("", _read(path))
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+    method, literal = entry["method"].lower(), entry["evidence"]
+    # Dart's Dio accepts nested type parameters e.g. Map<String, dynamic>.
+    # A mentioned path or a verb on another receiver is not a call.
+    if path.suffix == ".dart":
+        receiver, generic = "_dio", r"(?:<[\w,\s?]+(?:<[\w,\s?]+>)?>)?"
+    else:
+        receiver, generic = "kongApi", r"(?:<[^>]+>)?"
+    if "endpoint" in entry:
+        resolved = re.sub(r"\$(?:\{[^}]+\}|\w+)", "{}", literal)
+        if resolved != re.sub(r"\{[^}]+\}", "{}", entry["endpoint"]):
+            return False
+    pattern = (
+        rf"""\b{receiver}\.{re.escape(method)}{generic}\s*\(\s*(['"`]){re.escape(literal)}\1"""
+    )
+    return re.search(pattern, source) is not None
+
 
 # نمط تعليق سطريّ TS/JS: مسار داخل تعليق ليس استدعاءً — يُزال قبل بناء corpus الدليل.
 _LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
@@ -325,10 +359,8 @@ def collect_frontend_corpus() -> str:
         if not base.exists():
             continue
         for f in base.rglob("*"):
-            if f.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".dart"}:
+            if not runtime_source(f):
                 continue
-            if not production_client(f.relative_to(REPO)):
-                continue  # سجلّ سرد صريح — لا يُحتسب دليلاً.
             text = _read(f)
             text = _LINE_COMMENT.sub("", text)  # مسار في تعليق ليس استدعاءً.
             chunks.append(text)
@@ -389,7 +421,7 @@ def run_gate() -> int:
     failures: list[str] = []
     for entry in cfg["core_endpoints"]:
         evidence = entry["evidence"]
-        if evidence not in corpus:
+        if evidence not in corpus or ("client_file" in entry and not client_call(entry)):
             failures.append(
                 f"  ✗ {entry['endpoint']} (جمهور: {entry['audience']}) — لا دليل واجهة للنمط `{evidence}`"
             )
@@ -406,7 +438,7 @@ def run_gate() -> int:
 def run_reverse_gate() -> int:
     """الاتّجاه العكسيّ (الجوهر): لا مسار مواجِه للمستخدم يفلت من العقد.
 
-    كلّ مسار backend مُصنَّف جمهوراً مواجِهاً (farmer/agronomist/manager/admin) يجب أن
+    كلّ مسار backend مُصنَّف جمهوراً مواجِهاً (farmer/agronomist/manager/admin/owner) يجب أن
     يكون إمّا (أ) في العقد الملزِم core_endpoints بدليل واجهة فعليّ، أو (ب) في سجلّ
     الإعفاءات waivers بسبب صريح. أيّ مسار جديد بلا أحدهما ⇒ فشل. هذا يمنع إضافة
     backend مواجِه بلا hook/شاشة/إعفاء — وعد العقد الحقيقيّ.
@@ -429,6 +461,8 @@ def run_reverse_gate() -> int:
         """
         if path not in core_entries:
             return False
+        if "client_file" in core_entries[path]:
+            return client_call(core_entries[path])
         if has_frontend_evidence(path, corpus):
             return True
         ds = core_entries[path].get("downstream_surface")
@@ -511,11 +545,14 @@ def write_report() -> None:
         decisions.setdefault(path, []).append(f"{method} {item['consumer']}")
     rows: list[tuple[str, str, str]] = []
     audience_counts: dict[str, list[int]] = {}
+    bindings = {e["endpoint"]: e for e in cfg["core_endpoints"] if "client_file" in e}
     for path in sorted(routes):
         audience = classify(path, classifications)
         # دليل التغطية: المسار الحرفيّ أو جذعه قبل أوّل {param} موجود في نصّ الواجهة.
         stem = re.split(r"\{", path)[0].rstrip("/")
         covered = bool(stem) and len(stem) > len("/api/v1/") and stem in corpus
+        if path in bindings:
+            covered = client_call(bindings[path])
         if path in decisions:
             # A retired POST neither supplies coverage nor masks an evidenced GET.
             active = [d for d in decisions[path] if not d.endswith(" retired")]
@@ -547,6 +584,21 @@ def write_report() -> None:
     lines += [
         "",
         f"العقد الملزِم (core): {len(cfg['core_endpoints'])} endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.",
+        "",
+        "## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل",
+        "",
+        "تُعرض صلاحيات الدور عندما يتحقق الاختبار من مطابقتها لمصفوفة الخادم. قد تتطلب العملية منحًا إضافية للمزرعة أو للاختصاص.",
+        "",
+        "| الطلب | الملف | الصلاحية | الأدوار |",
+        "|---|---|---|---|",
+    ]
+    for path, entry in sorted(bindings.items()):
+        roles = ", ".join(entry.get("ui_roles", [])) or "—"
+        permission = entry.get("permission") or entry.get("authorization", "—")
+        lines.append(
+            f"| `{entry['method']} {path}` | `{entry['client_file']}` | {permission} | {roles} |"
+        )
+    lines += [
         "",
         "## الجدول الكامل",
         "",

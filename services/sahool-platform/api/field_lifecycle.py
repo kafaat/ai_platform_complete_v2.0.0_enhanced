@@ -8,7 +8,7 @@ State machine للحقل (موسم واحد):
                                                                   (يعود إلى PREPARED للموسم التالي)
 
 الـSQL trigger في migrations/v10 يفرض الانتقالات. هذه الـPython API هي
-الواجهة المُسجَّلة في الـCommandDispatcher.
+واجهة داخلية مستقلة عن مسار التحقق من الانتقال.
 
 ملاحظة منهجيّة (صادقة):
   المستند الخارجي زعم أنّ هذا يُحوّل النظام إلى "Temporal Agricultural Operating
@@ -20,10 +20,14 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
+
+from api.field_owner import lifecycle as commands
+from shared.owner_calls import owner_db
 
 if TYPE_CHECKING:
     import asyncpg
@@ -101,87 +105,36 @@ class FieldLifecycleEngine:
         - get_state(field_id, season_id) → FieldLifecycle | None
     """
 
-    def __init__(self, pool: asyncpg.Pool):
-        # Lazy import — pure logic functions تعمل بدون asyncpg
-        import asyncpg as _ap  # noqa: F401
-
+    def __init__(self, pool: asyncpg.Pool, *, tenant_id: str | None = None):
         self.pool = pool
-        # ملاحظة عزل: هذا المحرّك يكتسب اتّصاله الخاصّ من الـpool ولا يضبط
-        # app.current_tenant عليه. غير موصَّل بمسار طلب في main.py حاليّاً (سقالة).
-        # كتابة الرفض الزمنيّ تمرّر tenant_id صراحةً (مأخوذاً من صفّ الـlifecycle)
-        # لا عبر GUC غير مضبوط. إن وُصِّل لاحقاً على مسار طلب، مرّر tenant_id واضبط
-        # الـGUC داخل المعاملة بالطريقة نفسِها التي يضبطه بها `tenant_connection` في
-        # main.py (محلّيّاً للمعاملة) قبل الاستعلامات المُنطّقة بالمستأجِر — وإلّا
-        # ستُرجع RLS صفراً تحت الدور المُقيَّد (sahool_app: NOBYPASSRLS/FORCE RLS).
-        # (كان التعليق يُحيل إلى مُعينٍ `_apply_tenant_guc` لم يستدعه أحد؛ حُذِف في #997.)
+        self.tenant_id = str(uuid.UUID(str(tenant_id))) if tenant_id else None
+
+    @asynccontextmanager
+    async def _scope(self, tenant_id: str | None):
+        """Use transaction-local tenant context like tenant_connection. Never
+        carry a previous request's tenant in a pooled connection or instance.
+        """
+        supplied = str(uuid.UUID(str(tenant_id))) if tenant_id else None
+        if self.tenant_id and supplied and self.tenant_id != supplied:
+            raise LifecycleError("tenant mismatch")
+        tenant = self.tenant_id or supplied
+        if not tenant:
+            raise LifecycleError("tenant required for lifecycle access")
+        async with self.pool.acquire() as conn, conn.transaction():
+            bound = await conn.fetchval("SELECT current_setting('app.current_tenant',true)")
+            if bound and bound != tenant:
+                raise LifecycleError("connection tenant mismatch")
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+            yield conn, tenant
 
     async def get_or_create(
-        self,
-        field_id: str,
-        tenant_id: str,
-        season_id: str | None = None,
+        self, field_id: str, tenant_id: str, season_id: str | None = None
     ) -> FieldLifecycle:
-        season_uuid = uuid.UUID(season_id) if season_id else None
-        async with self.pool.acquire() as conn:
-            # حاول الجلب أوّلاً (المسار السعيد: الدورة موجودة سلفاً).
-            row = await conn.fetchrow(
-                """
-                SELECT * FROM field_lifecycle
-                WHERE field_id = $1 AND (season_id = $2 OR (season_id IS NULL AND $2 IS NULL))
-                """,
-                field_id,  # نصّيّ منذ v18 (fields.field_id VARCHAR)
-                season_uuid,
-            )
-            if row:
-                return self._row_to_lifecycle(row)
-
-            # الإنشاء الذرّيّ — يسدّ سباق Read→Check→Insert (راجع v62).
-            # كان النمط السابق (SELECT ثمّ INSERT بلا حارس) يسمح بطلبين متزامنين
-            # بإنشاء دورتين مكرّرتين، خاصّةً مع season_id=NULL حيث NULL≠NULL يُبطل
-            # قيد UNIQUE(field_id, season_id). الآن INSERT ... ON CONFLICT ذرّيّ:
-            #   • season_id غير-NULL → التعارض على قيد UNIQUE(field_id, season_id).
-            #   • season_id IS NULL → التعارض على الفهرس الجزئيّ
-            #     ux_field_lifecycle_field_null_season (v62).
-            # في كلتا الحالتين: RETURNING يعيد الصفّ المُدرَج؛ وإن خُسِر السباق
-            # (DO NOTHING) يعيد لا شيء، فنُعيد القراءة لاسترجاع صفّ الفائز.
-            lifecycle_id = str(uuid.uuid4())
-            conflict_target = (
-                "(field_id) WHERE season_id IS NULL"
-                if season_uuid is None
-                else "(field_id, season_id)"
-            )
-            inserted = await conn.fetchrow(
-                f"""
-                INSERT INTO field_lifecycle
-                    (lifecycle_id, field_id, tenant_id, season_id, current_stage)
-                VALUES ($1, $2, $3, $4, 'CREATED')
-                ON CONFLICT {conflict_target} DO NOTHING
-                RETURNING *
-                """,
-                uuid.UUID(lifecycle_id),
-                field_id,  # نصّيّ منذ v18 (fields.field_id VARCHAR)
-                uuid.UUID(tenant_id),
-                season_uuid,
-            )
-            if inserted is not None:
-                return self._row_to_lifecycle(inserted)
-
-            # خُسِر السباق: طلب متزامن أنشأ الصفّ. أعِد قراءته (الفائز موجود الآن).
-            winner = await conn.fetchrow(
-                """
-                SELECT * FROM field_lifecycle
-                WHERE field_id = $1 AND (season_id = $2 OR (season_id IS NULL AND $2 IS NULL))
-                """,
-                field_id,
-                season_uuid,
-            )
-            if winner is not None:
-                return self._row_to_lifecycle(winner)
-            # نادر جدّاً: حُذِف بين ON CONFLICT والقراءة. أعلِنها صراحةً لا صامتةً.
-            raise RuntimeError(
-                f"field_lifecycle get_or_create فشل ذرّيّاً للحقل {field_id} "
-                f"(season={season_id}): لا إدراج ولا صفّ فائز."
-            )
+        async with self._scope(tenant_id) as (conn, tenant):
+            row = await commands.get_or_create(conn, tenant, field_id, season_id)
+            if row is None:
+                raise LifecycleError("field or season not found")
+            return self._row_to_lifecycle(row)
 
     async def transition(
         self,
@@ -192,42 +145,37 @@ class FieldLifecycleEngine:
         reason: str | None = None,
         occurred_at: datetime | None = None,
         enforcement_mode: str = "LIVE",
+        *,
+        tenant_id: str | None = None,
     ) -> LifecycleTransition:
-        """
-        ينقل الـlifecycle إلى to_stage.
-
-        الـSQL trigger سيرفض الانتقال إن كان غير صالح (يرفع exception).
-        نلتقطها ونحوّلها إلى LifecycleError بـmessage واضح.
-
-        Temporal Invariant (مراجعة 10): إن مُرّر occurred_at وكان أقدم من
-        آخر انتقال مسجّل، يُرفَض الانتقال (منع stale/out-of-order يفسد الحالة).
-        """
-        async with self.pool.acquire() as conn:
-            # تحقّق pre-flight (يعطي رسالة خطأ أوضح من DB) + نجلب tenant_id من صفّ
-            # الـlifecycle نفسه (مصدر الحقيقة) لا من GUC قد لا يكون مضبوطاً على هذا
-            # الاتّصال الخام — لتُكتب الرفوض الزمنيّة بـtenant_id الصحيح لا NULL.
-            #
-            # FOR UPDATE (v62): يقفل صفّ الـlifecycle حتّى نهاية المعاملة، فيُسلسِل
-            # الانتقالات المتزامنة على نفس الحقل. بدونه، طلبان متزامنان يقرآن نفس
-            # current_stage ثمّ يُدرجان انتقالين متضاربين (lost update / حالة فاسدة).
-            # نلفّ التحقّق+الإدراج في معاملة صريحة كي يدوم القفل عبرهما.
-            async with conn.transaction():
-                lc_row = await conn.fetchrow(
-                    "SELECT current_stage, tenant_id FROM field_lifecycle "
-                    "WHERE lifecycle_id = $1 FOR UPDATE",
-                    uuid.UUID(lifecycle_id),
-                )
-                return await self._transition_locked(
-                    conn,
-                    lc_row,
-                    lifecycle_id,
-                    to_stage,
-                    changed_by,
-                    command_id,
-                    reason,
-                    occurred_at,
-                    enforcement_mode,
-                )
+        if enforcement_mode not in {"LIVE", "REPLAY"}:
+            raise LifecycleError("invalid lifecycle enforcement mode")
+        if occurred_at is not None and occurred_at.utcoffset() is None:
+            raise LifecycleError("timezone required")
+        async with self._scope(tenant_id) as (conn, tenant):
+            lc_row = await owner_db(conn).fetchrow(
+                """SELECT l.current_stage,l.tenant_id FROM field_lifecycle l
+                   JOIN fields f ON f.tenant_id = l.tenant_id AND f.field_id=l.field_id
+                   WHERE l.lifecycle_id=$1 AND l.tenant_id=$2::uuid
+                   AND sc_field_writable(f.field_id) FOR UPDATE OF l""",
+                uuid.UUID(lifecycle_id),
+                tenant,
+            )
+            result = await self._transition_locked(
+                conn,
+                lc_row,
+                lifecycle_id,
+                to_stage,
+                changed_by,
+                command_id,
+                reason,
+                occurred_at,
+                enforcement_mode,
+            )
+        # Exit the transaction first, so the rejection record is durable.
+        if isinstance(result, LifecycleError):
+            raise result
+        return result
 
     async def _transition_locked(
         self,
@@ -240,7 +188,7 @@ class FieldLifecycleEngine:
         reason: str | None,
         occurred_at: datetime | None,
         enforcement_mode: str,
-    ) -> LifecycleTransition:
+    ) -> LifecycleTransition | LifecycleError:
         """منطق الانتقال بعد قفل الصفّ (FOR UPDATE). يفترض conn داخل معاملة.
 
         فُصِل عن transition() كي يدوم قفل الصفّ من القراءة حتّى الإدراج ضمن
@@ -251,6 +199,32 @@ class FieldLifecycleEngine:
         if current is None:
             raise LifecycleError(f"lifecycle {lifecycle_id} not found")
         lifecycle_tenant_id = lc_row["tenant_id"]
+
+        if command_id:
+            command = uuid.UUID(command_id)
+            if not await conn.fetchval(
+                "SELECT 1 FROM commands WHERE command_id=$1 AND tenant_id=$2",
+                command,
+                lifecycle_tenant_id,
+            ):
+                raise LifecycleError("command not found")
+            previous = await conn.fetchrow(
+                """
+                SELECT * FROM field_lifecycle_transitions
+                WHERE lifecycle_id=$1 AND command_id=$2 AND to_stage=$3 ORDER BY seq LIMIT 1
+                """,
+                uuid.UUID(lifecycle_id),
+                command,
+                to_stage.value,
+            )
+            if previous:
+                if (
+                    previous["changed_by"] != changed_by
+                    or previous["reason"] != reason
+                    or (occurred_at is not None and previous["occurred_at"] != occurred_at)
+                ):
+                    raise LifecycleError("command replay conflict")
+                return self._receipt(previous)
 
         current_stage = LifecycleStage(current)
         if not is_valid_transition(current_stage, to_stage):
@@ -272,9 +246,7 @@ class FieldLifecycleEngine:
                 uuid.UUID(lifecycle_id),
             )
             if last and last["occurred_at"] is not None and occurred_at < last["occurred_at"]:
-                # سجّل الرفض للتسوية (لا نرمي الحقيقة المتأخّرة). نمرّر tenant_id
-                # صراحةً من صفّ الـlifecycle (لا عبر GUC غير المضبوط على هذا
-                # الاتّصال الخام) — وإلّا كُتب NULL وانكسر عزل/تسوية المستأجِر.
+                # احفظ سبب رفض الانتقال مع المستأجر على المعاملة ذاتها.
                 await conn.execute(
                     """INSERT INTO lifecycle_temporal_rejections
                          (tenant_id, lifecycle_id, to_stage, occurred_at,
@@ -287,81 +259,68 @@ class FieldLifecycleEngine:
                     last["occurred_at"],
                     "temporal regression: occurred_at أقدم من آخر انتقال",
                 )
-                raise LifecycleError(
+                return LifecycleError(
                     f"Temporal regression مرفوض (LIVE): occurred_at "
                     f"({occurred_at.isoformat()}) أقدم من آخر occurred_at "
                     f"({last['occurred_at'].isoformat()}). سُجِّل للتسوية، لم يُفقَد."
                 )
 
-        # نفّذ الـtransition (الـtrigger سيُحدّث current_stage تلقائياً)
-        transition_id = str(uuid.uuid4())
-        try:
-            await conn.execute(
-                """
-                INSERT INTO field_lifecycle_transitions
-                    (transition_id, lifecycle_id, to_stage, changed_by, command_id, reason, occurred_at)
-                VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::timestamptz, NOW()))
-                """,
-                uuid.UUID(transition_id),
-                uuid.UUID(lifecycle_id),
-                to_stage.value,
-                changed_by,
-                uuid.UUID(command_id) if command_id else None,
-                reason,
-                occurred_at,
-            )
-        except asyncpg.PostgresError as e:
-            # الـtrigger رفض (نادر لأنّنا تحقّقنا فوق، لكن دفاعياً)
-            raise LifecycleError(f"DB rejected transition: {e}") from e
+        import asyncpg
 
+        try:
+            row = await commands.record_transition(
+                conn,
+                lifecycle_id=uuid.UUID(lifecycle_id),
+                to_stage=to_stage.value,
+                changed_by=changed_by,
+                command_id=uuid.UUID(command_id) if command_id else None,
+                reason=reason,
+                occurred_at=occurred_at,
+            )
+        except asyncpg.PostgresError as exc:
+            raise LifecycleError("DB rejected transition") from exc
+        return self._receipt(row)
+
+    @staticmethod
+    def _receipt(row) -> LifecycleTransition:
         return LifecycleTransition(
-            transition_id=transition_id,
-            lifecycle_id=lifecycle_id,
-            from_stage=current_stage,
-            to_stage=to_stage,
-            transitioned_at=datetime.now(UTC),
-            changed_by=changed_by,
-            command_id=command_id,
-            reason=reason,
+            transition_id=str(row["transition_id"]),
+            lifecycle_id=str(row["lifecycle_id"]),
+            from_stage=LifecycleStage(row["from_stage"]) if row["from_stage"] else None,
+            to_stage=LifecycleStage(row["to_stage"]),
+            transitioned_at=row["transitioned_at"],
+            changed_by=row["changed_by"],
+            command_id=str(row["command_id"]) if row["command_id"] else None,
+            reason=row["reason"],
         )
 
-    async def get_history(self, lifecycle_id: str) -> list[LifecycleTransition]:
-        async with self.pool.acquire() as conn:
+    async def get_history(
+        self, lifecycle_id: str, *, tenant_id: str | None = None
+    ) -> list[LifecycleTransition]:
+        async with self._scope(tenant_id) as (conn, tenant):
             rows = await conn.fetch(
                 """
-                SELECT * FROM field_lifecycle_transitions
-                WHERE lifecycle_id = $1
-                ORDER BY transitioned_at ASC
+                SELECT tr.* FROM field_lifecycle_transitions tr JOIN field_lifecycle l USING(lifecycle_id)
+                WHERE l.lifecycle_id=$1 AND l.tenant_id=$2::uuid AND sc_field_visible(l.field_id)
+                ORDER BY tr.transitioned_at,tr.seq
                 """,
                 uuid.UUID(lifecycle_id),
+                tenant,
             )
-            return [
-                LifecycleTransition(
-                    transition_id=str(r["transition_id"]),
-                    lifecycle_id=str(r["lifecycle_id"]),
-                    from_stage=LifecycleStage(r["from_stage"]) if r["from_stage"] else None,
-                    to_stage=LifecycleStage(r["to_stage"]),
-                    transitioned_at=r["transitioned_at"],
-                    changed_by=r["changed_by"],
-                    command_id=str(r["command_id"]) if r["command_id"] else None,
-                    reason=r["reason"],
-                )
-                for r in rows
-            ]
+            return [self._receipt(row) for row in rows]
 
     async def get_state(
-        self,
-        field_id: str,
-        season_id: str | None = None,
+        self, field_id: str, season_id: str | None = None, *, tenant_id: str | None = None
     ) -> FieldLifecycle | None:
-        async with self.pool.acquire() as conn:
+        async with self._scope(tenant_id) as (conn, tenant):
             row = await conn.fetchrow(
                 """
-                SELECT * FROM field_lifecycle
-                WHERE field_id = $1 AND (season_id = $2 OR (season_id IS NULL AND $2 IS NULL))
+                SELECT * FROM field_lifecycle WHERE field_id=$1 AND tenant_id=$2::uuid
+                AND season_id IS NOT DISTINCT FROM $3::text AND sc_field_visible(field_id)
                 """,
-                field_id,  # نصّيّ منذ v18 (fields.field_id VARCHAR)
-                uuid.UUID(season_id) if season_id else None,
+                field_id,
+                tenant,
+                season_id,
             )
             return self._row_to_lifecycle(row) if row else None
 

@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
-import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { canAccess } from '../lib/permissions';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -50,7 +50,7 @@ async function ask() {
   return post;
 }
 beforeEach(() => { active.fieldId = 'field-A'; session('owner'); Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => { clearSessionStorage(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('advisor model choice', () => {
   afterEach(() => localStorage.removeItem(modelStorageKey));
@@ -318,5 +318,111 @@ describe('advisor workflow', () => {
     } else {
       expect(post).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe('advisor field evidence selection', () => {
+  const imagery = {available: true, per_indicator: {
+    ndvi: {available: true, dates: ['2024-02-29', {date:'2024-02-29'}, '2024-02-31', '2099-01-01']},
+    ndre: {available: false, dates: ['2024-02-01']},
+  }};
+  const evidence = {schema: 'sahool.field_evidence.v1', causal_claim_permitted: false,
+    scope: 'field', evidence_id: 'field-view:abc', state_digest: 'owner',
+    edges: [{relation: 'has_observation', product: 'weather', source: 'owner', paths: ['/weather/rain_mm']}]};
+  const response = { tenant_id: 'A', field_id: 'field-A', answer_ar: 'جواب',
+    annotations: {field_evidence: evidence}, audit_event: {persisted:true} };
+
+  it('sends an explicit acquisition day only for the selected field and marks unverified measurements', async () => {
+    network(path => path.endsWith('/ai-context-pack')
+      ? { tenant_id: 'A',field_id: active.fieldId, imagery_timeline: imagery } : {});
+    const post = vi.spyOn(kongApi,'post').mockResolvedValue({data: response});
+    show(<ChatbotPage />);
+    const date = await screen.findByRole('combobox',{name:'تاريخ الصورة'});
+    expect(date).toHaveValue('');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.change(date, {target:{value:'2024-02-29'}});
+    await act(async () => { sendQuestion(); });
+    expect(post.mock.calls[0][1]).toEqual({field_id:'field-A',selected_imagery_date:'2024-02-29',
+      question:'سؤال',language:'ar',final_k:5});
+    expect(await screen.findByText(/لم يتأكد وجود قياسات/)).toBeVisible();
+    expect(screen.queryByText(/مشاهدات مسجّلة للحقل/)).toBeNull();
+    active.fieldId = 'field-B';
+    fireEvent.change(screen.getByRole('textbox'), {target:{value:'حقل آخر'}});
+    await waitFor(() => expect(screen.getByRole('combobox',{name:'تاريخ الصورة'})).toHaveValue(''));
+    await act(async () => { sendQuestion(); });
+    expect(post.mock.calls[1][1]).not.toHaveProperty('selected_imagery_date');
+    expect(screen.queryByText(/مشاهدات مسجّلة للحقل/)).toBeNull();
+  });
+
+  it('corrects an ambiguous follow-up with a fresh key and consumes each selected date once', async () => {
+    network(path => path === healthPath ? replaySupport : path.endsWith('/ai-context-pack')
+      ? {tenant_id: 'A', field_id: active.fieldId, imagery_timeline: imagery} : {});
+    const post = vi.spyOn(kongApi,'post').mockResolvedValue({data: response})
+      .mockResolvedValueOnce({data: response})
+      .mockRejectedValueOnce({response: {status: 422, data: {detail: {code: 'imagery_date_required', message_ar: 'untrusted'}}}});
+    show(<ChatbotPage />);
+    await screen.findByText(/المستشار متّصل/);
+    const day = await screen.findByRole('combobox', {name:'تاريخ الصورة'});
+    fireEvent.change(day, {target:{value:'2024-02-29'}});
+    await act(async () => { sendQuestion('ماذا ترى؟'); });
+    expect(day).toHaveValue('');
+    const question = 'وماذا عن الثانية؟';
+    await act(async () => { sendQuestion(question); });
+    expect(post.mock.calls[1][1]).not.toHaveProperty('selected_imagery_date');
+    expect(await screen.findByText(/حدّد تاريخ الصورة المقصودة/)).toBeVisible();
+    expect(screen.queryByText('untrusted')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'أعد محاولة السؤال' })).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveValue(question);
+    const send = screen.getByRole('button', {name:'إرسال السؤال'});
+    expect(send).toBeDisabled();
+    fireEvent.change(day, {target:{value:'2024-02-29'}});
+    expect(post).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(send); });
+    expect(post.mock.calls[2][1]).toMatchObject({question, field_id:'field-A', selected_imagery_date:'2024-02-29'});
+    const keys = post.mock.calls.map(call => call[2]?.headers?.['Idempotency-Key']);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every(key => typeof key === 'string')).toBe(true);
+    expect(day).toHaveValue('');
+  });
+
+  it('shows only the non-causal product inventory of a logged undated answer for this field', async () => {
+    network();
+    vi.spyOn(kongApi,'post').mockResolvedValue({data: response});
+    show(<ChatbotPage />);
+    await act(async () => { sendQuestion(); });
+    expect(await screen.findByText(/مشاهدات مسجّلة للحقل.*الطقس/)).toBeVisible();
+    expect(screen.queryByText(/field-view:abc/)).toBeNull();
+  });
+});
+
+describe('specialist irrigation summary', () => {
+  const proposal = {
+    tenant_id:'A', field_id:'field-A', proposal_kind:'irrigation', owning_service:'sahool-platform',
+    status:'awaiting_specialist_review', requires_human_review:true, approved:false,
+    execution_allowed:false, executable:false, recommendation_only:true, computed_in_request:false,
+    validity:{state:'current', basis:'owner_schedule_horizon',
+      valid_from:new Date(Date.now()-60_000).toISOString(), valid_until:new Date(Date.now()+300_000).toISOString()},
+    amounts:{dose:'private-dose'}, actions:['private-action'], source_record:{record_id:'private-id'},
+  };
+  it.each(['verified','no specialty','wrong field','expired','no receipt','execution allowed'])('specialist irrigation summary with %s', async mode => {
+    network();
+    vi.spyOn(kongApi,'post').mockResolvedValue({data: {
+      tenant_id:'A',field_id:'field-A',answer_ar:'ملخص الحقل',audit_event:{
+        status:'recorded',persisted:true,entity_id:'field-A',event_type:'ai.suggestion.generated',
+        receipt_id:mode==='no receipt'?null:'c5375a10-0b9a-4c32-8477-8a99450dc47b',
+      },
+      engine_proposals:{schema_version:'sahool.engine_proposal_review.v1',tenant_id:'A',field_id:'field-A',
+        verified_specialty:mode==='no specialty'?undefined:'irrigation', enabled:true, read_only:true,
+        computed_in_request:false,requires_human_review:true,model_may_alter_amounts:false,
+        proposals:[{...proposal,field_id:mode==='wrong field'?'another':'field-A',
+          execution_allowed:mode==='execution allowed',
+          validity:mode==='expired'?{...proposal.validity,valid_until:'2020-01-01T00:00:00Z'}:proposal.validity}],
+      },
+    }});
+    show(<ChatbotPage />);
+    await act(async () => { sendQuestion(); });
+    expect(await screen.findByText('ملخص الحقل')).toBeVisible();
+    expect(!!screen.queryByText(/بانتظار مراجعة المختص/)).toBe(mode==='verified');
+    expect(document.body.textContent).not.toContain('private-');
   });
 });

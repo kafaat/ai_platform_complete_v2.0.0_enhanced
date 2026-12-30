@@ -4,10 +4,10 @@
 // role, C4 dispatch section shown for every role, C5 no remount on an identity change,
 // Q3 the approvals query enabled without an authenticated identity.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearSessionStorage, session } from '../test/fixtures/decisionSession';
+import { resetSession, session } from '../test/fixtures/decisionSession';
 import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
@@ -32,7 +32,7 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => { clearSessionStorage(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetSession(); });
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
@@ -42,6 +42,20 @@ describe('approvals console role gating', () => {
     expect(screen.getByText('قرارات التوزيع المنتظِرة موافقة', { exact: false })).toBeInTheDocument();
     await screen.findByLabelText('سبب مراجعة cand-1');
     expect(paths(read)).toEqual(expect.arrayContaining([dispatchPath, reviewPath, pendingPath]));
+    expect(screen.getByText('مراجعة طلبات تفعيل النماذج')).toBeInTheDocument();
+    expect(screen.getByText('تفويض خطط التنفيذ المعتمدة')).toBeInTheDocument();
+  });
+
+  it('withholds dispatch and model controls when the stored identity has moved', async () => {
+    const read = network(); session('owner');
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'other');
+    show();
+    await screen.findByText('طلبات وكيل الذكاء المعلّقة', { exact: false });
+    expect(screen.getByText(/تعذّر التحقق من جلسة قراءة القرارات/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
+    expect(paths(read)).not.toContain(dispatchPath);
+    expect(read.mock.calls.some(([, config]) => typeof config?.params === 'object' && config.params !== null && 'workflow' in config.params)).toBe(false);
+    expect(screen.queryByText('مراجعة طلبات تفعيل النماذج')).not.toBeInTheDocument();
   });
 
   it('neither reads nor shows management queues for an agent-tool reviewer without management rights', async () => {
@@ -64,15 +78,6 @@ describe('approvals console role gating', () => {
     expect(screen.getByLabelText('سبب مراجعة cand-1')).toHaveValue('سبب الهوية الأولى');
     act(() => session('owner', 'B', 19));
     expect(await screen.findByLabelText('سبب مراجعة cand-1')).toHaveValue('');
-  });
-
-  it('does not report an empty dispatch queue when the stored tenant does not match', async () => {
-    const read = network(); session('owner');
-    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'B');
-    show();
-    await screen.findByText(/تعذّر التحقق من جلسة قراءة القرارات/);
-    expect(paths(read)).not.toContain(dispatchPath);
-    expect(screen.queryByText(/لا قرارات منتظِرة/)).toBeNull();
   });
 
   it('does not read pending approvals before the session has an authenticated identity', async () => {

@@ -11,7 +11,7 @@ const decisions = vi.hoisted(() => ({ isPending: false, fetchStatus: 'idle', dat
 const queue = vi.hoisted(() => ({ count: 1, legacy_writes_retired: true,
   queued: [{ decision_id: 'old', action_type: 'old-task', field_id: 'field' }] }));
 vi.mock('../hooks/useApi', () => ({
-  useDispatchQueue: () => ({ data: queue }), useDispatchDecisions: () => decisions,
+  useDispatchQueue: () => ({ data: queue, isSuccess: true }), useDispatchDecisions: () => decisions,
   useDecisionLedger: () => ({ data: { ledger: [] } }), useDecisionPolicies: () => ({}), useMeasureOutcome: () => ({}),
 }));
 vi.mock('../components/decision/DecisionInsightPanel', () => ({ default: () => null }));

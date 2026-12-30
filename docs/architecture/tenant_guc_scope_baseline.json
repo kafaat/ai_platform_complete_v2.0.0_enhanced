@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "79b7d9b2dadf0623bf9389a338886605f0b5e57d",
+  "measured_on": "337c46b495292d4951755f58272c924d7a6ab2cb",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "191843e55ffc5165d4800e804e7a7b3d8964c2e0169564c9266762432094988f",
+  "measurement_input_digest": "2fe5de00146637672cd4775b88433f49da1e7ce15e0ea3974104bffe04bb2503",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "97a08d6f4a4fc311b10c3a18fb18767faa14e95b8d46ca790b3dd542a412922f",
+  "measurement_basis_digest": "9eca5f9e21fe693c5cadfa8db684ff2e11bb44c4a151a3eb0bba4173cc342bf4",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -24,7 +24,7 @@
     },
     {
       "path": "scripts/ci/backfill_ui_sync_gate.py",
-      "sha256": "1e9abe7222d644d061545502abf61d5dc30a189092c2da6275842dd6ced9de59"
+      "sha256": "1b4a7f2bf69a9b55c975ba80868ffcf92bd3d393c9a38c1e80df2f652b9fcd6d"
     },
     {
       "path": "scripts/ci/tenant_guc_name_convergence_guard.py",
@@ -36,7 +36,7 @@
     },
     {
       "path": "scripts/e2e/canonical_projection_jetstream_roundtrip.py",
-      "sha256": "ec3e787f9e7094bacc4ce73af7b877583a4620ccbbfa22990b9cddc5bb73ccbc"
+      "sha256": "f24c382538b8b8bfa6b3a1ad35dda381b5f9f3533c41467848a7d49be7d1a719"
     },
     {
       "path": "scripts/ops/recompute_water_lab_verdicts.py",
@@ -51,10 +51,6 @@
       "sha256": "e1aea14e0feeee1e7d518d5cb11eb984e935ad24a19e35593d9b69644e99a9b7"
     },
     {
-      "path": "scripts/soil/reconcile_historical.py",
-      "sha256": "33f77f4ac129b21142ca2ed6648c0d0cecf03d924d28b722654e8bbdd81e7eae"
-    },
-    {
       "path": "scripts/staging/c12_live_activation_receipt.py",
       "sha256": "eae9125fb60fc337cf8825124cbe07077ea7dd0e975101b4bc1bea941c4562da"
     },
@@ -64,11 +60,19 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "14a5f0a4011a1c5a3034e4690393193a8ff2bae1f2578d16461c8362ea5f48bf"
+      "sha256": "a2f0c4fba8d240b6adb9af9c8c10a07f56ae59cd268172e7f3a6766501939699"
     },
     {
       "path": "services/auth/main.py",
-      "sha256": "6f4a4b7b6f720dcfabc667ba0e14ef9fc3d73cc9c245739a003f29a45206136a"
+      "sha256": "0991dc433056fba8129f9c1b7099ed3a6562a04a6090f77712cff0075d05a5ac"
+    },
+    {
+      "path": "services/decision-service/activation_queue.py",
+      "sha256": "1d979fbeb5d154d8fb8965895f39e9afd7e625ee83e3b4c349d8a33db6ad3c8d"
+    },
+    {
+      "path": "services/decision-service/execution_review_queue.py",
+      "sha256": "6309691a8d56cef463f2bffe1ec363174c6b813c908eacea0569c7cd88b19e74"
     },
     {
       "path": "services/decision-service/observation_context.py",
@@ -76,7 +80,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "67303dbb0a73c6f1ce609dbd137780ddcca8ab61350c55b11e187beb61cd8ab5"
+      "sha256": "f1f75b18584cf361979274314d299e46126aaf79dae327994ebda3b8643fc280"
     },
     {
       "path": "services/decision-service/rollback.py",
@@ -127,8 +131,12 @@
       "sha256": "0388d714ffb7e07ec7abf6d912fea08f1160fdbb973f2b516d0247e0a4bc711b"
     },
     {
+      "path": "services/odoo-bridge/workflow_commands.py",
+      "sha256": "5eb0843449c74c6c9028d08ee9103bb6564258b6c3809e84d9d4162f6df4bb6c"
+    },
+    {
       "path": "services/raster-service/backfill_scan_worker.py",
-      "sha256": "cac6e82bf77bf274eb5f7525e279e01366be226af912dde9f03ced2926f1138f"
+      "sha256": "dcd6843754a49cedd29aac89d02b26db263946739f3eaf4cb60d70d59bb593a5"
     },
     {
       "path": "services/raster-service/cache_invalidation_worker.py",
@@ -136,7 +144,7 @@
     },
     {
       "path": "services/raster-service/cdse_backfill_recovery.py",
-      "sha256": "eeebb4c72c984ff2180c998dd4dadabd6dc994e70ec9bb0e5ee96993a550f01c"
+      "sha256": "01537facc91ec5b8b1d320289935331b6712ff7358365ec24372086a2555891f"
     },
     {
       "path": "services/raster-service/cdse_recovery_store.py",
@@ -144,7 +152,7 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "c16819573cb81d29bd8c581031fe959dce3f20ac0dbec2f97af96f7b157c19fb"
+      "sha256": "719352835759954abb5d93604dbeee333755ed63a2b69f6fd2aea02575c59a36"
     },
     {
       "path": "services/raster-service/field_pair_review.py",
@@ -204,11 +212,15 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "51307801aa915d87d47be20e21185b4d2b2d65637e85ed21e66d2887f249ef8b"
+      "sha256": "ae4bf288d5f23d3f079482af9a6bc5ad0b9008ae1ada86334718d93da76f8fef"
+    },
+    {
+      "path": "services/sahool-platform/api/field_lifecycle.py",
+      "sha256": "b6feed473b47679084cfe2376b7aabd1c47c8762edf6fd3277e15f5b786426df"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "31fe9361c720202fa2a22e18f3012b466dbeb527042de0d3d02348272f5fea77"
+      "sha256": "23b7d4b902f21e5d9ce8e4e682a861022ce78c21e65d74a286da3aa79d875e04"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -220,15 +232,15 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_store.py",
-      "sha256": "6f20efad98730f060bb6d3d76b9b26c42c0e3b178ec55fbe8b9067b31af41866"
+      "sha256": "d7dcfa1cf5a1fd1326957d0df655fdfe2d0be1b0b68cf9eb1054ee0d9a11e97d"
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "5828aab79282897af233636b0a82dec8e818bf72ecf38686159085b78218e833"
+      "sha256": "6d72c84562f71c9c0e04ad1aadf3a9afc50eb5f33eeb0f431bf9e3af9f491112"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "579530be0e9a0f1208ffbda437c66814e4011e34b9cc2058cb85bedeafd8a526"
+      "sha256": "ac27233f3b740e6f600a7d755478418a633cf76e1e36c708784add95b76fd16e"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
@@ -243,12 +255,16 @@
       "sha256": "ec869a4e878dbc0df2cd279a7adcaedf3c78dfd95c601e46f15da821804e4901"
     },
     {
+      "path": "services/sahool-platform/core/platform_caller.py",
+      "sha256": "685604a25e8d358da415b119def2b8f645299de2c231ef6828171ea2445a7921"
+    },
+    {
       "path": "services/sahool-platform/core/tenant_audit.py",
       "sha256": "3e1a62b6e04d0042ada87267ac14ea1288354b611044c748f9bcc30fbb29f2ec"
     },
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
-      "sha256": "eb2458965db36910e0ab14f499493eb5d862e7c5016557ab77287033bc888621"
+      "sha256": "7191a882493044e2b141452be6b2ce1dc24a0e223b4fcf6e76e2a4f53dd07daa"
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
@@ -264,7 +280,7 @@
     },
     {
       "path": "services/scout-ingest-service/main.py",
-      "sha256": "bda6182f50bf8c67a64b4b26fa9718dd2e71042b8068d05d670d9424ea75093b"
+      "sha256": "bf5ba992adae3bf5cb19e9f721e23cd3514dbd8a67d3d057e9fb99034522c6e2"
     },
     {
       "path": "services/scout-ingest-service/projection_worker.py",
@@ -277,6 +293,10 @@
     {
       "path": "services/soil-service/conftest.py",
       "sha256": "acdba97ca16620ba4685e18688f7df253e2ff251ba518b85464ccfe6a434514f"
+    },
+    {
+      "path": "services/soil-service/historical_reconciliation.py",
+      "sha256": "7131836341a9b50cd5e6e85bb483fef7dcb3f7163d5ed144f7af0759adf47ece"
     },
     {
       "path": "services/soil-service/p1_store.py",
@@ -292,7 +312,7 @@
     },
     {
       "path": "services/soil-service/p4_store.py",
-      "sha256": "20ea974b6d7adbd9a4d14043704e224026431676fee4932b62398450368a088b"
+      "sha256": "bfad89311563f62702571d7d5c8602d3e44eaf89145c32b16a170a3c7b0db7c7"
     },
     {
       "path": "services/soil-service/p5_history.py",
@@ -315,12 +335,24 @@
       "sha256": "348763fb614b206419c9e02f5fd2793bf94b891c30b4896068b571bdc9beded2"
     },
     {
+      "path": "services/weather-service/overlay_archive.py",
+      "sha256": "2a9f3f8f61bcdc069669028367e5cfbc5e9cb2bb6030efc3b831889860de5b17"
+    },
+    {
       "path": "services/weather-service/overlay_writer.py",
       "sha256": "a4b23482a170bbd84aab808135d7a04af1e1aafdd3b03fa3ec144b45777b591d"
     },
     {
+      "path": "services/weather-service/owner_commands/weather_signals.py",
+      "sha256": "39c405ca5825ca57eb5343d1f89230d8dfa15eaccea65a2cc77dd7bec88f4676"
+    },
+    {
+      "path": "services/weather-service/station_archive.py",
+      "sha256": "828b2c9e98651866a725832fa7d705d43dcd0fe913d738fb77c87e4664f33e44"
+    },
+    {
       "path": "services/weather-signal-engine/src/main.py",
-      "sha256": "559862fb8b81b9460d11526143e4e6db6e2d1cc6cae6ed9dab912a160c940407"
+      "sha256": "4ac6879b939b2f5a68aa7dcad0a0d6a4ebf01e7ffc9dc9ef6e7d48507ec15217"
     },
     {
       "path": "shared/actuation_killswitch.py",
@@ -328,7 +360,7 @@
     },
     {
       "path": "shared/dependency_readiness.py",
-      "sha256": "59581e9c8a6405e3d04cda9006d3082de9e6eab62f56b6a9d0bf979fd83c3149"
+      "sha256": "5a37f4eea786adeed37d3a27caa5ae89a28780c71fcc5eaa06678ef24e6492bd"
     },
     {
       "path": "shared/helpers.py",
@@ -337,13 +369,12 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:3165",
-    "services/auth/main.py:993",
+    "services/actuator-service/actuator_runtime.py:3163",
     "services/raster-service/cache_invalidation_worker.py:128",
-    "services/sahool-platform/api/phase_runtime_store.py:100",
-    "services/sahool-platform/api/phase_runtime_store.py:101",
-    "services/sahool-platform/api/phase_runtime_workers.py:63",
-    "services/sahool-platform/api/phase_runtime_workers.py:64",
+    "services/sahool-platform/api/phase_runtime_store.py:108",
+    "services/sahool-platform/api/phase_runtime_store.py:109",
+    "services/sahool-platform/api/phase_runtime_workers.py:69",
+    "services/sahool-platform/api/phase_runtime_workers.py:70",
     "services/sahool-platform/workers/canonical_execution_learning_worker.py:209",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",
@@ -360,6 +391,7 @@
     "app.enforce_farm_scope",
     "app.tenant_id",
     "app.verification_lease",
-    "lock_timeout"
+    "lock_timeout",
+    "role"
   ]
 }
