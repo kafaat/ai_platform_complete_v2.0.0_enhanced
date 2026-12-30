@@ -10,7 +10,7 @@ vi.mock('../components/decision/DecisionDeepPanel', () => ({ default: () => null
 vi.mock('../components/decision/RecommendationsLifecyclePanel', () => ({ default: () => null }));
 vi.mock('../components/decision/DispatchReviewPanel', () => ({ default: () => null }));
 
-const EMPTY = [/لا قرارات توزيع/, /لا توجد سجلات قديمة/, /لا نتائج تنفيذ/, /لا سياسات مُعرَّفة/];
+const EMPTY = [/لا قرارات توزيع/, /لا توجد إشعارات معلّقة/, /لا نتائج تنفيذ/, /لا سياسات مُعرَّفة/];
 const user = { role: 'owner', id: 17, tenant_id: 'A', email: 'user17@example.invalid' };
 
 function show() {

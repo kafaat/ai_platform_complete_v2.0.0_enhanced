@@ -133,9 +133,13 @@ def migrated_db():
     async def create_role(dsn: str) -> None:
         conn = await asyncpg.connect(dsn)
         try:
-            await conn.execute(f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS')
+            await conn.execute(f'CREATE ROLE "{role}" NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS')
             for table in _TABLES:
-                await conn.execute(f'GRANT SELECT, INSERT, UPDATE ON {table} TO "{role}"')
+                if table != "model_versions_runtime":
+                    await conn.execute(f'GRANT SELECT, INSERT, UPDATE ON {table} TO "{role}"')
+            # Keep v342's model write behind the delegated caller even on a fresh test cluster.
+            await conn.execute(f'GRANT SELECT ON model_versions_runtime TO "{role}"')
+            await conn.execute(f'GRANT sahool_r27_call_platform TO "{role}"')
         finally:
             await conn.close()
 

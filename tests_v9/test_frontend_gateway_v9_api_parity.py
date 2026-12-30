@@ -44,6 +44,7 @@ SAME_PLATFORM_PATH = {
 #: v9 locations deliberately not on the Railway gateway, each with the reason. Adding a
 #: block for one of them later removes it from here (the test fails while both exist).
 NOT_PORTED = {
+    "^~ /api/v1/realtime/xiaozhi/": "Compose-only opt-in voice profile. Railway has no Xiaozhi service or signing setup.",
     "= /api/indicators/readyz": "compose fleet probe of the indicators container; Railway "
     "has no indicators service and /api/indicators/ goes to the platform",
     "= /api/weather/readyz": "compose fleet probe; Railway weather goes to the platform",

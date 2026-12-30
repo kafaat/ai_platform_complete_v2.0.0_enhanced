@@ -862,3 +862,36 @@ async def test_a_request_across_midnight_reads_one_day(projection_db, monkeypatc
     assert shaped == [(owner.sowing_date, began)]
     assert seen == ([began] if "bbch_observations" in out else [])
     assert out.get("as_of", began.isoformat()) == began.isoformat()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["agronomist", "field_scout", "farmer", "sensor", "calendar"])
+async def test_p1_is_reserved_for_a_qualified_agronomist_observation(projection_db, source):
+    from api.persisted_canonical_repositories import load_agronomic_context
+    from api.recommendation_context_loader import read_field_inputs
+    from api.recommendation_evidence import read_evidence
+    from core.canonical_schemas import UserRole, UserSchema
+
+    admin, pool = projection_db
+    owner = await _seed(admin)
+    item = _observation(owner, "development", digit="a", days_ago=1)
+    observations = [] if source == "calendar" else [replace(item, source=source)]
+    current = owner.state(observations=observations)
+    request = await _queue(admin, owner, state_payload(current), _evidence(observations))
+    assert (await handle_envelope(pool, request))["inserted"] is True
+    actor = UserSchema(str(uuid4()), str(owner.tenant), UserRole.OWNER, "owner")
+    async with pool.acquire() as app, app.transaction():
+        await _scope(app, owner.tenant)
+        inputs = await read_field_inputs(app, actor, owner.field)
+        stored = await load_agronomic_context(app, field_id=owner.field)
+        assert stored["phenology"] == current
+        validation, context = await read_evidence(
+            app, inputs, stored, "wheat", datetime.now(UTC), indicators={}, district_id=None
+        )
+        assert context["stage_source"] == ("predicted" if source == "calendar" else "observed")
+        if source == "agronomist":
+            assert context["observations"]["P1"] == item.observation_id
+            assert "P1" not in validation["activatable_fallbacks"]
+        else:
+            assert "P1" in validation["missing_supported"]
+            assert "P1" not in context["observations"]

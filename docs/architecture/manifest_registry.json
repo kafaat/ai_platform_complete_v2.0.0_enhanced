@@ -58,8 +58,16 @@
       "kind": "governed"
     },
     {
+      "path": "docs/architecture/db_read_review.json",
+      "kind": "governed"
+    },
+    {
       "path": "docs/architecture/deferred_import_declaration_contract.json",
       "kind": "legacy_adjudicated"
+    },
+    {
+      "path": "docs/architecture/embedded_writer_commands.json",
+      "kind": "governed"
     },
     {
       "path": "docs/architecture/execution_required_jobs_contract.json",

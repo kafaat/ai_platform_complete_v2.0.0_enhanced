@@ -38,8 +38,8 @@ function serve() {
   });
 }
 
-function visit() {
-  useAuthStore.setState({ user: { role: 'owner', tenant_id: 'fields-paging-test', email: 'o@example.test' } } as never);
+function visit(role = 'owner') {
+  useAuthStore.setState({ user: { role, tenant_id: 'fields-paging-test', email: 'o@example.test' } } as never);
   const get = serve();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -48,6 +48,14 @@ function visit() {
   );
   return get;
 }
+
+it.each([
+  ['manager', true], ['agronomist', false], ['worker', false], ['viewer', false],
+] as const)('uses FIELD_CREATE for the %s new field shortcut', async (role, allowed) => {
+  visit(role);
+  await screen.findAllByText('حقل 001');
+  expect(Boolean(screen.queryByText('حقل جديد'))).toBe(allowed);
+});
 
 it('requests one bounded page without polygons and shows server totals, not page sums', async () => {
   const get = visit();

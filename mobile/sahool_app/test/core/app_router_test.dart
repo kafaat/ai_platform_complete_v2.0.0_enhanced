@@ -218,14 +218,30 @@ void main() {
   group('More menu is built from route files and filtered by role', () {
     final router = AppRouter(features: allFeatures, role: () => AppRole.owner);
 
-    test('management-only screens are hidden from worker and viewer', () {
+    for (final path in ['/master-data', '/documents']) {
+      testWidgets('record read link $path rejects platform-only identities', (t) async {
+        final limited = AppRouter(
+          features: allFeatures,
+          role: () => knownTenantRole('platform_admin'),
+          isAuthenticated: () => true,
+        );
+        expect(limited.menuFor(limited.role).values.expand((e) => e).map((r) => r.path), isNot(contains(path)));
+        await t.pumpWidget(MaterialApp(
+          onGenerateRoute: limited.onGenerateRoute,
+          initialRoute: path,
+        ));
+        await t.pumpAndSettle();
+        expect(find.byType(AccessDeniedPage), findsOneWidget);
+      });
+    }
+
+    test('record read links are in the real worker and viewer menus', () {
       final owner = moreRoutesFor(router, AppRole.owner).map((r) => r.path);
       final worker = moreRoutesFor(router, AppRole.worker).map((r) => r.path);
       final viewer = moreRoutesFor(router, AppRole.viewer).map((r) => r.path);
       expect(owner, containsAll(['/master-data', '/documents']));
       for (final paths in [worker, viewer]) {
-        expect(paths, isNot(contains('/master-data')));
-        expect(paths, isNot(contains('/documents')));
+        expect(paths, containsAll(['/master-data', '/documents']));
       }
       // ما كان في «المزيد» قبل إعادة الهيكلة يبقى قابلاً للوصول.
       expect(owner, containsAll([

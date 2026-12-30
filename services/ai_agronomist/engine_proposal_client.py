@@ -153,8 +153,15 @@ def accept_review(payload: Any, *, tenant_id: str, field_id: str, now: datetime)
     ]
     if review.get("enabled") is not True:
         return _envelope(tenant_id, field_id, enabled=False, reason_codes=reasons)
+    if review["proposals"] and review.get("verified_specialty") != "irrigation":
+        return _envelope(
+            tenant_id, field_id, enabled=True, reason_codes=["irrigation_specialty_required"]
+        )
     proposals = []
     for item in review["proposals"]:
+        if not isinstance(item, dict) or item.get("proposal_kind") != "irrigation":
+            reasons.append("owner_proposal_contract_invalid")
+            continue
         accepted, reason = accept_proposal(item, tenant_id=tenant_id, field_id=field_id, now=now)
         if accepted is None:
             reasons.append(reason)
@@ -163,7 +170,7 @@ def accept_review(payload: Any, *, tenant_id: str, field_id: str, now: datetime)
     if not proposals and "no_stored_owner_proposal" not in reasons:
         reasons.append("no_eligible_stored_owner_proposal")
     sources = [s for s in review.get("sources_checked") or [] if isinstance(s, dict)]
-    return _envelope(
+    result = _envelope(
         tenant_id,
         field_id,
         enabled=True,
@@ -171,6 +178,9 @@ def accept_review(payload: Any, *, tenant_id: str, field_id: str, now: datetime)
         reason_codes=reasons,
         sources_checked=sources[:8],
     )
+    if proposals:
+        result["verified_specialty"] = "irrigation"
+    return result
 
 
 async def fetch_engine_proposals(

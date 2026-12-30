@@ -46,9 +46,13 @@ vi.mock('../services/api/waterSources', async importOriginal => ({
   ...await importOriginal<typeof import('../services/api/waterSources')>(),
   ...sources,
 }));
-vi.mock('../hooks/useAuth', () => ({ useAuthSessionQueryIdentity: () => ['t', 'u', 1] }));
+const account = vi.hoisted(() => ({ user: { tenant_id: 't', id: 'u', role: 'manager' } }));
+vi.mock('../hooks/useAuth', () => ({
+  useAuthSessionQueryIdentity: () => [account.user.tenant_id, account.user.id, account.user.role, 1],
+  useAuthStore: (select: (state: typeof account) => unknown) => select(account),
+}));
 vi.mock('../lib/authStorage', async importOriginal => ({
-  ...await importOriginal<typeof import('../lib/authStorage')>(), getAuthScope: () => 'session',
+  ...await importOriginal<typeof import('../lib/authStorage')>(), getAuthScope: () => JSON.stringify([account.user.tenant_id, account.user.id]),
 }));
 import IrrigationWaterPage from './IrrigationWaterPage';
 import { today } from '../lib/harvestEntry';
@@ -104,6 +108,8 @@ describe('IrrigationWaterPage', () => {
     renderPage();
     expect(screen.getByRole('note').textContent).toContain('لا تُحفظ النتيجة ولا تُربط بأيّ حقل');
     expect(screen.queryByText('field-selector')).toBeNull();
+    expect(screen.getByRole('button', { name: 'تسجيل قياس أولي لمصدر ريّ مرتبط بحقل' }))
+      .toHaveAttribute('aria-expanded', 'false');
   });
 
   it('names an uncomputable index instead of calling it missing data', () => {

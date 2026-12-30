@@ -33,6 +33,9 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from api.field_owner import fields as field_commands
+from shared.owner_calls import owner_db
+
 # مراحل النموّ التقريبيّة بالأيّام منذ البذار (FAO-56 — initial/dev/mid/late).
 # ⚠ تقدير عامّ يحتاج معايرة لكلّ محصول؛ يُستخدم فقط لاختيار Kc حين توفّر sowing_date.
 _STAGE_DAY_BOUNDS = ((30, "initial"), (60, "development"), (120, "mid"))
@@ -282,7 +285,13 @@ async def _historical_rain_3d_mm(
         if not hist or total is None:
             return None if forecast_fallback is None else round(forecast_fallback, 1)
         return round(total, 1)
-    except Exception:  # noqa: BLE001 — تعذّر التاريخيّ ⇒ fallback للتوقّع
+    except Exception as exc:  # noqa: BLE001 — تعذّر التاريخيّ ⇒ fallback للتوقّع
+        if (
+            isinstance(exc, (PermissionError, MemoryError))
+            or getattr(exc, "status_code", None) in (401, 403)
+            or getattr(getattr(exc, "response", None), "status_code", None) in (401, 403)
+        ):
+            raise
         logging.exception("historical 3-day rain fetch failed; using forecast fallback")
         return None if forecast_fallback is None else round(forecast_fallback, 1)
 
@@ -595,21 +604,14 @@ def _phi_override_grant(user, detail: dict, override, reason) -> dict:
     }
 
 
-async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, reason=None):
-    """يقيّم PHI لحصاد الحقل في ``harvest_date`` (None ⇒ لا تاريخ ⇒ لا فحص ⇒ None).
-
-    يرفع 409/422/403 (انظر ``phi_override_record``)؛ وإلّا يُرجع نتيجة الفحص كقاموس
-    (``limitations`` تحمل ``phi_unknown`` حين لا PHI لآخر رشّة، و``override`` حين تُجووِز).
-    خطأ القاعدة يتسرّب إلى معالِج المسار ⇒ 503 (لا حصاد بلا فحص — فشل مغلق)."""
+async def recorded_sprays(conn, field_id, harvest_date):
+    """Use the same dated spray journal for PHI checks and field evidence."""
     from core.engines.pesticide import (
         SprayRecord,
-        evaluate_harvest_phi,
         phi_days_from_details,
         spray_product_from_details,
     )
 
-    if harvest_date is None:
-        return None
     rows = await conn.fetch(_DONE_SPRAYS_SQL, field_id, harvest_date)
     sprays = []
     for r in rows:
@@ -627,6 +629,20 @@ async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, 
                 activity_id=r["activity_id"],
             )
         )
+    return sprays
+
+
+async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, reason=None):
+    """يقيّم PHI لحصاد الحقل في ``harvest_date`` (None ⇒ لا تاريخ ⇒ لا فحص ⇒ None).
+
+    يرفع 409/422/403 (انظر ``phi_override_record``)؛ وإلّا يُرجع نتيجة الفحص كقاموس
+    (``limitations`` تحمل ``phi_unknown`` حين لا PHI لآخر رشّة، و``override`` حين تُجووِز).
+    خطأ القاعدة يتسرّب إلى معالِج المسار ⇒ 503 (لا حصاد بلا فحص — فشل مغلق)."""
+    from core.engines.pesticide import evaluate_harvest_phi
+
+    if harvest_date is None:
+        return None
+    sprays = await recorded_sprays(conn, field_id, harvest_date)
     check = evaluate_harvest_phi(harvest_date, sprays)
     out = check.to_dict()
     if not check.allowed:
@@ -689,7 +705,7 @@ async def refuse_if_fields_have_harvest_lots(conn, field_ids: list[str], action_
     # Lock the fields first (sorted, so concurrent callers take locks in one order): creating a
     # lot takes a KEY SHARE lock on its field through the FK, so no lot can be committed between
     # this count and the DELETE that follows in the caller's transaction.
-    await conn.execute(
+    await owner_db(conn).execute(
         "SELECT 1 FROM fields WHERE field_id = ANY($1::text[]) ORDER BY field_id FOR UPDATE", ids
     )
     held = await conn.fetchval(
@@ -757,7 +773,7 @@ async def assert_no_ledger_season_history(conn, field_id: str, action_ar: str) -
     an advisory lock per season shared by ledger writes and exclusive for the deletion, and
     their refusal reaches the caller as the 409 of ``protected_reference_conflict``.
     """
-    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
+    await owner_db(conn).execute("SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", field_id)
     season_ids = [
         r["season_id"]
         for r in await conn.fetch(
@@ -797,7 +813,7 @@ async def delete_field_row(conn, field_id: str, action_ar: str) -> None:
     """
     await assert_no_ledger_season_history(conn, field_id, action_ar)
     try:
-        await conn.execute("DELETE FROM fields WHERE field_id = $1", field_id)
+        await field_commands.delete_field(conn, field_id)
     except Exception as exc:  # noqa: BLE001 — re-raised unless this DELETE hit a protected reference
         conflict = protected_reference_conflict(exc, action_ar)
         if conflict is None:
@@ -1380,6 +1396,11 @@ def apply_final_context_budget(
         if size() > _CONTEXT_MAX_BYTES:
             payload.pop("reclamation_evidence")
 
+    # A noisy optional source must not evict the policy or make the whole pack unusable.
+    if size() > _CONTEXT_MAX_BYTES and payload.get("field_facts"):
+        payload["field_facts"] = {}
+        flag_trim()
+
     # A huge policy envelope or uncompressible provenance must fail closed.
     # Never return an oversized pack with an apparently successful budget claim.
     if size() > _CONTEXT_MAX_BYTES:
@@ -1563,6 +1584,32 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
             )
         ],
     }, None
+
+
+async def read_workspace_overview(conn, field_id: str, timeline_limit: int):
+    """Read only the workspace overview, separately from optional measurement details."""
+    field = await conn.fetchrow(
+        "SELECT field_id, name, crop, area_ha, soil_type, elevation_m, slope_pct, "
+        "aspect, water_ec, irrigation_type FROM fields WHERE field_id = $1",
+        field_id,
+    )
+    if field is None:
+        raise HTTPException(status_code=404, detail="الحقل غير موجود ضمن هذا المستأجِر")
+    rows = await conn.fetch(
+        """SELECT event_type, occurred_at FROM events
+           WHERE entity_type = 'field' AND entity_id = $1
+           ORDER BY occurred_at DESC LIMIT $2""",
+        field_id,
+        max(1, min(timeline_limit, 500)),
+    )
+    events = [
+        {
+            "event_type": r["event_type"],
+            "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
+        }
+        for r in rows
+    ]
+    return field, events
 
 
 async def field_integrations(conn, user, field, season=None, device=None):

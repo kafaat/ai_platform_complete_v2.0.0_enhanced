@@ -49,6 +49,7 @@ from api.feature_registry import is_enabled
 from api.idempotency import short_lock_waits, take_lock
 from api.platform_runtime import _emit_domain_event
 from api.recommendations_hub import recommendation_issued_at
+from shared.owner_calls import owner_db
 
 logger = logging.getLogger(__name__)
 
@@ -449,15 +450,7 @@ async def _book_sales(conn, scope, user_id, sales, req):
     reversed_ids = []
     for action in sorted([*req.sales, *req.reversals], key=lambda x: x.receipt_line):
         eid = action.custody_event_id
-        existing = await conn.fetchrow(
-            f"""SELECT revenue_id, field_id, season_id, quantity, unit_price, currency,
-                      harvest_receipt_line, harvest_reversal_ref, harvest_reversal_reason,
-                      harvest_supersedes_line,harvest_linked_by
-                 FROM farm_revenue_records r WHERE tenant_id=$1::uuid AND custody_event_id=$2
-                   AND {_CURRENT_RECEIPT} FOR UPDATE""",
-            tenant_id,
-            eid,
-        )
+        existing = await ledger.record_farm(conn, "lock_receipt", tenant_id, eid)
         if existing:
             _check(
                 (existing["field_id"], existing["season_id"]) == (field_id, season_id),
@@ -538,18 +531,14 @@ async def _declare_typed_income(conn, scope, user_id, req):
     tenant_id, _, season_id = scope
     declared = []
     for item in sorted(req.typed_income, key=lambda x: x.receipt_line):
-        row = await conn.fetchrow(
-            """SELECT harvest_receipt_line,distinct_from_receipt_line FROM farm_revenue_records
-                WHERE tenant_id=$1::uuid AND season_id=$2 AND revenue_id=$3
-                  AND custody_event_id IS NULL FOR UPDATE""",
-            tenant_id,
-            season_id,
-            item.revenue_id,
-        )
+        row = await ledger.record_farm(conn, "lock_typed", tenant_id, season_id, item.revenue_id)
         _check(row, "typed_income_not_found")
         evidence = (item.receipt_line, item.distinct_from_receipt_line)
         if row["harvest_receipt_line"]:
-            _check(tuple(row) == evidence, "typed_income_already_declared")
+            _check(
+                (row["harvest_receipt_line"], row["distinct_from_receipt_line"]) == evidence,
+                "typed_income_already_declared",
+            )
             continue
         # The database repeats this check for a writer that does not come through here.
         sales = await conn.fetch(
@@ -573,10 +562,9 @@ async def _declare_typed_income(conn, scope, user_id, req):
         )
         try:
             async with conn.transaction():
-                await conn.execute(
-                    """UPDATE farm_revenue_records SET harvest_receipt_line=$3,
-                              distinct_from_receipt_line=$4, harvest_linked_by=$5
-                        WHERE tenant_id=$1::uuid AND revenue_id=$2""",
+                await ledger.record_farm(
+                    conn,
+                    "declare",
                     tenant_id,
                     item.revenue_id,
                     *evidence,
@@ -684,13 +672,13 @@ async def check_lot_write(conn, user, *, field_id=None, lot_id=None):
     if lot_id is not None:
         args = [lot_id]
         scope = await lot_scope(conn, user, args, lock=True)
-        if not await conn.fetchval(
+        if not await owner_db(conn).fetchval(
             f"SELECT 1 FROM harvest_lots WHERE harvest_lot_id=$1 AND {scope}", *args
         ):
             raise HTTPException(404, "harvest_lot_not_found")
         return
     await require_server_farm_scope(conn, user)
-    field = await conn.fetchrow(
+    field = await owner_db(conn).fetchrow(
         "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
         str(user.tenant_id),
         field_id,
@@ -718,7 +706,7 @@ async def _harvest_records(conn, user, scope, *, lock):
             " FOR UPDATE",
             *scope,
         )
-    season = await conn.fetchrow(
+    season = await (owner_db(conn) if lock else conn).fetchrow(
         """SELECT s.season_id,s.field_id,s.crops,s.sowing_date,s.season_end,s.status,s.actual_yield_kg_ha,
                   s.harvest_digest,s.harvested_area_ha,s.harvest_reconciled_by,s.row_version,f.farm_id,
                   CASE WHEN s.harvest_digest IS NULL THEN f.area_ha
@@ -1065,7 +1053,7 @@ async def reconcile_harvest_outcomes(
     tenant = str(user.tenant_id)
     remote = get_platform_decision_sor_mode().strict_decision_service_required
     owner = "decision-service" if remote else "sahool-platform"
-    rows = await conn.fetch(
+    rows = await owner_db(conn).fetch(
         """SELECT r.tenant_id,r.field_id,s.season_id,f.farm_id,r.crop,r.rec_id,r.issued_at,
                   r.recommendation, (SELECT count(*) FROM recommendations x
                     WHERE x.tenant_id=r.tenant_id AND x.rec_id=r.rec_id) AS match_count,
@@ -1491,7 +1479,7 @@ def _verify_history(rows, lots, events, *, target, issued_at):
 
 async def _load_history(conn, user, req, season_id, issued_at):
     tenant = str(user.tenant_id)
-    target = await conn.fetchrow(
+    target = await owner_db(conn).fetchrow(
         """SELECT s.season_id,s.sowing_date,s.cultivar,f.area_ha,f.region
              FROM seasons s JOIN fields f USING(tenant_id,field_id)
             WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND f.farm_id=$3 AND s.season_id=$4

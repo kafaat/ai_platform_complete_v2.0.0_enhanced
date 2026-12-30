@@ -907,7 +907,7 @@ def wq_source_state_sql(tenant: str, source: str, maximum_ec: str) -> str:
         ) e
     ),
     latest AS MATERIALIZED (
-        SELECT j.id FROM visible j
+        SELECT j.id, j.sampled_at FROM visible j
         WHERE j.sampled_at <= $2 AND j.decision_grade AND NOT j.rejected AND NOT j.corrected
         ORDER BY j.sampled_at DESC, j.ec_ds_m DESC NULLS FIRST, j.id ASC
         LIMIT 1
@@ -930,6 +930,10 @@ def wq_source_state_sql(tenant: str, source: str, maximum_ec: str) -> str:
         WHERE v.ec_ds_m > {maximum_ec}
     )
     SELECT (SELECT id FROM latest) AS latest_id,
+           EXISTS (
+               SELECT 1 FROM visible v JOIN latest l ON v.sampled_at = l.sampled_at
+               WHERE v.id <> l.id AND v.decision_grade AND NOT v.rejected AND NOT v.corrected
+           ) AS latest_time_tie,
            (SELECT id FROM latest_ec) AS latest_ec_id,
            (SELECT sampled_at FROM latest_ec) AS latest_ec_sampled_at,
            EXISTS (SELECT 1 FROM hazards h WHERE h.latest) AS latest_above,

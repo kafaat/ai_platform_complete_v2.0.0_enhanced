@@ -25,6 +25,7 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import NamedTuple
 
 import asyncpg
@@ -44,6 +45,11 @@ import scene_policy
 import stac_search as stac_search_helpers
 from cdse_recovery_tasks import RecoveryStopped, checkpoint, finish_claim
 from worker_heartbeat import HeartbeatState  # نبضة قدرة-واعية (V21 §2.2 / CT-06)
+
+from shared.owner_calls import owner_db
+
+imagery = import_module("services.sahool-platform.owner_commands.imagery")
+
 
 logger = logging.getLogger("raster-service.backfill_scan_worker")
 
@@ -281,7 +287,7 @@ async def run_once(pool: asyncpg.Pool) -> int:
 
 async def _run_partition(conn) -> int:
     async with conn.transaction():
-        rows = await conn.fetch(
+        rows = await owner_db(conn).fetch(
             """
             SELECT id,tenant_id,field_id,preset,from_date,to_date,indices,max_cloud_pct,status,
                    geometry_revision,clip_polygon_geojson,apply_cloud_mask,limit_per_month,
@@ -311,8 +317,8 @@ async def _run_partition(conn) -> int:
         await conn.execute(
             "SELECT set_config('app.current_tenant',$1,false)", str(run["tenant_id"])
         )
-        await conn.execute(
-            "UPDATE backfill_runs SET status='searching',cdse_retry_due_at=now(),updated_at=now() WHERE id=$1",
+        await imagery.start_search(
+            conn,
             run["id"],
         )
     try:
@@ -443,16 +449,13 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
         await backfill_recovery.save_plan(pool, run, selected, months_scanned)
 
     async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
-        await conn.execute(
-            "UPDATE backfill_runs SET status='queued', months_scanned=$2, scenes_selected=$3, "
-            "updated_at=now() WHERE id=$1",
+        await imagery.finish_search(
+            conn,
             run_id,
             months_scanned,
             len(selected),
         )
-        await conn.execute(
-            "UPDATE backfill_runs SET status='processing', updated_at=now() WHERE id=$1", run_id
-        )
+        await imagery.start_processing(conn, run_id)
 
     # ٢. لكلّ (مشهد×مؤشّر): idempotency + preflight + معالجة.
     # v9-F5: عدّادات نتائج دقيقة من الحفظ الفعليّ لا من عدد المحاولات (jobs_scheduled
@@ -515,11 +518,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                     # المفتاح القانونيّ v2 مرّةً واحدةً (single-write) عند إمكان إثبات التطابق دون
                     # غموض (الإصدار الحاليّ = إصدار الأساس). لا إعادة كتابة جماعيّة.
                     if identity.legacy_matches_baseline():
-                        await conn.execute(
-                            "UPDATE backfill_run_items SET idempotency_key=$3 "
-                            "WHERE tenant_id=$1::uuid AND idempotency_key=$2 "
-                            "AND NOT EXISTS (SELECT 1 FROM backfill_run_items b2 "
-                            "WHERE b2.tenant_id=$1::uuid AND b2.idempotency_key=$3)",
+                        await imagery.migrate_item_key(
+                            conn,
                             tenant,
                             identity.legacy_backfill_key(),
                             key,
@@ -542,15 +542,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                         native=native,
                         thermal_key=thermal_key,
                     )
-                    item_id = await conn.fetchval(
-                        """
-                        INSERT INTO backfill_run_items (
-                            run_id, tenant_id, field_id, scene_id, index_name, acquisition_date,
-                            provider, idempotency_key, status
-                        ) VALUES ($1, $2::uuid, $3, $4, $5, $6::text::date, $9, $7, $8)
-                        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-                        RETURNING id
-                        """,
+                    item_id = await imagery.enqueue_item(
+                        conn,
                         run_id,
                         tenant,
                         field,
@@ -575,26 +568,16 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                             # A reclaimed item can have published before its last
                             # settlement. Finish only this run's item, retaining
                             # its assignment; another run keeps its own ledger.
-                            await conn.execute(
-                                "UPDATE backfill_run_items SET status='skipped',processed_at=now(),error=NULL "
-                                "WHERE tenant_id=$1::uuid AND idempotency_key=$2 AND run_id=$3 "
-                                "AND status IN ('queued','processing')",
+                            await imagery.skip_ready_item(
+                                conn,
                                 tenant,
                                 key,
                                 run_id,
                             )
                             items_skipped += 1
                             continue
-                        item_id = await conn.fetchval(
-                            """
-                            UPDATE backfill_run_items
-                               SET run_id=$1, status='queued', job_id=NULL, error=NULL,
-                                   processed_at=NULL
-                             WHERE tenant_id=$2::uuid AND idempotency_key=$3
-                               AND (run_id=$1 OR status IN ('failed','skipped','persisted'))
-                               AND (error IS NULL OR NOT starts_with(error, $4))
-                             RETURNING id
-                            """,
+                        item_id = await imagery.retry_item(
+                            conn,
                             run_id,
                             tenant,
                             key,
@@ -613,8 +596,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
             jid = f"backfill_{_uuid.uuid4().hex[:12]}"
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
-                    await conn.execute(
-                        "UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1",
+                    await imagery.start_item(
+                        conn,
                         item_id,
                         jid,
                     )
@@ -638,9 +621,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
                 items_failed += 1
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
-                    await conn.execute(
-                        "UPDATE backfill_run_items SET status=$2, processed_at=now(), "
-                        "error=$3 WHERE id=$1",
+                    await imagery.finish_item(
+                        conn,
                         item_id,
                         "persisted" if outcome.ok else "failed",
                         outcome.reason,
@@ -653,9 +635,8 @@ async def _process_run(pool: asyncpg.Pool, run: dict) -> None:
             "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
             run_id,
         )
-        await conn.execute(
-            "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
-            "items_failed=$5, items_skipped=$6, updated_at=now() WHERE id=$1",
+        await imagery.finish_scan(
+            conn,
             run_id,
             final_status,
             jobs_scheduled,
@@ -702,9 +683,7 @@ async def _process_single_scene_run(
     win_end = day.strftime("%Y-%m-%dT23:59:59Z")
 
     async with pool.acquire() as conn, backfill_recovery.tenant_transaction(conn, tenant):
-        await conn.execute(
-            "UPDATE backfill_runs SET status='processing', updated_at=now() WHERE id=$1", run_id
-        )
+        await imagery.start_processing(conn, run_id)
 
     # مسح نافذة اليوم الواحد (حدّ سحابيّ مرفوع — المشهد مُختار صراحةً؛ الحلّ لا الاكتشاف).
     plan = await backfill_recovery.saved_plan(run)
@@ -778,9 +757,8 @@ async def _process_single_scene_run(
         if exists:
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
-                    await conn.execute(
-                        "UPDATE backfill_run_items SET status='skipped', processed_at=now(), error=NULL "
-                        "WHERE id=$1",
+                    await imagery.skip_scene(
+                        conn,
                         item_id,
                     )
             items_skipped += 1
@@ -790,9 +768,8 @@ async def _process_single_scene_run(
             # المشهد المستهدَف غير موجود في كتالوج اليوم (سُحب/تغيّر) ⇒ فشل صادق لا اختلاق.
             async with pool.acquire() as conn:
                 async with backfill_recovery.tenant_transaction(conn, tenant):
-                    await conn.execute(
-                        "UPDATE backfill_run_items SET status='failed', processed_at=now(), "
-                        "error=$2 WHERE id=$1",
+                    await imagery.fail_scene(
+                        conn,
                         item_id,
                         "scene_not_found_in_catalog_for_date",
                     )
@@ -801,8 +778,8 @@ async def _process_single_scene_run(
         jid = f"single_{_uuid.uuid4().hex[:12]}"
         async with pool.acquire() as conn:
             async with backfill_recovery.tenant_transaction(conn, tenant):
-                await conn.execute(
-                    "UPDATE backfill_run_items SET status='processing', job_id=$2 WHERE id=$1",
+                await imagery.start_item(
+                    conn,
                     item_id,
                     jid,
                 )
@@ -817,9 +794,8 @@ async def _process_single_scene_run(
             items_failed += 1
         async with pool.acquire() as conn:
             async with backfill_recovery.tenant_transaction(conn, tenant):
-                await conn.execute(
-                    "UPDATE backfill_run_items SET status=$2, processed_at=now(), "
-                    "error=$3 WHERE id=$1",
+                await imagery.finish_item(
+                    conn,
                     item_id,
                     "persisted" if outcome.ok else "failed",
                     outcome.reason,
@@ -833,10 +809,8 @@ async def _process_single_scene_run(
             "SELECT count(*) FROM backfill_run_items WHERE run_id=$1 AND job_id IS NOT NULL",
             run_id,
         )
-        await conn.execute(
-            "UPDATE backfill_runs SET status=$2, error=NULL, cdse_retry_due_at=NULL, jobs_scheduled=$3, items_persisted=$4, "
-            "items_failed=$5, items_skipped=$6, scenes_selected=$7, months_scanned=1, "
-            "updated_at=now() WHERE id=$1",
+        await imagery.finish_scene(
+            conn,
             run_id,
             final_status,
             jobs_scheduled,

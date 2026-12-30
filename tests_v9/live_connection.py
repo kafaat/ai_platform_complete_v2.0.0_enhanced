@@ -26,7 +26,7 @@ class LiveConnection:
 
 
 @asynccontextmanager
-async def rolled_back_connection():
+async def rolled_back_connection(*, restrict_session=False):
     """A connection under a role that row security applies to; nothing it writes is kept."""
     import asyncpg
 
@@ -43,8 +43,12 @@ async def rolled_back_connection():
                 f'GRANT USAGE ON SCHEMA public TO "{role}";'
                 f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
                 f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-                f'SET LOCAL ROLE "{role}"'
             )
+            if restrict_session:
+                # The station service checks both session_user and current_user.
+                await conn.execute(f'SET LOCAL SESSION AUTHORIZATION "{role}"')
+            else:
+                await conn.execute(f'SET LOCAL ROLE "{role}"')
         yield LiveConnection(conn)
     finally:
         await outer.rollback()

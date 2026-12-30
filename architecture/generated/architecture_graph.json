@@ -262,14 +262,14 @@
       ],
       "kind": "service",
       "incoming": 13,
-      "outgoing": 42,
+      "outgoing": 43,
       "orphan": false
     },
     {
       "id": "production-preflight",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 35,
+      "incoming": 36,
       "outgoing": 0,
       "orphan": false
     },
@@ -596,7 +596,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 0,
-      "outgoing": 24,
+      "outgoing": 25,
       "orphan": false
     },
     {
@@ -960,6 +960,14 @@
       "orphan": false
     },
     {
+      "id": "sahool-xiaozhi",
+      "paths": [],
+      "kind": "compose-service",
+      "incoming": 1,
+      "outgoing": 1,
+      "orphan": false
+    },
+    {
       "id": "sahool-zlmediakit",
       "paths": [],
       "kind": "compose-service",
@@ -1001,7 +1009,7 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 30,
+      "incoming": 31,
       "outgoing": 1,
       "orphan": false
     },
@@ -1504,6 +1512,12 @@
       "target": "soil-service",
       "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/water_twin_seed.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/core/measurement_catalog.py"
     },
     {
       "source": "platform",
@@ -2100,6 +2114,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-nginx",
+      "target": "sahool-xiaozhi",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
       "source": "sahool-nginx-exporter",
       "target": "production-preflight",
       "kind": "compose-depends-on",
@@ -2532,6 +2552,12 @@
       "evidence": "docker-compose.production.yml"
     },
     {
+      "source": "sahool-xiaozhi",
+      "target": "production-preflight",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.production.yml"
+    },
+    {
       "source": "sahool-zlmediakit",
       "target": "sahool-zlmediakit-config",
       "kind": "compose-depends-on",
@@ -2672,13 +2698,13 @@
   ],
   "cycles": [],
   "summary": {
-    "nodes": 125,
-    "edges": 267,
+    "nodes": 126,
+    "edges": 270,
     "orphans": 7,
     "cycles": 0,
     "code_edges": 67,
-    "contract_edges": 24,
-    "compose_edges": 176
+    "contract_edges": 25,
+    "compose_edges": 178
   },
-  "content_sha256": "d51ed291cc67d09cc1ffac66736cc0a26e05304306f99df79e18d4ad30bc146a"
+  "content_sha256": "8b808d96b5bdb95aae0449a3b447c4e5fdd6e3f69e4c4f421f9464daee72d6f2"
 }

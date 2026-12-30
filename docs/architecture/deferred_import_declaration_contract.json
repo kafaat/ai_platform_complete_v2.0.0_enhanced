@@ -23,6 +23,7 @@
   ],
   "undeclared_debt": [],
   "fixed_in_this_slice": {
+    "weather-service:asyncpg": "تُعلن صورة الطقس asyncpg في services/weather-service/requirements.txt لأن مستورد الشبكة وعامل الإسقاط وكاتب الإسقاط يستوردونه عند الإقلاع. يبقى تثبيت أدوات الأرشفة المنفصل في requirements-station.txt.",
     "decision-service:redis": "أُعلِنت redis>=5.0.0 في services/decision-service/requirements.txt، وفُصِل ModuleNotFoundError عن تعذّر الاتّصال في رسالة الفشل — فلم تعد الحالة تُصنَّف ديناً. كانت الفجوة المُسجَّلة DECISION-SERVICE-REDIS-DEPENDENCY-GAP-01.",
     "raster-service:yaml": "أُعلِنت PyYAML==6.0.2 مباشرةً في services/raster-service/requirements.txt لمسار terrain_source_registry بلا fallback.",
     "sahool-platform:sklearn": "أُعلِنت scikit-learn>=1.4.0 مباشرةً في services/sahool-platform/api/requirements.txt لمسار zones_kmeans.",

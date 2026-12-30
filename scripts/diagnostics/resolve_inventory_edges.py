@@ -853,8 +853,8 @@ def resolve(
     resolved: list[dict[str, Any]] = []
     remaining: list[dict[str, Any]] = []
     for edge in edges:
-        # A browser call proves the frontend consumer only. The same operation may
-        # also be used by a service, which needs its own source and deployment evidence.
+        # A browser request proves only a browser consumer. Keep service edges
+        # for their own call-site scanner even when the operations coincide.
         if edge.get("to") != "frontend":
             remaining.append(edge)
             continue

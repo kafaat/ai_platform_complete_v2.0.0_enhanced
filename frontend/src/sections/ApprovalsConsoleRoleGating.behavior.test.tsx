@@ -4,10 +4,11 @@
 // role, C4 dispatch section shown for every role, C5 no remount on an identity change,
 // Q3 the approvals query enabled without an authenticated identity.
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../hooks/useAuth';
+import { STORAGE_KEYS } from '../lib/authStorage';
 import { kongApi } from '../services/api';
 import ApprovalsConsolePage from './ApprovalsConsolePage';
 
@@ -18,13 +19,10 @@ const candidate = { decision_id: 'cand-1', decision_type: 'irrigation', candidat
 
 function session(role: string, tenant = 'A', id = 17, token: string | null = 'test-token') {
   const user = { role, id, tenant_id: tenant, email: `user${id}@example.invalid` };
-  // As the login does: the request interceptor reads the same session from storage.
-  sessionStorage.clear();
-  if (token !== null) {
-    sessionStorage.setItem('sahool_access_token', token);
-    sessionStorage.setItem('sahool_tenant_id', tenant);
-    sessionStorage.setItem('sahool_user', JSON.stringify(user));
-  }
+  sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+  sessionStorage.setItem(STORAGE_KEYS.tenantId, tenant);
+  if (token) sessionStorage.setItem(STORAGE_KEYS.accessToken, token);
+  else sessionStorage.removeItem(STORAGE_KEYS.accessToken);
   useAuthStore.setState({ user, tenantId: tenant, isAuthenticated: token !== null, token, isDemoMode: false });
 }
 function show() {
@@ -42,7 +40,12 @@ function network() {
 const paths = (spy: ReturnType<typeof network>) => spy.mock.calls.map(([path]) => path);
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
-afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  useAuthStore.setState(useAuthStore.getInitialState());
+});
 
 describe('approvals console role gating', () => {
   it('reads and shows management queues for an owner', async () => {
@@ -52,6 +55,18 @@ describe('approvals console role gating', () => {
     expect(screen.getByText('قرارات التوزيع المنتظِرة موافقة', { exact: false })).toBeInTheDocument();
     await screen.findByLabelText('سبب مراجعة cand-1');
     expect(paths(read)).toEqual(expect.arrayContaining([dispatchPath, reviewPath, pendingPath]));
+    expect(screen.getByText('مراجعة طلبات تفعيل النماذج')).toBeInTheDocument();
+    expect(screen.getByText('تفويض خطط التنفيذ المعتمدة')).toBeInTheDocument();
+  });
+
+  it('withholds dispatch and model controls when the stored identity has moved', async () => {
+    const read = network(); session('owner');
+    sessionStorage.setItem(STORAGE_KEYS.tenantId, 'other');
+    show();
+    await screen.findByText('طلبات وكيل الذكاء المعلّقة', { exact: false });
+    expect(paths(read)).not.toContain(dispatchPath);
+    expect(read.mock.calls.some(([, config]) => typeof config?.params === 'object' && config.params !== null && 'workflow' in config.params)).toBe(false);
+    expect(screen.queryByText('مراجعة طلبات تفعيل النماذج')).not.toBeInTheDocument();
   });
 
   it('says that nothing was read without a connection, never that nothing is pending', async () => {

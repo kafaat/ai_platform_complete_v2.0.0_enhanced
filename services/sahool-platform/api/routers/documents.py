@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,6 +26,8 @@ from api.document_models import DocumentRequest
 from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.idempotency import _idem_key, _idempotent, model_digest
 from api.platform_runtime import get_pool, require_permission, tenant_connection
+
+document_commands = import_module("services.rag-retrieval.document_commands")
 
 router = APIRouter()
 
@@ -51,20 +55,17 @@ async def register_document(
         await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
-            await conn.execute(
-                """INSERT INTO documents
-                    (doc_id, tenant_id, category, field_id, title, storage_ref,
-                     content_type, size_bytes, uploaded_by)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)""",
-                doc_id,
-                str(user.tenant_id),
-                req.category,
-                req.field_id,
-                req.title,
-                req.storage_ref,
-                req.content_type,
-                req.size_bytes,
-                user.user_id,
+            await document_commands.register(
+                conn,
+                tenant=str(user.tenant_id),
+                doc_id=doc_id,
+                category=req.category,
+                field_id=req.field_id,
+                title=req.title,
+                storage_ref=req.storage_ref,
+                content_type=req.content_type,
+                size_bytes=req.size_bytes,
+                uploaded_by=user.user_id,
             )
             return {"doc_id": doc_id, "title": req.title, "message_ar": "سُجّل المستند"}
 
@@ -119,6 +120,7 @@ async def list_documents(
             "size_bytes": r["size_bytes"],
             "version": r["version"],
             "uploaded_by": r["uploaded_by"],
+            "created_at": r["created_at"].isoformat() if r["created_at"] else None,
         }
         for r in rows
     ]

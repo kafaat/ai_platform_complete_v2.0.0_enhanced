@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from tests_v9 import test_farm_scope_decisions_live_pg as farm_harness
+from tests_v9.platform_test_login import create_platform_test_login
 from tests_v9.test_farm_scope_decisions_live_pg import (  # noqa: F401
     ADMIN_DSN,
     DSN,
@@ -1441,6 +1443,17 @@ FEATURES = (
 )
 
 
+@pytest.fixture
+def delegated_records(monkeypatch):
+    """Only the application pool assumes the platform caller. World seeds via its admin."""
+    app_dsn, cleanup = asyncio.run(create_platform_test_login(DSN))
+    try:
+        monkeypatch.setattr(farm_harness, "DSN", app_dsn)
+        yield
+    finally:
+        asyncio.run(cleanup())
+
+
 def _records_run(monkeypatch, flag, case):
     async def with_records(w):
         for feature in FEATURES:
@@ -1943,6 +1956,7 @@ def _record_writes(w: World, ids, key: str) -> list[tuple]:
 
 
 @pytest.mark.parametrize("key", ["b", "none", "nowhere"])
+@pytest.mark.usefixtures("delegated_records")
 def test_a_record_is_changed_on_a_granted_farm_only(monkeypatch, key):
     async def case(w, ids):
         before = await _records(w)
@@ -1962,6 +1976,7 @@ def test_a_record_is_changed_on_a_granted_farm_only(monkeypatch, key):
 
 
 @pytest.mark.parametrize("flag, key", [("on", "a"), (None, "b"), (None, "nowhere")])
+@pytest.mark.usefixtures("delegated_records")
 def test_a_record_is_changed_by_who_may_change_it(monkeypatch, flag, key):
     async def case(w, ids):
         for method, path, body, missing in _record_writes(w, ids, key):
@@ -1988,6 +2003,7 @@ async def _visitor(w: World) -> str:
 
 
 @FLAGS
+@pytest.mark.usefixtures("delegated_records")
 def test_a_budget_line_is_not_taken_over_from_another_season(monkeypatch, flag):
     async def case(w, ids):
         path = "/api/v1/farm-ledger/budgets"
@@ -2018,6 +2034,7 @@ def test_a_budget_line_is_not_taken_over_from_another_season(monkeypatch, flag):
 
 
 @FLAGS
+@pytest.mark.usefixtures("delegated_records")
 def test_a_new_record_is_placed_on_a_granted_farm_only(monkeypatch, flag):
     async def case(w, ids):
         from api.routers import weather

@@ -32,6 +32,7 @@ from api.raster_service_client import (
     observed_indicator_product,
     zoning_grid_metadata,
 )
+from api.recommendation_evidence import advisor_field_facts
 from api.routers.field_workspace_weather import read_operation_windows
 from api.soil_hydraulic_client import read_reclamation_context
 from api.weather_service_client import summarize_weather_history
@@ -49,6 +50,7 @@ class FieldAiContextPack(BaseModel):
     field_profile: dict[str, Any] = Field(default_factory=dict)
     active_season: dict[str, Any] | None = None
     last_verified_harvest: dict[str, Any] | None = None
+    field_facts: dict[str, Any] = Field(default_factory=dict)
     crop_knowledge: dict[str, Any] = Field(default_factory=dict)
     imagery_timeline: dict[str, Any] = Field(default_factory=dict)
     weather_history: dict[str, Any] = Field(default_factory=dict)
@@ -613,10 +615,7 @@ async def field_ai_context_pack(
 ):
     """Return a compact 2-year context packet for the AI advisor.
 
-    The response is designed to be injected into `/api/ai-agronomist/chat` under
-    `current_field_state.ai_context_pack`, so the model sees the same field,
-    imagery dates, historical weather summary, events, alerts, drawings, and
-    recommendations that the UI displays.
+    The advisor and the UI read the same evidence and measurement fingerprint.
     """
     warnings: list[str] = []
     async with tenant_connection(user) as conn:
@@ -651,6 +650,9 @@ async def field_ai_context_pack(
         from api.harvest_models import read_harvest_context
 
         harvest, _ = await read_harvest_context(conn, user, field_id)
+        facts = await advisor_field_facts(
+            conn, user, field_id, active_season, warnings, include_weather, include_imagery
+        )
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
     reclamation_read = asyncio.create_task(read_reclamation_context(user, field_id))
@@ -683,6 +685,7 @@ async def field_ai_context_pack(
         "field_profile": field_profile,
         "active_season": active_season,
         "last_verified_harvest": harvest,
+        "field_facts": facts,
         "crop_knowledge": crop_knowledge,
         "imagery_timeline": imagery,
         "weather_history": weather,

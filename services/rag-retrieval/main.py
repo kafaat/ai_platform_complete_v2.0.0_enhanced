@@ -323,6 +323,10 @@ async def readyz():
         "sparse_index_hydrated": True,
         "sparse_index_count": sparse["loaded_chunks"],
     }
+    if _profile is not None:
+        from shared.ai.structured_advisory import digest
+
+        response["profile_sha256"] = digest(_profile.manifest)
     if profile_index_age is not None:
         response["profile_index_revalidation"] = {
             "age_seconds": profile_index_age,
@@ -571,4 +575,9 @@ def _search_blocking(req: SearchRequest, tenant_id: str) -> dict[str, Any]:
             # Warm-index admission is rechecked inside retrieve. Never expose upstream
             # URLs, response bodies or credentials, and never fall back to legacy.
             raise HTTPException(503, "rag_retrieval_unavailable") from exc
-    return {"annotations": [r.as_annotation() for r in rows]}
+    result = {"annotations": [r.as_annotation() for r in rows]}
+    if _profile is not None:
+        from shared.ai.structured_advisory import digest
+
+        result["profile_sha256"] = digest(_profile.manifest)
+    return result

@@ -133,7 +133,7 @@ async def load_farm_scope(conn, user) -> bool:
 FARM_SCOPE_UNAVAILABLE = "farm_scope_unavailable"
 
 
-async def require_server_farm_scope(conn, user) -> None:
+async def require_server_farm_scope(conn, user, *, refresh: bool = False) -> None:
     """Hydrate ``user``'s farm scope from the server for a reader that limits by farm, whatever
     ``SAHOOL_FARM_SCOPE_ENFORCE`` says (F180-N06, ADR-0053).
 
@@ -144,7 +144,8 @@ async def require_server_farm_scope(conn, user) -> None:
     (the grant read is under RLS). It does not set ``app.enforce_farm_scope``: the RLS switch
     stays with the operator flag.
     """
-    if user.farm_scope_loaded:
+    # A grant cached before an external call may since have been revoked.
+    if user.farm_scope_loaded and not refresh:
         return
     role = user.role.value if hasattr(user.role, "value") else str(user.role)
     if role == "owner":
@@ -158,6 +159,70 @@ async def require_server_farm_scope(conn, user) -> None:
     user.farm_ids_access = [str(r["farm_id"]) for r in rows]
     user.farm_access_all = False
     user.farm_scope_loaded = True
+
+
+async def water_source_scopes(conn, user, *, source_id: str | None, field_id: str | None):
+    """Read all fields affected by a source, even those outside the selected field's farm.
+
+    A field selector requires a *current assignment*. A project field alone cannot stand in
+    for a binding. Keep the left join to fields so a hidden field denies the entire source.
+    The list and the write/replay boundary resolve exactly the same scope in database time.
+    """
+    rows = await conn.fetch(
+        """WITH active AS (
+               SELECT water_source_id, field_id FROM field_irrigation_source_assignments
+               WHERE tenant_id=$1::uuid AND ($2::uuid IS NULL OR water_source_id=$2::uuid)
+                 AND status='active' AND valid_from<=statement_timestamp()
+                 AND (valid_to IS NULL OR valid_to>statement_timestamp())
+           ), project AS (
+               SELECT s.id, s.name, s.source_type, s.maximum_allowed_ec_ds_m,
+                      p.id AS project_id, p.farm_id, p.field_id
+               FROM irrigation_water_sources s
+               JOIN irrigation_projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
+               WHERE s.tenant_id=$1::uuid AND ($2::uuid IS NULL OR s.id=$2::uuid)
+                 AND ($3::text IS NULL OR s.id IN (
+                     SELECT water_source_id FROM active WHERE field_id=$3))
+           ), targets AS (
+               SELECT id, field_id FROM project WHERE field_id IS NOT NULL
+               UNION
+               SELECT a.water_source_id, a.field_id
+               FROM active a JOIN project p ON p.id=a.water_source_id
+           )
+           SELECT p.id, p.name, p.source_type, p.maximum_allowed_ec_ds_m,
+                  p.project_id, p.farm_id AS project_farm, t.field_id,
+                  f.farm_id AS field_farm, f.name AS field_name
+           FROM project p LEFT JOIN targets t ON t.id=p.id
+           LEFT JOIN fields f ON f.tenant_id=$1::uuid AND f.field_id=t.field_id
+           ORDER BY p.name, p.id, t.field_id""",
+        str(user.tenant_id),
+        source_id,
+        field_id,
+    )
+    await require_server_farm_scope(conn, user, refresh=True)
+    groups: dict[str, list] = {}
+    for row in rows:
+        groups.setdefault(str(row["id"]), []).append(row)
+    return groups
+
+
+def water_source_accessible(user, rows) -> bool:
+    if user.farm_access_all:
+        return True
+    farms = {row["field_farm"] for row in rows if row["field_id"] is not None}
+    if rows[0]["project_farm"]:
+        farms.add(rows[0]["project_farm"])
+    return bool(farms) and None not in farms and farms.issubset(user.farm_ids_access)
+
+
+async def require_water_source_access(conn, user, source_id: str) -> None:
+    """Under scoped access a legacy command also needs all affected farms on replay."""
+    if not enforcement_requested():
+        return
+    scopes = await water_source_scopes(conn, user, source_id=source_id, field_id=None)
+    if source_id not in scopes:
+        raise HTTPException(404, "water source not found")
+    if not water_source_accessible(user, scopes[source_id]):
+        raise HTTPException(403, "water_source_farm_access_denied")
 
 
 async def refuse_unwritable_field(conn, user, field_id: str) -> None:
@@ -408,7 +473,18 @@ async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
             req.recommendation_id,
         ):
             raise HTTPException(404, "recommendation not found")
-    await require_outcome_farm(conn, user, req.field_id)
+    # The requesting actor must be entitled to the original recommendation
+    # before the command store can answer even a key-conflict question.
+    issued_farm = None
+    if req.recommendation_id and not user.farm_access_all:
+        issued_farm = await conn.fetchval(
+            "SELECT farm_id FROM recommendations WHERE tenant_id=$1::uuid "
+            "AND rec_id=$2 AND field_id=$3",
+            str(user.tenant_id),
+            req.recommendation_id,
+            req.field_id,
+        )
+    await require_outcome_farm(conn, user, req.field_id, issued_farm)
 
 
 async def store_manual_source(conn, user, source_args: tuple) -> None:
@@ -984,11 +1060,9 @@ async def require_gis_editor(conn, user, field, workspace_field, *, acquiring=Fa
         if not configured and not bad:
             return
     await require_gis_link(conn, user, field, "gis_edit")
-    if not acquiring and not await conn.fetchval(
-        "SELECT 1 FROM geometry_locks WHERE tenant_id=$1::uuid AND field_id=$2 "
-        "AND locked_by=$3::uuid AND expires_at>clock_timestamp() FOR UPDATE",
-        str(user.tenant_id),
-        field,
-        person_uuid(user.tenant_id, user.user_id),
+    from api.field_owner import editing
+
+    if not acquiring and not await editing.has_active_lock(
+        conn, str(user.tenant_id), field, person_uuid(user.tenant_id, user.user_id)
     ):
         raise HTTPException(409, "An active lock is required")

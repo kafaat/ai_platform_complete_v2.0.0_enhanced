@@ -12,6 +12,7 @@ const T = {
 export type MapActionPaletteProps = {
   fieldId: string | null | undefined;
   canMutate: boolean;
+  canCreateField: boolean;
   hasGeometry: boolean;
   hasActiveSeason: boolean;
   hasAlerts: boolean;
@@ -29,6 +30,7 @@ export type MapActionPaletteProps = {
 export function MapActionPalette({
   fieldId,
   canMutate,
+  canCreateField,
   hasGeometry,
   hasActiveSeason,
   hasAlerts,
@@ -86,7 +88,7 @@ export function MapActionPalette({
         <button
           type="button"
           onClick={onAddField}
-          disabled={!canMutate}
+          disabled={!canCreateField}
           className="inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           style={{ background: '#0f172a', color: T.ink, border: `1px solid ${T.line}` }}
         >

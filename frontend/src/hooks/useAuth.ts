@@ -56,7 +56,8 @@ export const useAuthStore = create<AuthState>()(
           id: data.user?.id,
           email: data.user?.email || email,
           full_name: data.user?.full_name,
-          role: data.user?.role || data.role || 'farmer',
+          // Missing claims must not become a tenant worker or viewer.
+          role: data.user?.role || data.role || '',
           // احمل tenant_id على user (كما signup/acceptInvite) — كان غيابه يجعل
           // hooks تقرأ user?.tenant_id فتحصل على 'default' بعد تسجيل دخول سليم (F5-02).
           tenant_id: tenantId,
@@ -78,7 +79,7 @@ export const useAuthStore = create<AuthState>()(
           id: res.user?.id,
           email: res.user?.email || data.email,
           full_name: res.user?.full_name || data.full_name,
-          role: res.user?.role || res.role || 'farmer',
+          role: res.user?.role || res.role || '',
           tenant_id: tenantId,
         };
         sessionStorage.setItem('sahool_access_token', token);
@@ -98,7 +99,7 @@ export const useAuthStore = create<AuthState>()(
           id: res.user?.id,
           email: res.user?.email || '',
           full_name: res.user?.full_name || data.full_name,
-          role: res.user?.role || res.role || 'viewer',
+          role: res.user?.role || res.role || '',
           tenant_id: tenantId,
         };
         sessionStorage.setItem('sahool_access_token', token);
@@ -170,7 +171,7 @@ export const useAuthStore = create<AuthState>()(
           id: me.user_id ?? prev?.id,
           email: me.email ?? prev?.email ?? '',
           full_name: me.full_name ?? prev?.full_name,
-          role: me.role ?? prev?.role ?? 'farmer',
+          role: me.role ?? prev?.role ?? '',
           tenant_id: me.tenant_id ?? prev?.tenant_id ?? tenantId ?? undefined,
         };
         if (tenantId) sessionStorage.setItem('sahool_tenant_id', tenantId);

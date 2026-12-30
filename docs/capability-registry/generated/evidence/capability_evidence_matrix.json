@@ -471,7 +471,7 @@
         "runtime": false,
         "runtime_instrumentation": true,
         "unit_tests": true,
-        "web": false
+        "web": true
       },
       "evidence_records": [
         {
@@ -530,12 +530,12 @@
           "type": "unit_tests"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "web"
         }
       ],
-      "evidence_score": 8,
+      "evidence_score": 9,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -543,6 +543,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
@@ -556,6 +557,11 @@
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
       "test_evidence_attribution": [
+        {
+          "evidence_type": "integration",
+          "path": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
+          "signal": "pytest.mark.integration"
+        },
         {
           "evidence_type": "integration",
           "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
@@ -761,6 +767,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
         "tests_v9/test_automatic_irrigation_reservation_sweep_live_pg.py"
@@ -776,6 +783,11 @@
           "evidence_type": "unit",
           "path": "services/actuator-service/test_actuator_delivery_state_20261103.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -2090,19 +2102,21 @@
         "tests_v9/test_farm_integrations_live_pg.py",
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
+        "tests_v9/test_farm_ledger_owner_live_pg.py",
         "tests_v9/test_farm_scope_decisions_live_pg.py",
         "tests_v9/test_farm_scope_remaining_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_farmland_waves_live_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
+        "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
         "tests_v9/test_harvest_custody_live_pg.py",
         "tests_v9/test_harvest_finance_live_pg.py",
         "tests_v9/test_harvest_guards_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
         "tests_v9/test_outcome_compatibility_live_pg.py",
+        "tests_v9/test_recommendation_issue_idempotency_live_pg.py",
         "tests_v9/test_server_farm_scope_live_pg.py",
-        "tests_v9/test_valve_flow_soak_records_live_pg.py",
         "tests_v9/test_water_source_assignment_journey_live_pg.py"
       ],
       "learning_linked": false,
@@ -2204,6 +2218,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/live/mobile_roles_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/actuator-service/test_actuator_safety_audit_20261101.py",
           "signal": "pytest.mark.unit"
         },
@@ -2219,22 +2238,7 @@
         },
         {
           "evidence_type": "unit",
-          "path": "services/raster-service/test_drone_quality_record_pg.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
           "path": "services/raster-service/test_field_change_farm_threshold.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "services/sahool-platform/tests/test_advice_field_unchanged.py",
           "signal": "filename:test_"
         },
         {
@@ -2488,6 +2492,11 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm_ledger_owner_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_farm_memory.py",
           "signal": "pytest.mark.unit"
@@ -2554,6 +2563,11 @@
         },
         {
           "evidence_type": "integration",
+          "path": "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
           "path": "tests_v9/test_harvest_custody_live_pg.py",
           "signal": "pytest.mark.integration"
         },
@@ -2574,12 +2588,22 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_local_harvest_validation.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_model_governance_farm_boundary.py",
           "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_outcome_compatibility_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_recommendation_issue_idempotency_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -2591,11 +2615,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_sim_golden.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_valve_flow_soak_records_live_pg.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -2623,12 +2642,10 @@
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
         "mobile/sahool_app/test/features/more/more_screen_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_screens_test.dart",
+        "mobile/sahool_app/test/live/mobile_roles_test.dart",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/tests/test_farm180_browser_readback.py",
-        "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_field_change_farm_threshold.py",
-        "services/remote-sensing-workspace-bff/tests/test_workspace_bff.py",
-        "services/sahool-platform/tests/test_advice_field_unchanged.py",
         "services/sahool-platform/tests/test_authorization.py",
         "services/sahool-platform/tests/test_district_baseline.py",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
@@ -2671,6 +2688,7 @@
         "tests_v9/test_farmland_operations.py",
         "tests_v9/test_farmland_p1_network.py",
         "tests_v9/test_farmland_water_review.py",
+        "tests_v9/test_local_harvest_validation.py",
         "tests_v9/test_model_governance_farm_boundary.py",
         "tests_v9/test_sim_golden.py"
       ]
@@ -3047,6 +3065,7 @@
         "services/scout-ingest-service/tests/test_season_live.py",
         "tests_v9/test_digital_twin_season_live_pg.py",
         "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+        "tests_v9/test_field_owner_commands_live_pg.py",
         "tests_v9/test_harvest_entry_live_pg.py",
         "tests_v9/test_harvest_season_filter_live_pg.py",
         "tests_v9/test_ledger_season_currency_governance_live_pg.py",
@@ -3292,6 +3311,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_field_delete_ledger_season_history_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_field_owner_commands_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -3661,6 +3685,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_route_acceptance_v8.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_variety_catalog_reference_only_barrier.py",
           "signal": "pytest.mark.unit"
         },
@@ -3677,6 +3706,7 @@
         "services/sahool-platform/tests/test_variety_suitability.py",
         "services/sahool-platform/tests/test_yield_analysis.py",
         "tests_v9/test_canonical_water_state_mpc.py",
+        "tests_v9/test_route_acceptance_v8.py",
         "tests_v9/test_variety_catalog_reference_only_barrier.py",
         "tests_v9/test_variety_policy_resolution.py"
       ]
@@ -4574,6 +4604,7 @@
       "integration_test_paths": [
         "frontend/e2e/terrain-surface.spec.ts",
         "tests_v9/test_d4d5_idempotency_irrigation_live_pg.py",
+        "tests_v9/test_recommendation_issue_idempotency_live_pg.py",
         "tests_v9/test_v241_edge_idempotency_tenant_scoped.py"
       ],
       "learning_linked": false,
@@ -4782,6 +4813,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_outbox_idempotent_consumption.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_recommendation_issue_idempotency_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -8046,6 +8082,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests/integration/field_service_lab/field_scout.py",
         "tests_v9/test_field_forms_api_integration.py"
       ],
       "learning_linked": false,
@@ -8134,6 +8171,11 @@
           "evidence_type": "unit",
           "path": "mobile/sahool_app/test/field_forms/submission_queue_test.dart",
           "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests/integration/field_service_lab/field_scout.py",
+          "signal": "filename:integration"
         },
         {
           "evidence_type": "integration",
@@ -8946,6 +8988,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests/integration/connected_api_lab.py",
         "tests_v9/test_aquifer_budget_live_pg.py"
       ],
       "learning_linked": false,
@@ -8974,6 +9017,11 @@
           "evidence_type": "unit",
           "path": "shared/precision_agriculture/test_phase6_intelligence.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests/integration/connected_api_lab.py",
+          "signal": "filename:integration"
         },
         {
           "evidence_type": "integration",
@@ -12435,6 +12483,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_indicator_observations_route.py",
           "signal": "pytest.mark.unit"
         },
@@ -12466,11 +12519,6 @@
         {
           "evidence_type": "unit",
           "path": "tests/security/test_fii_chemical_chain_rls_gate.py",
-          "signal": "filename:test_"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests/security/test_fii_rls_role_gate.py",
           "signal": "filename:test_"
         },
         {
@@ -12864,12 +12912,12 @@
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_tenant_binding_force_rls.py",
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
+        "services/sahool-platform/tests/test_field_bootstrap_runtime.py",
         "services/sahool-platform/tests/test_indicator_observations_route.py",
         "services/sahool-platform/tests/test_prescriptions_router.py",
         "tests/irrigation/test_irrigation_v195_capacity_reservation_core.py",
         "tests/irrigation/test_irrigation_v196_target_binding.py",
         "tests/security/test_fii_chemical_chain_rls_gate.py",
-        "tests/security/test_fii_rls_role_gate.py",
         "tests/security/test_fii_rls_write_policy_gate.py",
         "tests/security/test_phase22_rls_with_check_backfill.py",
         "tests/security/test_phase23_rls_preserve_using.py",
@@ -13340,6 +13388,7 @@
       },
       "integration_test_paths": [
         "frontend/e2e/mfa-enrollment-contrast.spec.ts",
+        "tests/integration/connected_api_lab.py",
         "tests_v9/test_mfa_hardening_integration_v29_5.py"
       ],
       "learning_linked": false,
@@ -13370,6 +13419,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests/integration/connected_api_lab.py",
+          "signal": "filename:integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_auth_admin_stepup_mfa.py",
           "signal": "pytest.mark.unit"
@@ -13397,6 +13451,11 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_fields_put_and_mfa_api_contract_20260626.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_live_mobile_role_lab.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -13431,6 +13490,7 @@
         "tests_v9/test_auth_mfa_activate_disable_lockout.py",
         "tests_v9/test_auth_mfa_enforcement.py",
         "tests_v9/test_fields_put_and_mfa_api_contract_20260626.py",
+        "tests_v9/test_live_mobile_role_lab.py",
         "tests_v9/test_mfa_crypto_v29_5.py",
         "tests_v9/test_mfa_migration_contract_guard.py",
         "tests_v9/test_mfa_totp_antireplay_v141.py"
@@ -15242,6 +15302,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_recommendation_context_loader.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_season_state_weather_inputs.py",
           "signal": "pytest.mark.unit"
         },
@@ -15374,6 +15439,7 @@
         "services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py",
         "services/sahool-platform/tests/test_irrigation_recent_rain_and_soil_input_g8_g9.py",
         "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
+        "services/sahool-platform/tests/test_recommendation_context_loader.py",
         "services/sahool-platform/tests/test_season_state_weather_inputs.py",
         "services/sahool-platform/tests/test_thermal_stage_alignment.py",
         "services/weather-service/tests/test_p3_weather_service_runtime.py",
@@ -16370,7 +16436,7 @@
         "backend": true,
         "database": false,
         "documentation": true,
-        "events": false,
+        "events": true,
         "integration_tests": false,
         "mobile": false,
         "production": false,
@@ -16401,7 +16467,7 @@
           "type": "documentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "events"
         },
@@ -16441,7 +16507,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",

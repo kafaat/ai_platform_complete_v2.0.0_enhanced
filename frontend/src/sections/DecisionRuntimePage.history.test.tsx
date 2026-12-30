@@ -10,7 +10,7 @@ vi.mock('../hooks/useAuth', () => ({
 const queue = vi.hoisted(() => ({ count: 1, legacy_writes_retired: true,
   queued: [{ decision_id: 'old', action_type: 'old-task', field_id: 'field' }] }));
 vi.mock('../hooks/useApi', () => ({
-  useDispatchQueue: () => ({ data: queue }), useDispatchDecisions: () => ({ data: { decisions: [] } }),
+  useDispatchQueue: () => ({ data: queue, isSuccess: true }), useDispatchDecisions: () => ({ data: { decisions: [] } }),
   useDecisionLedger: () => ({ data: { ledger: [] } }), useDecisionPolicies: () => ({}), useMeasureOutcome: () => ({}),
 }));
 vi.mock('../components/decision/DecisionInsightPanel', () => ({ default: () => null }));

@@ -43,13 +43,13 @@ import pytest
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "scripts/soil/reconcile_historical.py"
+SOURCE = ROOT / "services/soil-service/historical_reconciliation.py"
 REGISTRY = ROOT / "sahool-brain/gaps/registry.md"
 
 GAP_ID = "RECONCILIATION-CURSOR-SKIPS-ROWS-THAT-BECOME-ELIGIBLE-01"
 #: بصمةُ blob للمصدر الذي قِيس. تغيُّرُها يُفشِل الشاهدَ **عمداً**: بديلُ الاتّصال
 #: يحاكي محمولاتِ استعلاماتٍ بعينها، فمصدرٌ آخر يعني وصفاً لم يُراجَع.
-PINNED_BLOB = "8d47d180bce756e09f161a44a00f0727daca9dae"
+PINNED_BLOB = "9e024ca2fe5a8c1c7e3c1f2d448ad394cc18d49a"
 TENANT = "00000000-0000-4000-8000-000000000001"
 FUTURE_SENSOR = "future_soil_sensor"
 SOURCE_NAME = "device_telemetry"

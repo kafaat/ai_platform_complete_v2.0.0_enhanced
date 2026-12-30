@@ -340,3 +340,40 @@ def test_query_string_is_kept_and_the_prefix_is_unchanged(gateway) -> None:
     assert (status, data["path"]) == (200, "/v1/edges?limit=1")
     assert data["headers"]["x-tenant-id"] == "verified-tenant"
     assert gateway.request("/api/knowledge-graph/edges?limit=1")[0] == 401
+
+
+def test_native_leases_are_isolated_from_browser_worker_and_livekit(gateway, monkeypatch):
+    # The shared HTTP echo fixture normally implements only GET and POST.
+    handler = _harness().BackendHandler
+    monkeypatch.setattr(handler, "do_DELETE", handler.do_GET, raising=False)
+    path = "/api/v1/realtime/xiaozhi/leases"
+    close = path + "/" + "a" * 32
+    media = "/xiaozhi/v1/"
+    headers = {
+        "Authorization": "Bearer device-test",
+        "Cookie": "sahool_at=private",
+        "X-Tenant-Id": "spoof",
+        "X-Forwarded-Proto": "http",
+        "X-Agent-Token": "spoof",
+    }
+    for method, url in (("POST", path), ("DELETE", close), ("GET", media)):
+        outgoing = (
+            headers if url != media else dict(headers, Upgrade="websocket", Connection="upgrade")
+        )
+        status, body = gateway.request(url, outgoing, method=method)
+        assert status == 200, body
+        seen = json.loads(body)
+        assert (seen["service"], seen["path"], seen["method"]) == ("sahool-xiaozhi", url, method)
+        forwarded = seen["headers"]
+        assert forwarded["x-forwarded-proto"] == "https"
+        assert forwarded["authorization"] == "Bearer device-test"
+        assert not {"cookie", "x-tenant-id", "x-agent-token"}.intersection(forwarded)
+        if url == media:
+            assert forwarded["upgrade"] == "websocket"
+        assert gateway.request(url, dict(outgoing, Origin="https://localhost"), method)[0] == 403
+        assert gateway.request(url + "?q=1", outgoing, method)[0] == 404
+    assert gateway.request(media, headers)[0] == 426
+    assert gateway.request(path + "/other", headers, "DELETE")[0] == 404
+    assert gateway.request("/api/v1/realtime/internal/test", headers)[0] == 404
+    status, body = gateway.request("/api/v1/realtime/sessions", headers, "POST")
+    assert status == 200 and json.loads(body)["service"] == "sahool-realtime-session"

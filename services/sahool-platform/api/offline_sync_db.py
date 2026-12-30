@@ -30,7 +30,7 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from api.field_models import _FIELD_ADVANCED_COLUMNS, _FIELD_BASIC_COLUMNS
+from api.field_owner import fields as field_commands
 
 if TYPE_CHECKING:  # pragma: no cover - نوعيّ فقط
     import asyncpg
@@ -40,13 +40,6 @@ if TYPE_CHECKING:  # pragma: no cover - نوعيّ فقط
 # نوع العمليّة الوحيد المُطبَّق فعليّاً (dispatch) بدل تدوينه في السجلّ فقط. سلسلة
 # منقّطة كما يُرسلها العميل offline (لا قيمة في OperationKind — التوزيع يُطابَق نصّاً).
 FIELD_UPDATE_KIND = "field.update"
-
-# الأعمدة المسموح تحديثها عبر شريحة field.update — مصدر واحد مشترك مع PATCH /fields
-# (_FIELD_BASIC_COLUMNS + _FIELD_ADVANCED_COLUMNS) فلا تتباعد قائمتا الأعمدة. أيّ مفتاح
-# في الحمولة خارج هذه المجموعة يُتجاهَل (لا حقن أعمدة عشوائيّة من حمولة العميل).
-_FIELD_UPDATE_ALLOWED_COLUMNS: frozenset[str] = frozenset(
-    (*_FIELD_BASIC_COLUMNS, *_FIELD_ADVANCED_COLUMNS)
-)
 
 
 def dispatch_decision(kind: object) -> str:
@@ -65,24 +58,12 @@ def dispatch_decision(kind: object) -> str:
 def _field_update_set_clause(payload: dict | None) -> tuple[str, list]:
     """يبني (set_clause, values) من حمولة ``field.update`` — دالّة نقيّة (لا DB).
 
-    يقبل فقط الأعمدة ضمن ``_FIELD_UPDATE_ALLOWED_COLUMNS`` (allowlist صارمة) فلا تُحقَن
+    يقبل فقط الأعمدة ضمن القائمة الصريحة لدى خدمة إدارة الحقول (allowlist صارمة) فلا تُحقَن
     أعمدة عشوائيّة من حمولة العميل، والقيم تُمرَّر كبارامترات ($1, $2 …) لا تُدخَل في
     نصّ الـSQL (لا string-formatting لمدخلات غير موثوقة). يرفع ``ValueError`` إن لم يبقَ
     عمود صالح (لا UPDATE فارغ).
     """
-    data = payload or {}
-    assignments: list[str] = []
-    values: list = []
-    idx = 1
-    # ترتيب ثابت (حسب تعريف الأعمدة) ⇒ SQL حتميّ قابل للاختبار.
-    for col in (*_FIELD_BASIC_COLUMNS, *_FIELD_ADVANCED_COLUMNS):
-        if col in data and col in _FIELD_UPDATE_ALLOWED_COLUMNS:
-            assignments.append(f"{col} = ${idx}")
-            values.append(data[col])
-            idx += 1
-    if not assignments:
-        raise ValueError("no field columns to update")
-    return ", ".join(assignments), values
+    return field_commands.patch_values(payload or {}, allow_geometry=False)
 
 
 def _parse_ts(value: object) -> datetime:
@@ -177,13 +158,7 @@ async def apply_field_update(
     base_version = payload.get("base_version")
     set_clause, values = _field_update_set_clause(payload)
 
-    # استيراد متأخّر: _build_versioned_update يعيش في api.main (مساعِد التزامن التفاؤليّ
-    # المشترك مع PATCH /fields والمواسم). تأخيره يكسر دورة الاستيراد (main يستورد
-    # الموجِّهات في نهايته). نقيّ — يبني (sql, exec_values) فقط، لا I/O.
-    from api.platform_runtime import _build_versioned_update
-
-    sql, exec_values = _build_versioned_update(set_clause, values, str(field_id), base_version)
-    status_tag = await conn.execute(sql, *exec_values)
+    status_tag = await field_commands.patch(conn, str(field_id), set_clause, values, base_version)
 
     # asyncpg يُرجِع وسماً مثل "UPDATE 1" (صفّ واحد) أو "UPDATE 0" (لا تطابق). مع
     # base_version مُمرَّر، 0 صفّ ⇒ الإصدار القديم لا يطابق ⇒ تعارض (409). بلا

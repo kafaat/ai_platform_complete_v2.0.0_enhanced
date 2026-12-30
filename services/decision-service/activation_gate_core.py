@@ -69,6 +69,18 @@ class GateConfig:
     probe_role: str
     build_sha_namespace: str
 
+    def __post_init__(self) -> None:
+        # Only internal SQL identifiers are permitted, including in new gate adapters.
+        names = (self.activation_table, self.events_table)
+        if any(not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", n) for n in names):
+            raise ValueError("invalid_activation_table")
+        if names[0] == names[1]:
+            raise ValueError("activation_and_history_must_be_distinct")
+        if self.gate_name in {"irr_f01_reservation", "satellite_cdse"}:
+            current = self.gate_name + "_activation"
+            if names != (current, current + "_events"):
+                raise ValueError("mismatched_activation_tables")
+
 
 def _now() -> datetime:
     return datetime.now(UTC)

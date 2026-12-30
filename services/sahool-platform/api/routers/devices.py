@@ -31,6 +31,7 @@ from api.device_models import (
     resolve_recorded_at,
     telemetry_freshness,
 )
+from api.device_owner import device_command
 from api.farm_scope import (
     ON_VISIBLE_DEVICE,
     on_visible_field,
@@ -76,17 +77,7 @@ async def register_device(
         await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
-            await conn.execute(
-                """INSERT INTO iot_devices
-                    (device_id, tenant_id, name, type, field_id, firmware_version)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6)""",
-                device_id,
-                str(user.tenant_id),
-                req.name,
-                req.type,
-                req.field_id,
-                req.firmware_version,
-            )
+            await device_command(conn, user.tenant_id, "register", device_id, req.model_dump())
             # نُعيد JSON ليُخزَّن كنتيجة أمر idempotent ويُعاد حرفيّاً عند الإعادة
             # (مع حفظ device_id الأصليّ) — قيم نصّيّة بحتة (قابلة للتسلسل).
             return {"device_id": device_id, "name": req.name, "message_ar": "سُجّل الجهاز"}
@@ -262,72 +253,28 @@ async def ingest_telemetry(
         digest = request_digest([req.unit, req.value, req.calibration_id])
         field_id = device["field_id"]
 
-        async def store(identity: str) -> bool:
-            result = await conn.execute(
-                """INSERT INTO device_telemetry
-                    (tenant_id, device_id, sensor_type, value, unit, recorded_at, received_at,
-                     depth_from_cm, depth_to_cm, calibration_id, channel_id, message_id,
-                     recorded_at_declared, measurement_key, measurement_digest, field_id)
-                   VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                           $16)
-                   ON CONFLICT (tenant_id, device_id, measurement_key)
-                   WHERE measurement_key IS NOT NULL DO NOTHING""",
-                str(user.tenant_id),
-                device_id,
-                req.sensor_type,
-                req.value,
-                req.unit,
-                recorded,
-                now,
-                req.depth_from_cm,
-                req.depth_to_cm,
-                req.calibration_id,
-                req.channel_id,
-                req.message_id,
-                declared,
-                identity,
-                digest,
-                field_id,
-            )
-            return result != "INSERT 0 0"
-
-        received_at, conflict = now, False
-        duplicate = not await store(key)
-        if duplicate:
-            # A repeat goes on to the soil owner with its first receipt and the field it was taken
-            # on: the device may have been moved since. A reading that came before the device was
-            # linked takes the field of its first repeat after that.
-            previous = await conn.fetchrow(
-                """UPDATE device_telemetry SET field_id = COALESCE(field_id, $5)
-                   WHERE tenant_id=$1::uuid AND device_id=$2 AND measurement_key=$3
-                     AND measurement_digest=$4
-                   RETURNING recorded_at, received_at, field_id""",
-                str(user.tenant_id),
-                device_id,
-                key,
-                digest,
-                field_id,
-            )
-            if previous is None:
-                # Another value for the same probe, depth and instant. Both are kept and neither is
-                # judged here; the soil record holds the first and is not given a second.
-                conflict = True
-                duplicate = not await store(conflict_key(key, digest))
-            else:
-                recorded, received_at = previous["recorded_at"], previous["received_at"]
-                field_id = previous["field_id"]
-                skew_s = (recorded - received_at).total_seconds()
-        # القراءة = نبضة صحّة **حين تكون حديثة** (نافذة «online» نفسها): قراءةٌ مؤرَّخةٌ
-        # قديمة (رفعُ مخزونٍ مؤجَّل) لا تجعل جهازاً صامتاً «online».
-        if (
-            not duplicate
-            and not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)["stale"]
-        ):
-            await conn.execute(
-                "UPDATE iot_devices SET last_seen_at = NOW(), status = 'online' "
-                "WHERE device_id = $1",
-                device_id,
-            )
+        proof = await device_command(
+            conn,
+            user.tenant_id,
+            "reading",
+            device_id,
+            {
+                **req.model_dump(),
+                "field_id": field_id,
+                "recorded_at": recorded.isoformat(),
+                "received_at": now.isoformat(),
+                "recorded_at_declared": declared,
+                "measurement_key": key,
+                "measurement_digest": digest,
+                "conflict_key": conflict_key(key, digest),
+            },
+        )
+        duplicate, conflict = proof["duplicate"], proof["conflict"]
+        # Repeats use the original time and field, even after moving the device.
+        recorded = datetime.fromisoformat(proof["recorded_at"])
+        received_at = datetime.fromisoformat(proof["received_at"])
+        field_id = proof["field_id"]
+        skew_s = (recorded - received_at).total_seconds()
 
     # SENSOR-TELEMETRY-INGEST-REACHES-NO-AGRONOMIC-CONSUMER-01: `device_telemetry` لا يقرؤه
     # حكمٌ زراعيّ — كلُّ مستهلكي رطوبة التربة يقرؤون `soil_observations`. تُحوَّل القراءةُ

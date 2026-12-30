@@ -61,6 +61,9 @@ it('E05 a lost approval reply recovers waiting status and never calls the worker
   await screen.findByText('بانتظار إيصال العامل');
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(api.post.mock.calls[0][0]).toBe('/api/v1/learning/activation-requests/ar/review');
+  expect(api.post.mock.calls[0][1].metadata).toEqual({
+    expected_candidate_digest: evaluation.candidate_artifact_digest, expected_target_environment: 'staging',
+  });
   expect(screen.queryByText('تفعيل موثّق بإيصال')).toBeNull();
   const active: ModelRecord = { ...queued, activation_receipt_id: 'receipt', activation_state: 'activated' };
   expect(registryStatus(active)).toBe('تفعيل موثّق بإيصال');
@@ -79,4 +82,5 @@ it.each(['evaluation','promotion','request'])('E05 posts the owner stage then re
   const [url, body] = api.post.mock.calls[0];
   expect(url).toMatch(/evaluation-runs|promotion-decisions|activation-requests/);
   if (stage === 'promotion') expect(body).toMatchObject(packet.owner_release.policy);
+  if (stage !== 'evaluation') expect(body.metadata.expected_candidate_digest).toBe(evaluation.candidate_artifact_digest);
 });

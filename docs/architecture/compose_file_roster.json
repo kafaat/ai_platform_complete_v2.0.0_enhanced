@@ -20,6 +20,20 @@
       ],
       "purpose": "تجهيز نموذج المستشار المحلي فوق v9 مع التحقق من البصمة وإبقاء قرار تفعيل التوليد منفصلًا."
     },
+    "docker-compose.advisor-rag-pilot.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/advisor-rag-pilot-ar.md"
+      ],
+      "purpose": "قراءة سجل التوسع التدريجي للمراجع من مجلد خاص."
+    },
+    "docker-compose.advisor-rag-reader.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/advisor-rag-pilot-ar.md"
+      ],
+      "purpose": "تحديد مجموعة قراءة ملف اعتماد المستشار."
+    },
     "docker-compose.dev.yml": {
       "role": "overlay",
       "consumers": [
@@ -27,6 +41,35 @@
         "scripts/ci/runtime_environment_preflight.py"
       ],
       "purpose": "تراكبُ تطوير: environment فقط (soft-fail + كوكي HTTP) فوق v9."
+    },
+    "docker-compose.erpnext.yml": {
+      "role": "companion",
+      "consumers": [
+        ".env.example"
+      ],
+      "purpose": "ERPNext كمزوّد ERP بديل، ينضمّ إلى شبكة sahool-internal ليصله جسر ERP."
+    },
+    "docker-compose.evidence-lab.yml": {
+      "role": "test_stack",
+      "consumers": [
+        ".github/workflows/evidence-lab.yml",
+        "scripts/certification/evidence_lab.py"
+      ],
+      "purpose": "مختبرُ أدلّةٍ معزول زائل بشبكةٍ داخليّة خاصّة."
+    },
+    "docker-compose.field-connectors.yml": {
+      "role": "overlay",
+      "consumers": [
+        "docs/runbooks/field-measurements-ar.md"
+      ],
+      "purpose": "تهيئة موصلات القياسات الميدانية."
+    },
+    "docker-compose.irr-f01-test.yml": {
+      "role": "test_stack",
+      "consumers": [
+        "scripts/irr_f01/local_gate.sh"
+      ],
+      "purpose": "قاعدةُ PostGIS زائلة لبوّابة IRR-F01 المحلّيّة."
     },
     "docker-compose.path3-verification.yml": {
       "role": "overlay",
@@ -71,6 +114,13 @@
       ],
       "purpose": "تراكبٌ إنتاجيّ صارم لمسار التربة بعد الشهادة: environment فقط."
     },
+    "docker-compose.test.yml": {
+      "role": "test_stack",
+      "consumers": [
+        "scripts/ci/run_weather_redis_integration.sh"
+      ],
+      "purpose": "خدماتُ اختبار التكامل (test-postgres/test-redis/test-nats/test-qdrant)."
+    },
     "docker-compose.v27.local.yml": {
       "role": "overlay",
       "consumers": [
@@ -86,27 +136,12 @@
       ],
       "purpose": "تراكبُ GPU (profile gpu) لخدمات الاستدلال المعرَّفة في v9."
     },
-    "docker-compose.evidence-lab.yml": {
-      "role": "test_stack",
+    "docker-compose.writer-cutover.yml": {
+      "role": "overlay",
       "consumers": [
-        ".github/workflows/evidence-lab.yml",
-        "scripts/certification/evidence_lab.py"
+        "docs/runbooks/writer-boundaries-ar.md"
       ],
-      "purpose": "مختبرُ أدلّةٍ معزول زائل بشبكةٍ داخليّة خاصّة."
-    },
-    "docker-compose.test.yml": {
-      "role": "test_stack",
-      "consumers": [
-        "scripts/ci/run_weather_redis_integration.sh"
-      ],
-      "purpose": "خدماتُ اختبار التكامل (test-postgres/test-redis/test-nats/test-qdrant)."
-    },
-    "docker-compose.irr-f01-test.yml": {
-      "role": "test_stack",
-      "consumers": [
-        "scripts/irr_f01/local_gate.sh"
-      ],
-      "purpose": "قاعدةُ PostGIS زائلة لبوّابة IRR-F01 المحلّيّة."
+      "purpose": "تفعيل أدوار الكتابة المقيدة بعد النقل."
     },
     "scripts/dev/compose.local-cache.yml": {
       "role": "test_stack",
@@ -116,13 +151,6 @@
         "docs/runbooks/ALIBABA_PYPI_MIRROR.md"
       ],
       "purpose": "مكدّسُ أدوات تطوير محلّيّ مستقلّ (devpi وapt-cacher-ng) يخزّن اعتماديّات البناء مؤقّتاً على جهاز المطوّر؛ مستقلٌّ لا يُعيد اسم خدمةٍ من الأساس، ومنافذه على 127.0.0.1 فقط، ولا يقرؤه الإنتاج ولا CI ولا Railway. سُجّل بدور test_stack لأنّه أقرب الأدوار الثلاثة (مستقلّ، زائل، لا ينضمّ إلى شبكة الأساس)."
-    },
-    "docker-compose.erpnext.yml": {
-      "role": "companion",
-      "consumers": [
-        ".env.example"
-      ],
-      "purpose": "ERPNext كمزوّد ERP بديل، ينضمّ إلى شبكة sahool-internal ليصله جسر ERP."
     },
     "docker-compose.farm-links.yml": {
       "role": "overlay",

@@ -1,3 +1,4 @@
+import IndicatorObservations from "./IndicatorObservations";
 import { useState, useMemo, useEffect } from "react";
 import {
   useIndicatorGrid, useFieldPrescription, useIndicatorsCatalog,
@@ -328,6 +329,7 @@ export default function SpatialView() {
       </div>
 
       <FieldSelector label="الحقل للمؤشرات المكانية" />
+      <IndicatorObservations fieldId={fieldId} indicator={activeKey} />
       {field ? <div style={{ marginBottom: 12, color: "#9cb8a3", fontSize: 12 }}>الحقل النشط: <b>{field.name}</b> · {field.crop || "—"}</div> : null}
 
       {/* شريط مصدر البيانات: حقيقيّة أو محاكاة توضيحيّة (صدق المصدر) */}

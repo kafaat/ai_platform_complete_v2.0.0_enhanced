@@ -19,6 +19,7 @@ import 'package:sahool_app/features/fields/presentation/workspace/workspace_sect
 
 import '../features/field_forms/data/field_forms_coordinator.dart';
 import '../features/field_forms/presentation/field_forms_list_screen.dart';
+import '../features/realtime/device_lease_screen.dart';
 import '../features/realtime/realtime_screen.dart';
 
 /// وسيط الانتقال إلى مساحة عمل الحقل: يقبل كائن الحقل أو معرّفه.
@@ -173,6 +174,16 @@ class _FieldWorkspaceScreenState extends State<FieldWorkspaceScreen> {
           actions: [
             // النماذج الميدانيّة المنزَّلة لهذا الحقل (offline-first).
             if (ready) FieldFormsEntryButton(fieldId: _fieldId),
+            if (nativeDeviceLeasesEnabled && ready)
+              AppIconButton(
+                icon: Icons.speaker_outlined,
+                tooltip: 'ربط جهاز صوتي',
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => DeviceLeaseScreen(fieldId: _fieldId),
+                  ),
+                ),
+              ),
             if (nativeRealtimeCallsEnabled && ready)
               AppIconButton(
                 icon: Icons.mic_none_rounded,

@@ -1,0 +1,6 @@
+# Optional, after docker-compose.advisor-rag-pilot.yml, for a writer and reader
+# with different UIDs. Use a dedicated group with no unrelated access.
+services:
+  sahool-ai-agronomist:
+    group_add:
+      - "${ADVISOR_RAG_READER_GID:?set the dedicated numeric ledger reader group}"

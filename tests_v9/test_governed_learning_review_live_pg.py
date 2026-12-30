@@ -269,6 +269,9 @@ async def _scenario(monkeypatch) -> dict:
             listed = await client.get(base)
             out["list_status"] = listed.status_code
             items = listed.json().get("items", []) if listed.status_code == 200 else []
+            out["expected_tenant"] = tenant
+            out["listed_tenant"] = listed.json().get("tenant_id")
+            digests = {i["proposal_id"]: i["digest"] for i in items}
             out["listed_ids"] = sorted(i["proposal_id"] for i in items)
             out["expected_ids"] = sorted([ready, blocked, proposal])
             out["listed_flags"] = {
@@ -289,7 +292,20 @@ async def _scenario(monkeypatch) -> dict:
             ).status_code
 
             # ── accept records the decision and applies nothing ────────────────────
-            body = {**accept, "reviewed_pool_digest": _POOL}
+            body = {
+                **accept,
+                "reviewed_pool_digest": _POOL,
+                "reviewed_proposal_digest": digests[ready],
+            }
+            stale = {**body, "reviewed_proposal_digest": "0" * 64}
+            out["stale_model"] = (await review("model_promotion", ready, stale)).status_code
+            out["malformed_digest"] = (
+                await review("model_promotion", ready, {**stale, "reviewed_proposal_digest": "bad"})
+            ).status_code
+            out["stale_irrigation"] = (
+                await review("irrigation", proposal, {**stale, "decision": "reject"})
+            ).status_code
+            out["stale_events"] = len(await events(ready)) + len(await events(proposal))
             first = await review("model_promotion", ready, body)
             out["accept"] = first.status_code, first.json() if first.status_code == 200 else None
             out["accept_row"] = dict(
@@ -301,6 +317,7 @@ async def _scenario(monkeypatch) -> dict:
                     ready,
                 )
             )
+            out["stale_replay"] = (await review("model_promotion", ready, stale)).status_code
             again = await review("model_promotion", ready, body)
             out["replay"] = again.status_code, again.json() if again.status_code == 200 else None
             out["opposite"] = (
@@ -311,7 +328,15 @@ async def _scenario(monkeypatch) -> dict:
             ]
 
             # ── reject an irrigation proposal ──────────────────────────────────────
-            rej = await review("irrigation", proposal, {"decision": "reject", "reason": "too few"})
+            rej = await review(
+                "irrigation",
+                proposal,
+                {
+                    "decision": "reject",
+                    "reason": "too few",
+                    "reviewed_proposal_digest": digests[proposal],
+                },
+            )
             out["reject"] = rej.status_code, rej.json() if rej.status_code == 200 else None
             out["reject_row"] = dict(
                 await owner.fetchrow(
@@ -474,3 +499,17 @@ def test_season_close_replays_one_stored_run_candidate_and_review_event(scenario
     assert data["repeated"]["evaluation"] == first["evaluation"]
     assert data["same_digest"]["replay_reason"] == "LEARNING_DIGEST_ALREADY_RECORDED"
     assert data["run_count"] == data["candidate_count"] == data["event_count"] == 1
+
+
+def test_review_binds_to_displayed_proposal_under_lock_even_for_replay(scenario):
+    assert scenario["malformed_digest"] == 422
+    assert (
+        scenario["stale_model"] == scenario["stale_irrigation"] == scenario["stale_replay"] == 409
+    )
+    assert scenario["stale_events"] == 0
+    assert scenario["listed_tenant"] == scenario["expected_tenant"]
+    for outcome in ("accept", "reject", "replay"):
+        status, record = scenario[outcome]
+        assert status == 200
+        assert record["tenant_id"] == scenario["expected_tenant"]
+        assert record["applied"] is False

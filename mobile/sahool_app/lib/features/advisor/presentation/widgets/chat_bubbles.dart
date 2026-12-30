@@ -71,7 +71,14 @@ class UserBubble extends StatelessWidget {
 }
 
 class AssistantBubble extends StatelessWidget {
-  const AssistantBubble({super.key, required this.entry});
+  const AssistantBubble({
+    super.key,
+    required this.entry,
+    this.activeFieldId,
+    this.reviewUntil,
+  });
+  final DateTime? reviewUntil;
+  final String? activeFieldId;
   final ChatEntry entry;
 
   @override
@@ -110,6 +117,29 @@ class AssistantBubble extends StatelessWidget {
               ),
             ],
           ),
+          if (reply != null && reply.selectedImageryDate != null) ...[
+            Text('تاريخ الصورة المطلوب: ${reply.selectedImageryDate}'),
+            if (reply.sceneVerified != true)
+              const Text('لم يتأكد وجود صورة لهذا اليوم.')
+            else if (reply.measurementsAvailable != true)
+              const Text('لم تتأكد إتاحة قياسات الصورة.'),
+          ],
+          if (reply != null &&
+              reply.fieldEvidenceLabels.isNotEmpty &&
+              reply.fieldId == activeFieldId &&
+              entry.fieldId == activeFieldId)
+            Text(
+              'بيانات الحقل المتاحة في هذا الردّ: ${reply.fieldEvidenceLabels.join('، ')}',
+            ),
+          if (reviewUntil != null &&
+              activeFieldId != null &&
+              entry.fieldId == activeFieldId &&
+              reply?.fieldId == activeFieldId)
+            Text(
+              'مقترح من محرّك الري بانتظار مراجعة المختص. تنتهي صلاحيته في ${fmtDateTime(reviewUntil!.toLocal())}. لا يوجد إذن بالتنفيذ.',
+              key: const Key('advisor-irrigation-review'),
+              style: context.textStyles.bodySmall?.copyWith(color: t.warning),
+            ),
           if (reply != null && reply.blockedByPolicy)
             _PolicyNotice(text: status!),
           SelectableText(entry.text, style: context.textStyles.bodyLarge),

@@ -827,21 +827,16 @@ class EventReplay:
         import json as _json
         import uuid as _uuid
 
-        async with self.bus._acquire() as conn:
+        # v307 grants this routine only to the platform caller. Never fall back
+        # to writing as the application's broad role when the grant is absent.
+        # A savepoint restores the previous role even if the function raises.
+        from api.owner_commands import platform_caller
+
+        async with self.bus._acquire() as conn, platform_caller(conn, _uuid.UUID(tenant_id)):
             await conn.execute(
-                """
-                INSERT INTO field_state_snapshots (
-                    tenant_id, entity_type, entity_id, state,
-                    last_event_id, last_occurred_at, last_seq, total_events
-                ) VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6::timestamptz, $7, $8)
-                ON CONFLICT (tenant_id, entity_type, entity_id) DO UPDATE SET
-                    state            = EXCLUDED.state,
-                    last_event_id    = EXCLUDED.last_event_id,
-                    last_occurred_at = EXCLUDED.last_occurred_at,
-                    last_seq         = EXCLUDED.last_seq,
-                    total_events     = EXCLUDED.total_events,
-                    created_at       = NOW()
-                """,
+                "SELECT public.write_field_state_snapshots_snapshot("
+                "$1::uuid,$2::text,$3::text,$4::jsonb,$5::uuid,$6::timestamptz,"
+                "$7::bigint,$8::integer)",
                 _uuid.UUID(tenant_id),
                 state.entity_type,
                 state.entity_id,

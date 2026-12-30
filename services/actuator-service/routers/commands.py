@@ -196,7 +196,7 @@ async def list_commands(
     # الأمان: tenant_id من التوكن المُتحقَّق لا من المعامل (منع قراءة سجلّ مستأجر آخر)
     tenant_id = str(claims["tenant_id"])
     if not main._pool:
-        return {"commands": []}
+        raise HTTPException(503, "سجلّ الأوامر غير متاح")
     # v238: الجدول FORCE RLS — بلا سياق مستأجر لا صفوف (fail-closed)، فيُضبط داخل معاملة،
     # وتُطبَّق انتهاءات المهلة قبل القراءة كي لا يُعرَض أمرٌ منتهٍ كأنّه ما زال published.
     async with main._db() as conn:

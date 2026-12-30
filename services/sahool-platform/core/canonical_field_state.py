@@ -164,6 +164,7 @@ def compose_canonical_field_state(
     soil: dict[str, Any] | None = None,
     spectral: dict[str, Any] | None = None,
     required: tuple[str, ...] = ("weather", "water", "soil"),
+    tenant_id: str | None = None,
 ) -> CanonicalFieldState:
     if not field_id or not as_of_time:
         raise ValueError("field_id and as_of_time are required")
@@ -185,7 +186,9 @@ def compose_canonical_field_state(
         if product is not None:
             owner_field = product.get("field_id")
             owner_season = product.get("season_id")
-            if owner_field is not None and owner_field != field_id:
+            if tenant_id is not None and product.get("tenant_id") not in (None, tenant_id):
+                product, limitation = None, f"{name}_tenant_scope_mismatch"
+            elif owner_field is not None and owner_field != field_id:
                 product, limitation = None, f"{name}_field_scope_mismatch"
             elif owner_season is not None and owner_season != season_id:
                 product, limitation = None, f"{name}_season_scope_mismatch"
@@ -220,3 +223,45 @@ def compose_canonical_field_state(
             required=required, accepted=accepted, missing_required=missing_required
         ),
     )
+
+
+class DecisionScopeMismatch(ValueError):
+    """An owner declared facts about a different decision subject."""
+
+
+@dataclass(frozen=True)
+class DecisionScope:
+    """Server-owned identity, separate from the persisted v1 state fingerprint.
+
+    A scope is read before releasing the tenant lease and compared after external
+    reads. A snapshot names the evidence used, never permission to act on it.
+    """
+
+    tenant_id: str
+    farm_id: str | None
+    field_id: str
+    season_id: str | None
+    material_digest: str
+    policy_digest: str
+
+    def __post_init__(self) -> None:
+        if not (self.tenant_id and self.field_id and self.material_digest and self.policy_digest):
+            raise ValueError("incomplete_decision_scope")
+
+    def snapshot_id(self, *, as_of_time: str, evidence_digests: dict[str, str]) -> str:
+        if not as_of_time:
+            raise ValueError("missing_decision_time")
+        return _digest(
+            {
+                "schema": "decision_snapshot.v1",
+                "scope": asdict(self),
+                "as_of_time": as_of_time,
+                "evidence": evidence_digests,
+            }
+        )
+
+    def check(self, product: dict[str, Any]) -> None:
+        """Reject conflicting declarations before any owner data gets relabelled."""
+        for key in ("tenant_id", "farm_id", "field_id", "season_id"):
+            if product.get(key) is not None and str(product[key]) != getattr(self, key):
+                raise DecisionScopeMismatch("decision_scope_mismatch")

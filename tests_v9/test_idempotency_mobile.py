@@ -439,7 +439,7 @@ async def test_the_foreign_tenant_refusal_reads_like_a_payload_conflict(m):
     async def work():
         return {"x": 2}
 
-    kw = dict(command_type="lab_sample.create", actor_id="u")
+    kw = dict(command_type="lab_sample.create", actor_id="u-a")
     with pytest.raises(HTTPException) as foreign:
         await m._idempotent(
             store, _CID, work, tenant_id=_OTHER_TID, payload={}, request_digest="a" * 64, **kw
@@ -448,7 +448,21 @@ async def test_the_foreign_tenant_refusal_reads_like_a_payload_conflict(m):
         await m._idempotent(
             store, _CID, work, tenant_id=_TID, payload={}, request_digest="b" * 64, **kw
         )
-    assert foreign.value.detail == mismatch.value.detail
+    # Vary just the authenticated actor. A shared tenant and an identical digest
+    # never grant access to the other actor's cached result.
+    with pytest.raises(HTTPException) as other_actor:
+        await m._idempotent(
+            store,
+            _CID,
+            work,
+            tenant_id=_TID,
+            payload={},
+            request_digest="a" * 64,
+            command_type="lab_sample.create",
+            actor_id="u-b",
+        )
+    assert other_actor.value.status_code == 409
+    assert foreign.value.detail == mismatch.value.detail == other_actor.value.detail
 
 
 async def test_the_same_tenant_in_another_spelling_is_still_a_replay(m):
@@ -465,7 +479,7 @@ async def test_the_same_tenant_in_another_spelling_is_still_a_replay(m):
         _CID,
         work,
         command_type="lab_sample.create",
-        actor_id="u",
+        actor_id="u-a",
         tenant_id=_TID.upper(),
         payload=payload,
         request_digest=payload["request_digest"],

@@ -17,6 +17,7 @@ from typing import Any
 
 from core.authorization import Permission, has_permission
 from core.farm_costing import ActualCostLine, SeasonBudgetLine, compute_variances
+from core.farm_ledger_owner import record_farm
 
 
 class BusinessUnitType(str, Enum):
@@ -490,11 +491,9 @@ async def persist_operation_subrecords(
     """
     counts = {"water": 0, "energy": 0, "equipment": 0, "labor": 0, "inputs": 0}
     if water:
-        await conn.execute(
-            """INSERT INTO farm_water_records
-               (tenant_id, operation_id, record_date, farm_id, field_id, well_id, pump_id,
-                pivot_id, hours_operated, water_volume_m3, measurement_method, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)""",
+        await record_farm(
+            conn,
+            "water",
             tenant_id,
             operation_id,
             record_date,
@@ -510,11 +509,9 @@ async def persist_operation_subrecords(
         )
         counts["water"] = 1
     if energy:
-        await conn.execute(
-            """INSERT INTO farm_energy_records
-               (tenant_id, operation_id, record_date, energy_source, kwh, diesel_liters,
-                hours_operated, equipment_id, well_id, pivot_id, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)""",
+        await record_farm(
+            conn,
+            "energy",
             tenant_id,
             operation_id,
             record_date,
@@ -529,11 +526,9 @@ async def persist_operation_subrecords(
         )
         counts["energy"] = 1
     for e in equipment or ():
-        await conn.execute(
-            """INSERT INTO farm_equipment_records
-               (tenant_id, operation_id, record_date, equipment_id, operator_id, hours_worked,
-                fuel_liters, maintenance_cost, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)""",
+        await record_farm(
+            conn,
+            "equipment",
             tenant_id,
             operation_id,
             record_date,
@@ -546,11 +541,9 @@ async def persist_operation_subrecords(
         )
         counts["equipment"] += 1
     for lab in labor or ():
-        await conn.execute(
-            """INSERT INTO farm_labor_records
-               (tenant_id, operation_id, record_date, worker_id, workers_count, hours,
-                wage_amount, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)""",
+        await record_farm(
+            conn,
+            "labor",
             tenant_id,
             operation_id,
             record_date,
@@ -562,11 +555,9 @@ async def persist_operation_subrecords(
         )
         counts["labor"] += 1
     for i in inputs or ():
-        await conn.execute(
-            """INSERT INTO farm_input_records
-               (tenant_id, operation_id, record_date, input_type, inventory_item_id, quantity,
-                unit, estimated_cost, notes)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)""",
+        await record_farm(
+            conn,
+            "input",
             tenant_id,
             operation_id,
             record_date,

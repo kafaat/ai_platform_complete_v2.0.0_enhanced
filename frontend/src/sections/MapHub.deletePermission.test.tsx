@@ -14,6 +14,7 @@ import MapHub from './MapHub';
 
 // Tile rendering requires a browser. Keep the MapHub controls, selection and toasts real.
 vi.mock('../components/maphub/HubMap', () => ({ default: () => null }));
+vi.mock('../components/AddFieldWithMap', () => ({ default: () => <div data-testid="field-editor" /> }));
 
 const tenantId = 'maphub-delete-test';
 const field = FIELDS[0];
@@ -33,7 +34,7 @@ function setRole(role: string, tenant = tenantId, email = 'map-user@example.test
   });
 }
 
-async function visit(role: string, initialDetail = detail, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+async function visit(role: string, initialDetail = detail, client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), add = false) {
   setRole(role);
   // MapHub uses the unpaged geometry response for the map. MyFields uses the separate
   // paged response, covered by MyFieldsPage.paging.test.tsx.
@@ -53,7 +54,7 @@ async function visit(role: string, initialDetail = detail, client = new QueryCli
   });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/map-center?field_id=${field.field_id}`]}>
+      <MemoryRouter initialEntries={[`/map-center?field_id=${field.field_id}${add ? '&add=1' : ''}`]}>
         <MapHub />
         <ToastContainer />
       </MemoryRouter>
@@ -75,6 +76,20 @@ afterEach(() => {
   for (const toast of toastStore.getAll()) toastStore.remove(toast.id);
   localStorage.clear();
   sessionStorage.clear();
+});
+
+it.each([
+  ['owner', true], ['manager', true], ['agronomist', false],
+  ['worker', false], ['viewer', false], ['platform_admin', false],
+] as const)('uses FIELD_CREATE for the %s map palette, tools, merge and deep link', async (role, allowed) => {
+  await visit(role, undefined, undefined, true);
+  const palette = within(screen.getByTestId('maphub-action-from-map-palette'));
+  const add = palette.getByRole('button', { name: 'حقل جديد' });
+  expect(add).toHaveProperty('disabled', !allowed);
+  expect(Boolean(screen.queryByText('دمج/تقسيم'))).toBe(allowed);
+  expect(Boolean(screen.queryByTestId('btn-circle-field'))).toBe(allowed);
+  expect(Boolean(screen.queryByTestId('btn-freehand-field'))).toBe(allowed);
+  expect(Boolean(screen.queryByTestId('field-editor'))).toBe(allowed);
 });
 
 it('lets the owner confirm deletion and refreshes the field list', async () => {

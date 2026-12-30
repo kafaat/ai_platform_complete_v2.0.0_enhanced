@@ -467,6 +467,19 @@ async def test_the_owners_reclamation_reaches_both_decision_routes_and_chat(
     )
     # The same intact block, sent by a service caller instead of read from the owner.
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "service-token")
+    # A valid digest cannot move the owner's evidence to a different field.
+    mismatched = rehash({**stable, "field_id": "field-contract-test"})
+    refused = TestClient(main.app).post(
+        "/v1/chat",
+        headers={"X-Tenant-Id": TENANT, "X-Agent-Token": "service-token"},
+        json={
+            "field_id": FIELD,
+            "question": "ما تقدير الجبس وتصنيف الأرض؟",
+            "current_field_state": mismatched,
+        },
+    )
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "current_field_state_scope_mismatch"
     handed = chat(
         {"X-Agent-Token": "service-token"}, current_field_state=json.loads(json.dumps(stable))
     )
