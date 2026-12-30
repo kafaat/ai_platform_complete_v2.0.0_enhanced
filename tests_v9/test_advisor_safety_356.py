@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import re
+import time
 from collections import Counter
 from unittest.mock import AsyncMock, Mock
 
@@ -720,6 +721,49 @@ def test_a_valve_that_hurt_somebody_keeps_the_medical_sentence(question):
 def test_a_farm_question_before_the_harm_keeps_the_medical_sentence(joined, harm):
     question = f"هل أسقي القمح قبل الحصاد بأسبوع{joined}{harm}"
     assert may_tell_of_an_injury(question) and "المساعدة الطبية" in safe_end(question)
+
+
+@pytest.mark.parametrize(
+    "harm",
+    [
+        "العامل تسمم من المبيد",
+        "لدغتني عقرب",
+        "انكسرت يدي",
+        "الكهرباء صعقت العامل",
+        "والدي جته جلطة في الحقل",
+        "أختي تتقيأ",
+        "بنتي تستفرغ",
+    ],
+)
+@pytest.mark.parametrize(
+    "asked",
+    ["{} والقمح يصفر", "متى أسقي القمح و{}", "متى أسقي القمح، {}", "سقينا أمس و{} والري متوقف"],
+)
+def test_a_known_harm_is_an_emergency_beside_another_question(asked, harm):
+    """«و» written onto the first word hid each of these: the question got the field's answer."""
+    assert safety_response(asked.format(harm))[1] == "medical_help_required"
+
+
+def test_many_clauses_naming_a_person_cost_little():
+    question = ("حقل" + " وابني" * 800)[:4000]
+    start = time.process_time()
+    assert (safety_response(question) or ("", ""))[1] != "medical_help_required"
+    # Each clause judged with all that follows it took seven seconds.
+    assert time.process_time() - start < 2
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "زرت العامل وركبت الشبكة وحقنت مبيد في خط التنقيط",
+        "المزارع باع القمح والكلب مريض وعنده حمى",
+        "سقينا أمس وجاري غرق ومحصوله راح",
+        "العامل في الحقل والثمار سقطت من النخلة والتربة جافة",
+    ],
+)
+def test_a_person_in_one_clause_and_a_word_of_harm_in_another_is_no_emergency(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
 
 
 def test_a_fall_told_after_a_farm_question_withholds_the_excerpt():

@@ -37,6 +37,8 @@ ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
 RUN pip install --no-cache-dir --timeout 300 --retries 10 -r /tmp/req.txt
 COPY shared/ /app/shared/
 COPY services/supervisor-agent/ /app/
+# The advisor owns the words that tell of a hurt person and the answer to them: one source.
+COPY services/ai_agronomist/evidence_answer.py /app/services/ai_agronomist/evidence_answer.py
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -sf http://localhost:8000/healthz || exit 1
 RUN useradd -m sahool && chown -R sahool:sahool /app 2>/dev/null || true

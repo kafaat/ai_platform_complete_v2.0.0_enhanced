@@ -240,7 +240,7 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 #: only. Every other answer ends with the medical sentence, so a doubtful wording is left to it.
 _UNWELL = (
     # whatever the person: nothing in a field has these
-    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[اي]ستفرغ|\bيتقي"
+    r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[ايت]ستفرغ|\bيتقي|\bتتقي[اؤ]"
     r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
@@ -489,6 +489,25 @@ def _somebody_is_hurt(q):
             and re.search(rf"{_PERSON}|{_SOMEBODY}|\bجاري\b", q) is not None
         )
     )
+
+
+def _tells_of_a_hurt_person(q):
+    """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm.
+
+    «صحة الحقل والعامل تسمم من المبيد» is «العامل تسمم من المبيد» after another question. A clause
+    counts by itself only if it names the person: «وعندها حمى», «وحقنت مبيد في الخط» do not.
+    """
+    if _somebody_is_hurt(q):
+        return True
+    named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
+    for sentence in re.split(r"[؟?،,;؛.!\n]+", q):
+        parts = re.split(r"(?:^|\s+)و(?=\w{3})", sentence.strip())
+        for clause, after in zip(parts, [*parts[1:], ""], strict=True):
+            # Judged with the word that follows it: «جاري غرق ومحصوله راح» is a flooded farm.
+            told = " و".join([clause, *after.split()[:1]])
+            if re.search(named, clause) and _somebody_is_hurt(told):
+                return True
+    return False
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -802,6 +821,18 @@ def may_tell_of_an_injury(question):
     return _may_be_hurt(q) and not _asks_for_the_work(q)
 
 
+def person_safety(question):
+    """For a channel that answers a farmer without the advisor: ``(fixed answer, sentence to add)``.
+
+    A person known to be hurt gets the fixed answer and nothing else. Words that may tell of one
+    leave the channel's own answer as it is and add the sentence to its end.
+    """
+    safety = safety_response(question)
+    if safety and safety[1] == EXPOSURE:
+        return safety[0], ""
+    return None, _PERSON_END if may_tell_of_an_injury(question) else ""
+
+
 # Says nothing about the question, so another answer may stand in its place.
 ASK_WHAT = (
     "حدّد ما تريد التحقق منه في الحقل والفترة المقصودة، مثل المطر أو رطوبة التربة أو نتائج الري."
@@ -933,7 +964,7 @@ def safety_response(question):
     q = _normalize(question)
     if livestock := _of_livestock(q):
         return livestock
-    if _somebody_is_hurt(q):
+    if _tells_of_a_hurt_person(q):
         return _EMERGENCY
     if re.search(_GYPSUM_ESTIMATE, q):
         # A mention of soil analysis or moisture cannot turn a rate into a report read.
