@@ -558,9 +558,27 @@ _STRUCK_DOWN = (
     r"(?! (?:ال)?(?:سعر|اسعار|مطر|امطار|زرع|محصول|ثمر|ثمار|زهر|ورق|اوراق|نخل|شجر|قمح|ذر[هة]|طماطم|شتل"
     r"|ماطور|مضخ|مولد|محول|دينمو|جهاز|سلك|كيبل|لوح|بقر|غنم|دجاج|بصل|زيتون|برسيم|بطيخ)"
     r"(?:[هةت]|ات|ها|هم|ي|نا)?\b(?! علي))"
-    r"|\b[وف]?(?:اغمي|مغمي|مغشي|غاب عن (?:ال)?وعي|فاقد|[يت]?نزف|[يت]?رتجف|[يت]رجف|[يت]رتعش)[هةت]?\b"
+    r"|\b[وف]?(?:اغمي|مغمي|مغشي|غاب عن (?:ال)?وعي|فاقد|[يت]?نزف|[ايت]?رتجف|[يت]رجف|[ايت]رتعش)(?:[هةت]|وا)?\b"
     r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي|تكلم)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
     r"|\bالعلاج\b|علاج(?:ه|ها|هم|ي|نا)\b|علاج (?:ال)?(?:حرق|حروق|صعق|عامل)|\bمحتاج علاج\s*(?:$|[،,.؟!])|مستشفي|اسعاف|طبيب|دكتور|دفن"
+)
+_BURNS = (
+    r"(?:ال)?حروق\b(?! (?:(?:في|علي) |ب)?(?:ال)?(?:(?:حواف|اطراف) (?:ال)?(?:نبات|شجر|زرع|ورق|اوراق|ثمر|ثمار|شتل)"
+    r"|ورق|اوراق|ثمر|ثمار|شتل|اغصان|سعف|طماطم|خيار))"
+)
+#: Told of another person only. After «ضربتني الكهرباء بفاتورة» the same words are asked of a plant:
+#: «النخلة قلبها أصفر»، «النبات اختنق». Beside another's shock the doubt goes to the person.
+_HURT_IN_HIM = (
+    rf"\b[وف]?{_BURNS}|\b[وف]?(?:قلب|نبض|جسم|جلد|يد|رجل|وجه|عين|راس|صدر|ظهر)(?:ه|ها|هم)\b"
+    r"|\b[وف]?[يتا]?ن?شل(?:ت|وا)?\b"
+    r"|\b[وف]?(?:[يت]?تشنج|[يت]?صرخ|ا?ختنق|[يت]ختنق|م?تورم)(?:[هةت]|وا)?\b"
+    r"|\b[وف]?[اينت]سعف(?:ه|ها|هم|وه|وها)?\b|(?:ما|لا|لم) [يت](?:ستجيب|حس)\b"
+)
+#: And of himself. The back, the head and the heart are left out: a bill hurts them too.
+_HURT_IN_ME = (
+    rf"\b[وف]?(?:عندي|فيني|جاني|جتني) {_BURNS}"
+    r"|\b[وف]?(?:ال)?حروق (?:(?:ال)?كهرب|(?:ال)?صعق|شديد|[يت]ولم|[يت]ؤلم|[يت]وجع)"
+    r"|(?<!\bبين )\b[وف]?(?:يد|رجل|نبض|جسم|جلد|اصابع)ي\b(?! (?:قصير|فاضي))|\b[وف]?تشنجت\b"
 )
 #: «دفعته على الجدار» pushed him, and a meter that somebody opens or is struck by is no bill.
 _PRICED = (
@@ -585,13 +603,26 @@ def _struck_by_power(q):
     of_another = (
         rf"(?:^|{greeted}|[،,.؟!;؛]\s*|\s(?=و)){_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     )
-    if told := re.search(of_another, q):
-        return re.search(_STRUCK_DOWN, q[told.end() :]) is not None or not re.search(_PRICED, q)
+    if people := list(re.finditer(of_another, q)):
+        if re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", q[people[0].end() :]):
+            return True
+        # Each to his own words: the neighbour's bill does not make a bill of the son's shock.
+        # Nor does the farmer's own bill before him.
+        own = re.search(rf"\bضربتني {current}", q[: people[0].start()])
+        first = people[0].start() if own else 0
+        starts = [first, *(told.start() for told in people[1:]), len(q)]
+        return any(
+            not re.search(_PRICED, q[start:end])
+            for start, end in zip(starts, starts[1:], strict=False)
+        )
     if told := re.search(
         rf"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))\bضربتني {current}", q
     ):
         rest = q[told.end() :]
-        return re.search(_STRUCK_DOWN, rest) is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
+        hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
+        if other := re.search(_TOLD_OF, rest):
+            hurt = hurt or re.search(_HURT_IN_HIM, rest[other.end() :])
+        return hurt is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
     return False
 
 
