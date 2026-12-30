@@ -293,7 +293,13 @@ async def test_learning_caller_has_receipts_but_no_direct_write_grants():
         await record_learning(db, tenant, "model", model)
         again = {**model, "dataset_version_id": "ds-2", "feature_set_id": "fs", "status": "blocked"}
         await record_learning(db, tenant, "model", again)
-        for other in ({"artifact_hash": "b" * 64}, {"version": "v2"}, {"task": "other"}):
+        for other in (
+            {"artifact_hash": "b" * 64},
+            {"artifact_uri": "minio://fixture/other"},
+            {"model_name": "other"},
+            {"version": "v2"},
+            {"task": "other"},
+        ):
             with pytest.raises(HTTPException, match="learning_identity_conflict"):
                 async with db.transaction():
                     await record_learning(db, tenant, "model", {**model, **other})

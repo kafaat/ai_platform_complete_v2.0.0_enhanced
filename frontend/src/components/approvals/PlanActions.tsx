@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../../hooks/useAuth';
 import { inspectionScope, inspectionSessionMatches } from '../../lib/inspectionSession';
+import { refusalOf } from '../../lib/decisionRefusal';
 import type { IrrigationWorkflowCandidate, PlanHistory } from '../../services/api/decisionPlanHistory';
 import { planReviewedTask, reviewedTask, attributeOutcome, verifiedLabel, authorizeReviewedPlan, canOperate, currentRefs, humanTarget, requestHumanTask, terminal, verifyDelivery } from '../../services/api/planActions';
 
@@ -12,6 +13,7 @@ export function PlanActions({ plan, reviewer, reload, field }: {
   const [pending, wait] = useState(false);
   const [reason, setReason] = useState('');
   const [uncertain, warn] = useState(false);
+  const [refused, refuse] = useState('');
   if (!context || !canOperate(context)) return null;
   const ctx = context;
   const refs = currentRefs(plan);
@@ -23,15 +25,18 @@ export function PlanActions({ plan, reviewer, reload, field }: {
     let unknown = false;
     try {
       await send();
-    } catch {
-      unknown = true;
-      warn(true);
+    } catch (error) {
+      const said = refusalOf(error);
+      unknown = !said;
+      if (said) refuse(said);
+      else warn(true);
     } finally {
       // The authoritative read replaces this view, even after a lost response.
       if (inspectionSessionMatches(ctx)) await reload(unknown);
     }
   }
 
+  if (refused) return <p role="alert">{refused}</p>;
   if (uncertain) return <p role="alert">لم يتأكد الحفظ. حدّث السجل قبل أي محاولة أخرى.</p>;
   if (plan.authorization) {
     const target = humanTarget(plan);

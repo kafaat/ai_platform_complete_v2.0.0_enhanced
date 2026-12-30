@@ -253,6 +253,7 @@ async def _versioned_plan(
     reviewer="reviewer",
     field=None,
     issued=None,
+    valve=None,
 ):
     from persistence import decision_value_digest
 
@@ -336,7 +337,13 @@ async def _versioned_plan(
                 uuid4().hex,
                 "1" * 64,
                 expired,
-                json.dumps([{"target_type": "task", "target_id": "operator"}] if task else []),
+                json.dumps(
+                    [{"target_type": "task", "target_id": "operator"}]
+                    if task
+                    else [{"device_id": valve}]
+                    if valve
+                    else []
+                ),
             )
         return field, (plan, decision, review, lineage)
     finally:
@@ -648,6 +655,101 @@ def test_e01_reviewed_dispatch_policy_and_plan_binding(case, reason):
             assert result["status"] == "ok"
 
     _run(attempt())
+
+
+def test_a_lost_authorization_is_given_again_after_its_time_but_opens_nothing(monkeypatch):
+    import persistence
+
+    async def case():
+        refs = _reviewed_dispatch_refs()
+        field, chain = await _versioned_plan(refs=refs, valve="valve-1")
+        (row,) = await persistence.list_review_queue(
+            tenant_id=TENANT, field_id=field, season_id="current"
+        )
+        payload = _payload(expected_plan_digest=row["plan_history"]["plan_digest"])
+        key = "idem-" + uuid4().hex
+
+        async def ask(**over):
+            return await _authorize(*chain, payload=payload, **{"idempotency_key": key, **over})
+
+        async def request(command, **more):
+            return await persistence.create_execution_request(
+                tenant_id=TENANT,
+                dispatch_authorization_id=first["dispatch_authorization_id"],
+                requested_by="operator",
+                payload=SimpleNamespace(
+                    execution_plan_id=chain[0],
+                    decision_id=chain[1],
+                    target_type="equipment",
+                    target_id="valve-1",
+                    operation_type="irrigation",
+                    command_payload={"command": command, "payload": {"field_id": field, **more}},
+                    idempotency_key=uuid4().hex,
+                ),
+            )
+
+        first = await ask()
+        assert first["status"] == "ok", first
+        # The approved policy ends first. Then the plan does too.
+        with monkeypatch.context() as late:
+            late.setattr(persistence, "_plan_expired", lambda at, now: at == refs["valid_until"])
+            again = await ask()
+            assert again["status"] == "ok" and again["replay"] is True, again
+            assert again["dispatch_authorization_id"] == first["dispatch_authorization_id"]
+            fresh = await ask(idempotency_key="idem-" + uuid4().hex)
+            assert fresh["reason"] == "dispatch_policy_expired"
+            assert (await request("open_valve", duration_sec=60))[
+                "reason"
+            ] == "dispatch_policy_expired"
+            late.setattr(persistence, "_plan_expired", lambda at, now: True)
+            assert (await ask())["replay"] is True
+            late.setattr(persistence, "_plan_expired", lambda at, now: at == refs["valid_until"])
+            closed = await request("close")
+            assert closed["status"] == "ok", closed
+        conn = await _connect()
+        try:
+            await conn.execute(
+                "UPDATE decision_record SET review_state='rejected' WHERE decision_id=$1", chain[1]
+            )
+        finally:
+            await conn.close()
+        assert (await ask())["reason"] == "decision_not_approved"
+
+    _run(case())
+
+
+def test_one_key_sent_by_two_people_at_once_answers_only_the_first():
+    async def case():
+        _, chain = await _versioned_plan()
+        key = "idem-" + uuid4().hex
+        conn = await _connect()
+        try:
+            # Both have looked for an earlier answer, and found none, before either may go on.
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT 1 FROM decision_execution_plans WHERE execution_plan_id=$1 FOR UPDATE",
+                    chain[0],
+                )
+                asked = [
+                    asyncio.create_task(_authorize(*chain, idempotency_key=key, authorized_by=who))
+                    for who in ("operations-manager", "another-manager")
+                ]
+                for _ in range(100):
+                    waiting = await conn.fetchval(
+                        "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted"
+                    )
+                    if waiting >= 2:
+                        break
+                    await asyncio.sleep(0.05)
+                assert waiting >= 2
+            answers = await asyncio.gather(*asked)
+        finally:
+            await conn.close()
+        assert sorted(a["status"] for a in answers) == ["conflict", "ok"], answers
+        (refused,) = [a for a in answers if a["status"] == "conflict"]
+        assert refused["reason"] == "idempotency_key_actor_mismatch"
+
+    _run(case())
 
 
 async def _operator_journey(*, tamper=False, learning=False):

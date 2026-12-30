@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { getAuthScope } from '../lib/authStorage';
 import { httpStatusOf } from '../lib/decisionDeep';
+import { INDEPENDENCE, refusalOf } from '../lib/decisionRefusal';
 import {
   readExecutionReviews, recordExecutionReview, snapshot, type ExecutionRow, type Operation,
   type Operator, type Receipt, type ReviewQueue,
@@ -10,23 +11,6 @@ import {
 
 const button = 'rounded border border-slate-500 px-3 py-1 disabled:opacity-50';
 const input = 'mt-1 block w-full rounded border border-slate-500 bg-sahool-surface p-2';
-
-/** من طلب التنفيذ لا يوثّق نتيجته، ومن اعتمد القرار لا يفوّض إرساله: تُقال قبل المحاولة وعند الرفض. */
-const INDEPENDENCE = {
-  verify: 'أنت من طلب هذا التنفيذ، ولا يوثّق أحد نتيجة طلبه بنفسه. اطلب من مالك أو مدير آخر في منشأتك أن يتحقّق منها.',
-  authorize: 'أنت من اعتمد هذا القرار، ولا يفوّض أحد إرسال ما اعتمده بنفسه. اطلب من مالك أو مدير آخر في منشأتك أن يفوّضه.',
-};
-const REFUSED = new Map<unknown, string>([
-  ['independent_verifier_required', INDEPENDENCE.verify],
-  ['separation_of_duties_violation', INDEPENDENCE.authorize],
-]);
-
-/** سبب خدمة القرار كما هو: المنصّة تعيد جوابها كاملًا داخل detail. */
-function refusalOf(error: unknown): string | undefined {
-  let detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (detail && typeof detail === 'object') detail = (detail as { detail?: unknown }).detail;
-  return REFUSED.get(detail);
-}
 
 function useOperator() {
   const identity = useAuthSessionQueryIdentity();

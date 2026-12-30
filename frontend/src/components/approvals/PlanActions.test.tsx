@@ -82,6 +82,21 @@ it('E02 task failed delivery accepts only an observed failure', async () => {
     evidence_snapshot_id: 'obs', actual: { measurement: 'water', observed_value: 0, unit: 'mm' } });
 });
 
+it.each([
+  ['independent_verifier_required', /أنت من طلب هذا التنفيذ/, false],
+  ['receipt_mismatch', /لم يتأكد الحفظ/, true],
+] as const)('E02 tells the requester that another person must verify (%s)', async (reason, said, uncertain) => {
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: { detail: reason } } } });
+  show({ ...plan, authorization: { ...grant, requests: [{ ...row, target_type: 'task' }] } });
+  for (const [name, value] of [['نتيجة الرصد','verified_success'],['مرجع لقطة الدليل','obs'],
+    ['القياس','water'],['القيمة المرصودة','1'],['وحدة القياس','mm']]) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('تثبيت النتيجة الميدانية'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(said);
+  await waitFor(() => expect(api.reload).toHaveBeenCalledWith(uncertain));
+});
+
 it.each(['task', 'equipment', null] as const)('E02 only an accepted task permits success (%s)', target => {
   show({ ...plan, authorization: { ...grant, requests: [{ ...row, target_type: target }] } });
   expect(Boolean(screen.queryByText('نجاح متحقّق'))).toBe(target === 'task');

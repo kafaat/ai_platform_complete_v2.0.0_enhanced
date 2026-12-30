@@ -5215,6 +5215,11 @@ async def create_execution_request(
                 auth, payload.target_type, layers
             )
             if waits:
+                # What the approved dispatch policy allowed until a time opens nothing after it.
+                if isinstance(decision, dict) and "dispatch_evidence" in decision:
+                    refs = _dispatch_evidence(decision)
+                    if not refs or _plan_expired(refs["valid_until"], datetime.now(UTC)):
+                        return {"status": "conflict", "reason": "dispatch_policy_expired"}
                 if refused := _stored_advice_refusal(
                     auth["advice_source"],
                     tenant_id=tenant_id,
