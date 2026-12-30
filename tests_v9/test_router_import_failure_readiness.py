@@ -125,10 +125,11 @@ def test_a_missing_routers_package_is_a_readiness_failure_not_an_empty_success(
 ):
     for loaded in [m for m in sys.modules if m == "routers" or m.startswith("routers.")]:
         monkeypatch.delitem(sys.modules, loaded)
+    # The registry imports ``shared``: load it before the path loses the repository root.
+    registry = _load_registry(service)
     monkeypatch.setattr(sys, "path", [str(tmp_path)])
     monkeypatch.delenv("SAHOOL_ENV", raising=False)
     monkeypatch.delenv("SAHOOL_ROUTER_LOAD_POLICY", raising=False)
-    registry = _load_registry(service)
     app = FastAPI()
     assert registry.register_routers(app, required=frozenset()) == []
     assert app.state.router_import_failures == {"routers": "ModuleNotFoundError"}

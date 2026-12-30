@@ -21,6 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DB_PERSIST = ROOT / "services" / "raster-service" / "db_persist.py"
 
 
+@pytest.fixture(autouse=True)
+def _raster_modules_are_importable(monkeypatch):
+    # The loaded file imports its siblings; no other test file has to add this path first.
+    monkeypatch.syspath_prepend(str(DB_PERSIST.parent))
+
+
 def _load_module():
     spec = importlib.util.spec_from_file_location("raster_db_persist_under_test", DB_PERSIST)
     assert spec and spec.loader
