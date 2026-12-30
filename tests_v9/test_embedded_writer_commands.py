@@ -11,10 +11,10 @@ import pytest
 from scripts.ci import db_writer_ownership_guard as owners
 from scripts.staging import verify_writer_boundaries as probe
 
-pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.unit
 def test_each_record_is_measured_in_its_single_declared_owner():
     contract = owners.load_contract()
     records = probe.embedded_commands()
@@ -36,6 +36,7 @@ def test_each_record_is_measured_in_its_single_declared_owner():
         assert measured[f"{table}::{owner}"] == row["commands"]
 
 
+@pytest.mark.unit
 def test_missing_runtime_scope_is_never_a_pass(tmp_path, monkeypatch):
     doc = json.loads(probe.EMBEDDED.read_text(encoding="utf-8"))
     doc["records"].pop()
@@ -46,6 +47,7 @@ def test_missing_runtime_scope_is_never_a_pass(tmp_path, monkeypatch):
         probe.embedded_commands()
 
 
+@pytest.mark.unit
 def test_source_and_runtime_have_separate_closure_criteria():
     assert probe.triage() == {}
     ledger = probe.embedded_commands()
