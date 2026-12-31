@@ -169,6 +169,41 @@ async def test_latest_points_refuses_another_fields_catalogue(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "unread,count,expected",
+    [
+        ("2026-11-03", 1, None),  # unread latest must not be replaced by an older date
+        ("2026-11-02", 1, None),  # an unread version of the same date also blocks
+        ("2026-11-01", 1, ["2026-11-02"]),  # strictly older gap cannot change the latest
+        ("2026-11-01", 2, None),  # would change the two-image comparison
+        ("2026-10-30", 2, ["2026-11-02", "2026-10-31"]),
+    ],
+)
+async def test_latest_points_do_not_hide_an_unreadable_newest_image(
+    monkeypatch, unread, count, expected
+):
+    async def fake(path, *, params, **kwargs):
+        if path.endswith("/available-dates"):
+            return {
+                "field_id": "F-1",
+                "dates": [
+                    {"date": day, "has_cog": True}
+                    for day in sorted({unread, "2026-11-02", "2026-10-31"})
+                ],
+            }
+        return {
+            "points": [
+                {"datetime": "2026-11-02", "mean": 0.6},
+                {"datetime": "2026-10-31", "mean": 0.5},
+            ],
+            "unreadable_dates": [unread],
+        }
+
+    monkeypatch.setattr(rsc, "raster_get_json", fake)
+    got = await rsc.latest_index_points("F-1", tenant_id="t", count=count)
+    assert (None if got is None else [p["datetime"] for p in got]) == expected
+
+
 # ── routers (raster stage only; the read is stubbed at latest_index_points) ──────────────
 
 
@@ -191,6 +226,13 @@ def test_decision_confidence_satellite_freshness_from_raster():
     assert value is None and "raster-service" in detail, (
         f"an outage must be named as an outage, not as a field without NDVI: {detail}"
     )
+
+
+@pytest.mark.parametrize("day", ["2026-11-17", "bad-day", None])
+def test_decision_confidence_does_not_treat_an_invalid_or_future_image_as_fresh(day):
+    dc, _, _ = _routers()
+    value, detail = dc._satellite_component([{"datetime": day, "mean": 0.6}], date(2026, 11, 16))
+    assert value is None and "needs_data" in detail
 
 
 def test_decision_confidence_no_longer_queries_ndvi_in_the_db_block():

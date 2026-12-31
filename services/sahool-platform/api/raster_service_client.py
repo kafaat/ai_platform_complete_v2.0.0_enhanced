@@ -523,7 +523,9 @@ async def latest_index_points(
 
     Returns ``None`` when raster-service could not answer (the caller reports the source
     as unavailable), ``[]`` when the field has no processed date or no real mean (no
-    observation — nothing is invented). Every returned point has a finite ``mean`` and a
+    observation — nothing is invented). An unreadable date that could displace a
+    requested point also returns ``None``; do not relabel an older point as the latest.
+    Every returned point has a finite ``mean`` and a
     ``datetime`` (``YYYY-MM-DD``) that was one of the requested dates.
 
     ``timeout_s`` bounds the **whole** read (both raster calls together), so a raster that
@@ -587,6 +589,7 @@ async def _latest_index_points_unbounded(
     # A processed date can still yield no real grid (raster drops it), so ask for two spare.
     newest, batch = sorted(days, reverse=True), max(1, count) + 2
     by_day: dict[str, dict[str, Any]] = {}
+    unread: set[str] = set()
     for first in range(0, len(newest), batch):
         wanted = newest[first : first + batch]
         points = await get_field_timeseries_or_none(
@@ -599,6 +602,7 @@ async def _latest_index_points_unbounded(
         )
         if points is None:
             return None
+        unread.update(day for day in getattr(points, "unread_days", ()) if day in wanted)
         # Two or more are asked for to be compared, so a drone's day gives its place to an older one.
         skipped = [p for p in points if count > 1 and p.get("drone_image")]
         for point in points:
@@ -610,6 +614,8 @@ async def _latest_index_points_unbounded(
         if not skipped or len(by_day) >= count:
             break
     selected = sorted(by_day, reverse=True)[: max(1, count)]
+    if unread and (len(selected) < max(1, count) or max(unread) >= selected[-1]):
+        return None  # an unread image could change which observations are the newest
     if not common_mask or not selected:
         return [by_day[d] for d in selected]
     # Devin on #1773: the spare dates only stand in for scenes raster could not read. Asking
@@ -628,6 +634,11 @@ async def _latest_index_points_unbounded(
     raw = body.get("points") if isinstance(body, dict) else None
     if not isinstance(raw, list):
         return None
+    unread_mask = body.get("unreadable_dates", [])
+    if not isinstance(unread_mask, list) or not all(isinstance(d, str) for d in unread_mask):
+        return None
+    if any(d[:10] in selected for d in unread_mask):
+        return None
     cm = body.get("common_mask")
     mask_summary: dict[str, Any] | None = None
     if isinstance(cm, dict):
@@ -641,9 +652,18 @@ async def _latest_index_points_unbounded(
             continue
         day = str(point.get("datetime") or "")[:10]
         mean = _finite_mean(point)
-        if day in selected and mean is not None and day not in masked:
-            masked[day] = {**point, "datetime": day, "mean": mean, "common_mask": mask_summary}
-    return [masked[d] for d in selected if d in masked]
+        if day not in selected:
+            continue
+        if mean is None or point.get("quality_gate_passed") is False or day in masked:
+            return None
+        if count > 1 and point.get("drone_image"):
+            return None
+        masked[day] = {**point, "datetime": day, "mean": mean, "common_mask": mask_summary}
+    # All selected images were readable in the first pass. A missing/refused image now
+    # is an unavailable read, not a new (older or shorter) latest set.
+    if len(masked) != len(selected):
+        return None
+    return [masked[d] for d in selected]
 
 
 async def start_imagery_backfill(

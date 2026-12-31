@@ -55,3 +55,12 @@ export SAHOOL_S3_ACCEPTANCE_DISPOSABLE=1
 python3 "$ROOT/scripts/ci/s3_minio_gdal_live_acceptance.py" \
   --endpoint "http://127.0.0.1:${S3_TEST_HOST_PORT}" \
   --report "${S3_TEST_REPORT:-${TMPDIR:-/tmp}/sahool-s3-${S3_TEST_PROJECT}.json}"
+# Opt-in GEO witness reuses this exact fresh tmpfs fixture. Failure or missing
+# dependencies fails rather than silently skipping; the default lane is unchanged.
+if [[ "${SAHOOL_GEO_R14_ZARR_S3_LIVE:-0}" == 1 ]]; then
+  cd "$ROOT"
+  GEO_R14_S3_LIVE_REQUIRED=1 PYTHONPATH="$ROOT:$ROOT/services/raster-service" \
+    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= \
+      tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py \
+      --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-zarr-${S3_TEST_PROJECT}.xml}"
+fi
