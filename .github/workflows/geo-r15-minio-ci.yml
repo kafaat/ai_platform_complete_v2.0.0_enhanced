@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
@@ -22,7 +23,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/geo-r15-minio"
           git rev-parse HEAD > "$RUNNER_TEMP/geo-r15-minio/source.txt"
           git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r15-minio/source.txt"
-          git diff --name-only HEAD^ HEAD >> "$RUNNER_TEMP/geo-r15-minio/source.txt"
+          git diff --name-only faf1d1b70ec493bb9164bac465ebc443f5c1cb7d HEAD >> "$RUNNER_TEMP/geo-r15-minio/source.txt"
           test -z "$(git status --porcelain)"
           python -m venv "$RUNNER_TEMP/geo-r15-venv"
           "$RUNNER_TEMP/geo-r15-venv/bin/python" -m pip install -r tools/eo_acceptance/requirements-zarr-s3.txt -r services/raster-service/requirements.txt
