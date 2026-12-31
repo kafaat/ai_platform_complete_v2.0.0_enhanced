@@ -1,0 +1,94 @@
+name: R14 isolated canonical generated-artifact qualification
+on:
+  push:
+    branches:
+      - codex/qual-2300-r14-generated-20261231
+    paths:
+      - '.github/workflows/r14-generated-qualification.yml'
+permissions: {}
+jobs:
+  generate-and-transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: b2db6564bb67a915d8105a1b0fcfabc5a234450b
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing governance runner dependencies
+        run: python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9 ruff==0.15.8
+      - name: Generate and check canonical artifacts from exact source tree
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'b2db6564bb67a915d8105a1b0fcfabc5a234450b'
+          test "$(git rev-parse HEAD^{tree})" = '8d728f3317c5b70aca2175d265c4b377a479913e'
+          python - <<'PY_PATCH'
+          import base64, hashlib, pathlib
+          content = base64.b64decode("ZGlmZiAtLWdpdCBhL3NhaG9vbC1icmFpbi9kZWNpc2lvbnMvbGVkZ2VyLm1kIGIvc2Fob29sLWJyYWluL2RlY2lzaW9ucy9sZWRnZXIubWQKaW5kZXggMDYwZWFlYy4uZTUxYjM5NiAxMDA2NDQKLS0tIGEvc2Fob29sLWJyYWluL2RlY2lzaW9ucy9sZWRnZXIubWQKKysrIGIvc2Fob29sLWJyYWluL2RlY2lzaW9ucy9sZWRnZXIubWQKQEAgLTYwNzUsMyArNjA3NSw4IEBAIE9uIHRoZSBgMDFkMzQwMmRgIGJhc2VsaW5lLCBwcm9iaW5nIHRoZSBzZXJ2ZXIgYmVmb3JlIGEgYnVpbGQgZ2l2ZXMgdGhlIG9wZXJhdG9yCiAjIyMgMjAyNi0xMi0zMSDigJQg2YXYsdi02K0gIzIzMDAgUjEzINi52YTZiSBgYzQ1MjU5ZmNgCiAKINmE2Kcg2YrZj9mB2LPZkdixINiz2KzZhCDZhtmC2YQg2KrYp9ix2YrYrtmKINmF2YHZgtmI2K8g2KPZiCDYutin2YXYtiDYqNin2LnYqtio2KfYsdmHINil2LDZhtmL2Kcg2YTYpdi52KfYr9ipINil2LHYs9in2YQg2KPZhdixINi02LHYp9ihLiDYqtmP2YHYtdmEINmF2K3Yp9mI2YTYqSDYp9mE2YHYtNmEINin2YTYqtmKINir2KjYqiDZiNmC2YjYudmH2Kcg2YLYqNmEINin2YTYpdix2LPYp9mEINmI2KrZj9it2YHYuCDZhdi5INit2KfZhNipINin2YTYt9mE2Kgg2KjZhdi52KfZhdmE2KnYmyDYqtio2YLZiSDZhdit2KfZiNmE2Kkg2KfZhNmF2KfZhNmDINin2YTZhdit2YXZitipINio2KfZhNmC2YHZhCDYtNix2LfZi9inINmE2KrZgdin2K/ZiiDYp9mE2KrZg9ix2KfYsS4g2K7Zgdi2INin2YbYqti42KfYsSDYp9iq2LXYp9mEINin2YTZhdmG2KfZgdiz2YrZhiDZhNinINmK2KvYqNiqINiq2K3YsdmK2LEg2KfYqti12KfZhCDYp9mE2YXYp9mE2YMg2KPYq9mG2KfYoSDYp9mE2YbYr9in2KEuINi52K/ZhSDYpdiz2YLYp9i3INit2YLYp9im2YIgbWFpbiDYp9mE2YXYqtiy2KfZhdmG2KnYmyDZhNinINin2LnYqtmF2KfYryDYpdmG2KrYp9is2Yog2KPZiCDYr9mF2Kwg2KPZiCDZhti02LEuCisKKworIyMjIDIwMjYtMTItMzEg4oCUINmF2KrYp9io2LnYqSAjMjMwMCBSMTQg2LnZhNmJIGBiMmRiNjU2NGAKKwor2LrYt9mQ2ZEg2K3Yp9ix2LMg2YXZhNin2K3YuNin2Kog2KPZhdixINin2YTYtNix2KfYoSDYqNin2K7Yqtio2KfYsSDZhdit2K/YryDYqNiv2YTYp9mLINmF2YYg2K3YsNmBINin2YTYqtit2YLZgiDYp9mE2K/Zgdin2LnZiiDZhNmF2KzYsdivINi12LnZiNio2Kkg2KjZhNmI2LrZh9ibINmE2Kcg2KrYutmK2YrYsSDZgdmKINmF2YbYt9mCINin2YTYqti02LrZitmEINij2Ygg2YLYsdin2LEgSE9MRC4KZGlmZiAtLWdpdCBhL3NhaG9vbC1icmFpbi9nYXBzL3JlZ2lzdHJ5Lm1kIGIvc2Fob29sLWJyYWluL2dhcHMvcmVnaXN0cnkubWQKaW5kZXggYTRmZDYxNC4uMTI1NGE1OCAxMDA2NDQKLS0tIGEvc2Fob29sLWJyYWluL2dhcHMvcmVnaXN0cnkubWQKKysrIGIvc2Fob29sLWJyYWluL2dhcHMvcmVnaXN0cnkubWQKQEAgLTk4MzEsNiArOTgzMSw3IEBAIFRoZSAyMDI2LTA5LTIyIGBjbG9zZWRgIHdvcmRpbmcgYWJvdmUgd2FzIGJyb2FkZXIgdGhhbiBpdHMgd2l0bmVzcyBmb3IgdGhlIGBldmVuCiAtICoq2KfZhNmF2LXYr9ixOioqIGBzZXJ2aWNlcy9vZG9vLWJyaWRnZS9lcnBfcnVudGltZS5weTo1NzctNjA4YDog2K/Yp9iu2YQgYHBvb2wuYWNxdWlyZSgpYCDYrdmE2YLYqSDYudmE2Ykg2K3YqtmR2YkgNTAg2LfZhNio2KfZi9iMINin2LPYqti52YTYp9mFINio2YbZiNivINmE2YPZhNmRINi32YTYqCAoYGNvbm4uZmV0Y2hgINmB2Yog2KfZhNit2YTZgtipKdiMINmI2YbYr9in2KEgYG9kb28uc2VhcmNoX3JlYWRgINin2YTYtNio2YPZitmRINmI2KfZhNin2KrZkdi12KfZhCDZhdinINiy2KfZhCDZhdit2KzZiNiy2KfZiy4KIC0gKirYp9mE2LnZhNin2Kwg2KfZhNmF2YLYqtix2K06Kiog2YLYsdin2KHYqtin2YYg2LnZhNmJINin2YTZhdis2YXZiNi52KnYjCDZiNiq2K3YsdmK2LEg2KfZhNin2KrZkdi12KfZhCDZgtio2YQg2YbYr9in2KEg2KfZhNi02KjZg9ip2Iwg2YjZhdmE2YPZitmR2Kkg2YXYrdin2YjZhNipINmF2LLYp9mF2YbYqSDYqtmF2YbYuSDYo9mI2KfZhdixINi02LHYp9ihINmF2YPYsdmR2LHYqS4g2LfZhNioINiz2K3YqCDZhdiz2KrZgtmE2ZEuCiAtICoq2YXYsdi02K0gUjEyL1IxMyAoIzIzMDDYjCDYo9iz2KfYsyBgYzQ1MjU5ZmNgKToqKiDYs9is2YQg2KXYsdiz2KfZhCDYr9in2KbZhdiMINit2KzYsiDYqtin2LHZitiuINil2LHYs9in2YQg2LrZitixINmF2K3Ys9mI2YUg2YLYqNmEINil2LnYp9iv2Kkg2KfZhNil2LHYs9in2YTYjCDZiNmB2LXZhCDYp9mE2YHYtNmEINin2YTZhdir2KjYqiDZgtio2YQg2KfZhNil2LHYs9in2YTYjCDZiNiq2YLZhNmK2YQg2KrZg9ix2KfYsSDYrdmEINin2YTZhdmG2KrYrCDZiNin2YbYqti42KfYsSDZhdmG2KfZgdiz2Yog2YLZgdmEIFBvc3RncmVTUUwuIDIwNS8yMDUg2KfYrtiq2KjYp9ix2YvYpyDZhNiv2Ykg2KfZhNmF2YbZgdiwICgxNDkg2YXYsdmD2LLZi9in2IwgNTYg2YXYsdiq2KjYt9mL2Kcp2Iwg2YjYqti62LfZitipIDEzMy8xMzMg2YXZhiDYp9mE2KPYs9i32LEg2KfZhNiq2YbZgdmK2LDZitipINin2YTZhdi52K/ZkdmE2KnYmyDYrtmF2LMg2K3Yp9mE2KfYqiBQb3N0Z3JlU1FMINmF2LPYqtmC2YTYqSDYqNmF2LLZiNivIEpTT04tUlBDINmF2K3Yp9mD2YkuINij2LbZitmBINmB2YogUjEzINi22KjYtyDYqti62YrZkdixINin2YTZg9mF2YrYqSDZiNin2YTZhdmI2LHYryDZiNin2YTYs9i52LEg2YjYp9mE2YXZhNin2K3YuNin2Kog2YjYp9mE2KjZhtmI2K8g2YLYqNmEINix2KjYtyDYp9mE2KXZiti12KfZhNiMINio2KXYudin2K/YqSDZgtix2KfYodipINix2KPYsyDYp9mE2LfZhNioINmI2KjZhtmI2K/ZhyDYr9in2K7ZhCDYp9mE2YXYudin2YXZhNipINmI2YXZgtin2LHZhtipINin2YTZhNmC2LfYqdibINiu2YXYsyDYrdin2YTYp9iqINmB2LTZhCDYudmE2Ykg2KfZhNmF2LHYtNitINin2YTYs9in2KjZgiDZiNmG2KzYrdiqINio2LnYryDYp9mE2KrYudiv2YrZhC4g2YTYpyDZiti62YTZgiDYsNmE2YMg2KfYrdiq2KzYp9iyINin2KrYtdin2YQg2KfZhNmF2KfZhNmDINij2KvZhtin2KEg2YbYr9in2KEg2KfZhNmF2LLZiNivINij2Ygg2KXYq9io2KfYqiDZhdiu2LfYtyDYp9mE2YXZhtiq2Kwg2KfZhNiu2KfYsdis2YouINmK2KjZgtmJINin2YTYs9is2YQgb3BlbiDYrdiq2Ykg2YLZitin2LMg2KfZhNij2K/Yp9ihINmI2KfZhNmC2KjZiNmEINin2YTYrdmKLgorLSAqKtmF2KrYp9io2LnYqSBSMTQgKCMyMzAw2Iwg2KfZhNix2KPYsyDYp9mE2LPYp9io2YIgYGIyZGI2NTY0YCk6KiogQ0kgMzUvMzXYmyDYpdi22KfZgdipINin2K7Yqtio2KfYsSDZhdio2KfYtNixINmE2K3Yp9ix2LMg2KfZhNmF2YTYp9it2LjYp9iqINi62YrYsSDYp9mE2YbYtdmK2Kkg2KfZhNiw2Yog2KPYtNin2LEg2KXZhNmK2YcgQ29kZWNvdi4g2YTYpyDYqti62YrZitixINmB2Yog2K3Yp9mE2Kkg2YfYsNmHINin2YTZgdis2YjYqSDYp9mE2KrYtNi62YrZhNmK2KkuCiAKICMjIEtHLU9CSkVDVC1SRVZFUlNFLUxPT0tVUC1JTkRFWC0wMSDigJQg2YTYpyDZgdmH2LHYsyDZhNmE2KjYrdirINin2YTYudmD2LPZitmRINi52YYg2KfZhNit2YjYp9mB2ZEg2KjYp9mE2YPYp9im2YYKIApkaWZmIC0tZ2l0IGEvc2Fob29sLWJyYWluL2hvdC5tZCBiL3NhaG9vbC1icmFpbi9ob3QubWQKaW5kZXggYWY0Y2I0ZC4uZWIwMmUyYSAxMDA2NDQKLS0tIGEvc2Fob29sLWJyYWluL2hvdC5tZAorKysgYi9zYWhvb2wtYnJhaW4vaG90Lm1kCkBAIC0xLDMgKzEsNSBAQAorPiAyMDI2LTEyLTMxIOKAlCAqKiMyMzAwIFIxNCoqOiBDSSDZhNmE2LHYo9izIGBiMmRiNjU2NGAg2KfZg9iq2YXZhCAzNS8zNSDZhdiz2KfYsdmL2Kcg2YHYsdmK2K/Zi9inLiDYp9iu2KrYqNin2LEg2K/Zgdin2LnZiiDZhdio2KfYtNixINmE2LHZgdi2INmF2YTYp9it2LjYp9iqINi02LHYp9ihINi62YrYsSDZhti12YrYqdibINmE2Kcg2KrYutmK2YrYsSDZgdmKINmF2YbYt9mCINin2YTYqti02LrZitmE2Iwg2YjZhNinINin2K/Yudin2KEg2YLYqNmI2YQg2KXZhtiq2KfYrNmKLgorCiAKID4gMjAyNi0xMi0zMSDigJQgKiojMjMwMCBSMTMqKjog2YXYtdin2YTYrdipINmF2LkgYGM0NTI1OWZjYNibINmF2LHYtNitINmF2LXYp9mE2K3YqSDYqtin2LHZitiuIEVSUCDYutmK2LEg2KfZhNmF2KTZg9ivINiv2YjZhiDYpdi52KfYr9ipINil2LHYs9in2YQg2KrZhNmC2KfYptmK2KnYjCDZiNiq2YLZhNmK2YQg2KfZhtiq2LjYp9ixINin2YTZgtmB2YQg2YjYqtmD2LHYp9ixINit2YQg2KfZhNmF2YbYqtis2JsgV0JJINiq2LrYt9mK2KkgMjY2LzI2NiDZhdit2YTZitmL2KcuINin2YTZgtio2YjZhCDYp9mE2K3ZgtmK2YLZiiDZhdi5IE9kb28g2YjYp9mE2K3ZgtmEINmI2KXZiti12KfZhCBBOSDYutmK2LEg2YXYq9io2KrYqdibIEhPTEQuCiAKZGlmZiAtLWdpdCBhL3NhaG9vbC1icmFpbi9sb2cubWQgYi9zYWhvb2wtYnJhaW4vbG9nLm1kCmluZGV4IDhlODYyZmMuLjY2MzBiNWMgMTAwNjQ0Ci0tLSBhL3NhaG9vbC1icmFpbi9sb2cubWQKKysrIGIvc2Fob29sLWJyYWluL2xvZy5tZApAQCAtMTQwMDEsMyArMTQwMDEsOSBAQCBDSSDYudmE2YkgYDE2NjE4ZTg2YDogNjkg2YbYp9is2K3Yp9mLINmIMiDZhdiq2K7Yt9mR2YrYp9mG2Iwg2YjYp9mE2K7Yt9mI2Kkg2KfZhAogLSDZhNinINiv2YXYrCDYo9mIINmG2LTYsSDYo9mIINiq2LTYutmK2YQg2YHYudmE2Yog2K7Yp9ix2KzZitibINin2YTZgtio2YjZhCDYp9mE2YXZitiv2KfZhtmKINmI2KfZhNmF2LLZiNivINin2YTYrdmC2YrZgtmKINi62YrYsSDZhdir2KjYqtmK2YYuIEhPTEQuCiAKIC0gKirZhdix2KfYrNi52KkgUjEzINin2YTZhdiz2KrZgtmE2Kk6Kiog2KPYuNmH2LHYqiDYrdin2YTYqSDYp9i12LfZhtin2LnZitipINij2YYg2KrYutmK2YrYsSDZg9mF2YrYqSDYp9mE2KjZhtivINij2KvZhtin2KEg2LnZiNiv2Kkg2KXZiti12KfZhCDYp9mE2YXYstmI2K8g2YLYryDZitix2KjYtyDYpdmK2LXYp9mE2YvYpyDZhdiu2KfZhNmB2YvYpyDZhNmE2LfZhNioINin2YTZhdit2YTZii4g2KPZj9i22YrZgdiqINil2LnYp9iv2Kkg2YLYsdin2KHYqSDYp9mE2LHYo9izINmI2KfZhNio2YbZiNivINin2YTZhdmC2YHZhNipINiv2KfYrtmEINmF2LnYp9mF2YTYqSDYp9mE2KrYq9io2YrYqiDZiNmF2YLYp9ix2YbYqSDYp9mE2YTZgti32Kkg2KfZhNiq2KzYp9ix2YrYqdibIDE1NS8xNTUg2KfYrtiq2KjYp9ix2YvYpyDZhdix2YPYstmL2Kcg2KjYudivINin2YTYpdi12YTYp9itLiDYqtio2YLZiSDZhdmE2YPZitipINmF2K7Yt9i3INin2YTZhdmG2KrYrCDYp9mE2K7Yp9ix2KzZiiDZiNiq2LnYr9mK2YQg2KfZhNi32YTYqCDYqNi52K8g2KfZhNin2LnYqtmF2KfYryDYutmK2LEg2YXYq9io2KrZitmGLgorCisKKyMjIDIwMjYtMTItMzEg4oCUICMyMzAwIFIxNNiMINmF2KrYp9io2LnYqSBDb2RlY292CisKKy0g2LnZhNmJINin2YTYsdij2LMgYGIyZGI2NTY0YCDYp9mD2KrZhdmEIENJINio2YAzNS8zNSDZhdiz2KfYsdmL2Kcg2YHYsdmK2K/Zi9in2Iwg2YjYpdi52KfYr9ipINiq2LTYutmK2YQgQ2FwYWJpbGl0eSBHb3Zlcm5hbmNlINmG2KzYrdiqINio2LnYryDYpdmE2LrYp9ihINin2YTZhtiz2K7YqSDYp9mE2LPYp9io2YLYqS4g2YXYrNmF2YjYudin2KogRUNPINin2YTYq9mE2KfYqyAxNjIvMTYyINi52YTZiSDYp9mE2LHYo9izINiw2KfYqtmHLgorLSDYo9i02KfYsSBDb2RlY292INil2YTZiSDYs9i32LEg2K/Zgdin2LnZiiDYutmK2LEg2YXYuti32Ykg2YHZiiBFUlDYmyDYo9i22YrZgSDYp9iu2KrYqNin2LEg2YXYqNin2LTYsSDZgdmKIGB0ZXN0c192OS90ZXN0X29kb29fYnJpZGdlX3RlbmFudF9ob25lc3R5LnB5Ojp0ZXN0X3IxM19wYXlsb2FkX3JlamVjdHNfaW52YWxpZF9ub3Rlc19vbl9kaXJlY3RfdXNlYCDYr9mI2YYg2KrYutmK2YrYsSDZhdmG2LfZgiDYp9mE2K7Yr9mF2KkuIDE1OC8xNTgg2KfYrtiq2KjYp9ix2YvYpyDZhdix2YPYstmL2Kcg2KPZiNmE2YrZi9inLiDZhNinINmK2Y/Ys9iq2KjYr9mEINio2YfYsNinINil2YrYtdin2YQg2KfZhNmF2K7Yqtio2LEg2KfZhNix2LPZhdmKINmI2YTYpyDZgtio2YjZhCBPZG9vINmI2KfZhNit2YLZhC4KZGlmZiAtLWdpdCBhL3Rlc3RzX3Y5L3Rlc3Rfb2Rvb19icmlkZ2VfdGVuYW50X2hvbmVzdHkucHkgYi90ZXN0c192OS90ZXN0X29kb29fYnJpZGdlX3RlbmFudF9ob25lc3R5LnB5CmluZGV4IGIwZmY0N2MuLjg4YjFiODUgMTAwNjQ0Ci0tLSBhL3Rlc3RzX3Y5L3Rlc3Rfb2Rvb19icmlkZ2VfdGVuYW50X2hvbmVzdHkucHkKKysrIGIvdGVzdHNfdjkvdGVzdF9vZG9vX2JyaWRnZV90ZW5hbnRfaG9uZXN0eS5weQpAQCAtMTU2MiwzICsxNTYyLDkgQEAgYXN5bmMgZGVmIHRlc3RfcjEzX3JlY2VpcHRfcmVqZWN0c19sb2NhbF9kb2N1bWVudF9jaGFuZ2VfYmVmb3JlX2NvbW1pdChtb25rZXlwYXQKICAgICBhc3NlcnQgImxvY2FsIG9yZGVyIGNoYW5nZWQiIGluIGxvY2FsLmVycm9yCiAgICAgYXNzZXJ0IGxvY2FsLmF0dGVtcHRzWyJQTy0xIl1bInN0YXR1cyJdID09ICJyZWNvbmNpbGlhdGlvbl9yZXF1aXJlZCIKICAgICBhc3NlcnQgbGVuKHByb3ZpZGVyLmNyZWF0ZWQpID09IDIKKworCitkZWYgdGVzdF9yMTNfcGF5bG9hZF9yZWplY3RzX2ludmFsaWRfbm90ZXNfb25fZGlyZWN0X3VzZShtb25rZXlwYXRjaCk6CisgICAgbW9kID0gX2xvYWRfbWFpbihtb25rZXlwYXRjaCkKKyAgICB3aXRoIHB5dGVzdC5yYWlzZXMoVmFsdWVFcnJvciwgbWF0Y2g9InB1cmNoYXNlX29yZGVyX25vdGVzX2ludmFsaWQiKToKKyAgICAgICAgbW9kLl9wcm9jdXJlbWVudF9wYXlsb2FkKHsibm90ZXMiOiA0Mn0sICJTQUhPT0wtUE8tMSIsIDIsIFtdKQo=")
+          assert hashlib.sha256(content).hexdigest() == "bfa799f4a04761c88f15eb8442de13b6548fb123c746d37b56416230a1c4486f"
+          pathlib.Path("/tmp/r14-source.patch").write_bytes(content)
+          PY_PATCH
+          git apply --check /tmp/r14-source.patch
+          git apply --index /tmp/r14-source.patch
+          test "$(git write-tree)" = '59f6dbdd733d35a2e6d66276c875effcca8011a3'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'test: exact R14 source qualification'
+          test "$(git rev-parse HEAD^{tree})" = '59f6dbdd733d35a2e6d66276c875effcca8011a3'
+          python -u scripts/ci/verify_all_generated.py --fix
+          python scripts/release/validate_release_package.py --root .
+          git diff --check
+          python - <<'PY'
+          import os, pathlib, subprocess
+          allowed = set(["SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","database-audit/generated/DATABASE_CONTRACT_REPORT.md","database-audit/generated/database_contract_graph.json","database-audit/generated/database_contract_summary.json","database-audit/generated/database_tables.csv"])
+          paths = subprocess.check_output(["git","diff","--name-only","-z"]).split(b"\0")
+          paths = [x.decode() for x in paths if x]
+          unexpected = set(paths) - allowed
+          print("Generated changed paths:", paths, flush=True)
+          if unexpected or not paths:
+              raise SystemExit(f"Unexpected output paths or no changes: {unexpected}")
+          if subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("Unexpected untracked files")
+          pathlib.Path(os.environ["RUNNER_TEMP"],"r14-generated-paths").write_bytes(b"\0".join(x.encode() for x in paths))
+          for path in paths:
+              print(subprocess.check_output(["git","hash-object",path],text=True).strip(),path)
+          PY
+      - name: Checkout isolated transfer target
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          path: delivery
+      - name: Store only verified generated outputs
+        working-directory: delivery
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin refs/heads/codex/qual-2300-r14-generated-20261231 | cut -f1)" = "$EXPECTED_HEAD"
+          python - <<'PY'
+          import os, pathlib, shutil, subprocess
+          paths = pathlib.Path(os.environ["RUNNER_TEMP"],"r14-generated-paths").read_bytes().decode().split("\0") + ["sahool-brain/decisions/ledger.md","sahool-brain/gaps/registry.md","sahool-brain/hot.md","sahool-brain/log.md","tests_v9/test_odoo_bridge_tenant_honesty.py"]
+          for path in paths:
+              target = pathlib.Path(path)
+              assert target.is_file() and not target.is_symlink()
+              source = pathlib.Path("..","source",path)
+              assert source.is_file() and not source.is_symlink()
+              shutil.copyfile(source,target)
+          subprocess.run(["git","add","--",*paths],check=True)
+          staged = {x.decode() for x in subprocess.check_output(["git","diff","--cached","--name-only","-z"]).split(b"\0") if x}
+          assert staged == set(paths), (staged,paths)
+          PY
+          git diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: store verified R14 generated artifacts on isolated qualification branch'
+          git push origin HEAD:refs/heads/codex/qual-2300-r14-generated-20261231
