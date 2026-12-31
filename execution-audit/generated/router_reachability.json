@@ -2107,7 +2107,7 @@
     },
     {
       "kind": "router",
-      "line": 58,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -3693,7 +3693,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "c7c89806c3e60ffdd28a6d4f95ff67dc0d6264a5a606fc2efb3c64d47cf9a1bd",
+  "inventory_sha256": "0d26decc2a7cdd189104aadf306c181b60dc35f87445b96620905307235b09d5",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5709,7 +5709,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 58,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
