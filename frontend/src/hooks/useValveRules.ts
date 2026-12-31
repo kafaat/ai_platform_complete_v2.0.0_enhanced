@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage, asApiError } from '../services/api';
 import {
-  getValveRules, setFarmTimezone, updateValveRule, type RuleEdit, type ValveRules,
+  getValveRules, setFarmTimezone, updateValveRule, type RuleEdit, type ValveRules, type ZoneSeen,
 } from '../services/api/valveRules';
 
 const key = (farmId: string) => ['valve-rules', farmId];
@@ -28,7 +28,7 @@ export function useValveRules(farmId: string) {
 export function useSaveTimezone(farmId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ timezone, seen }: { timezone: string; seen: string | null }) => setFarmTimezone(farmId, timezone, seen),
+    mutationFn: ({ timezone, seen }: { timezone: string; seen: ZoneSeen }) => setFarmTimezone(farmId, timezone, seen),
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: key(farmId) }),
       client.invalidateQueries({ queryKey: ['farms'] }),

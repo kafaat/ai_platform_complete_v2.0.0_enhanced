@@ -495,7 +495,7 @@ async def _valves(monkeypatch, zone="Asia/Aden"):
         try:
             yield office
         finally:
-            for table in ("automation_rules", "iot_devices"):
+            for table in ("device_commands_log", "automation_rules", "iot_devices"):
                 await office.admin.execute(
                     f"DELETE FROM {table} WHERE tenant_id = $1::uuid", office.a
                 )
@@ -540,13 +540,26 @@ async def _change(office, rule, body, *, farm="north", version=None, expect=200)
     return answer.json() if expect != 500 else None
 
 
-async def _zone(office, name, seen, *, farm="north", expect=200):
+async def _zone(office, name, seen, *, farm="north", expect=200, rules=None, **more):
+    if rules is None:  # who may not see the farm has no list to name
+        rules = "x" if expect in (403, 404) else (await _tab(office, farm))["rules_version"]
     answer = await office.client.put(
         f"/api/v1/farms/{office.farm.get(farm, farm)}/timezone",
-        json={"timezone": name, "expected_timezone": seen},
+        json={"timezone": name, "expected_timezone": seen, "expected_rules": rules} | more,
     )
     assert answer.status_code == expect, answer.text[:400]
     return answer.json() if expect != 500 else None
+
+
+async def _whole(office, rule):
+    """Every column of the rule, and when it was written apart."""
+    row = json.loads(
+        await office.admin.fetchval(
+            "SELECT to_jsonb(r) FROM automation_rules r WHERE rule_id = $1::uuid", rule
+        )
+    )
+    row.pop("updated_at")
+    return row
 
 
 async def _stored(office, rule):
@@ -748,11 +761,16 @@ async def test_nobody_saves_over_a_rule_or_a_clock_they_did_not_see(monkeypatch)
         )
         await _change(office, rule, hours, version=seen)
 
+        seen = (await _tab(office))["rules_version"]
         zones = await asyncio.gather(
             *(
                 office.client.put(
                     f"/api/v1/farms/{office.farm['north']}/timezone",
-                    json={"timezone": name, "expected_timezone": "Asia/Dubai"},
+                    json={
+                        "timezone": name,
+                        "expected_timezone": "Asia/Dubai",
+                        "expected_rules": seen,
+                    },
                 )
                 for name in ("Asia/Aden", "Asia/Amman", "Africa/Cairo")
             )
@@ -856,3 +874,216 @@ async def test_a_change_that_cannot_be_recorded_is_not_made(monkeypatch):
             await office.admin.execute("DROP FUNCTION vr_refuse() CASCADE")
         assert (await _stored(office, edited), await _stored(office, old)) == before
         assert (await _tab(office))["timezone"] == "Asia/Aden"
+
+
+async def test_a_save_touches_the_columns_of_its_change_and_no_other(monkeypatch):
+    """Above all it switches nothing on: these rules are stopped."""
+    async with _valves(monkeypatch) as office:
+        ran = datetime.now(UTC) - timedelta(days=3)
+        more = {
+            "enabled": False,
+            "trigger_duration_sec": 45,
+            "today_run_count": 1,
+            "last_triggered": ran,
+            "last_reset_date": ran.date(),
+            "action_payload": json.dumps({"duration_sec": 600}),
+        }
+        edited = await _rule(office, **more)
+        old = await _rule(office, time_basis="utc", max_daily_runs=1, **more)
+        first = await _whole(office, edited), await _whole(office, old)
+        await _change(office, edited, {"cooldown_sec": 60, "days_of_week": [1]})
+        assert await _whole(office, edited) == first[0] | {"cooldown_sec": 60, "days_of_week": [1]}
+        await _change(office, old, {"convert": "same_time"})
+        day = (ran + timedelta(hours=3)).date().isoformat()
+        expected = first[1] | {"time_basis": "farm_local", "last_reset_date": day}
+        assert await _whole(office, old) == expected
+        await _zone(office, "Asia/Dubai", "Asia/Aden")
+        assert await _whole(office, old) == expected
+
+
+async def test_a_zone_is_saved_only_over_the_rules_that_were_seen(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        old = await _rule(office, time_basis="utc")
+        await _rule(office, action_command="close")
+        seen = (await _tab(office))["rules_version"]
+        await _change(office, old, {"convert": "same_time"})
+        said = (await _zone(office, "Asia/Dubai", "Asia/Aden", rules=seen, expect=409))["detail"]
+        assert said["code"] == "valve_rules_changed_meanwhile" and said["message_ar"]
+        for field, value in (("enabled", False), ("trigger_threshold", 12)):
+            seen = (await _tab(office))["rules_version"]
+            await office.admin.execute(
+                f"UPDATE automation_rules SET {field} = $2 WHERE rule_id = $1::uuid", old, value
+            )
+            await _zone(office, "Asia/Dubai", "Asia/Aden", rules=seen, expect=409)
+
+        said = (await _zone(office, "Asia/Dubai", "Asia/Aden", note="x", expect=422))["detail"]
+        assert said["code"] == "farm_timezone_alone" and said["message_ar"]
+        for unreadable in ("Asia/\x00Aden", "\ud800"):
+            answer = await office.client.put(
+                f"/api/v1/farms/{office.farm['north']}/timezone",
+                content=json.dumps(
+                    {
+                        "timezone": "Asia/Dubai",
+                        "expected_timezone": unreadable,
+                        "expected_rules": "x",
+                    }
+                ),
+                headers={"content-type": "application/json"},
+            )
+            assert answer.status_code == 422, answer.text[:300]
+        blind = {"timezone": "Asia/Dubai", "expected_timezone": "Asia/Aden"}
+        path = f"/api/v1/farms/{office.farm['north']}/timezone"
+        assert (await office.client.put(path, json=blind)).status_code == 422
+        tab = await _tab(office)
+        assert tab["timezone"] == "Asia/Aden" and len(tab["history"]) == 1
+        await _zone(office, "Asia/Dubai", "Asia/Aden")
+
+
+async def test_a_change_is_numbered_after_the_last_one_that_is_kept(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        rule = await _rule(office)
+        for wait in (1, 2, 3):
+            await _change(office, rule, {"cooldown_sec": wait})
+        gone = f"fs1v:{rule}:1"
+        await office.admin.execute("DELETE FROM settings WHERE key = $1", gone)
+        await _change(office, rule, {"cooldown_sec": 4})
+        history = (await _tab(office))["history"]
+        assert [h["new"]["cooldown_sec"] for h in history] == [4, 3, 2]
+
+
+@asynccontextmanager
+async def _held(monkeypatch, request):
+    """``request`` stands still after its last write, with everything it has locked, inside."""
+    from api.routers import settings
+
+    keep, reached, go = settings._keep_change, asyncio.Event(), asyncio.Event()
+
+    async def wait_then_keep(conn, *args):
+        held.limits = await conn.fetchrow(
+            "SELECT current_setting('lock_timeout'), current_setting('statement_timeout'),"
+            " current_setting('idle_in_transaction_session_timeout')"
+        )
+        held.limits = tuple(held.limits)
+        reached.set()
+        await go.wait()
+        await keep(conn, *args)
+
+    monkeypatch.setattr(settings, "_keep_change", wait_then_keep)
+    held = asyncio.create_task(request)
+    try:
+        await asyncio.wait_for(reached.wait(), 5)
+        monkeypatch.setattr(settings, "_keep_change", keep)
+        yield held
+    finally:
+        go.set()
+        await held
+
+
+async def _waits(task) -> bool:
+    done, _ = await asyncio.wait({task}, timeout=0.4)
+    return not done
+
+
+@asynccontextmanager
+async def _elsewhere():
+    """The connection of another service, which gives up on a lock after a moment."""
+    conn = await asyncpg.connect(ADMIN)
+    await conn.execute("SET lock_timeout = '300ms'")
+    try:
+        yield conn
+    finally:
+        await conn.close()
+
+
+_RAN = """UPDATE automation_rules SET last_triggered = $2, last_reset_date = $3
+           WHERE rule_id = $1::uuid"""
+
+
+async def test_a_queued_command_never_waits_for_a_save(monkeypatch):
+    """``device_commands_log`` names its rule, so queueing a command locks the row of the rule
+    against a deletion; and what names a farm locks the farm's."""
+    async with _valves(monkeypatch) as office, _elsewhere() as actuator:
+        rule, now = await _rule(office, time_basis="utc"), datetime.now(UTC)
+        await _rule(office)
+
+        async def others_go_on():
+            await actuator.execute(
+                "INSERT INTO device_commands_log (tenant_id, rule_id, device_id, command, status)"
+                " VALUES ($1::uuid, $2::uuid, $3, 'close', 'queued')",
+                office.a,
+                rule,
+                office.valve["north"],
+            )
+            await actuator.execute(
+                "UPDATE fields SET farm_id = NULL WHERE field_id = $1", office.field["south"]
+            )
+            await actuator.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1",
+                office.field["south"],
+                office.farm["north"],
+            )
+
+        for body in ({"cooldown_sec": 60}, {"convert": "same_time"}):
+            async with _held(monkeypatch, _change(office, rule, body)) as held:
+                await others_go_on()
+                assert "0" not in held.limits, held.limits
+                # The actuator's own note of a run does wait, and so does another save.
+                with pytest.raises(asyncpg.LockNotAvailableError):
+                    await actuator.execute(_RAN, rule, now, now.date())
+                version = (await _tab(office))["rules"][0]["version"]
+                other = asyncio.create_task(
+                    _change(office, rule, {"cooldown_sec": 9}, version=version, expect=409)
+                )
+                assert await _waits(other)
+            await other
+        async with _held(monkeypatch, _zone(office, "Asia/Dubai", "Asia/Aden")) as held:
+            await others_go_on()
+            assert "0" not in held.limits, held.limits
+
+
+async def test_a_zone_waits_for_the_rule_that_is_being_converted(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        rule = await _rule(office, time_basis="utc")
+        seen = (await _tab(office))["rules_version"]
+        async with _held(monkeypatch, _change(office, rule, {"convert": "same_time"})):
+            zone = asyncio.create_task(
+                _zone(office, "Asia/Dubai", "Asia/Aden", rules=seen, expect=409)
+            )
+            assert await _waits(zone)
+        assert (await zone)["detail"]["code"] == "valve_rules_changed_meanwhile"
+
+
+async def test_a_conversion_reads_the_run_that_is_being_written(monkeypatch):
+    async with _valves(monkeypatch) as office, _elsewhere() as actuator:
+        before, ran = (datetime.now(UTC) - timedelta(days=days) for days in (9, 3))
+        old = {"time_basis": "utc", "max_daily_runs": 1}
+        rule = await _rule(office, **old, last_triggered=before, last_reset_date=before.date())
+        async with actuator.transaction():
+            await actuator.execute(_RAN, rule, ran, ran.date())
+            save = asyncio.create_task(_change(office, rule, {"convert": "same_time"}))
+            assert await _waits(save)
+        await save
+        assert (await _stored(office, rule))["day"] == (ran + timedelta(hours=3)).date()
+
+
+async def test_a_save_gives_up_on_a_lock_and_asks_for_none_it_does_not_need(monkeypatch):
+    from api.routers import settings
+
+    monkeypatch.setattr(settings, "_SAVE_LIMITS", settings._SAVE_LIMITS.replace("'2s'", "'200ms'"))
+    async with _valves(monkeypatch) as office, _elsewhere() as other:
+        rule, far = await _rule(office), await _rule(office, farm="south")
+        close = await _rule(office, action_command="close")
+        body, wait = {"cooldown_sec": 60}, {"version": "x"}
+        async with other.transaction():
+            await other.execute("SELECT 1 FROM automation_rules FOR UPDATE")
+            await _change(office, far, body, **wait, expect=404)
+            await _change(office, close, body, **wait, expect=422)
+            said = (await _change(office, rule, body, expect=503))["detail"]
+            assert said["code"] == "write_in_progress" and said["message_ar"]
+        async with other.transaction():
+            await other.execute(
+                "SELECT 1 FROM farms WHERE farm_id = $1 FOR UPDATE", office.farm["north"]
+            )
+            said = (await _zone(office, "Asia/Dubai", "Asia/Aden", expect=503))["detail"]
+            assert said["code"] == "write_in_progress"
+        await _change(office, rule, body)

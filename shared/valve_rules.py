@@ -25,6 +25,20 @@ NO_LIMIT = 999
 MAX_COOLDOWN_SEC = 7 * 86_400
 _HOURS = ("time_window_start", "time_window_end")
 EDITABLE = (*_HOURS, "days_of_week", "max_daily_runs", "cooldown_sec")
+CLOSE_IS_NEVER_LIMITED = (
+    "close_rule_is_never_limited",
+    "هذه قاعدة إغلاق: لا تقيّدها ساعات ولا أيّام ولا حدّ يوميّ ولا مهلة، ولا تُحوَّل. تُغلق متى تحقّق شرطها.",
+)
+#: What a rule does and to what: not edited here, and part of what the person decided on.
+_SHOWN = (
+    "enabled",
+    "action_command",
+    "action_device",
+    "field_id",
+    "trigger_sensor",
+    "trigger_operator",
+    "trigger_threshold",
+)
 _CLOCK = re.compile(r"\d\d:\d\d(:\d\d(\.\d{1,6})?)?")
 
 
@@ -95,13 +109,27 @@ def checked_zone(name: Any) -> str:
     return name
 
 
+def _digest(seen: Any) -> str:
+    return hashlib.sha256(json.dumps(seen, default=str).encode()).hexdigest()[:16]
+
+
 def version_of(rule: Mapping[str, Any], zone_name: Any, now: datetime) -> str:
     """What the person saw: the stored values and the clock they were shown on. The runs of a rule
     are not in it, so a rule that opens meanwhile can still be saved."""
     zone = farm_zone(zone_name)
-    seen = [rule.get("time_basis"), rule["action_command"], *(rule[name] for name in EDITABLE)]
-    seen += [zone_name, zone and offset_of(zone, now)]
-    return hashlib.sha256(json.dumps(seen, default=str).encode()).hexdigest()[:16]
+    seen = [rule.get("time_basis"), *(rule[name] for name in (*_SHOWN, *EDITABLE))]
+    return _digest([*seen, zone_name, zone and offset_of(zone, now)])
+
+
+def rules_version_of(rules: list[Mapping[str, Any]], zone_name: Any, now: datetime) -> str:
+    """The opening rules that move with the farm's clock, as the person saw them."""
+    return _digest(
+        sorted(
+            [str(rule["rule_id"]), version_of(rule, zone_name, now)]
+            for rule in rules
+            if rule.get("time_basis") == FARM and not is_safe_direction(rule["action_command"])
+        )
+    )
 
 
 def conversions(rule: Mapping[str, Any], zone: tzinfo, now: datetime) -> dict[str, Schedule]:
@@ -145,10 +173,7 @@ def checked_edit(rule: Mapping[str, Any], asked: Mapping[str, Any]) -> dict[str,
     if not asked:
         _refuse("rule_change_empty", "لم تحدّد ما تريد تعديله.")
     if is_safe_direction(rule["action_command"]):
-        _refuse(
-            "close_rule_is_never_limited",
-            "هذه قاعدة إغلاق: لا تقيّدها ساعات ولا أيّام ولا حدّ يوميّ ولا مهلة. تُغلق متى تحقّق شرطها.",
-        )
+        _refuse(*CLOSE_IS_NEVER_LIMITED)
     values = dict(asked)
     if set(values) & {*_HOURS, "days_of_week"} and rule.get("time_basis") != FARM:
         _refuse(
@@ -156,7 +181,8 @@ def checked_edit(rule: Mapping[str, Any], asked: Mapping[str, Any]) -> dict[str,
         )
     if set(values) & set(_HOURS):
         start, end = (_hour(values.get(name)) for name in _HOURS)
-        if (start is None) != (end is None):
+        # One of the two alone is refused, also a null: it would clear the other unseen.
+        if not set(_HOURS) <= set(values) or (start is None) != (end is None):
             _refuse(
                 "rule_hours_incomplete", "حدّد بداية الساعات ونهايتها معًا، أو اتركهما لليوم كلّه."
             )
@@ -179,14 +205,20 @@ def checked_edit(rule: Mapping[str, Any], asked: Mapping[str, Any]) -> dict[str,
     return values
 
 
+def _day_of(schedule: Schedule, moment: datetime, zone: tzinfo) -> date:
+    """The day the actuator counts ``moment`` in (``_rule_day``): after midnight, that of the evening
+    the hours began on. Outside the hours, the day on the calendar."""
+    local, (start, end, _days) = moment.astimezone(zone), schedule
+    night = start is not None and end is not None and local.time() <= end < start
+    return local.date() - timedelta(days=1 if night else 0)
+
+
 def checked_conversion(
     rule: Mapping[str, Any], how: Any, zone: tzinfo | None, now: datetime
 ) -> dict[str, Any]:
     """The columns an old rule gets when it is put on the farm's clock, or ``SettingRefused``."""
     if is_safe_direction(rule["action_command"]):
-        _refuse(
-            "close_rule_is_never_limited", "قاعدة الإغلاق لا تُحوَّل: لا ساعات تقيّدها على أيّ توقيت."
-        )
+        _refuse(*CLOSE_IS_NEVER_LIMITED)
     if rule.get("time_basis") == FARM:
         _refuse("rule_is_on_farm_time", "هذه القاعدة على توقيت المزرعة من قبل.")
     if rule.get("time_basis") is None:
@@ -203,12 +235,11 @@ def checked_conversion(
             "rule_conversion_unknown", "اختر: إبقاء وقت التشغيل الفعليّ، أو إبقاء الأرقام المكتوبة."
         )
     new = conversions(rule, zone, now)[how]
-    ran = rule["last_triggered"] and rule["last_triggered"].astimezone(zone).date()
+    ran = rule["last_triggered"] and _day_of(new, rule["last_triggered"], zone)
     limit = rule["max_daily_runs"]
     if ran and 1 < limit < NO_LIMIT:
         # Its count was made for the day in UTC, so what is left of today's limit is not known.
-        night = timedelta(days=1 if new.start and new.start > new.end else 0)
-        if ran >= now.astimezone(zone).date() - night:
+        if ran >= _day_of(new, now, zone):
             _refuse(
                 "rule_ran_today",
                 "فتحت هذه القاعدة اليوم ولها حدّ يوميّ محسوب بتوقيت UTC. حوّلها في يوم لم تفتح فيه بعد.",

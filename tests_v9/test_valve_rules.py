@@ -20,6 +20,7 @@ from shared.valve_rules import (
     checked_zone,
     conversions,
     moves_its_clocks,
+    rules_version_of,
     schedule_of,
     shifted,
     shown_rule,
@@ -41,6 +42,9 @@ def _the_actuators_rule_day():
     names = {"datetime": datetime, "date": date, "timedelta": timedelta, "tzinfo": tzinfo}
     exec(compile(ast.Module(found, []), "rule_day", "exec"), names | {"UTC": UTC}, names)  # noqa: S102
     return names["_rule_day"]
+
+
+RULE_DAY = _the_actuators_rule_day()
 
 
 def rule(**over):
@@ -94,7 +98,7 @@ SCHEDULES = [
 )
 @pytest.mark.parametrize("start,end,days", SCHEDULES)
 def test_a_rule_kept_at_its_time_opens_at_the_same_instants_as_before(zone, start, end, days):
-    opens = _the_actuators_rule_day()
+    opens = RULE_DAY
 
     def open_at(row, instant, clock):
         day = opens(row, instant, clock)
@@ -164,6 +168,8 @@ def test_an_edit_is_what_the_actuator_will_read():
         ({"time_window_start": "٠٦:٠٠", "time_window_end": "09:00"}, "rule_hours_invalid"),
         ({"time_window_start": 600, "time_window_end": "09:00"}, "rule_hours_invalid"),
         ({"time_window_start": "06:00"}, "rule_hours_incomplete"),
+        ({"time_window_start": None}, "rule_hours_incomplete"),
+        ({"time_window_end": None}, "rule_hours_incomplete"),
         ({"time_window_start": "06:00", "time_window_end": "06:00"}, "rule_hours_empty"),
         ({"days_of_week": []}, "rule_days_invalid"),  # read as every day
         ({"days_of_week": [7]}, "rule_days_invalid"),
@@ -238,9 +244,16 @@ def test_the_day_of_the_last_run_becomes_the_farms_day():
     assert refused(checked_conversion, twice, "same_time", ADEN, NOW) == "rule_ran_today"
     tomorrow = NOW + timedelta(days=1)
     assert checked_conversion(twice, "same_time", ADEN, tomorrow)
-    # The night that began yesterday is not over.
-    night = twice | {"time_window_start": time(19), "time_window_end": time(3)}
-    assert refused(checked_conversion, night, "same_time", ADEN, tomorrow) == "rule_ran_today"
+    # 22:00 to 06:00 in Aden: the run of 01:00 is of the night that began the day before.
+    night = once | {"time_window_start": time(19), "time_window_end": time(3)}
+    assert checked_conversion(night, "same_time", ADEN, NOW)["last_reset_date"] == date(
+        2026, 12, 30
+    )
+    # That night is not over at 05:00, and is at noon.
+    night |= {"max_daily_runs": 2}
+    still = datetime(2026, 12, 31, 2, 0, tzinfo=UTC)
+    assert refused(checked_conversion, night, "same_time", ADEN, still) == "rule_ran_today"
+    assert checked_conversion(night, "same_time", ADEN, NOW)
     assert checked_conversion(rule(last_triggered=NOW), "same_time", ADEN, NOW)  # no limit
 
 
@@ -322,12 +335,44 @@ def test_the_version_is_what_was_shown_and_not_the_runs():
         {"cooldown_sec": 1},
         {"time_basis": "utc"},
         {"action_command": "close"},
+        {"enabled": False},
+        {"trigger_threshold": 31},
+        {"trigger_operator": ">"},
+        {"trigger_sensor": "soil_temperature"},
+        {"action_device": "valve-2"},
+        {"field_id": "f2"},
     ):
         assert version_of(farm | over, "Asia/Aden", NOW) != seen, over
     assert version_of(farm, "Asia/Riyadh", NOW) != seen
     # Where the clocks moved, the hours that were shown in UTC are no longer the same.
     winter, summer = (version_of(farm, "Africa/Cairo", NOW + timedelta(days=d)) for d in (0, 200))
     assert winter != summer
+
+
+@pytest.mark.parametrize("how", ["same_time", "same_hours"])
+@pytest.mark.parametrize("start,end", [("19:00", "03:00"), ("22:00", "02:00"), ("03:00", "05:00")])
+def test_the_day_of_the_last_run_is_the_day_the_actuator_counts_it_in(start, end, how):
+    for hour in range(24):
+        ran = datetime(2026, 12, 29, hour, 30, tzinfo=UTC)
+        new = checked_conversion(
+            hours(start, end, last_triggered=ran, max_daily_runs=1), how, ADEN, NOW
+        )
+        # Outside the new hours the actuator has no day for it: the calendar's stands.
+        expected = RULE_DAY(new, ran, ADEN) or ran.astimezone(ADEN).date()
+        assert new["last_reset_date"] == expected, hour
+
+
+def test_the_rules_that_move_with_the_clock_have_a_version_together():
+    farm = hours("06:00", "08:00", time_basis="farm_local")
+    close, old = rule(rule_id="r2", action_command="close", time_basis="farm_local"), rule()
+    seen = rules_version_of([farm, close], "Asia/Aden", NOW)
+    # Neither one that closes nor one still on UTC moves with it, and the order says nothing.
+    assert rules_version_of([old | {"rule_id": "r3"}, farm], "Asia/Aden", NOW) == seen
+    later = farm | {"rule_id": "r4"}
+    both = (rules_version_of(rules, "Asia/Aden", NOW) for rules in ([farm, later], [later, farm]))
+    assert len(set(both)) == 1
+    for rules in ([], [farm, farm | {"rule_id": "r4"}], [farm | {"cooldown_sec": 1}]):
+        assert rules_version_of(rules, "Asia/Aden", NOW) != seen
 
 
 def test_only_a_place_is_a_farms_zone():

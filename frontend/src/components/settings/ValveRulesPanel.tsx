@@ -6,7 +6,7 @@ import { Button, Card, Pill } from '../ds/atoms';
 import { T } from '../ds/tokens';
 import { apiErrorMessage } from '../../services/api';
 import type {
-  Conversion, RuleEdit, RuleHours, RuleSchedule, ValveChange, ValveRule, ValveRules,
+  Conversion, RuleEdit, RuleHours, RuleSchedule, ValveChange, ValveRule, ValveRules, ZoneSeen,
 } from '../../services/api/valveRules';
 import { useSaveTimezone, useSaveValveRule, useValveRules } from '../../hooks/useValveRules';
 import { inUtc, offsetMinutes, timezoneNames } from '../../lib/farmTimezones';
@@ -45,6 +45,11 @@ const lengthText = (minutes: number) => {
 };
 const limitText = (runs: unknown) => (Number(runs) >= NO_LIMIT || !runs ? 'بلا حدّ' : String(runs));
 const minutesText = (seconds: unknown) => `${Math.round(Number(seconds) / 6) / 10} دقيقة`;
+/** رقمٌ كما يُكتب بأيّ لوحة مفاتيح عربيّة أو لاتينيّة، أو null إن لم يكن رقمًا. */
+const typedNumber = (text: string) => {
+  const latin = text.trim().replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15)).replace('٫', '.');
+  return /^\d+(\.\d+)?$/.test(latin) ? Number(latin) : null;
+};
 const ruleName = (rule: ValveRule) => rule.name || `قاعدة ${rule.device}`;
 
 function Schedule({ of }: { of: RuleSchedule }) {
@@ -57,13 +62,15 @@ function Schedule({ of }: { of: RuleSchedule }) {
 }
 
 function ZoneCard({ tab }: { tab: ValveRules }) {
-  const [draft, setDraft] = useState<{ zone: string; seen: string | null } | null>(null);
+  const [draft, setDraft] = useState<{ zone: string; seen: ZoneSeen } | null>(null);
   const save = useSaveTimezone(tab.farm_id);
   const zone = draft?.zone ?? '';
   const next = zone ? offsetMinutes(zone) : null;
   const moved = tab.rules.filter((rule) => !rule.closes && rule.time_basis === 'farm_local');
   const by = next === null || tab.utc_offset_minutes === null ? null : next - tab.utc_offset_minutes;
-  const stale = draft !== null && draft.seen !== tab.timezone && !save.isPending && !save.isSuccess;
+  const held = tab.timezone_valid ? [] : moved.filter((rule) => rule.enabled);
+  const stale = draft !== null && !save.isPending && !save.isSuccess
+    && (draft.seen.zone !== tab.timezone || draft.seen.rules !== tab.rules_version);
   const names = [...new Set([...(tab.timezone && tab.timezone_valid ? [tab.timezone] : []), ...timezoneNames()])];
 
   return (
@@ -79,7 +86,7 @@ function ZoneCard({ tab }: { tab: ValveRules }) {
         {!tab.timezone_valid && <p style={danger}>لا تفتح قاعدةٌ على توقيت المزرعة صمّامًا قبل تحديده. الإغلاق لا ينتظره.</p>}
         {tab.clocks_move && <p style={small}>ساعات هذه المنطقة تتغيّر خلال السنة، فما يقابلها بتوقيت UTC أدناه هو لليوم.</p>}
         {tab.can_manage && !draft && (
-          <button type="button" onClick={() => { save.reset(); setDraft({ zone: tab.timezone_valid ? tab.timezone ?? '' : '', seen: tab.timezone }); }}
+          <button type="button" onClick={() => { save.reset(); setDraft({ zone: tab.timezone_valid ? tab.timezone ?? '' : '', seen: { zone: tab.timezone, rules: tab.rules_version } }); }}
             style={{ fontSize: 13, color: T.green, fontWeight: 700 }}>تعديل توقيت المزرعة</button>
         )}
         {tab.can_manage && draft && (
@@ -91,19 +98,22 @@ function ZoneCard({ tab }: { tab: ValveRules }) {
                 {names.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
-            {zone && zone !== draft.seen && (
+            {zone && zone !== draft.seen.zone && (
               <div role="alert" style={{ fontSize: 12, color: T.warn }}>
                 <p>تبقى الساعات المكتوبة أرقامها، وتتحرّك معها أوقات التشغيل الفعليّة ويوم المزرعة في سجلّاتها.</p>
                 {moved.length > 0 && by !== null && by !== 0 && (
                   <p>تفتح {by > 0 ? 'أبكر' : 'أبعد'} من موعدها الحاليّ بمقدار {lengthText(Math.abs(by))}: {moved.map(ruleName).join('، ')}.</p>
                 )}
+                {held.length > 0 && (
+                  <p>كانت هذه القواعد لا تفتح لغياب التوقيت، وقد تبدأ الفتح بعد حفظه: {held.map(ruleName).join('، ')}.</p>
+                )}
                 {by === 0 && <p>الفرق عن UTC اليوم هو نفسه، فلا يتحرّك شيء اليوم.</p>}
               </div>
             )}
-            {stale && <p role="alert" style={danger}>تغيّر توقيت المزرعة بعد أن فتحت النموذج. أغلقه وراجعه.</p>}
+            {stale && <p role="alert" style={danger}>تغيّر توقيت المزرعة أو قاعدة تتحرّك معه بعد أن فتحت النموذج. راجع القواعد أدناه، ثم أغلقه وافتحه من جديد.</p>}
             {save.isError && !stale && <p role="alert" style={danger}>{apiErrorMessage(save.error, 'تعذّر الحفظ')}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button full={false} disabled={!zone || zone === draft.seen || stale || save.isPending}
+              <Button full={false} disabled={!zone || zone === draft.seen.zone || stale || save.isPending}
                 onClick={() => save.mutate({ timezone: zone, seen: draft.seen }, { onSuccess: () => setDraft(null) })}>حفظ التوقيت</Button>
               <button type="button" onClick={() => setDraft(null)} style={{ fontSize: 13, color: T.muted }}>إغلاق</button>
             </div>
@@ -140,7 +150,8 @@ function EditForm({ rule, offset, save, stale, seen, onDone }: {
   const stored = rule.schedule.farm;
   const [first] = useState({
     whole: !stored?.start, start: stored?.start?.slice(0, 5) ?? '', end: stored?.end?.slice(0, 5) ?? '',
-    days: stored?.days ?? WEEK, runs: rule.max_daily_runs >= NO_LIMIT || !rule.max_daily_runs ? '' : String(rule.max_daily_runs),
+    days: stored?.days ?? WEEK, unlimited: !rule.max_daily_runs || rule.max_daily_runs >= NO_LIMIT,
+    runs: !rule.max_daily_runs || rule.max_daily_runs >= NO_LIMIT ? '' : String(rule.max_daily_runs),
     wait: String(rule.cooldown_sec / 60),
   });
   const [form, setForm] = useState(first);
@@ -152,9 +163,20 @@ function EditForm({ rule, offset, save, stale, seen, onDone }: {
     edit.time_window_end = form.whole ? null : form.end;
   }
   if (onFarm && [...form.days].sort().join() !== [...first.days].sort().join()) edit.days_of_week = [...form.days].sort();
-  if (form.runs !== first.runs) edit.max_daily_runs = form.runs.trim() === '' ? NO_LIMIT : Number(form.runs);
-  if (form.wait !== first.wait) edit.cooldown_sec = Math.round(Number(form.wait) * 60);
-  const missing = (!form.whole && !(form.start && form.end)) || form.days.length === 0 || form.wait.trim() === '';
+  const runs = typedNumber(form.runs);
+  const wait = typedNumber(form.wait);
+  if (form.unlimited !== first.unlimited || (!form.unlimited && form.runs !== first.runs)) {
+    edit.max_daily_runs = form.unlimited ? NO_LIMIT : runs ?? undefined;
+  }
+  if (form.wait !== first.wait) edit.cooldown_sec = Math.round((wait ?? 0) * 60);
+  // لماذا لا يُحفَظ بعد. الحقل الفارغ ليس «بلا حدّ».
+  const why = [
+    !form.whole && !(form.start && form.end) && 'اكتب بداية الساعات ونهايتها، أو اختر اليوم كلّه.',
+    form.days.length === 0 && 'اختر يومًا واحدًا على الأقلّ.',
+    !form.unlimited && !(runs !== null && Number.isInteger(runs) && runs >= 1 && runs < NO_LIMIT)
+      && `اكتب الحدّ اليوميّ عددًا صحيحًا من 1 إلى ${NO_LIMIT - 1}، أو اختر «بلا حدّ».`,
+    wait === null && 'اكتب المهلة بالدقائق رقمًا، وصفر إن لم تُرَد مهلة.',
+  ].filter(Boolean);
   const utc = (clock: string) => {
     if (!clock || offset === null) return 'غير معروف';
     const at = inUtc(clock, offset);
@@ -197,15 +219,22 @@ function EditForm({ rule, offset, save, stale, seen, onDone }: {
           </fieldset>
         </>
       ) : <p style={small}>تُعدَّل ساعات هذه القاعدة وأيّامها بعد تحويلها إلى توقيت المزرعة.</p>}
-      <label className="block" style={small}>
-        أقصى عدد فتحات في اليوم (فارغ: بلا حدّ)
-        <input type="number" min={1} max={NO_LIMIT} step={1} value={form.runs} onChange={(e) => set({ runs: e.target.value })} className={box} style={inputStyle} />
+      <label className="flex items-center gap-2" style={small}>
+        <input type="checkbox" checked={form.unlimited} onChange={(e) => set({ unlimited: e.target.checked })} />
+        بلا حدّ لعدد الفتحات في اليوم
       </label>
+      {!form.unlimited && (
+        <label className="block" style={small}>
+          أقصى عدد فتحات في اليوم
+          <input type="text" inputMode="numeric" value={form.runs} onChange={(e) => set({ runs: e.target.value })} className={box} style={inputStyle} />
+        </label>
+      )}
       <label className="block" style={small}>
         المهلة بين فتحتين (دقيقة)
-        <input type="number" min={0} step="any" value={form.wait} onChange={(e) => set({ wait: e.target.value })} className={box} style={inputStyle} />
+        <input type="text" inputMode="decimal" value={form.wait} onChange={(e) => set({ wait: e.target.value })} className={box} style={inputStyle} />
       </label>
-      <FormEnd save={save} stale={stale} label="حفظ" onDone={onDone} disabled={missing || Object.keys(edit).length === 0}
+      {why.map((reason) => <p key={String(reason)} role="status" style={danger}>{reason}</p>)}
+      <FormEnd save={save} stale={stale} label="حفظ" onDone={onDone} disabled={why.length > 0 || Object.keys(edit).length === 0}
         onSave={() => save.mutate({ version: seen, edit }, { onSuccess: onDone })} />
     </div>
   );
@@ -216,8 +245,8 @@ const MEANINGS: { how: Conversion; title: string }[] = [
   { how: 'same_hours', title: 'كانت الساعات مقصودة بتوقيت المزرعة: تبقى الأرقام ويتغيّر الوقت الفعليّ' },
 ];
 
-function ConvertForm({ rule, save, stale, seen, onDone }: {
-  rule: ValveRule; save: SaveRule; stale: boolean; seen: string; onDone: () => void;
+function ConvertForm({ rule, clocksMove, save, stale, seen, onDone }: {
+  rule: ValveRule; clocksMove: boolean | null; save: SaveRule; stale: boolean; seen: string; onDone: () => void;
 }) {
   const [how, setHow] = useState<Conversion | null>(null);
   const [sure, setSure] = useState(false);
@@ -236,6 +265,11 @@ function ConvertForm({ rule, save, stale, seen, onDone }: {
           <div role="group" aria-label={`بعد التحويل: ${title}`}><p style={small}>بعد التحويل</p><Schedule of={shown.after![one]} /></div>
         </div>
       ))}
+      {clocksMove && (
+        <p style={{ fontSize: 12, color: T.warn }}>
+          ساعات هذه المنطقة تتغيّر خلال السنة: يبقى الوقت الفعليّ كما كان حتى تتغيّر، ثم تتبع القاعدة ساعة المزرعة. وما يقابلها بتوقيت UTC هنا هو لليوم.
+        </p>
+      )}
       <label className="flex items-center gap-2" style={{ fontSize: 13, color: T.ink }}>
         <input type="checkbox" checked={sure} disabled={!how} onChange={(e) => setSure(e.target.checked)} />
         راجعت الجدول قبل التحويل وبعده لهذه القاعدة
@@ -294,7 +328,7 @@ function RuleCard({ rule, tab }: { rule: ValveRule; tab: ValveRules }) {
         <EditForm rule={rule} offset={tab.utc_offset_minutes} save={save} stale={stale} seen={open.seen} onDone={done} />
       )}
       {tab.can_manage && open?.form === 'convert' && (
-        <ConvertForm rule={rule} save={save} stale={stale} seen={open.seen} onDone={done} />
+        <ConvertForm rule={rule} clocksMove={tab.clocks_move} save={save} stale={stale} seen={open.seen} onDone={done} />
       )}
     </div>
   );

@@ -18,6 +18,7 @@ import json as _json
 import os
 import time
 import uuid as _uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import httpx
@@ -37,6 +38,7 @@ from api.setting_models import (
     checked_setting,
 )
 from shared import valve_rules
+from shared.actuation_killswitch import is_safe_direction
 from shared.agronomy.agronomic_settings import (
     AGRONOMIC_SETTINGS,
     STORED,
@@ -336,12 +338,14 @@ async def _farm_rules(conn, tenant: str, farm_id: str) -> tuple[str | None, list
 async def _keep_change(conn, user, farm_id: str, subject: str, previous: dict, new: dict) -> None:
     """Who, when, before and after, in a row of ``settings`` of its own. Under the farm's lock, in
     the transaction of the change."""
-    written = await conn.fetchval(
-        "SELECT count(*) FROM settings"
+    kept = await conn.fetch(
+        "SELECT key FROM settings"
         " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)",
         str(user.tenant_id),
         subject,
     )
+    numbers = [row["key"].removeprefix(subject) for row in kept]
+    written = max((int(number) for number in numbers if number.isdecimal()), default=0)
     await conn.execute(
         "INSERT INTO settings (setting_id, tenant_id, scope, key, value, updated_by)"
         " VALUES ($1, $2::uuid, 'farm', $3, $4::jsonb, $5)",
@@ -359,14 +363,45 @@ async def _keep_change(conn, user, farm_id: str, subject: str, previous: dict, n
 _ZONE_CHANGES, _RULE_CHANGES = f"{STORED}t:", f"{STORED}v:"
 
 
-async def _one_writer(conn, user, farm_id: str) -> None:
-    """The hours of a rule are saved against the farm's clock, so the two wait for each other."""
-    await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_MANAGE)
-    await take_lock(
-        conn,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 68))",
-        f"{user.tenant_id}:{farm_id}",
-    )
+#: How long a save may wait, run a statement, or stand still with its locks held: actuator-service
+#: notes the runs of the same rules.
+_SAVE_LIMITS = """
+    SET LOCAL lock_timeout = '2s';
+    SET LOCAL statement_timeout = '5s';
+    SET LOCAL idle_in_transaction_session_timeout = '5s'
+"""
+
+
+@asynccontextmanager
+async def _one_writer(user, farm_id: str):
+    """The transaction of one save. The hours of a rule are saved against the farm's clock, so the
+    saves of a farm wait for each other. ``take_lock`` would end the limits after the first lock."""
+    try:
+        async with tenant_connection(user) as conn:
+            await conn.execute(_SAVE_LIMITS)
+            await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_MANAGE)
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 68))",
+                f"{user.tenant_id}:{farm_id}",
+            )
+            yield conn
+    except Exception as exc:
+        # lock_not_available, query_canceled
+        if getattr(exc, "sqlstate", None) not in ("55P03", "57014"):
+            raise
+        raise _refused(
+            503,
+            "write_in_progress",
+            "طلب آخر يكتب على هذه المزرعة الآن. لم يُحفَظ شيء، أعد المحاولة.",
+        ) from None
+
+
+def _the_rule(rules: list[dict], wanted) -> dict:
+    """404 for a rule that is not on the farm."""
+    rule = next((rule for rule in rules if rule["rule_id"] == wanted), None)
+    if rule is None:
+        raise _refused(404, "valve_rule_not_found", "لا توجد قاعدة بهذا الرقم في هذه المزرعة.")
+    return rule
 
 
 @router.get("/api/v1/farms/{farm_id}/valve-rules")
@@ -408,6 +443,7 @@ async def list_valve_rules(
         "utc_offset_minutes": zone and valve_rules.offset_of(zone, now).total_seconds() / 60,
         "clocks_move": zone and valve_rules.moves_its_clocks(zone, now),
         "rules": [valve_rules.shown_rule(rule, rules, zone_name, now) for rule in rules],
+        "rules_version": valve_rules.rules_version_of(rules, zone_name, now),
         "rules_without_farm": unplaced,
         "history": [
             {
@@ -433,15 +469,24 @@ async def set_farm_timezone(
 ):
     """يحدّد توقيت مزرعة قائمة. الساعات المكتوبة لقواعدها تبقى أرقامها وتتحرّك معه أوقاتها."""
     try:
-        name = valve_rules.checked_zone(req.timezone)
+        name = req.checked()
     except SettingRefused as exc:
         raise _refused(422, exc.code, exc.message_ar) from exc
-    async with tenant_connection(user) as conn:
-        await _one_writer(conn, user, farm_id)
+    tenant, now = str(user.tenant_id), datetime.now(UTC)
+    async with _one_writer(user, farm_id) as conn:
+        zone_name, rules = await _farm_rules(conn, tenant, farm_id)
+        if zone_name == req.expected_timezone and req.expected_rules != (
+            valve_rules.rules_version_of(rules, zone_name, now)
+        ):
+            raise _refused(
+                409,
+                "valve_rules_changed_meanwhile",
+                "تغيّرت قواعد تتحرّك مع توقيت المزرعة بعد أن قرأتها. راجعها ثم احفظ.",
+            )
         saved = await field_commands.set_farm_timezone(
             conn,
             farm_id=farm_id,
-            tenant_id=str(user.tenant_id),
+            tenant_id=tenant,
             timezone=name,
             seen=req.expected_timezone,
         )
@@ -471,23 +516,25 @@ async def update_valve_rule(
     """يعدّل ساعات قاعدة فتح وأيّامها وحدّها ومهلتها، أو يحوّل قاعدة قديمة إلى توقيت المزرعة. الإغلاق
     لا يُقيَّد، ومدّة الفتح القصوى والإيقاف الطارئ لا يُعدَّلان من هنا."""
     tenant, now, asked = str(user.tenant_id), datetime.now(UTC), req.asked()
-    async with tenant_connection(user) as conn:
-        await _one_writer(conn, user, farm_id)
+    async with _one_writer(user, farm_id) as conn:
         try:
             wanted = _uuid.UUID(rule_id)
         except ValueError:
             wanted = None
-        # The run that the actuator is writing down is waited for: a conversion reads it.
-        await take_lock(
-            conn,
-            "SELECT 1 FROM automation_rules WHERE tenant_id = $1::uuid AND rule_id = $2 FOR UPDATE",
+        # Before any lock: a rule of another farm is not touched, and one that closes never waits.
+        rule = _the_rule((await _farm_rules(conn, tenant, farm_id))[1], wanted)
+        if is_safe_direction(rule["action_command"]):
+            raise _refused(422, *valve_rules.CLOSE_IS_NEVER_LIMITED)
+        # The run that the actuator is writing down is waited for: a conversion reads it. Not FOR
+        # UPDATE: device_commands_log names the rule, and a queued command would wait for this save.
+        await conn.execute(
+            "SELECT 1 FROM automation_rules WHERE tenant_id = $1::uuid AND rule_id = $2"
+            " FOR NO KEY UPDATE",
             tenant,
             wanted,
         )
         zone_name, rules = await _farm_rules(conn, tenant, farm_id)
-        rule = next((rule for rule in rules if rule["rule_id"] == wanted), None)
-        if rule is None:
-            raise _refused(404, "valve_rule_not_found", "لا توجد قاعدة بهذا الرقم في هذه المزرعة.")
+        rule = _the_rule(rules, wanted)
         if req.expected_version != valve_rules.version_of(rule, zone_name, now):
             raise _refused(
                 409,

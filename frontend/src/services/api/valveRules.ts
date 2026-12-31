@@ -45,6 +45,8 @@ export interface ValveRules {
   utc_offset_minutes: number | null;
   clocks_move: boolean | null;
   rules: ValveRule[];
+  /** بصمة قواعد الفتح التي تتحرّك مع توقيت المزرعة، كما قُرئت: تُرسَل مع توقيتها الجديد. */
+  rules_version: string;
   /** قواعد لا تقع على مزرعة؛ null حين لا يحقّ لصاحب الطلب أن يعرف. */
   rules_without_farm: number | null;
   history: ValveChange[];
@@ -64,8 +66,12 @@ const part = encodeURIComponent;
 export const getValveRules = (farmId: string): Promise<ValveRules> =>
   kongApi.get<ValveRules>(`/api/v1/farms/${part(farmId)}/valve-rules`).then((r) => r.data);
 
-export const setFarmTimezone = (farmId: string, timezone: string, seen: string | null) =>
-  kongApi.put(`/api/v1/farms/${part(farmId)}/timezone`, { timezone, expected_timezone: seen }).then((r) => r.data);
+/** ما رآه الشخص حين فتح نموذج التوقيت. */
+export interface ZoneSeen { zone: string | null; rules: string }
+
+export const setFarmTimezone = (farmId: string, timezone: string, seen: ZoneSeen) =>
+  kongApi.put(`/api/v1/farms/${part(farmId)}/timezone`, { timezone, expected_timezone: seen.zone, expected_rules: seen.rules })
+    .then((r) => r.data);
 
 export const updateValveRule = (farmId: string, ruleId: string, version: string, edit: RuleEdit) =>
   kongApi.patch(`/api/v1/farms/${part(farmId)}/valve-rules/${part(ruleId)}`, { expected_version: version, ...edit })

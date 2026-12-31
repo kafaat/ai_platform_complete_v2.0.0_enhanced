@@ -32,7 +32,7 @@ const old = (over: Partial<ValveRule> = {}) => rule({
 });
 const answer = (over: Partial<ValveRules> = {}) => get.mockResolvedValue({ data: {
   farm_id: 'north', can_manage: true, timezone: 'Asia/Aden', timezone_valid: true, utc_offset_minutes: 180,
-  clocks_move: false, rules: [rule()], rules_without_farm: null, history: [], ...over,
+  clocks_move: false, rules: [rule()], rules_version: 'all1', rules_without_farm: null, history: [], ...over,
 } });
 const show = (client = new QueryClient()) => {
   render(<QueryClientProvider client={client}><ValveRulesPanel /></QueryClientProvider>);
@@ -84,7 +84,9 @@ describe('the tab of irrigation and valves (ADR-0068)', () => {
     expect(warning).toHaveTextContent('تفتح أبكر من موعدها الحاليّ بمقدار 1 ساعة: ريّ الصباح.');
     expect(warning).not.toHaveTextContent('قديمة');
     fireEvent.click(save);
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/farms/north/timezone', { timezone: 'Asia/Dubai', expected_timezone: 'Asia/Aden' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/v1/farms/north/timezone', {
+      timezone: 'Asia/Dubai', expected_timezone: 'Asia/Aden', expected_rules: 'all1',
+    }));
     await waitFor(() => expect(zone.queryByRole('button', { name: 'حفظ التوقيت' })).toBeNull());
     expect(get).toHaveBeenCalledTimes(2);
   });
@@ -114,7 +116,8 @@ describe('the tab of irrigation and valves (ADR-0068)', () => {
     fireEvent.click(one.getByLabelText(/اليوم كلّه/));
     fireEvent.click(one.getByLabelText('السبت'));
     fireEvent.click(one.getByLabelText('الأحد'));
-    fireEvent.change(one.getByLabelText(/^أقصى عدد/), { target: { value: '' } });
+    fireEvent.click(one.getByLabelText(/^بلا حدّ/));
+    expect(one.queryByLabelText(/^أقصى عدد/)).toBeNull();
     fireEvent.click(one.getByRole('button', { name: 'حفظ' }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith(PATH, {
       expected_version: 'v1', time_window_start: null, time_window_end: null, days_of_week: [0, 6], max_daily_runs: 999,
@@ -199,16 +202,121 @@ describe('the tab of irrigation and valves (ADR-0068)', () => {
     expect(save).toBeDisabled();
   });
 
-  it('does not save a zone over one that came after the form was opened', async () => {
+  it.each([
+    ['another zone', { timezone: 'Asia/Amman' }],
+    ['a rule that was converted meanwhile', { rules_version: 'all2' }],
+  ])('does not save a zone over %s', async (_what, over) => {
     answer();
     const client = show();
     const zone = await card('توقيت المزرعة');
     fireEvent.click(zone.getByRole('button', { name: 'تعديل توقيت المزرعة' }));
     fireEvent.change(zone.getByLabelText('المنطقة الزمنيّة'), { target: { value: 'Asia/Dubai' } });
-    answer({ timezone: 'Asia/Amman' });
+    answer(over);
     await client.invalidateQueries();
-    expect(await zone.findByText(/تغيّر توقيت المزرعة بعد/)).toBeInTheDocument();
+    expect(await zone.findByText(/تغيّر توقيت المزرعة أو قاعدة تتحرّك معه بعد/)).toBeInTheDocument();
     expect(zone.getByRole('button', { name: 'حفظ التوقيت' })).toBeDisabled();
+  });
+
+  it('reloads and says so when the server refuses a zone for a rule that was not seen', async () => {
+    answer();
+    show();
+    const zone = await card('توقيت المزرعة');
+    fireEvent.click(zone.getByRole('button', { name: 'تعديل توقيت المزرعة' }));
+    fireEvent.change(zone.getByLabelText('المنطقة الزمنيّة'), { target: { value: 'Asia/Dubai' } });
+    put.mockRejectedValueOnce(refuse(409, 'تغيّرت قواعد'));
+    answer({ rules: [rule(), rule({ rule_id: 'r2', name: 'حُوّلت الآن' })], rules_version: 'all2' });
+    fireEvent.click(zone.getByRole('button', { name: 'حفظ التوقيت' }));
+    expect(await zone.findByText(/تغيّر توقيت المزرعة أو قاعدة تتحرّك معه بعد/)).toBeInTheDocument();
+    expect(await card('حُوّلت الآن')).toBeTruthy();
+    expect(zone.getByRole('button', { name: 'حفظ التوقيت' })).toBeDisabled();
+  });
+
+  it('says why the zone was not saved, and keeps the form', async () => {
+    answer();
+    show();
+    const zone = await card('توقيت المزرعة');
+    fireEvent.click(zone.getByRole('button', { name: 'تعديل توقيت المزرعة' }));
+    fireEvent.change(zone.getByLabelText('المنطقة الزمنيّة'), { target: { value: 'Asia/Dubai' } });
+    put.mockRejectedValueOnce(refuse(503, 'طلب آخر يكتب'));
+    fireEvent.click(zone.getByRole('button', { name: 'حفظ التوقيت' }));
+    expect(await zone.findByText('طلب آخر يكتب')).toBeInTheDocument();
+    expect(zone.getByLabelText('المنطقة الزمنيّة')).toHaveValue('Asia/Dubai');
+  });
+
+  it('says that hours come later on a clock to the west', async () => {
+    answer({ timezone: 'Asia/Dubai', utc_offset_minutes: 240 });
+    show();
+    const zone = await card('توقيت المزرعة');
+    fireEvent.click(zone.getByRole('button', { name: 'تعديل توقيت المزرعة' }));
+    fireEvent.change(zone.getByLabelText('المنطقة الزمنيّة'), { target: { value: 'Asia/Aden' } });
+    expect(zone.getByRole('alert')).toHaveTextContent('تفتح أبعد من موعدها الحاليّ بمقدار 1 ساعة: ريّ الصباح.');
+    expect(zone.queryByText(/قد تبدأ الفتح/)).toBeNull();
+  });
+
+  it('names the rules that a first zone lets open', async () => {
+    answer({ timezone: null, timezone_valid: false, utc_offset_minutes: null, clocks_move: null, rules: [
+      rule(), rule({ rule_id: 'r2', name: 'موقوفة', enabled: false }), rule({ rule_id: 'r3', name: 'تغلق', closes: true }), old({ rule_id: 'r4', name: 'قديمة' }),
+    ] });
+    show();
+    const zone = await card('توقيت المزرعة');
+    expect(zone.getByText(/لا تفتح قاعدةٌ على توقيت المزرعة صمّامًا قبل تحديده/)).toBeInTheDocument();
+    fireEvent.click(zone.getByRole('button', { name: 'تعديل توقيت المزرعة' }));
+    fireEvent.change(zone.getByLabelText('المنطقة الزمنيّة'), { target: { value: 'Asia/Aden' } });
+    expect(zone.getByText('كانت هذه القواعد لا تفتح لغياب التوقيت، وقد تبدأ الفتح بعد حفظه: ريّ الصباح.')).toBeInTheDocument();
+  });
+
+  it('marks a stopped rule, and only that one', async () => {
+    answer({ rules: [rule(), rule({ rule_id: 'r2', name: 'موقوفة', enabled: false })] });
+    show();
+    expect((await card('موقوفة')).getByText('متوقفة')).toBeInTheDocument();
+    expect((await card()).queryByText('متوقفة')).toBeNull();
+  });
+
+  it('says where clocks move that the equivalent is of today, and that a conversion holds until then', async () => {
+    answer({ clocks_move: true, rules: [old()] });
+    const client = show();
+    expect((await card('توقيت المزرعة')).getByText(/ساعات هذه المنطقة تتغيّر خلال السنة/)).toBeInTheDocument();
+    const one = await card();
+    fireEvent.click(one.getByRole('button', { name: /^تحويل/ }));
+    expect(one.getByText(/يبقى الوقت الفعليّ كما كان حتى تتغيّر/)).toBeInTheDocument();
+    answer({ rules: [old()] });
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByText(/تتغيّر خلال السنة/)).toBeNull());
+  });
+
+  it('says of hours past midnight which day they belong to, as they are typed', async () => {
+    answer({ rules: [rule({ schedule: { farm: at('22:00:00', '02:00:00'), utc: at('19:00:00', '23:00:00') } })] });
+    show();
+    const one = await card();
+    expect(one.getByText(/من 22:00 إلى 02:00 من اليوم التالي/)).toBeInTheDocument();
+    fireEvent.click(one.getByRole('button', { name: /^تعديل/ }));
+    expect(one.getByText(/تعبر منتصف الليل/)).toBeInTheDocument();
+    fireEvent.change(one.getByLabelText(/^نهاية الساعات/), { target: { value: '23:00' } });
+    expect(one.queryByText(/تعبر منتصف الليل/)).toBeNull();
+  });
+
+  it.each(['', ' ', '-', '2e', '1.5', '0', '999', 'x'])('does not take «%s» for no limit', async (typed) => {
+    answer();
+    show();
+    const one = await card();
+    fireEvent.click(one.getByRole('button', { name: /^تعديل/ }));
+    expect(one.queryByRole('status')).toBeNull();
+    fireEvent.change(one.getByLabelText(/^أقصى عدد/), { target: { value: typed } });
+    expect(one.getByRole('status')).toHaveTextContent('من 1 إلى 998، أو اختر «بلا حدّ»');
+    expect(one.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+  });
+
+  it('reads the digits of an Arabic keyboard, and says why a cooldown is not one', async () => {
+    answer();
+    show();
+    const one = await card();
+    fireEvent.click(one.getByRole('button', { name: /^تعديل/ }));
+    fireEvent.change(one.getByLabelText(/^المهلة/), { target: { value: '-' } });
+    expect(one.getByRole('status')).toHaveTextContent('اكتب المهلة بالدقائق رقمًا');
+    fireEvent.change(one.getByLabelText(/^المهلة/), { target: { value: '٩٠٫٥' } });
+    fireEvent.change(one.getByLabelText(/^أقصى عدد/), { target: { value: '۱۲' } });
+    fireEvent.click(one.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(PATH, { expected_version: 'v1', max_daily_runs: 12, cooldown_sec: 5430 }));
   });
 
   it('shows and offers no change to who may only see', async () => {

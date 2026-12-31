@@ -23,6 +23,7 @@ from shared.agronomy.agronomic_settings import (
     STORED,
     SettingRefused,
 )
+from shared.valve_rules import checked_zone
 
 
 # ─── الإعدادات (Settings) — منصّة/مزرعة/ريّ/إشعارات — (v28) ───────
@@ -40,10 +41,26 @@ class SettingRequest(BaseModel):
 
 
 class FarmTimezoneRequest(BaseModel):
-    """``expected_timezone``: the zone the form was opened with, ``null`` when there was none."""
+    """``expected_timezone``: the zone the form was opened with, ``null`` when there was none.
+    ``expected_rules``: the ``rules_version`` of the list the person saw, whose hours move with it."""
+
+    model_config = ConfigDict(extra="allow")
 
     timezone: Any
     expected_timezone: str | None
+    expected_rules: str
+
+    def checked(self) -> str:
+        """The new zone, or ``SettingRefused``."""
+        if self.model_extra:
+            raise SettingRefused(
+                "farm_timezone_alone",
+                f"لا يُحفَظ هنا غير توقيت المزرعة: {str(min(self.model_extra))[:60]}.",
+            )
+        seen = self.expected_timezone or ""
+        if "\x00" in seen or any("\ud800" <= c <= "\udfff" for c in seen):
+            raise SettingRefused("farm_timezone_invalid", "توقيت المزرعة الذي قرأته غير مقروء.")
+        return checked_zone(self.timezone)
 
 
 class ValveRuleRequest(BaseModel):

@@ -43,12 +43,15 @@ valves is not where a person's settings belong.
 5. **A conversion is one rule at a time and one of two meanings**, both shown before and after, on both
    clocks: `same_time` (it keeps opening at the same moments; its days move when its start passes
    midnight) or `same_hours` (the figures were meant for the farm; the moments move). The person picks
-   one and confirms having looked. The day of its last run becomes the farm's. A rule with a daily limit
-   above one is refused on a day it has run (`rule_ran_today`), as ADR-0063 asks. The screen offers no
-   way back.
-6. **Nobody saves over what they did not see.** A rule carries a `version`, a digest of what is stored and
-   of the farm's zone and offset. The zone is saved against the zone that was read. Another change in
-   between is answered 409. A run of the rule changes no version.
+   one and confirms having looked. The day of its last run becomes the farm's, as the actuator counts
+   it: past midnight, that of the evening its hours began on. A rule with a daily limit above one is
+   refused on a day it has run (`rule_ran_today`), as ADR-0063 asks. Where the clocks move, `same_time`
+   holds until they do, and the form says so. The screen offers no way back.
+6. **Nobody saves over what they did not see.** A rule carries a `version`, a digest of its values, of what
+   it does and to what (on or off, condition, device, field) and of the farm's zone and offset. The zone
+   is saved against the zone that was read and against `rules_version`, the versions together of the
+   opening rules on the farm's clock: a rule converted or changed in between moves with a zone its person
+   chose without it. Either is answered 409, and the screen reloads. A run of a rule changes no version.
 7. **Every change is kept**: account, time, before and after, in a row of its own in `settings`
    (`fs1t:<farm>:<n>`, `fs1v:<rule>:<n>`), in the transaction of the change. If it cannot be written, the
    change is not made. The general settings route neither lists nor writes these rows.
@@ -58,9 +61,18 @@ valves is not where a person's settings belong.
    A rule on no farm never runs. The number of these is told to who has every farm.
 10. **Unknown stays unknown.** Without a usable zone the other clock is shown as «غير معروف».
 
+11. **A command never waits for a save.** `device_commands_log` names its rule, so queueing a command, a
+   close too, locks the rule's row FOR KEY SHARE. A save therefore takes `FOR NO KEY UPDATE`, never
+   `FOR UPDATE`, and only on an opening rule of that farm. The actuator's own note of a run does wait for
+   it, and it for the note. A zone locks no row but its farm's, by an UPDATE of a column that is no key.
+   The whole save waits 2 s for a lock and runs 5 s in one statement (503, nothing saved); the database
+   ends one that stands idle for 5 s.
+12. **An empty box is not "no limit".** «بلا حدّ» is chosen by itself; a figure that cannot be read, in
+   Latin or Arabic digits, keeps Save off and says why.
+
 ## What the owner of a rule is told, and is not stopped by
 
-Hours that pass midnight; a close that carries hours, days, a limit or a cooldown; no zone; still on UTC;
+Hours that pass midnight; the rules that a first zone lets open; a close that carries hours, days, a limit or a cooldown; no zone; still on UTC;
 stored days that are no days; and an opening and a closing threshold on one valve that leave no band
 between them. How wide a band should be is the agronomist's number and is not guessed.
 
@@ -87,5 +99,8 @@ written by field-management-service, which owns `farms`, as one more routine of 
 3. If `SAHOOL_OWNER_CALLS=required` is or will be in force: run the installation of
    `scripts/staging/writer_cutover.py` again first, or saving a zone fails for want of its routine.
 4. v287, or a manager who does not own the company sees no granted farm.
-5. Show their owners every rule whose hours pass midnight, and every close that carries hours, days, a
+5. The platform's image must hold the zones, or every zone is refused. It names no `tzdata` of its own; its
+   base, `python:3.11-slim-bookworm`, installs Debian's (read in the base's Dockerfile, not in a built
+   image). Check `python -c "import zoneinfo; zoneinfo.ZoneInfo('Asia/Aden')"` in the image.
+6. Show their owners every rule whose hours pass midnight, and every close that carries hours, days, a
    limit or a cooldown. Then the zone of each farm, then the conversions, one by one.
