@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1180,
+      "evidence_count": 1183,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -144,6 +144,7 @@
         "migrations/v350_extension_events.sql",
         "migrations/v351_nursery_events.down.sql",
         "migrations/v351_nursery_events.sql",
+        "migrations/v352_shared_battery_reservation_ledger.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -507,8 +508,10 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/high_value_crops.py",
+        "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
         "services/sahool-platform/api/idempotency.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_capacity_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
@@ -1230,7 +1233,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 736,
+      "evidence_count": 739,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1296,6 +1299,7 @@
         "migrations/v330_season_learning_refresh.sql",
         "migrations/v332_harvest_outcome_links.sql",
         "migrations/v350_extension_events.sql",
+        "migrations/v352_shared_battery_reservation_ledger.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v65_harvest_traceability.sql",
@@ -1480,6 +1484,7 @@
         "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
+        "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
         "services/sahool-platform/api/canonical_nutrient_ledger.py",
         "services/sahool-platform/api/canonical_root_zone_profile.py",
         "services/sahool-platform/api/canonical_salinity_state.py",
@@ -1521,6 +1526,7 @@
         "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
         "services/sahool-platform/api/idempotency.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
@@ -2308,7 +2314,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 639,
+      "evidence_count": 640,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2638,6 +2644,7 @@
         "services/sahool-platform/api/machinery_export.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/outcome_measurement.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
         "services/sahool-platform/api/phase_runtime_store.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
@@ -3519,7 +3526,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 83,
+      "evidence_count": 84,
       "owners": [
         "actuator-service",
         "database",
@@ -3577,6 +3584,7 @@
         "services/decision-service/tests/test_outbox_backlog_truthfulness.py",
         "services/decision-service/tests/test_rollback_pending_work.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
+        "services/decision-service/tests/test_task_recipient_batch.py",
         "services/decision-service/tests/test_tenant_binding_force_rls.py",
         "services/decision-service/tests/test_tenant_boundary_migration_static.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
@@ -3845,7 +3853,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 590,
+      "evidence_count": 592,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -4075,6 +4083,7 @@
         "services/sahool-platform/api/calibration.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_as_applied_irrigation.py",
+        "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
         "services/sahool-platform/api/canonical_root_zone_profile.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/canonical_water_stress.py",
@@ -4103,6 +4112,7 @@
         "services/sahool-platform/api/field_timeline.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/idempotency.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
@@ -4490,6 +4500,7 @@
         "migrations/v295_inspection_maintenance_reference.sql",
         "migrations/v330_season_learning_refresh.sql",
         "migrations/v350_extension_events.sql",
+        "migrations/v352_shared_battery_reservation_ledger.sql",
         "services/agriai-engine/main.py",
         "services/agriai-engine/profit_planner.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
@@ -4569,11 +4580,10 @@
         "services/raster-service/follow_up_store.py",
         "services/raster-service/layer_lookup.py",
         "services/raster-service/ndvi_batch.py",
-        "services/raster-service/ndvi_revision_inventory.py",
-        "services/raster-service/raster_api_models.py"
+        "services/raster-service/ndvi_revision_inventory.py"
       ],
-      "source_evidence_count": 1180,
-      "target_evidence_count": 736,
+      "source_evidence_count": 1183,
+      "target_evidence_count": 739,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4684,7 +4694,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/agro_intelligence.py"
       ],
-      "source_evidence_count": 736,
+      "source_evidence_count": 739,
       "target_evidence_count": 280,
       "static_supported": true,
       "runtime_verified": false
@@ -4797,7 +4807,7 @@
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json"
       ],
       "source_evidence_count": 280,
-      "target_evidence_count": 639,
+      "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4871,7 +4881,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 639,
+      "source_evidence_count": 640,
       "target_evidence_count": 87,
       "static_supported": true,
       "runtime_verified": false
@@ -5016,7 +5026,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 390,
-      "target_evidence_count": 83,
+      "target_evidence_count": 84,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -5074,7 +5084,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 83,
+      "source_evidence_count": 84,
       "target_evidence_count": 90,
       "static_supported": true,
       "runtime_verified": false
@@ -5179,7 +5189,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 90,
-      "target_evidence_count": 590,
+      "target_evidence_count": 592,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5189,5 +5199,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "4a0a8442458e6c32d69af7299b052e63d1bfbeb29b91177aa7178d82037816e7"
+  "content_sha256": "1105d85e0ab7b0e16ce8d4df2edaef3d6a45148f154a8cddff95ea2fc71aa74c"
 }

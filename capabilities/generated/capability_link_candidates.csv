@@ -2862,6 +2862,7 @@ SAT-009,test,services/raster-service/test_geo03_pair.py,3,applied
 SAT-009,test,services/raster-service/test_geo_cold.py,3,applied
 SAT-009,test,services/raster-service/test_geo_prepared.py,3,applied
 SAT-009,test,services/raster-service/test_geo_review.py,3,applied
+SAT-009,test,services/raster-service/test_geo_snapshot_identity.py,3,applied
 SAT-009,test,services/raster-service/test_historical_backfill.py,3,applied
 SAT-009,test,services/raster-service/test_imagery_source_gate.py,3,applied
 SAT-009,test,services/raster-service/test_imagery_source_gate_no_bypass_static.py,3,applied
