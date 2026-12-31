@@ -1,0 +1,36 @@
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: state only, 75 and 90 percent boundaries, both clear after recovery
+    interval: 15s
+    input_series:
+      - {series: 'sahool_redis_state_used_bytes{job="otel-collector"}', values: '74x8 75x9 90x3 50x8'}
+      - {series: 'sahool_redis_state_max_bytes{job="otel-collector"}', values: '100x31'}
+      - {series: 'sahool_redis_state_observed_seconds{job="otel-collector"}', values: '0+15x31'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryPressure",alertstate="firing"})', eval_time: 4m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryPressure",severity="warning",alertstate="firing"})', eval_time: 4m15s, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryPressure",severity="critical",alertstate="firing"})', eval_time: 4m45s, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryPressure",severity="critical",alertstate="firing"})', eval_time: 5m15s, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname=~"SahoolRedisState.*",alertstate="firing"})', eval_time: 6m, exp_samples: []}
+  - name: no collector sample
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryTelemetryMissing",alertstate="firing"})', eval_time: 1m, exp_samples: [{labels: '{}', value: 1}]}
+  - name: stale observation despite repeated scrapes
+    interval: 15s
+    input_series:
+      - {series: 'sahool_redis_state_used_bytes{job="otel-collector"}', values: '20x20'}
+      - {series: 'sahool_redis_state_max_bytes{job="otel-collector"}', values: '100x20'}
+      - {series: 'sahool_redis_state_observed_seconds{job="otel-collector"}', values: '0x20'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryTelemetryMissing",alertstate="firing"})', eval_time: 3m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryTelemetryMissing",alertstate="firing"})', eval_time: 3m15s, exp_samples: [{labels: '{}', value: 1}]}
+  - name: unlimited state server is a missing budget, never an infinite ratio
+    interval: 15s
+    input_series:
+      - {series: 'sahool_redis_state_used_bytes{job="otel-collector"}', values: '20x8'}
+      - {series: 'sahool_redis_state_max_bytes{job="otel-collector"}', values: '0x8'}
+      - {series: 'sahool_redis_state_observed_seconds{job="otel-collector"}', values: '0+15x8'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolRedisStateMemoryTelemetryMissing",alertstate="firing"})', eval_time: 2m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(sahool_redis_state_memory_ratio)', eval_time: 2m, exp_samples: []}
