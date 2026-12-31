@@ -138,3 +138,39 @@ def test_rejects_tampered_proof():
     ):
         with pytest.raises(ValueError):
             bridge.verify_snapshot(modified, graph)
+
+
+def _assert_catalog(imported, model):
+    project = imported["project"]
+    assert project["source_repository"] == bridge.REPO
+    assert project["production_verified"] is False
+    catalog = project["g27_declarations"]
+    assert catalog["authority"] == "DECLARED_UNVERIFIED"
+    assert catalog["data_assets"] == model["data_assets"]
+    assert catalog["evidence"] == model["evidence"]
+    ids = {record["id"] for record in catalog["evidence"]}
+    assert len(ids) == 9
+    assert all(node["owner"] == "UNKNOWN" for node in imported["nodes"])
+    assert all(asset["owner_id"] is asset["sor_id"] is None for asset in catalog["data_assets"])
+    for record in imported["nodes"] + imported["edges"] + catalog["data_assets"]:
+        assert record["evidence_ids"] and set(record["evidence_ids"]) <= ids
+
+
+def test_project_catalog_survives_json_and_rejects_divergence():
+    model = sample()
+    graph = bridge.convert_g27_to_r18(model)
+    saved = json.loads(json.dumps(graph))
+    _assert_catalog(saved, model)
+    saved["project"]["g27_declarations"]["evidence"].pop()
+    with pytest.raises(ValueError, match="differs"):
+        bridge.verify_snapshot(json.dumps(saved), graph)
+
+
+def test_external_r18_preserves_catalog():
+    sdk = pytest.importorskip("architecture_twin_sdk").create_default_sdk()
+    root = Path(__file__).resolve().parents[1]
+    model = bridge.build_model(REV, lambda rev, path: (root / path).read_bytes())
+    graph = bridge.convert_g27_to_r18(model)
+    imported = sdk.run("import.project", json.loads(json.dumps(graph)))
+    assert (len(imported["nodes"]), len(imported["edges"])) == (13, 17)
+    _assert_catalog(imported, model)
