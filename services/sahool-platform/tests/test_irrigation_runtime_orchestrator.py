@@ -38,6 +38,7 @@ class FakeConn:
                         "evidence": {
                             "energy_capability_digest": D,
                             "energy_product_version": ENERGY_VERSION,
+                            "battery_energy_evidence": {"battery_horizon_ac_budget_kwh": 0},
                             "hydraulic_capability_digest": D,
                             "hydraulic_product_version": HYDRAULIC_VERSION,
                         },
@@ -421,9 +422,16 @@ async def test_orchestrator_fails_closed_without_capability(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("jsonb_text", [False, True])
-@pytest.mark.parametrize("legacy_graph", [True, False])
-async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
-    monkeypatch, jsonb_text, legacy_graph
+@pytest.mark.parametrize(
+    ("unqualified_fact", "reason"),
+    [
+        ("graph_version", "canonical_hydraulic_capability_requalification_required"),
+        ("hydraulic_version", "canonical_hydraulic_capability_requalification_required"),
+        ("battery_scope", "battery_energy_observation_requalification_required"),
+    ],
+)
+async def test_unqualified_saved_graph_stops_before_mpc(
+    monkeypatch, jsonb_text, unqualified_fact, reason
 ):
     solve = AsyncMock()
     persist = AsyncMock()
@@ -432,24 +440,26 @@ async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
     monkeypatch.setattr(mod, "_persist_schedule", persist)
     monkeypatch.setattr(mod, "resolve_canonical_water_state", water)
 
-    class LegacyGraph(FakeConn):
+    class UnqualifiedGraph(FakeConn):
         async def fetchrow(self, sql, *args):
             row = await super().fetchrow(sql, *args)
             if "canonical_irrigation_capability_graphs" in sql:
                 payload = json.loads(row["payload"]) if self.jsonb_text else row["payload"]
-                if legacy_graph:
+                if unqualified_fact == "graph_version":
                     payload["product_version"] = "irrigation-capability-graph/1.0.0"
                     del payload["evidence"]
-                else:
+                elif unqualified_fact == "hydraulic_version":
                     payload["evidence"]["hydraulic_product_version"] = "hydraulic-capability/1.0.0"
+                else:
+                    del payload["evidence"]["battery_energy_evidence"]
                 row["payload"] = self.jsonb(payload)
             return row
 
     result = await mod.orchestrate_irrigation_recommendation(
-        LegacyGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
+        UnqualifiedGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
     )
     assert result["status"] == "blocked"
-    assert result["reason"] == "canonical_hydraulic_capability_requalification_required"
+    assert result["reason"] == reason
     water.assert_not_awaited()
     solve.assert_not_called()
     persist.assert_not_awaited()
@@ -598,6 +608,7 @@ class _AquiferSnapshotConnection:
                     "evidence": {
                         "energy_capability_digest": "a" * 64,
                         "energy_product_version": ENERGY_VERSION,
+                        "battery_energy_evidence": {"battery_horizon_ac_budget_kwh": 0},
                         "hydraulic_capability_digest": "a" * 64,
                         "hydraulic_product_version": HYDRAULIC_VERSION,
                     },
