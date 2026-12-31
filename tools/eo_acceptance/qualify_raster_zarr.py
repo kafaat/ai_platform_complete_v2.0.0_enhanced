@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 import shutil
 import stat
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 SCOPE = "PASS_SCOPED_READY_COG_TO_LOCAL_ZARR_NOT_PRODUCTION"
+REMOTE_SCOPE = "PASS_SCOPED_DISPOSABLE_S3_READY_COG_TO_ZARR_NOT_PRODUCTION"
 _CHUNK = 64
 _MAX_PIXELS = 4_000_000
 _MANIFEST = "manifest.json"
@@ -76,8 +78,44 @@ def verify_bundle(root: Path, expected_manifest_sha256: str) -> dict[str, Any]:
     return manifest
 
 
-def _source_path(uri: str, fixture_root: Path, store):
-    """Only an operator-owned local fixture; cloud storage is a separate gate."""
+def _source_path(uri: str, fixture_root: Path, store, *, remote_fixture_uri=None):
+    """Local by default; an exact, fresh, disposable lab object is opt-in."""
+    if remote_fixture_uri is not None:
+        from scripts.ci.s3_minio_gdal_live_acceptance import validate_test_target
+
+        _need(os.getenv("GEO_R17_REMOTE_READY_LIVE_REQUIRED") == "1", "remote_fixture_opt_in")
+        endpoint = "http://127.0.0.1:" + os.getenv("S3_TEST_HOST_PORT", "")
+        validate_test_target(endpoint, os.getenv("SAHOOL_S3_ACCEPTANCE_DISPOSABLE") == "1")
+        _need(
+            bool(
+                re.fullmatch(r"sahool-s3-acceptance-[0-9a-f]{8}", os.getenv("S3_TEST_PROJECT", ""))
+            )
+            and bool(re.fullmatch(r"sha256:[0-9a-f]{64}", os.getenv("S3_TEST_IMAGE_ID", ""))),
+            "disposable_remote_fixture_identity",
+        )
+        _need(
+            isinstance(remote_fixture_uri, str)
+            and uri == remote_fixture_uri
+            and bool(re.fullmatch(r"s3://geo-r14-[0-9a-f]{32}/synthetic/indicator\.tif", uri)),
+            "remote_fixture_uri_mismatch",
+        )
+        bucket = uri.removeprefix("s3://").partition("/")[0]
+        _need(
+            getattr(store, "S3_BUCKET", None) == bucket
+            and os.getenv("S3_BUCKET") == bucket
+            and getattr(store, "S3_ENDPOINT", None) == endpoint
+            and os.getenv("S3_ENDPOINT") == endpoint
+            and getattr(store, "S3_ALLOW_FILE_FALLBACK", None) == "false"
+            and os.getenv("S3_ALLOW_FILE_FALLBACK") == "false"
+            and getattr(store, "S3_USE_SSL", None) == "false"
+            and getattr(store, "S3_ALLOW_PLAINTEXT_LOOPBACK", None) == "true"
+            and bool(os.getenv("S3_ACCESS_KEY"))
+            and bool(os.getenv("S3_SECRET_KEY"))
+            and getattr(store, "S3_ACCESS_KEY", None) == os.getenv("S3_ACCESS_KEY")
+            and getattr(store, "S3_SECRET_KEY", None) == os.getenv("S3_SECRET_KEY"),
+            "remote_fixture_store_mismatch",
+        )
+        return uri
     _need(uri.startswith("file://"), "unqualified_source_store")
     raw = Path(store.to_gdal_path(uri))
     root = fixture_root.resolve(strict=True)
@@ -126,12 +164,24 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
     seen = store.version(uri)
     source_sha = store.sha256(uri, seen)
     _need(store.version(uri) == seen, "source_version_changed")
-    _need(
-        cog_writer.validate_cog(store.to_gdal_path(uri)).get("valid") is True,
-        "unqualified_cog_layout",
-    )
+    remote = uri.startswith("s3://")
+    if not remote:
+        _need(
+            cog_writer.validate_cog(store.to_gdal_path(uri)).get("valid") is True,
+            "unqualified_cog_layout",
+        )
     _need(store.version(uri) == seen, "source_version_changed")
     with store.open_image(uri) as src:
+        if remote:
+            # Use the owner's conditional range reader and canonical COG layout
+            # checks. Unlike validate_cog(path), no local file or /vsis3 mirror
+            # is consulted. Ambiguous single-tile profiles fail closed.
+            _need(
+                src.profile.get("tiled") is True
+                and (src.overviews(1) or src.shape == (1, 1))
+                and not cog_writer._cog_layout_errors(src),
+                "unqualified_cog_layout",
+            )
         _need(src.count == 1 and src.crs is not None, "unsupported_scalar_cog")
         _need(src.dtypes == ("float32",), "unsupported_precision")
         height, width = src.shape
@@ -224,7 +274,12 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
     _need(store.version(uri) == seen, "source_version_changed")
     manifest = {
         "schema": "sahool.eo.ready_cog_zarr_qualification/1",
-        "scope": SCOPE,
+        "scope": REMOTE_SCOPE if remote else SCOPE,
+        **(
+            {"source_transport": "disposable_s3", "source_object_version": list(seen)}
+            if remote
+            else {}
+        ),
         "identity": identity,
         "source_cog_sha256": source_sha,
         "shape": [height, width],
@@ -255,6 +310,7 @@ async def qualify_ready_asset(
     date: str | None,
     fixture_root: Path,
     output: Path,
+    remote_fixture_uri: str | None = None,
 ) -> dict[str, Any]:
     """Read the exact raster owner and confirm the row after Zarr qualification.
 
@@ -312,7 +368,7 @@ async def qualify_ready_asset(
         "qa_mask_version": layer.get("qa_mask_version"),
     }
     selected = dict(layer, tenant_id=tenant_id, field_id=field_id, index=indicator)
-    uri = _source_path(layer["cog_url"], fixture_root, store)
+    uri = _source_path(layer["cog_url"], fixture_root, store, remote_fixture_uri=remote_fixture_uri)
     # Temp bundle disappears on mismatch/error; readers never see a completed
     # qualification bundle for a row that changed during conversion.
     with tempfile.TemporaryDirectory(prefix=".eo-zarr-", dir=output.parent) as temporary:
@@ -341,7 +397,15 @@ async def qualify_ready_asset(
             shutil.rmtree(output)
             raise
     return {
-        "scope": SCOPE,
+        "scope": manifest["scope"],
+        **(
+            {
+                "source_transport": manifest["source_transport"],
+                "source_object_version": manifest["source_object_version"],
+            }
+            if remote_fixture_uri is not None
+            else {}
+        ),
         "manifest_sha256": digest,
         "identity": identity,
         "valid_pixels": manifest["valid_pixels"],
