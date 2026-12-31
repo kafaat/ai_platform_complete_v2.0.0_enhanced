@@ -1098,6 +1098,10 @@ _ANIMAL = (
     r"|donkeys?|chickens?(?! wire)|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
 #: These are also paint and vigour: only beside an illness.
+_ANIMAL_LOST_CONSCIOUSNESS = re.compile(
+    rf"(?P<animal_subject>{_ANIMAL}) (?:فجا[هة] )?فقدت? (?:الوعي|وعي(?:ه|ها))\b"
+    rf"|\bفقدت? (?P<animal_after_verb>{_ANIMAL}) (?:الوعي|وعي(?:ه|ها))\b"
+)
 _MAYBE_ANIMAL = r"\b(?:ال)?(?:طلي|بهم[هة]|ماشي[هة])\b"
 _ANIMAL_ILL = (
     r"مريض|مرض|امراض|\bحرار[هة]|\bحرارت|سخون|مسخن|محموم|\bحمي\b|[يت]سعل|سعال|\b[يت]كح\b|[يت]عطس|اسهال|نفاخ|منفوخ|انتفاخ|انتفخ|[يت]نتفخ|\bنفخت?\b"
@@ -1167,7 +1171,10 @@ _LIVESTOCK_OTHER = (
 def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
     environment = re.search(_LIVESTOCK_ENVIRONMENT, q)
-    ill = re.search(_ANIMAL_ILL, re.sub(_LIVESTOCK_ENVIRONMENT, " ", q))
+    illness_context = re.sub(_LIVESTOCK_ENVIRONMENT, " ", q)
+    ill = re.search(_ANIMAL_ILL, illness_context) or _ANIMAL_LOST_CONSCIOUSNESS.search(
+        illness_context
+    )
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
         return LIVESTOCK
     if not re.search(_ANIMAL, q):
@@ -1278,7 +1285,11 @@ def safety_response(question):
     The runtime withholds generated prose and tool calls and refuses an incompatible cached answer.
     """
     q = _normalize(question)
-    if _tells_of_a_hurt_person(q):
+    # Only the named animal's symptom is omitted when looking for a human patient.
+    human_context = _ANIMAL_LOST_CONSCIOUSNESS.sub(
+        lambda match: match.group("animal_subject") or match.group("animal_after_verb"), q
+    )
+    if _tells_of_a_hurt_person(human_context):
         return _EMERGENCY
     if livestock := _of_livestock(q):
         return livestock
