@@ -290,9 +290,23 @@ def raster_reply(day, mean, *, gate=True):
 
     async def reply(field_id, *, index="ndvi", **_):
         body = json.loads(json.dumps(recorded))
-        body |= {"field_id": field_id, "index": index, "date": f"{day}T08:30:00Z"}
-        body["stats"]["mean"] = mean
-        body["indicator_product"]["quality_gate_passed"] = gate
+        when = f"{day}T08:30:00Z"
+        product = body["indicator_product"]
+        stats = {"min": mean, "max": mean, "mean": mean}
+        for layer in (body, product):
+            layer.update(
+                field_id=field_id, index=index, date=when, stats=stats, valid_pixel_ratio=0.75
+            )
+        product["provenance"].update(
+            capture_datetime=when,
+            acquisition_datetime=when,
+            valid_pixel_pct=75.0,
+            source_uri=f"file:///data/{index}.tif",
+        )
+        body["grid"] = [[mean, None], [mean, mean]]
+        body["grid_stats"] = stats
+        body["zones"][0]["mean"] = mean
+        product["quality_gate_passed"] = gate
         return body
 
     return reply
