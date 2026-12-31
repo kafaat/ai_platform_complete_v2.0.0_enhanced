@@ -730,7 +730,29 @@ def _struck_by_power(q):
     return False
 
 
+#: What is said before the matter itself: a greeting, a cry for help, whom it is said to, a time.
+#: The longer wording stands first: «يا ام خالد» before «يا» and a word.
+_BEFORE_THE_MATTER = re.compile(
+    r"^\W*(?:(?:يا ?(?:ام|ابو|ابا|اهل) \w+|(?:صباح|مساء) (?:ال)?(?:خير|نور)|(?:يا )?هلا(?: والله)?|اهلا(?: وسهلا)?"
+    r"|(?:امس|اليوم|البارح[هة]?)(?: (?:ال)?(?:صبح|صباح|ظهر|عصر|مغرب|عشاء?|ليل))?|قبل (?:ساع[هة]|يوم|يومين|دقائق)"
+    r"|والله|طارئ|طوارئ|مصيب[هة]|(?:اسعف|انجد)وني|(?:وش|ايش|شو) (?:اسوي|نسوي)|ماذا (?:افعل|نفعل)|عندي|عندنا"
+    rf"|{_GREETED}|{_CALLS_OUT}|يا\w+)(?:\W+|$))+"
+)
+
+
 def _tells_of_a_hurt_person(q):
+    """Asked of the message, and of what is left when its greeting or cry for help is taken off.
+
+    Many of the rules below ask for the hurt person at the opening of a message:
+    «الحقوني ابني شرب ديزل» was heard by none of them.
+    """
+    if _is_told_of_a_hurt_person(q):
+        return True
+    matter = _BEFORE_THE_MATTER.sub("", q)
+    return matter != q and _is_told_of_a_hurt_person(matter)
+
+
+def _is_told_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
     return (
         _somebody_is_hurt(q)
@@ -933,14 +955,43 @@ _NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|�
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
 _HIS_PART = r"(?:يد|ايد|رجل|وجه|جسم|ظهر|صدر|بطن|راس|ذراع|اصابع|عيون)(?:ه|ها|هم|يه|يها)\b"
+_A_VEHICLE = (
+    r"(?:ال)?(?:جرار|تراكتور|تركتر|حراث[هة]|حصاد[هة]|سيار[هة]|شاحن[هة]|عرب[هة]|مقطور[هة]|قلاب)\b"
+)
+_PHOSPHINE = r"(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير)\b"
+_A_BREATH = r"(?:(?:ال)?(?:غاز|ريح[هة]|رائح[هة]|دخان|بخار|حبوب|اقراص) )?"
+_TABLETS = r"(?:ال)?(?:حب[هة]|حبوب|حبات|حبتين|قرص|اقراص|قرصين) "
+_BY_FIRE = (
+    r"(?:ب|من )(?:ال)?(?:نار|بنزين|ديزل|اسيد|حمض|زيت|بخار|غاز|ما[ءئ]? (?:ال)?(?:حار|ساخن|مغلي))\b"
+)
+_A_CLOSED_PLACE = r"(?:ال)?(?:صومع[هة]|بئر|بير|خزان|بيار[هة]|مخزن|حفر[هة]|مستودع)\b"
 #: Accidents of the farm told of somebody by name. Phosphine kills by a breath of it.
 _AN_ACCIDENT = (
     rf"{_OPENS}{_TOLD_OF}{_BETWEEN} (?:"
-    r"(?:استنشق|شم|تنفس)(?:ت|وا)? (?:(?:ال)?(?:غاز|ريح[هة]|رائح[هة]|دخان|بخار|حبوب|اقراص) )?(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير)\b"
-    r"|(?:بلع|ابتلع|اكل)(?:ت|وا)? (?:(?:ال)?(?:حب[هة]|حبوب|حبات|حبتين|قرص|اقراص|قرصين) )(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير|غاز)\b"
-    r"|(?:انقلب(?:ت)? علي(?:ه|ها|هم)|(?:دهس|دعس|صدم)ت?(?:ه|ها|هم)) (?:ال)?(?:جرار|تراكتور|تركتر|حراث[هة]|حصاد[هة]|سيار[هة]|شاحن[هة]|عرب[هة]|مقطور[هة]|قلاب)\b"
-    rf"|(?:احترق|انحرق)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:و(?!ايت|قت)|{_HIS_PART}|ب(?:ال)?(?:نار|بنزين|ديزل|اسيد|حمض|زيت|بخار|غاز)\b))"
-    r"|ضربت(?:ه|ها|هم) (?:ال)?شمس\b)"
+    rf"(?:استنشق|شم|تنفس)(?:ت|وا)? {_A_BREATH}{_PHOSPHINE}"
+    rf"|(?:بلع|ابتلع|اكل)(?:ت|وا)? {_TABLETS}(?:{_PHOSPHINE}|(?:ال)?غاز\b)"
+    rf"|(?:انقلب(?:ت)? علي(?:ه|ها|هم)|(?:دهس|دعس|صدم)ت?(?:ه|ها|هم)) {_A_VEHICLE}"
+    # «احترق وايته» and «احترق وقته»: his truck and his time.
+    rf"|(?:احترق|انحرق)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:و(?!ايت|قت|رق\b)|{_HIS_PART}|{_BY_FIRE}))"
+    r"|ضربت(?:ه|ها|هم) (?:ال)?شمس\b"
+    rf"|(?:غرق|طاح|وقع|سقط|انزلق)(?:ت|وا)? {_INTO}"
+    r"|(?:انكسر|انقطع|انبتر)(?:ت)? (?:يد|ايد|رجل|ذراع|ساق|قدم|كف|اصبع|اصابع|ظهر|راس|رقبت|كتف|فخذ|ركبت)(?:ه|ها|هم)\b"
+    rf"|(?:اختنق|انخنق)(?:ت|وا)? (?:من|ب|في) ?(?:ال)?(?:غاز|دخان|بخار|مبيد|{_A_CLOSED_PLACE})"
+    rf"|دخل(?:ت|وا)? {_A_CLOSED_PLACE} [وف](?:طاح|سقط|وقع|اغمي|مات|اختنق|داخ)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:علي|و))"
+    r"|نام(?:ت|وا)? في (?:ال)?(?:مخزن|مستودع|صومع[هة]) (?:ال)?مبخر)"
+    # Told from the vehicle's side or the gas's.
+    rf"|{_OPENS}(?:انقلب(?:ت)? {_A_VEHICLE} علي|{_A_VEHICLE} (?:انقلب(?:ت)? علي|(?:دهس|دعس|صدم)ت?)|(?:دهس|دعس|صدم)ت? {_A_VEHICLE}"
+    rf"|(?:غاز )?{_PHOSPHINE} خنق) {_TOLD_OF}"
+    # And of himself. «احترقت» alone is the pump's.
+    rf"|{_OPENS}[وف]?(?:انا )?(?:انقلب(?:ت)? علي {_A_VEHICLE}|(?:استنشق|شمي?|تنفس)ت {_A_BREATH}{_PHOSPHINE}"
+    rf"|(?:بلع|ابتلع)ت {_TABLETS}(?:{_PHOSPHINE}|(?:ال)?غاز\b)|ضربتني (?:ال)?شمس\b"
+    rf"|(?:احترق|انحرق)ت (?:يد|رجل|وجه|جسم|ظهر|صدر|عين)ي\b)"
+    rf"|{_OPENS}[وف]?انا (?:احترق|انحرق)ت\b(?! من (?:ال)?(?:اسعار|سعر|غلا|هم|قهر|ديون))"
+    # At the opening of the message only: after another clause the land or the car drinks.
+    rf"|^[وف]?(?:انا )?(?:شرب|بلع|ابتلع)ت {_A_CUP}{_HARMFUL}\b"
+    rf"|^[وف]?(?:انا )?{_CHARGED}ت(?:\s*(?:$|[،,.؟!;؛])| (?:ماذا|وش|ايش|شو|الان|الحين|اليوم|امس|قبل|وما|ولا|واحس|واشعر)\b)"
+    # «العامل كان يصلح المضخة وتكهرب»; the pump's would be «وتكهربت».
+    rf"|{_OPENS}{_TOLD_OF}{_BETWEEN} (?:\w+ ){{1,6}}[وف]{_CHARGED}(?:وا)?\b{_A_THING}"
 )
 #: «والزرع مريض ويحتاج علاج»: the last words are the crop's, unless somebody is told of in between.
 _A_CROP_NEEDS_TREATMENT = re.compile(
