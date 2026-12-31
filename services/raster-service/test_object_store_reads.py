@@ -1,11 +1,13 @@
 """Read real GeoTIFFs through a loopback S3 endpoint, with warm and concurrent readers."""
 
 import inspect
+import logging
 import os
 import re
 import subprocess
 import sys
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -472,7 +474,65 @@ async def test_the_file_check_opens_the_files_of_the_service_alone(tmp_path, mon
 
     assert (await check(folder / "a.tif"))["tiled"] is True
     assert (await check(folder / "gone.tif"))["valid"] is False
+
+    import cog_writer
+
+    reader = []
+    monkeypatch.setattr(cog_writer, "validate_cog", lambda _: reader.append(threading.get_ident()))
+    await check(folder / "a.tif")
+    assert reader and reader != [threading.get_ident()], "the file was read on the event loop"
     for path in (tmp_path / "outside.tif", folder / "../outside.tif", folder / "pipe.tif", "/etc"):
         with pytest.raises(HTTPException) as refused:
             await check(path)
         assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["direct", "backfill"])
+def test_two_downloads_never_share_a_file(tmp_path, monkeypatch, path):
+    """The two identifiers differ after their first eight digits only: a shortened name collides."""
+    import cdse_client
+    import imagery_source_gate
+    import raster_backfill_scene_processing as backfill
+    import raster_cdse_processing as direct
+    from raster_api_models import ProcessCdseRequest
+    from raster_runtime_state import JOBS
+
+    module = direct if path == "direct" else backfill
+    names = iter(uuid.UUID(int=(0xABCD1234 << 96) + n) for n in (1, 2))
+    monkeypatch.setattr(module, "uuid", SimpleNamespace(uuid4=lambda: next(names)))
+    monkeypatch.setattr(imagery_source_gate, "enforce_enabled", lambda: False)
+    monkeypatch.setattr(cdse_client, "is_configured", lambda: True)
+    sent = iter((b"first", b"second"))
+    monkeypatch.setattr(
+        cdse_client, "get_client", lambda: SimpleNamespace(process_index=lambda **_: next(sent))
+    )
+    written = []
+
+    def process(job, request):
+        written.append(request.raster_url)
+        JOBS.set(job, {"status": "completed", "result": {"layer_id": job, "persisted": True}})
+
+    ctx = SimpleNamespace(
+        _jobs=JOBS,
+        JobStatus=SimpleNamespace(
+            pending="pending", processing="processing", completed="completed", failed="failed"
+        ),
+        UPLOAD_DIR=str(tmp_path),
+        ProcessRequest=lambda **kw: SimpleNamespace(**kw),
+        IndicatorKind=str,
+        SourceFormat=SimpleNamespace(sentinel2_l2a="sentinel2_l2a"),
+        BandMapping=lambda: None,
+        _run_processing=process,
+        logger=logging.getLogger("download-names"),
+    )
+    bbox = [44, 15, 44.001, 15.001]
+    for job in ("names-1", "names-2"):
+        if path == "direct":
+            request = ProcessCdseRequest(
+                tenant_id="t", bbox=bbox, indicators=["ndvi"], date_from="2026-10-01"
+            )
+            direct.run_cdse_processing(ctx, job, "field-1", request)
+        else:
+            scene = {"item_id": "s", "datetime": "2026-10-01T07:00:00Z", "bbox": bbox}
+            backfill.process_backfill_scene_cdse(ctx, scene, "ndvi", "f", "t", None, None, job)
+    assert [open(name, "rb").read() for name in written] == [b"first", b"second"]
