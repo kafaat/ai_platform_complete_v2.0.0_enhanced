@@ -617,7 +617,6 @@ async def _shared_battery_current_owner(
         load_certified_battery_observation,
         load_certified_energy_loads,
     )
-
     from shared.owner_calls import required as owner_calls_required
 
     if owner_calls_required():
@@ -783,7 +782,6 @@ async def reserve_shared_battery_energy(
     from api.canonical_energy_microgrid_capability import (
         reproduce_shared_battery_recommendation,
     )
-
     from shared.owner_calls import owner_db
 
     try:

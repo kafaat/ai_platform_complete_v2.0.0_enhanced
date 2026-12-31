@@ -16,6 +16,8 @@ from functools import partial
 from typing import Any
 
 import asyncpg
+from fastapi import HTTPException
+
 from api.calibration_ingest import active_raw_activation
 from api.canonical_irrigation_capability_graph import (
     irrigation_capability_graph_blocker,
@@ -67,15 +69,13 @@ from api.water_decision_bridge import ledger_opening_blocker
 from api.water_ledger_auto import expert_fraction_version
 from api.water_ledger_compute import last_entry_day
 from api.weather_service_client import get_hourly_etc_product
-from fastapi import HTTPException
+from shared import automatic_irrigation_run as automatic_run
 from shared.actuation_killswitch import is_safe_direction
 from shared.agronomy.scheduled_depth import application_block
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
 from shared.knowledge.providers import irrigation_capability_provider
-
-from shared import automatic_irrigation_run as automatic_run
 
 
 def _digest(payload: Any) -> str:
