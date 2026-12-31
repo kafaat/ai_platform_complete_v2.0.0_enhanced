@@ -319,7 +319,7 @@ def _run_minio_roundtrip(
 
         # Generic object writes stay in the single shared blob owner. This is a
         # unique lab prefix, not an atomic production multi-key publication API.
-        prefix = "synthetic/qualified"
+        prefix = "synthetic/" + anchor if remote_ready else "synthetic/qualified"
         assert not client.list_objects_v2(Bucket=bucket, Prefix=prefix + "/").get("Contents")
         paths = [p for p in sorted((output / "data.zarr").rglob("*")) if p.is_file()]
         for path in paths + [output / "manifest.json"]:  # manifest last
@@ -375,6 +375,41 @@ def _run_minio_roundtrip(
             assert tasks and raster.version(ref) == version
             return len(tasks)
 
+        if remote_ready:
+            from botocore.exceptions import ClientError
+
+            identity = proof["identity"]
+
+            def verify_staged(candidate, digest):
+                if candidate != identity or digest != anchor:
+                    return False
+                assert _remote_receipt(client, bucket, prefix, digest) == before
+                catalogue.verify(candidate)
+                return raster.version(ref) == version
+
+            with pytest.raises(ClientError) as missing:
+                raster.require_zarr_generation(client, identity, anchor)
+            assert missing.value.response["ResponseMetadata"]["HTTPStatusCode"] == 404
+            with pytest.raises(ValueError, match="unverified_zarr_generation"):
+                raster.commit_zarr_generation(
+                    client, identity, "0" * 64, verify_ready=verify_staged
+                )
+            # Repeat the same conditional commit to simulate a lost acknowledgement.
+            for _ in range(2):
+                marker = raster.commit_zarr_generation(
+                    client, identity, anchor, verify_ready=verify_staged
+                )
+                assert raster.require_zarr_generation(client, identity, anchor) == marker
+            # A competing writer cannot replace an existing generation.
+            competing = tmp_path / "competing"
+            competing.write_bytes(b"0" * 64)
+            with pytest.raises(raster.ObjectStoreUploadError):
+                raster._write_once(client, str(competing), marker)
+            with pytest.raises(ValueError, match="zarr_commit_mismatch"):
+                raster.require_zarr_generation(client, identity, "0" * 64)
+            assert raster.require_zarr_generation(client, identity, anchor) == marker
+            assert raster.zarr_commit_key(dict(identity, tenant_id=catalogue.foreign)) != marker
+            assert raster.zarr_commit_key(dict(identity, row_version="other")) != marker
         tasks_count = read_remote()
         assert _remote_receipt(client, bucket, prefix, anchor) == before
         catalogue.verify(proof["identity"])
@@ -456,6 +491,7 @@ def _run_minio_roundtrip(
                 output=output,
                 anchor=anchor,
                 exercise_faults=exercise_faults,
+                raster=raster,
             )
         else:
             exercise_faults(None)
@@ -477,6 +513,8 @@ def _run_minio_roundtrip(
             "changed_source_version_rejected": source_version_rejected,
             "tampered_chunk_rejected": True,
             "production_activation": False,
+            "conditional_generation_marker_verified": remote_ready,
+            "conflicting_marker_rejected": remote_ready,
             "atomic_multi_object_publication": False,
             **catalogue.report(),
         }

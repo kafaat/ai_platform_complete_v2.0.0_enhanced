@@ -136,7 +136,7 @@ async def _read_role_and_row(identity, uri):
 
 
 @contextmanager
-def _readonly_s3(repo, bucket):
+def _readonly_s3(repo, bucket, marker):
     # Existing pinned container includes mc (the compose healthcheck uses it).
     # Add one fixture-scoped read-only credential, then remove it and policy.
     project = os.environ["S3_TEST_PROJECT"]
@@ -176,7 +176,10 @@ def _readonly_s3(repo, bucket):
             {
                 "Effect": "Allow",
                 "Action": ["s3:GetObject"],
-                "Resource": [f"arn:aws:s3:::{bucket}/synthetic/*"],
+                "Resource": [
+                    f"arn:aws:s3:::{bucket}/synthetic/*",
+                    f"arn:aws:s3:::{bucket}/{marker}",
+                ],
             },
         ],
     }
@@ -234,7 +237,7 @@ def _owner_bytes(s3, bucket, key, sha):
     return version
 
 
-def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults):
+def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, raster):
     """Called by isolated fixture after remote equality and before chunk mutation."""
     endpoint = _guard(bucket, prefix)
     import boto3
@@ -273,7 +276,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults):
     _need(valid == manifest["valid_pixels"] and valid > 0, "valid_count_mismatch")
     mean = math.fsum(sums) / valid
     # The lab COG and all remote Zarr chunks must remain exact across HTTP calls.
-    with _readonly_s3(repo, bucket) as (user, password):
+    with _readonly_s3(repo, bucket, raster.zarr_commit_key(identity)) as (user, password):
         s3 = boto3.client(
             "s3",
             endpoint_url=endpoint,
@@ -282,7 +285,27 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults):
             aws_secret_access_key=password,
             config=Config(s3={"addressing_style": "path"}),
         )
+        _need(prefix == "synthetic/" + anchor, "unbound_generation_prefix")
+        raster.require_zarr_generation(s3, identity, anchor)
         before = _remote_receipt(s3, bucket, prefix, anchor)
+        # Resolve the committed generation again using only the reader role.
+        with xr.open_zarr(
+            f"s3://{bucket}/{prefix}/data.zarr",
+            consolidated=True,
+            chunks={},
+            storage_options={
+                "key": user,
+                "secret": password,
+                "use_ssl": False,
+                "client_kwargs": {"endpoint_url": endpoint, "region_name": "us-east-1"},
+                "config_kwargs": {"s3": {"addressing_style": "path"}},
+            },
+        ) as remote:
+            data = remote.indicator.compute(scheduler="threads", num_workers=2).values
+            _need(np.array_equal(data, values, equal_nan=True), "remote_generation_mismatch")
+            mean = float(np.nanmean(data, dtype="float64"))
+        raster.require_zarr_generation(s3, identity, anchor)
+        _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "changed_during_read")
         version = _owner_bytes(s3, bucket, key, manifest["source_cog_sha256"])
         # Child processes use an allow-list environment rather than inheriting any
         # production service config, provider secrets or worker settings.
@@ -421,6 +444,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults):
         _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "zarr_objects_changed")
     evidence.update(
         result="PASS_SCOPED",
+        committed_remote_zarr_reference=True,
         readonly_pg=True,
         readonly_s3=True,
         exact_row_before_after=True,
