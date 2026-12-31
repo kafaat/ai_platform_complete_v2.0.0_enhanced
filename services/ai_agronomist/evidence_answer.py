@@ -609,24 +609,8 @@ _CALLS_OUT = (
 #: Where a sentence about somebody begins. A call for help before it hid the shock:
 #: «الحقوني العامل ضربته الكهرباء».
 _OPENS = rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)|(?:^|\s){_CALLS_OUT}\s|^{_GREETED}\s)"
-#: «ان» asks «what if» only where a sentence begins, for «اظن ان ضربني سلك» tells of a shock; so does
-#: «ممكن ضربني سلك ويدي تنمل», and «لا ضربني السلك» may be a «no» without its comma.
-_NOT_HAPPENED = r"(?<!^ان )(?<!، ان )(?<!, ان )(?<!\. ان )" + "".join(
-    rf"(?<!\b{lead}{word} )"
-    for word in (
-        "ما",
-        "لو",
-        "اذا",
-        "كاد",
-        "لو كان",
-        "اذا كان",
-        "ما كان",
-        "هل كان",
-        "هل ممكن",
-        "ما قد",
-    )
-    for lead in ("", "و", "ف")
-)
+#: No longer list of «what if» words: «ما ادري اذا كان ضربني السلك ويدي تنمل» is of somebody hurt.
+_NOT_HAPPENED = r"(?<!\bما )(?<!\bلو )(?<!\bاذا )"
 _CHARGED = r"(?:(?:ت|ان|مت)كهرب|يتكهرب(?! (?:اذا|لو) ))"
 _DEVICE = (
     r"(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
