@@ -19,6 +19,8 @@ SOURCES = [
     GUARD,
     HOURLY,
     SERVICE,
+    Path("services/sahool-platform/api/__init__.py"),
+    Path("services/sahool-platform/api/irrigation_commissioning_certification.py"),
     Path("services/sahool-platform/api/routers/irrigation_mpc.py"),
     Path("tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py"),
 ]
