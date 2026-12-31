@@ -6,7 +6,7 @@
 |---|---:|
 | Configurations | 4 |
 | Upstreams | 53 |
-| Proxied locations | 88 |
+| Proxied locations | 89 |
 | Gateway-authenticated locations | 20 |
 | Authenticated + trusted tenant injection | 11 |
 | Hard configuration errors | 0 |
@@ -17,7 +17,7 @@
 ### `nginx/nginx.v9.conf`
 
 - Upstreams: 21
-- Proxied locations: 52
+- Proxied locations: 53
 - Review findings: 7
 - Upstream hosts absent from compose inventory: none
 
@@ -46,4 +46,4 @@
 
 Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.
 
-Content SHA-256: `b60621f98cd24c350c169c7cff47c33ed9d0d5402dadd14897edefab1c8aacb4`
+Content SHA-256: `61822d617b7af992b0c8311227df3171c5c80db3d17ae7e42bb7a980c0280290`
