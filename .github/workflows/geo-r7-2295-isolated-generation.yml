@@ -1,0 +1,66 @@
+name: GEO R7 isolated generation
+on:
+  push:
+    branches:
+      - codex/geo-r7-generated-2295-20261231
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 'e69e610e64c01716b2e31f4b0e0324d9469c52f4'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Bind source and install generator dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'e69e610e64c01716b2e31f4b0e0324d9469c52f4'
+          test -z "$(git status --porcelain)"
+          python -m pip install -c constraints-ci-tools.txt PyYAML packaging ruff
+      - name: Regenerate with repository-owned generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/geo-r7-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/geo-r7-evidence/source.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r7-evidence/source.txt"
+          python scripts/ci/verify_all_generated.py --fix 2>&1 | tee "$RUNNER_TEMP/geo-r7-evidence/generation.log"
+          python scripts/ci/verify_all_generated.py --check 2>&1 | tee "$RUNNER_TEMP/geo-r7-evidence/check.log"
+          python scripts/release/validate_release_package.py --root . 2>&1 | tee "$RUNNER_TEMP/geo-r7-evidence/release.log"
+      - name: Capture changed files and evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r7-evidence"
+          mkdir -p "$GEO_EVIDENCE"
+          git status --porcelain=v1 > "$GEO_EVIDENCE/status.txt"
+          git diff HEAD --binary > "$GEO_EVIDENCE/generated.patch"
+          python - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          paths=subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")
+          manifest=[]
+          for name in filter(None,paths):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink():
+                  raise SystemExit("unexpected non-file output")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r7-generated-2295
+          path: ${{ runner.temp }}/geo-r7-evidence
+          retention-days: 3
+          if-no-files-found: error
