@@ -3248,6 +3248,20 @@ async def test_a_stuck_writer_delays_a_reservation_by_the_short_wait_only(live, 
     assert await _written(live) == (0, 0)
 
 
+async def test_a_tenant_written_in_capitals_is_the_same_field(live, writer):
+    """The triggers build the key from the uuid, so the platform's must not follow its caller."""
+    from api.idempotency import WriteInProgress
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    target, _, _ = await _on_the_well(live)
+    capitals = str(live["tenant"]).upper()
+    async with writer.transaction():
+        await writer.execute(_set("note='seen'"), live["tenant"], target)
+        async with live["app"].transaction():
+            with pytest.raises(WriteInProgress):
+                await lock_field_water_sources(live["app"], capitals, target, wait=False)
+
+
 async def test_settling_used_water_never_waits_for_a_change_of_the_source(live, writer):
     budget, _, _, lifecycle = _modules()
     target, start, digest = await _on_the_well(live)

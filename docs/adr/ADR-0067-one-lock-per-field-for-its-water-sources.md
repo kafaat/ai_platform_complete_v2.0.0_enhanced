@@ -57,6 +57,12 @@ One advisory transaction lock per tenant and field:
   reads, the gate was not asked, and nothing is reserved: 503, try again. An opening's retry that
   reuses water already held asks the gate too and ignores the answer, so it can take up to 5 s longer
   while the gate is down.
+- **A refusal of the gate counts only while the field is on a well.** If its sources change between
+  the two reads: suspended and restored, the refusal stands (403); moved to another well, the budget
+  named is no longer its own (409); **no longer on a well, it is treated as any field without one**:
+  a manual run is approved without a reservation, and an automatic opening goes on with
+  `reservation_held: false` and `WATER_SOURCE_NOT_ON_RECORD`. That is deliberate. The gate guards the
+  reservation of well water, and there is none to reserve; the second read is the one that holds.
 - **A deadlock is "try again".** SQLSTATE 40P01 and 55P03 answer 503 `write_in_progress` in the
   manual transition and in the edit; an automatic opening answers 503
   `AQUIFER_RESERVATION_UNAVAILABLE`.
