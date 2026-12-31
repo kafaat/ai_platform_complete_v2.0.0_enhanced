@@ -43,7 +43,7 @@ describe('UnreadableImages', () => {
     expect(note()).toContain('و4 غيرها');
   });
 
-  it.each([undefined, [], null, 'x', [7, '']])('says nothing without a named day (%s)', (dates) => {
+  it.each([undefined, [], null, 'x', [7, '', 'not-a-date']])('says nothing without a named day (%s)', (dates) => {
     render(<UnreadableImages dates={dates} />);
     expect(note()).toBeNull();
   });

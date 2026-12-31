@@ -11,7 +11,7 @@ export default function UnreadableImages(
 ) {
   const valued = new Set(drawn.filter((p) => Number.isFinite(p.value)).map((p) => p.date.slice(0, 10)));
   const named = (Array.isArray(dates) ? dates.flat() : [])
-    .filter((d): d is string => typeof d === 'string' && d !== '' && !valued.has(d.slice(0, 10)));
+    .filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !valued.has(d));
   const days = [...new Set(named)].sort();
   if (days.length === 0) return null;
   const rest = days.length - SHOWN;

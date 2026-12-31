@@ -177,12 +177,14 @@ it.each(['reviewed', 'disputed'])('binds %s to the exact displayed revision and 
 
 it('requires explicit server permission to review and never fills in a missing study', async () => {
   vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:{...report,can_review:false}})
-    .mockResolvedValue({data:{...report,impact:null,impact_evidence_current:null,revision:2,events:report.events.slice(0,2)}});
-  render(panel);
+    .mockResolvedValue({data:{...report,field_id:'other',impact:null,impact_evidence_current:null,revision:2,events:report.events.slice(0,2)}});
+  const view = render(panel);
   inspect();
   await screen.findByRole('table');
   expect(screen.queryByLabelText(/سبب الحكم/)).toBeNull();
-  fireEvent.click(screen.getByText('تحديث الأدلة'));
+  // An immutable journal cannot lose its impact/revision in the same scope.
+  view.rerender(<ExtensionImpactPanel fieldId="other" seasonId="s1" />);
+  inspect();
   await screen.findByText(/لا تتوفر مقارنة/);
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByLabelText(/سبب الحكم/)).toBeNull();
@@ -225,4 +227,147 @@ it('cancels a delayed review and does not request the next account’s data', as
   expect(post.mock.calls[0][2]?.signal?.aborted).toBe(true);
   expect(get).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+const ownerConsentReport = {
+  ...report, can_review:false, reviewer_id:'designated-reviewer', expires_at:'2027-02-01T00:00:00Z',
+};
+const withdrawnConsentReport = {
+  ...ownerConsentReport, revision:4, consent_active:false, reviewer_id:null, expires_at:null,
+  events:[...report.events, {revision:4, event_id:'e-4', kind:'consent', recorded_at:'2026-03-21T12:00:00Z'}],
+};
+const withdrawName = 'سحب إذن المشاركة نيابةً عن المزارع';
+
+it('allows only the owner to withdraw the named reviewer consent, then reads the new record', async () => {
+  const get = vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:ownerConsentReport})
+    .mockResolvedValue({data:withdrawnConsentReport});
+  const post = vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({
+    data:{event_id:body.event_id,revision:4,replayed:false},
+  }));
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  await screen.findByText('إذن المشاركة غير ساري');
+  const event_id = (post.mock.calls[0][1] as {event_id:string}).event_id;
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/v1/observations', {
+    field_id:'plot',season_id:'s1',expected_revision:3,event_id,
+    extension:{kind:'consent',reviewer_id:'designated-reviewer',purpose:'impact_review',grant:false},
+  }, {expectedAuthScope,signal:expect.anything(),headers:{'Idempotency-Key':event_id}});
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+});
+
+it.each(['manager','agronomist'])('does not offer owner withdrawal to %s even with reviewer metadata', async role => {
+  login('t1',16,role);
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:ownerConsentReport});
+  const post = vi.spyOn(kongApi,'post');
+  render(panel);
+  inspect();
+  await screen.findByText('إذن المشاركة ساري');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([
+  {reviewer_id:'', expires_at:'2027-02-01T00:00:00Z'},
+  {reviewer_id:'designated-reviewer', expires_at:'not-a-date'},
+  {reviewer_id:'designated-reviewer', expires_at:null},
+  {reviewer_id:null, expires_at:'2027-02-01T00:00:00Z'},
+  {consent_active:false},
+])('never permits withdrawal from malformed consent metadata %#', async patch => {
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:{...ownerConsentReport,...patch}});
+  render(panel);
+  inspect();
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+});
+
+it('requires a fresh read and never automatically repeats an uncertain owner withdrawal', async () => {
+  const get = vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:ownerConsentReport})
+    .mockResolvedValue({data:withdrawnConsentReport});
+  const post = vi.spyOn(kongApi,'post').mockRejectedValue(new Error('lost receipt'));
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد حالة الإذن');
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+  inspect();
+  await screen.findByText('إذن المشاركة غير ساري');
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it.each([3,4])('does not trust an old reread at revision %i after receiving a later owner withdrawal receipt', async revision => {
+  const old = {...ownerConsentReport, revision, events:revision === 3 ? report.events : [...report.events, {revision:4,event_id:'older',kind:'consent',recorded_at:'2026-03-21T12:00:00Z'}]};
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:ownerConsentReport}).mockResolvedValue({data:old});
+  vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({
+    data:{event_id:body.event_id,revision:5},
+  }));
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تأكيد حالة الإذن');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+});
+
+it('preserves the receipt floor on manual rereads until the authoritative record arrives', async () => {
+  const stale = {...ownerConsentReport, revision:4, events:[...report.events,
+    {revision:4,event_id:'older',kind:'consent',recorded_at:'2026-03-21T12:00:00Z'}]};
+  const fresh = {...withdrawnConsentReport, revision:5, events:[...stale.events,
+    {revision:5,event_id:'withdrawal',kind:'consent',recorded_at:'2026-03-21T12:01:00Z'}]};
+  const get = vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:ownerConsentReport})
+    .mockResolvedValueOnce({data:stale}).mockResolvedValueOnce({data:stale})
+    .mockResolvedValueOnce({data:fresh}).mockResolvedValueOnce({data:stale});
+  const post = vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({
+    data:{event_id:body.event_id,revision:5},
+  }));
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+  inspect();
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر التحقق');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+  inspect();
+  await screen.findByText('إذن المشاركة غير ساري');
+  fireEvent.click(screen.getByRole('button',{name:'تحديث الأدلة'}));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
+  expect(get).toHaveBeenCalledTimes(5);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('resets the revision floor when the exact inspection scope changes', async () => {
+  const stale = {...withdrawnConsentReport, field_id:'other'};
+  const get = vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:ownerConsentReport})
+    .mockResolvedValueOnce({data:ownerConsentReport}).mockResolvedValueOnce({data:stale});
+  vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({
+    data:{event_id:body.event_id,revision:5},
+  }));
+  const view = render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  await screen.findByRole('alert');
+  view.rerender(<ExtensionImpactPanel fieldId="other" seasonId="s1" />);
+  inspect();
+  await screen.findByText('إذن المشاركة غير ساري');
+  expect(get).toHaveBeenCalledTimes(3);
+});
+
+it('cancels a delayed owner withdrawal on account change and does not read the next tenant', async () => {
+  const get = vi.spyOn(kongApi,'get').mockResolvedValue({data:ownerConsentReport});
+  let release!: () => void;
+  const post = vi.spyOn(kongApi,'post').mockImplementation((_url, body: any) => new Promise(resolve => {
+    release = () => resolve({data:{event_id:body.event_id,revision:4}});
+  }));
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByRole('button',{name:withdrawName}));
+  login('t2');
+  await act(async () => release());
+  expect(post.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
 });
