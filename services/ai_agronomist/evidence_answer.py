@@ -562,7 +562,8 @@ _STRUCK_DOWN = (
     r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي|تكلم)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
     r"|\bالعلاج\b|علاج(?:ه|ها|هم|ي|نا)\b|علاج (?:ال)?(?:حرق|حروق|صعق|عامل)|\bمحتاج علاج\s*(?:$|[،,.؟!])"
     # «القمح يحتاج علاج» is a crop's: here he who was struck needs it.
-    r"|(?:^\s*|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:محتاج[هة]?|[ايت]حتاج) علاج\s*(?:$|[،,.؟!])"
+    r"|(?:^\s*|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:ه[وي] )?(?:محتاج[هة]?|[ايت]حتاج) علاج"
+    r"\s*(?:$|[،,.؟!]|\sو(?:كم |بكم )?(?:ال)?(?:فاتور|سعر|تكلف|مبلغ))"
     r"|(?:ما|لا|لم) اتنفس\b|مستشفي|اسعاف|طبيب|دكتور|دفن"
 )
 _BURNS = (
@@ -620,11 +621,19 @@ _NOT_HAPPENED = "".join(
     for lead in ("", "و", "ف")
 )
 _CHARGED = r"(?:(?:ت|ان|مت)كهرب|يتكهرب(?! (?:اذا|لو) ))"
+#: «ولدي تكهرب المضخة كانت مبللة»، «العامل تكهرب السور»: said of him. Of a pump it would be
+#: «تكهربت», and of the neighbour's own fence «سوره» or «السور عنده».
+_HE_NOT_THE_THING = r"(?= ال\w+\b(?! (?:\w+ )?(?:عند|مع|حق|في |اذا|لو)))"
 #: «جاري تكهربت مضخته»: the pump is charged, and nobody is hurt yet.
 _A_THING = (
     r"(?! (?:عليه|(?:ال)?(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
-    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف))(?!.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف)))"
+    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف))(?!\w* كانت?\b|.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف)))"
 )
+
+
+def _befell_him(rest):
+    """What the words after the shock tell of his harm, the crop's treatment left out."""
+    return re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", _A_CROP_NEEDS_TREATMENT.sub(r"\1", rest))
 
 
 def _the_current_struck(opens, current, did, q):
@@ -632,9 +641,7 @@ def _the_current_struck(opens, current, did, q):
     told = rf"{opens}(?:{current} {did} {_TOLD_OF}|(?:ضرب|مسك|صعق)ت? {current} {_TOLD_OF})"
     if not (found := re.search(told, q)):
         return False
-    return not re.search(rf"{_PRICED}|دينار", q) or bool(
-        re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", q[found.end() :])
-    )
+    return not re.search(rf"{_PRICED}|دينار", q) or bool(_befell_him(q[found.end() :]))
 
 
 def _struck_by_a_wire(q):
@@ -650,15 +657,19 @@ def _struck_by_a_wire(q):
     current = r"(?:ال)?(?:تيار|كهرباء?)"
     return (
         re.search(
-            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا)?\b{_A_THING})"
+            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا)?\b(?:{_HE_NOT_THE_THING}|{_A_THING}))"
             # «العامل ضربها سلك» beats the cow with one, unless a woman or several are told of.
             rf"|{woman}{_BETWEEN} {did}ها {_A_WIRE}|{several}{_BETWEEN} {did}هم {_A_WIRE}"
             rf"|(?:{woman}|{several}){_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
-            rf"|{person}{_BETWEEN} {_CHARGED}ت(?=\s*(?:$|[،,.؟!;؛])|\s+و|(?: كل)? (?:يد|ايد|رجل|اصابع|قدم)(?:ه|ها)\b)"
-            rf"|[وف]?{_A_WIRE} {did} {_TOLD_OF}"
-            rf"|[وف]?انا {_CHARGED}ت\b{_A_THING})"
+            rf"|{person}{_BETWEEN} {_CHARGED}ت(?=\s*(?:$|[،,.؟!;؛])|\s+(?:و|من\b)|(?: كل)? (?:يد|ايد|رجل|اصابع|قدم)(?:ه|ها)\b)"
+            # «ابني لمس السلك وتكهرب»; of a pump beside him it would be «وتكهربت».
+            rf"|{person}{_BETWEEN} (?:لمس|مسك) (?:\w+ ){{1,3}}و{_CHARGED}\b{_A_THING}"
+            rf"|{woman}{_BETWEEN} (?:لمس|مسك)ت (?:\w+ ){{1,3}}و{_CHARGED}ت\b{_A_THING}"
+            rf"|[وف]?{_A_WIRE}(?: (?:ال)?(?:كهرباء?|تيار|مكشوف|مقطوع|عاري))? {did} {_TOLD_OF}"
+            rf"|[وف]?انا (?:{_CHARGED}ت|متكهرب[هة]?)\b(?! من (?:ال)?(?:فاتور|سعر|اسعار)){_A_THING})"
             # A cow or a pump may be meant by a later «تكهربت من السلك».
-            rf"|^(?:{_GREETED}|{_CALLS_OUT})?\s*{_CHARGED}ت من\b",
+            rf"|^(?:{_GREETED}|{_CALLS_OUT})?\s*{_CHARGED}ت"
+            r"(?: من\b| وانا\b(?! (?:بعيد|مسافر|نايم|خارج|غايب))| (?:(?:اليوم|امس|الان) )?و(?:يد|رجل|جسم|صدر|اصابع)ي\b)",
             q,
         )
         is not None
@@ -683,7 +694,7 @@ def _struck_by_power(q):
         return True
     of_another = rf"{opens}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
-        if re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", q[people[0].end() :]):
+        if _befell_him(q[people[0].end() :]):
             return True
         # Each to his own words: the neighbour's bill does not make a bill of the son's shock.
         # Nor does the farmer's own bill before him.
@@ -695,7 +706,10 @@ def _struck_by_power(q):
             for start, end in zip(starts, starts[1:], strict=False)
         )
     if told := re.search(rf"{really}\bضربتني {current}", q):
-        rest = q[told.end() :]
+        rest = _A_CROP_NEEDS_TREATMENT.sub(r"\1", q[told.end() :])
+        if not re.search(_TOLD_OF, rest):
+            # Of himself he says «احتاج»; «ويحتاج علاج» is something else's.
+            rest = re.sub(r"\b[وف]?[يت]حتاج علاج\b", " ", rest)
         hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
         if other := re.search(_TOLD_OF, rest):
             hurt = hurt or re.search(_HURT_IN_HIM, rest[other.end() :])
@@ -897,6 +911,14 @@ _NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|�
 #: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
+#: «والزرع مريض ويحتاج علاج»: the last words are the crop's, unless somebody is told of in between.
+_A_CROP_NEEDS_TREATMENT = re.compile(
+    r"((?:^|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:عندي )?(?:ال)?(?:زرع|زراع|محصول|نبات|شجر|نخل|قمح|شعير|ذر|دخن"
+    r"|سمسم|قطن|برسيم|طماطم|بطاط[سا]|خيار|فلفل|باذنجان|كوس|بصل|ثوم|بطيخ|شمام|عنب|مانجو|موز|زيتون|رمان"
+    r"|برتقال|ليمون|تفاح|خوخ|تين|بن|قات|فول|عدس|فاصوليا|لوبيا|بامي|خس|جزر|ورد|شتل|ورق|اوراق|ثمر|ثمار|حقل)"
+    r"(?:ات|[هةات]|تي|ته|ها|هم|ي|نا)?\b(?:(?!\b[وف]?ه[وي]\b|" + _TOLD_OF + r")[^.؟!]){0,60}?)"
+    r"\b[وف]?(?:محتاج[هة]?|[يت]حتاج) (?:ال)?علاج(?:ه|ها)?\b"
+)
 _TOUCHED = (
     rf"^{_TOLD_OF} (?:قد )?(?:شرب|بلع|ابتلع)(?:ت|وا)? {_A_CUP}(?:{_HARMFUL}\b"
     r"|من (?:ال)?(?:خزان|قارور[هة]|علب[هة]|جركن|برميل|مرش[هة]?) (?:ال)?(?:سماد|مبيد|ديزل|بنزين|كلور|اسيد))"
