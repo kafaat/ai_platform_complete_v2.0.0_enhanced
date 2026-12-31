@@ -12,12 +12,13 @@ import {
   Settings, Bell, Globe, Shield, Server,
   Check, Loader2, Eye, EyeOff, RefreshCw,
   Wifi, WifiOff, KeyRound, Lock, Copy, AlertTriangle, CheckCircle2,
-  Mail, Phone, BadgeCheck, Users, Trash2, UserPlus, Share2, Sprout,
+  Mail, Phone, BadgeCheck, Users, Trash2, UserPlus, Share2, Sprout, Droplets,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import NotificationSettingsPage from './NotificationSettingsPage';
 import SharingPanel from '../components/sharing/SharingPanel';
 import AgronomicSettingsPanel from '../components/settings/AgronomicSettingsPanel';
+import ValveRulesPanel from '../components/settings/ValveRulesPanel';
 import { useAllServicesHealth, type ServiceHealth } from '../hooks/useApi';
 import { useConnectionStatus } from '../hooks/useConnectionStatus';
 import { useAuthStore } from '../hooks/useAuth';
@@ -34,11 +35,12 @@ import {
 } from '../services/api';
 import { isAssignableRole } from '../services/api/auth';
 
-type Tab = 'general' | 'agronomic' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
+type Tab = 'general' | 'agronomic' | 'valves' | 'notifications' | 'services' | 'security' | 'sharing' | 'team';
 
 const BASE_TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id:'general',       label:'عام',         icon:Globe  },
   { id:'agronomic',     label:'القيم الزراعيّة', icon:Sprout },
+  { id:'valves',        label:'الري والصمامات', icon:Droplets },
   { id:'notifications', label:'الإشعارات',   icon:Bell   },
   { id:'services',      label:'الاتصالات',   icon:Server },
   { id:'security',      label:'الأمان',      icon:Shield },
@@ -119,6 +121,8 @@ export default function SettingsPage() {
       )}
 
       {tab === 'agronomic' && <AgronomicSettingsPanel />}
+
+      {tab === 'valves' && <ValveRulesPanel />}
 
       {/* ── Notifications ─────────────────────────────────────── */}
       {tab === 'notifications' && <NotificationSettingsPage />}

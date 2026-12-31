@@ -1,5 +1,5 @@
 {
-  "baseline_route_count": 623,
+  "baseline_route_count": 626,
   "routes": [
     {
       "file": "api/chat_proxy_reference.py",
@@ -5275,7 +5275,7 @@
       "function": "list_settings",
       "method": "GET",
       "path": "/api/v1/settings",
-      "line": 257,
+      "line": 266,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/settings.py::GET /api/v1/settings::list_settings"
@@ -5285,10 +5285,40 @@
       "function": "upsert_setting",
       "method": "PUT",
       "path": "/api/v1/settings",
-      "line": 49,
+      "line": 58,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/settings.py::PUT /api/v1/settings::upsert_setting"
+    },
+    {
+      "file": "api/routers/settings.py",
+      "function": "list_valve_rules",
+      "method": "GET",
+      "path": "/api/v1/farms/{farm_id}/valve-rules",
+      "line": 372,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/settings.py::GET /api/v1/farms/{farm_id}/valve-rules::list_valve_rules"
+    },
+    {
+      "file": "api/routers/settings.py",
+      "function": "set_farm_timezone",
+      "method": "PUT",
+      "path": "/api/v1/farms/{farm_id}/timezone",
+      "line": 428,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/settings.py::PUT /api/v1/farms/{farm_id}/timezone::set_farm_timezone"
+    },
+    {
+      "file": "api/routers/settings.py",
+      "function": "update_valve_rule",
+      "method": "PATCH",
+      "path": "/api/v1/farms/{farm_id}/valve-rules/{rule_id}",
+      "line": 464,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/settings.py::PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}::update_valve_rule"
     },
     {
       "file": "api/routers/sharing.py",
@@ -6335,7 +6365,7 @@
   "p2_6_route_budget_reduction": {
     "previous_baseline_route_count": 567,
     "measured_route_count_after_p4_5": 570,
-    "new_max_platform_routes": 623,
+    "new_max_platform_routes": 626,
     "policy": "No platform domain-route growth above the verified AST domain-route budget. Infrastructure/provenance routes remain visible in the raw inventory and may be excluded only through the explicit method-and-normalized-path allowlist.",
     "ui3b_ui4_note": "Budget deliberately raised 570->572 for two UI-alignment BFF routes (/api/v1/features runtime flag registry; /api/v1/fields/{field_id}/readiness facade over data-completeness). Documented raise via the sanctioned guard path, not silent growth.",
     "ui27_ui35_note": "Budget raised 572->575 for UI27-UI35 Field Workspace BFF facades (imagery/weather/timeline/priority), owned+documented.",
@@ -6368,6 +6398,7 @@
       }
     ],
     "infrastructure_budget_policy": "Infrastructure/provenance routes are excluded only through the explicit method-and-normalized-path allowlist using exact HTTP method plus conservatively normalized literal path. Every allowlist entry must exist in the sahool-platform inventory; non-literal route declarations fail closed.",
-    "domain_route_budget": 623
+    "domain_route_budget": 626,
+    "valve_rules_tab_note": "623->626 by owner decision 2026-12-31 («نعم أوافق مع رفع السقف»): the settings tab for irrigation and valves needs three routes in api/routers/settings.py: GET /api/v1/farms/{farm_id}/valve-rules, PUT /api/v1/farms/{farm_id}/timezone, PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}. Why no existing route can absorb each one is proved per route in ADR-0068. The module count stays 689."
   }
 }

@@ -1,13 +1,13 @@
 {
   "counts": {
     "api_route_declarations": 4,
-    "direct_routes": 627,
-    "mapped_routes": 631,
-    "surface_routes": 631
+    "direct_routes": 630,
+    "mapped_routes": 634,
+    "surface_routes": 634
   },
-  "inventory_sha256": "66644625ec53f1ffdb8afb26b8edc70a8627cb42ad6be7b597efab9939ef0ee8",
+  "inventory_sha256": "a594494ad9ac19682d8ea8da425b0c007e25ab0e15a48a51373410535acd3f8e",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "b7df08579055d68ea2780a1ce883af4f6ac882f2ef01ff32623583ac8921053d",
+  "map_sha256": "4ac34773099ed51f1ae8f9ea71073a94282d002d56e39a1a21108288fc44b8dd",
   "routes": [
     {
       "classification": null,
@@ -1743,6 +1743,20 @@
       "owner_type": "bff-orchestrator",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
       "route_key": "api/routers/field_priority_queue.py::GET /api/v1/farms/{farm_id}/priority-queue::farm_priority_queue",
+      "subclassification": null
+    },
+    {
+      "classification": null,
+      "declaration_kind": "direct",
+      "domain_budget_counted": null,
+      "file": "api/routers/settings.py",
+      "function": "list_valve_rules",
+      "line": 372,
+      "method": "GET",
+      "owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "path": "/api/v1/farms/{farm_id}/valve-rules",
+      "route_key": "api/routers/settings.py::GET /api/v1/farms/{farm_id}/valve-rules::list_valve_rules",
       "subclassification": null
     },
     {
@@ -3767,7 +3781,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/settings.py",
       "function": "list_settings",
-      "line": 257,
+      "line": 266,
       "method": "GET",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
@@ -4893,6 +4907,20 @@
       "owner_type": "bff-orchestrator",
       "path": "/api/v1/drawing-features/{feature_id}",
       "route_key": "api/routers/drawing_features.py::PATCH /api/v1/drawing-features/{feature_id}::update_drawing_feature",
+      "subclassification": null
+    },
+    {
+      "classification": null,
+      "declaration_kind": "direct",
+      "domain_budget_counted": null,
+      "file": "api/routers/settings.py",
+      "function": "update_valve_rule",
+      "line": 464,
+      "method": "PATCH",
+      "owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "path": "/api/v1/farms/{farm_id}/valve-rules/{rule_id}",
+      "route_key": "api/routers/settings.py::PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}::update_valve_rule",
       "subclassification": null
     },
     {
@@ -8805,6 +8833,20 @@
       "classification": null,
       "declaration_kind": "direct",
       "domain_budget_counted": null,
+      "file": "api/routers/settings.py",
+      "function": "set_farm_timezone",
+      "line": 428,
+      "method": "PUT",
+      "owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "path": "/api/v1/farms/{farm_id}/timezone",
+      "route_key": "api/routers/settings.py::PUT /api/v1/farms/{farm_id}/timezone::set_farm_timezone",
+      "subclassification": null
+    },
+    {
+      "classification": null,
+      "declaration_kind": "direct",
+      "domain_budget_counted": null,
       "file": "api/routers/fields.py",
       "function": "update_field",
       "line": 1135,
@@ -8835,7 +8877,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/settings.py",
       "function": "upsert_setting",
-      "line": 49,
+      "line": 58,
       "method": "PUT",
       "owner": "sahool-platform",
       "owner_type": "bff-orchestrator",

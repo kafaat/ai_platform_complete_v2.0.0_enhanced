@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from shared.agronomy.agronomic_settings import (
     ADVICE_AGE,
@@ -36,6 +37,31 @@ class SettingRequest(BaseModel):
     @property
     def agronomic(self) -> bool:
         return self.scope == "farm" and self.key in AGRONOMIC_SETTINGS
+
+
+class FarmTimezoneRequest(BaseModel):
+    """``expected_timezone``: the zone the form was opened with, ``null`` when there was none."""
+
+    timezone: Any
+    expected_timezone: str | None
+
+
+class ValveRuleRequest(BaseModel):
+    """Some of the settings of an opening rule, or ``convert`` alone (ADR-0068). The values are
+    checked in ``shared/valve_rules.py``, which says in Arabic why one is refused."""
+
+    model_config = ConfigDict(extra="allow")
+
+    expected_version: str
+    time_window_start: Any = None
+    time_window_end: Any = None
+    days_of_week: Any = None
+    max_daily_runs: Any = None
+    cooldown_sec: Any = None
+    convert: Any = None
+
+    def asked(self) -> dict[str, Any]:
+        return self.model_dump(exclude_unset=True, exclude={"expected_version"})
 
 
 #: Written by the platform itself; the row's own ``created_at`` is what it means.

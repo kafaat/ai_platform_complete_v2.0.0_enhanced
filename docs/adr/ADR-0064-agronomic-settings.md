@@ -135,5 +135,5 @@ as the Farm180 installation; code faults. The day of the water budget follows th
 
 - The soil panel (`accepted_difference`) and the change map (`slight_from`) show since 2026-12-29 when a
   setting had a part. The phone app does not show it yet.
-- A screen for irrigation rules and valves (phase two) needs three routes, and the ceiling of domain
-  routes raised by the owner.
+- A screen for irrigation rules and valves (phase two): ADR-0068. The owner raised the ceiling of domain
+  routes for its three routes on 2026-12-31.

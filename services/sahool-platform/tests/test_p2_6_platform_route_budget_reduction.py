@@ -36,8 +36,8 @@ def test_platform_domain_route_budget_remains_unchanged_after_infra_exclusion():
     budget = policy["domain_route_budget"]
     raw, infrastructure, domain = _inventory()
 
-    assert budget == policy["new_max_platform_routes"] == 623, (
-        "the W4-09 ceiling is 623; it only ever goes down"
+    assert budget == policy["new_max_platform_routes"] == 626, (
+        "the ceiling is 626 (ADR-0068); only the owner raises it, for named routes"
     )
     # 632/628 → 633/629: مسارُ M4 الواحد (`indicator-observations/{view}`) استهلك آخرَ هامش.
     # 633/629 → 627/623 (W4-09): ستّةُ مساراتٍ ميتة أُقعِدت وخُفِّض السقفُ بالعدد نفسه.
@@ -54,9 +54,11 @@ def test_platform_domain_route_budget_remains_unchanged_after_infra_exclusion():
     # market_sales_listings; the agent and the MCP server call one internal route each.
     # One for one (owner's decision 2026-12-24): GET /api/v1/harvest-lots/{id} had no caller and its
     # data is in /traceability; its place goes to POST .../seasons/{id}/harvest-reconciliation.
-    assert len(raw) == 627, f"raw platform routes: {len(raw)}"
+    # 623 -> 626 (owner's decision 2026-12-31, ADR-0068): the zone of a farm, and the list and the
+    # edit of its valve rules. The ADR shows for each that no existing route could hold it.
+    assert len(raw) == 630, f"raw platform routes: {len(raw)}"
     assert len(infrastructure) == 4, f"infrastructure routes: {len(infrastructure)}"
-    assert len(domain) == 623, f"domain routes: {len(domain)}"
+    assert len(domain) == 626, f"domain routes: {len(domain)}"
     assert len(raw) == len(infrastructure) + len(domain)
     assert len(domain) <= budget, (
         "Platform domain-route budget exceeded:\n"

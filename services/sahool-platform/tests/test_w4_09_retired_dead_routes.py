@@ -38,6 +38,8 @@ if str(REPO) not in sys.path:
 from scripts.ci.platform_route_classification import collect_platform_routes  # noqa: E402
 
 W4_09_CEILING = 623
+#: What the owner allowed above it, route by route (2026-12-31, ADR-0068).
+OWNER_RAISES = 3
 
 RETIRED = {
     ("GET", "/api/v1/registry/report-fields", "api/routers/registry.py"),
@@ -80,14 +82,14 @@ def test_the_kept_registry_route_is_still_declared():
     )
 
 
-def test_the_domain_ceiling_never_rises_above_the_w4_09_value():
+def test_the_domain_ceiling_never_rises_above_what_the_owner_allowed():
     data = json.loads(
         (REPO / "docs/architecture/platform_extraction_map.json").read_text(encoding="utf-8")
     )
     policy = data["p2_6_route_budget_reduction"]
-    assert policy["domain_route_budget"] <= W4_09_CEILING, (
-        f"domain_route_budget {policy['domain_route_budget']} is above the W4-09 ceiling {W4_09_CEILING}; "
-        "the ratchet only goes down"
+    assert policy["domain_route_budget"] <= W4_09_CEILING + OWNER_RAISES, (
+        f"domain_route_budget {policy['domain_route_budget']} is above the W4-09 ceiling {W4_09_CEILING} "
+        f"and the {OWNER_RAISES} routes the owner allowed; nobody else raises it"
     )
     assert policy["new_max_platform_routes"] == policy["domain_route_budget"], (
         "new_max_platform_routes must stay an exact alias of domain_route_budget"

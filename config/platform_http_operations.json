@@ -857,7 +857,10 @@
       "PUT /api/soil/{path:path}"
     ],
     "services/sahool-platform/api/routers/settings.py": [
+      "GET /api/v1/farms/{farm_id}/valve-rules",
       "GET /api/v1/settings",
+      "PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}",
+      "PUT /api/v1/farms/{farm_id}/timezone",
       "PUT /api/v1/settings"
     ],
     "services/sahool-platform/api/routers/sharing.py": [
@@ -1038,6 +1041,16 @@
       ],
       "consumer": "web"
     },
+    "GET /api/v1/farms/{farm_id}/valve-rules": {
+      "call_chain": [
+        "services/api/valveRules.ts",
+        "getValveRules",
+        "hooks/useValveRules.ts",
+        "useValveRules",
+        "components/settings/ValveRulesPanel.tsx"
+      ],
+      "consumer": "web"
+    },
     "GET /api/v1/fields/{field_id}/indicator-observations/{view}": {
       "call_chain": [
         "hooks/useIndicatorObservations.ts",
@@ -1184,6 +1197,16 @@
       "consumer": "operations",
       "owner": "weather",
       "purpose": "service readiness"
+    },
+    "PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}": {
+      "call_chain": [
+        "services/api/valveRules.ts",
+        "updateValveRule",
+        "hooks/useValveRules.ts",
+        "useSaveValveRule",
+        "components/settings/ValveRulesPanel.tsx"
+      ],
+      "consumer": "web"
     },
     "POST /api/v1/calibration/fields/{field_id}/irrigation-raw": {
       "call_chain": [
@@ -1517,6 +1540,16 @@
         "components/fieldview/ScenarioEconomics.tsx",
         "ScenarioEconomics",
         "components/fieldview/WhatIfScenariosCard.tsx"
+      ],
+      "consumer": "web"
+    },
+    "PUT /api/v1/farms/{farm_id}/timezone": {
+      "call_chain": [
+        "services/api/valveRules.ts",
+        "setFarmTimezone",
+        "hooks/useValveRules.ts",
+        "useSaveTimezone",
+        "components/settings/ValveRulesPanel.tsx"
       ],
       "consumer": "web"
     }

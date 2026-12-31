@@ -7682,6 +7682,45 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.farms.farm_id.timezone",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "PUT /api/v1/farms/{farm_id}/timezone"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
+      "capability_id": "sahool-platform.farms.farm_id.valve-rules",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /api/v1/farms/{farm_id}/valve-rules",
+        "PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id}"
+      ],
+      "idempotency_required": false,
+      "kind": "mixed",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.features",
       "consumers": [
         "frontend"
@@ -18236,20 +18275,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 861,
+    "capabilities": 863,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 102,
     "capabilities_idempotent": 85,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 483,
+    "capabilities_tenant_scoped": 485,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1214,
+    "route_rows": 1217,
     "ui_waivers": 37,
-    "unique_method_path": 1090
+    "unique_method_path": 1093
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18512,7 +18551,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "005acf35a5f50a50957b569745e908812a4e8bdf102ad4013bfd8028246063a0",
+  "fingerprint": "466105ce3ffaa2f0060f94951a401b7761f86d261f1db4a3f6e41dfe09089e23",
   "gateway": {
     "proxied_components": [
       "agriai-engine",

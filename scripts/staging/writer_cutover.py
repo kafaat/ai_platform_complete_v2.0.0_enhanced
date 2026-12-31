@@ -47,7 +47,7 @@ def records():
     meta = {r["table"]: r for r in catalog["records"]}
     doc = json.loads(MANIFEST.read_text(encoding="utf-8"))
     rows = doc["operations"]
-    if len(meta) != 33 or len(rows) != 127 or doc["version"] != 1:
+    if len(meta) != 33 or len(rows) != 128 or doc["version"] != 1:
         raise ValueError("incomplete_owner_catalog")
     if set(meta) != {v["table"] for v in rows.values()}:
         raise ValueError("incomplete_table_coverage")

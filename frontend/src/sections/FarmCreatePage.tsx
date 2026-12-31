@@ -13,20 +13,14 @@ import { apiErrorMessage, type FarmCreateInput, type FarmUnits } from '../servic
 import { Card, Button, Pill } from '../components/ds/atoms';
 import { Input, Select, Textarea } from '../components/ds/forms';
 import { T } from '../components/ds/tokens';
+import { COUNTRY_TIMEZONES } from '../lib/farmTimezones';
 
 // قائمة الدول (الافتراضيّة اليمن — سوق الإطلاق). «أخرى» تتيح أيّ دولة لاحقاً.
 const COUNTRIES = ['اليمن', 'السعودية', 'الإمارات', 'عُمان', 'مصر', 'الأردن', 'أخرى'] as const;
 
 // توقيت المزرعة (ADR-0063): عليه تُقرأ ساعات قواعد الصمامات. يُملأ من الدولة ويظهر للمستخدم، ولا يُؤخذ
 // من ساعة جهازه؛ و«أخرى» تتركه فارغاً ليُكتَب.
-const TIMEZONES: Record<string, string> = {
-  'اليمن': 'Asia/Aden',
-  'السعودية': 'Asia/Riyadh',
-  'الإمارات': 'Asia/Dubai',
-  'عُمان': 'Asia/Muscat',
-  'مصر': 'Africa/Cairo',
-  'الأردن': 'Asia/Amman',
-};
+const TIMEZONES = COUNTRY_TIMEZONES;
 
 // نوع النشاط الزراعيّ — يضبط القوالب/التوصيات لاحقاً.
 const ACTIVITY_TYPES = ['زراعة محاصيل', 'بساتين/أشجار', 'خضروات محميّة', 'ثروة حيوانيّة', 'مختلط', 'أخرى'] as const;

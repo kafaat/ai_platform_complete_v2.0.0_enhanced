@@ -1963,10 +1963,10 @@
     },
     {
       "kind": "router",
-      "line": 42,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.settings",
       "node_id": "services.sahool-platform.api.routers.settings:router",
-      "route_count": 2,
+      "route_count": 5,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3478,7 +3478,7 @@
     },
     {
       "expression": "router",
-      "line": 103,
+      "line": 105,
       "module": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
       "prefix": null,
       "resolved": false,
@@ -3487,7 +3487,7 @@
     },
     {
       "expression": "router",
-      "line": 125,
+      "line": 127,
       "module": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
       "prefix": null,
       "resolved": false,
@@ -3693,7 +3693,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "f01b3a90663f27750407ec338c19ff108201d1cc378c8e07a455317ccf29622b",
+  "inventory_sha256": "d064a52d334b4e0902d3fa95a1169240c6d1342c76400f53317333c48fd91977",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5549,10 +5549,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 42,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.settings",
       "node_id": "services.sahool-platform.api.routers.settings:router",
-      "route_count": 2,
+      "route_count": 5,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -6855,7 +6855,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
-      "line": 103,
+      "line": 105,
       "module": "services.sahool-platform.tests.test_w4_09_retired_dead_routes",
       "source": null,
       "target_expression": "router"
@@ -6863,7 +6863,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
-      "line": 125,
+      "line": 127,
       "module": "services.sahool-platform.tests.test_w4_09_retired_dead_routes",
       "source": null,
       "target_expression": "router"

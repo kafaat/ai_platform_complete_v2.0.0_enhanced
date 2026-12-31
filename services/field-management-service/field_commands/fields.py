@@ -156,6 +156,21 @@ async def create_farm(
     )
 
 
+async def set_farm_timezone(
+    conn: asyncpg.Connection, *, farm_id: str, tenant_id: str, timezone: str, seen: str | None
+) -> bool:
+    """Only while the farm still has the zone the caller read: ``False`` when it has another."""
+    done = await owner_db(conn).execute(
+        """UPDATE farms SET timezone = $3
+           WHERE farm_id = $1 AND tenant_id = $2::uuid AND timezone IS NOT DISTINCT FROM $4""",
+        farm_id,
+        tenant_id,
+        timezone,
+        seen,
+    )
+    return done == "UPDATE 1"
+
+
 async def create_field(
     conn: asyncpg.Connection,
     *,

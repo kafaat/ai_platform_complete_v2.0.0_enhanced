@@ -18,6 +18,7 @@ import json as _json
 import os
 import time
 import uuid as _uuid
+from datetime import UTC, datetime
 
 import httpx
 from core.authorization import Permission
@@ -26,9 +27,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+from api.field_aggregate_ports import fields as field_commands
 from api.idempotency import take_lock
 from api.platform_runtime import require_permission, tenant_connection
-from api.setting_models import SettingRequest, checked_setting
+from api.setting_models import (
+    FarmTimezoneRequest,
+    SettingRequest,
+    ValveRuleRequest,
+    checked_setting,
+)
+from shared import valve_rules
 from shared.agronomy.agronomic_settings import (
     AGRONOMIC_SETTINGS,
     STORED,
@@ -38,6 +46,7 @@ from shared.agronomy.agronomic_settings import (
     stored_key,
     stored_value,
 )
+from shared.farm_clock import farm_zone
 
 router = APIRouter()
 
@@ -293,6 +302,246 @@ async def list_settings(
         }
         for r in rows
     ]
+
+
+# ─── Valve rules and the clock they are read on (ADR-0068) ───────
+# A rule is on the farm of its field; one that names no field, on the farm of the field its valve is
+# registered in, which is the only field it can run for.
+_RULES = """
+    SELECT r.rule_id, r.name, r.enabled, r.trigger_sensor, r.trigger_operator, r.trigger_threshold,
+           r.action_device, r.action_command, r.max_daily_runs, r.cooldown_sec, r.last_triggered,
+           r.time_window_start, r.time_window_end, r.days_of_week,
+           to_jsonb(r) ->> 'time_basis' AS time_basis,  -- absent before v338
+           x.field_id, x.name AS field_name, d.name AS device_name
+      FROM automation_rules r
+      LEFT JOIN iot_devices d ON d.device_id = r.action_device AND d.tenant_id = r.tenant_id
+      LEFT JOIN fields x
+        ON x.field_id = COALESCE(r.field_id, d.field_id) AND x.tenant_id = r.tenant_id
+"""
+
+
+async def _farm_rules(conn, tenant: str, farm_id: str) -> tuple[str | None, list[dict]]:
+    zone = await conn.fetchval(
+        "SELECT timezone FROM farms WHERE tenant_id = $1::uuid AND farm_id = $2", tenant, farm_id
+    )
+    rows = await conn.fetch(
+        _RULES + " WHERE r.tenant_id = $1::uuid AND x.farm_id = $2"
+        " ORDER BY x.name, r.action_device, r.created_at, r.rule_id",
+        tenant,
+        farm_id,
+    )
+    return zone, [dict(row) for row in rows]
+
+
+async def _keep_change(conn, user, farm_id: str, subject: str, previous: dict, new: dict) -> None:
+    """Who, when, before and after, in a row of ``settings`` of its own. Under the farm's lock, in
+    the transaction of the change."""
+    written = await conn.fetchval(
+        "SELECT count(*) FROM settings"
+        " WHERE tenant_id = $1::uuid AND scope = 'farm' AND starts_with(key, $2)",
+        str(user.tenant_id),
+        subject,
+    )
+    await conn.execute(
+        "INSERT INTO settings (setting_id, tenant_id, scope, key, value, updated_by)"
+        " VALUES ($1, $2::uuid, 'farm', $3, $4::jsonb, $5)",
+        "set_" + _uuid.uuid4().hex,
+        str(user.tenant_id),
+        f"{subject}{written + 1}",
+        _json.dumps(
+            {"farm_id": farm_id, "previous": previous, "new": new}, default=str, ensure_ascii=False
+        ),
+        str(user.user_id),
+    )
+
+
+#: What the keys of the changes begin with: ``fs1t:<farm>:<n>`` and ``fs1v:<rule>:<n>``.
+_ZONE_CHANGES, _RULE_CHANGES = f"{STORED}t:", f"{STORED}v:"
+
+
+async def _one_writer(conn, user, farm_id: str) -> None:
+    """The hours of a rule are saved against the farm's clock, so the two wait for each other."""
+    await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_MANAGE)
+    await take_lock(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 68))",
+        f"{user.tenant_id}:{farm_id}",
+    )
+
+
+@router.get("/api/v1/farms/{farm_id}/valve-rules")
+async def list_valve_rules(
+    farm_id: str,
+    user: UserSchema = Depends(require_permission(Permission.SETTINGS_VIEW)),
+):
+    """قواعد صمامات المزرعة: ساعاتها على توقيت المزرعة وعلى UTC، وما يراجعه صاحبها، وآخر التغييرات."""
+    tenant, now = str(user.tenant_id), datetime.now(UTC)
+    async with tenant_connection(user) as conn:
+        await _authorize_farm(conn, user, farm_id, Permission.SETTINGS_VIEW)
+        zone_name, rules = await _farm_rules(conn, tenant, farm_id)
+        changes = await conn.fetch(
+            "SELECT key, value, updated_by, created_at FROM settings"
+            " WHERE tenant_id = $1::uuid AND scope = 'farm'"
+            "   AND ((starts_with(key, $2) AND substr(key, length($2) + 1) !~ ':')"
+            "     OR (starts_with(key, $3) AND split_part(key, ':', 2) = ANY($4::text[])))"
+            " ORDER BY created_at DESC, key LIMIT 100",
+            tenant,
+            f"{_ZONE_CHANGES}{farm_id}:",
+            _RULE_CHANGES,
+            [str(rule["rule_id"]) for rule in rules],
+        )
+        # On no farm: no field, or a valve that is not registered in one. Such a rule never runs.
+        # Only who has every farm may be told.
+        unplaced = None
+        if user.farm_access_all:
+            unplaced = await conn.fetchval(
+                f"SELECT count(*) FROM ({_RULES} WHERE r.tenant_id = $1::uuid AND x.farm_id IS NULL"
+                ") AS unplaced",
+                tenant,
+            )
+    zone = farm_zone(zone_name)
+    return {
+        "farm_id": farm_id,
+        "can_manage": allowed_on_server_farm(user, Permission.SETTINGS_MANAGE, farm_id),
+        "timezone": zone_name,
+        "timezone_valid": zone is not None,
+        "utc_offset_minutes": zone and valve_rules.offset_of(zone, now).total_seconds() / 60,
+        "clocks_move": zone and valve_rules.moves_its_clocks(zone, now),
+        "rules": [valve_rules.shown_rule(rule, rules, zone_name, now) for rule in rules],
+        "rules_without_farm": unplaced,
+        "history": [
+            {
+                "rule_id": key.split(":")[1]
+                if (key := row["key"]).startswith(_RULE_CHANGES)
+                else None,
+                "previous": kept.get("previous"),
+                "new": kept.get("new"),
+                "changed_by": row["updated_by"],
+                "changed_at": row["created_at"],
+            }
+            for row in changes
+            if isinstance(kept := _json_value(row["value"]), dict)
+        ],
+    }
+
+
+@router.put("/api/v1/farms/{farm_id}/timezone")
+async def set_farm_timezone(
+    farm_id: str,
+    req: FarmTimezoneRequest,
+    user: UserSchema = Depends(require_permission(Permission.SETTINGS_MANAGE)),
+):
+    """يحدّد توقيت مزرعة قائمة. الساعات المكتوبة لقواعدها تبقى أرقامها وتتحرّك معه أوقاتها."""
+    try:
+        name = valve_rules.checked_zone(req.timezone)
+    except SettingRefused as exc:
+        raise _refused(422, exc.code, exc.message_ar) from exc
+    async with tenant_connection(user) as conn:
+        await _one_writer(conn, user, farm_id)
+        saved = await field_commands.set_farm_timezone(
+            conn,
+            farm_id=farm_id,
+            tenant_id=str(user.tenant_id),
+            timezone=name,
+            seen=req.expected_timezone,
+        )
+        if not saved:
+            raise _refused(
+                409,
+                "farm_timezone_changed_meanwhile",
+                "تغيّر توقيت المزرعة بعد أن قرأته. راجعه ثم احفظ.",
+            )
+        if changed := name != req.expected_timezone:
+            before, after = {"timezone": req.expected_timezone}, {"timezone": name}
+            await _keep_change(conn, user, farm_id, f"{_ZONE_CHANGES}{farm_id}:", before, after)
+    return {
+        "farm_id": farm_id,
+        "timezone": name,
+        "message_ar": "حُفِظ توقيت المزرعة" if changed else "لم يتغيّر توقيت المزرعة",
+    }
+
+
+@router.patch("/api/v1/farms/{farm_id}/valve-rules/{rule_id}")
+async def update_valve_rule(
+    farm_id: str,
+    rule_id: str,
+    req: ValveRuleRequest,
+    user: UserSchema = Depends(require_permission(Permission.SETTINGS_MANAGE)),
+):
+    """يعدّل ساعات قاعدة فتح وأيّامها وحدّها ومهلتها، أو يحوّل قاعدة قديمة إلى توقيت المزرعة. الإغلاق
+    لا يُقيَّد، ومدّة الفتح القصوى والإيقاف الطارئ لا يُعدَّلان من هنا."""
+    tenant, now, asked = str(user.tenant_id), datetime.now(UTC), req.asked()
+    async with tenant_connection(user) as conn:
+        await _one_writer(conn, user, farm_id)
+        try:
+            wanted = _uuid.UUID(rule_id)
+        except ValueError:
+            wanted = None
+        # The run that the actuator is writing down is waited for: a conversion reads it.
+        await take_lock(
+            conn,
+            "SELECT 1 FROM automation_rules WHERE tenant_id = $1::uuid AND rule_id = $2 FOR UPDATE",
+            tenant,
+            wanted,
+        )
+        zone_name, rules = await _farm_rules(conn, tenant, farm_id)
+        rule = next((rule for rule in rules if rule["rule_id"] == wanted), None)
+        if rule is None:
+            raise _refused(404, "valve_rule_not_found", "لا توجد قاعدة بهذا الرقم في هذه المزرعة.")
+        if req.expected_version != valve_rules.version_of(rule, zone_name, now):
+            raise _refused(
+                409,
+                "valve_rule_changed_meanwhile",
+                "تغيّرت القاعدة أو توقيت المزرعة بعد أن قرأتها. راجعها ثم احفظ.",
+            )
+        try:
+            if converts := "convert" in asked:
+                if len(asked) > 1:
+                    raise SettingRefused(
+                        "rule_conversion_alone", "يُحوَّل التوقيت وحده، ثم تُعدَّل القيم."
+                    )
+                values = valve_rules.checked_conversion(
+                    rule, req.convert, farm_zone(zone_name), now
+                )
+            else:
+                values = valve_rules.checked_edit(rule, asked)
+        except SettingRefused as exc:
+            raise _refused(422, exc.code, exc.message_ar) from exc
+        ran = values.pop("last_reset_date", None)
+        if converts:
+            values |= {"time_basis": valve_rules.FARM, "timezone": zone_name}
+        before = {name: rule[name] for name in values if name in rule}
+        if changed := before != values:
+            new = {name: rule[name] for name in valve_rules.EDITABLE} | values
+            row = [new[name] for name in valve_rules.EDITABLE]
+            if converts:
+                # The day of the last run becomes the farm's, so that a limit of one a day holds.
+                await conn.execute(
+                    """UPDATE automation_rules
+                          SET time_basis = 'farm_local', time_window_start = $3,
+                              time_window_end = $4, days_of_week = $5, last_reset_date = $6
+                        WHERE tenant_id = $1::uuid AND rule_id = $2""",
+                    tenant,
+                    wanted,
+                    *row[:3],
+                    ran,
+                )
+            else:
+                await conn.execute(
+                    """UPDATE automation_rules
+                          SET time_window_start = $3, time_window_end = $4, days_of_week = $5,
+                              max_daily_runs = $6, cooldown_sec = $7
+                        WHERE tenant_id = $1::uuid AND rule_id = $2""",
+                    tenant,
+                    wanted,
+                    *row,
+                )
+            await _keep_change(conn, user, farm_id, f"{_RULE_CHANGES}{wanted}:", before, values)
+    return {
+        "farm_id": farm_id,
+        "rule_id": str(wanted),
+        "message_ar": "حُفِظت القاعدة" if changed else "لم تتغيّر القاعدة",
+    }
 
 
 # Service cards are a read-only settings view. Never forward a user credential or host.

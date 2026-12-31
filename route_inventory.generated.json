@@ -7458,7 +7458,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/settings.py",
-    "line": 50,
+    "line": 59,
     "method": "PUT",
     "path": "/api/v1/settings",
     "function": "upsert_setting"
@@ -7466,10 +7466,34 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/settings.py",
-    "line": 258,
+    "line": 267,
     "method": "GET",
     "path": "/api/v1/settings",
     "function": "list_settings"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/settings.py",
+    "line": 373,
+    "method": "GET",
+    "path": "/api/v1/farms/{farm_id}/valve-rules",
+    "function": "list_valve_rules"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/settings.py",
+    "line": 429,
+    "method": "PUT",
+    "path": "/api/v1/farms/{farm_id}/timezone",
+    "function": "set_farm_timezone"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/settings.py",
+    "line": 465,
+    "method": "PATCH",
+    "path": "/api/v1/farms/{farm_id}/valve-rules/{rule_id}",
+    "function": "update_valve_rule"
   },
   {
     "service": "sahool-platform",

@@ -160,4 +160,5 @@ in `tests_v9/test_actuator_open_duration_live_pg.py` and `services/actuator-serv
 
 - The water ledger's day per farm, instead of `WATER_LEDGER_TIMEZONE` for the whole server
   (WATER-LEDGER-DAY-IS-THE-SERVERS-SETTING-01).
-- A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01).
+- A way to state or change the zone of a farm that exists (FARM-TIMEZONE-HAS-NO-EDITOR-01): ADR-0068,
+  whose tab also converts a rule.

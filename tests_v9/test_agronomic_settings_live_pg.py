@@ -15,7 +15,7 @@ import os
 import sys
 import uuid
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -467,3 +467,392 @@ async def test_c05_saved_policy_changes_only_future_questions_for_that_farm(monk
             ADVICE_CLAIM
         ] == 0
         assert not await read_settings(office.admin, office.b, field, [ADVICE_CLAIM])
+
+
+# ─── Valve rules and the farm's clock (ADR-0068): the same office, the three routes of that tab ───
+
+
+@asynccontextmanager
+async def _valves(monkeypatch, zone="Asia/Aden"):
+    """The office, with a valve registered in the field of ``north`` and one in ``south``."""
+    async with _office(monkeypatch) as office:
+        office.valve, office.field = {}, {}
+        for name in ("north", "south"):
+            office.valve[name] = f"valve-{uuid.uuid4().hex[:12]}"
+            office.field[name] = await office.admin.fetchval(
+                "SELECT field_id FROM fields WHERE farm_id = $1", office.farm[name]
+            )
+            await office.admin.execute(
+                "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                " VALUES ($1, $2::uuid, 'صمّام الشمال', 'actuator', $3)",
+                office.valve[name],
+                office.a,
+                office.field[name],
+            )
+            await office.admin.execute(
+                "UPDATE farms SET timezone = $2 WHERE farm_id = $1", office.farm[name], zone
+            )
+        try:
+            yield office
+        finally:
+            for table in ("automation_rules", "iot_devices"):
+                await office.admin.execute(
+                    f"DELETE FROM {table} WHERE tenant_id = $1::uuid", office.a
+                )
+
+
+async def _rule(office, *, farm="north", at_field=True, **over):
+    row = {
+        "tenant_id": uuid.UUID(office.a),
+        "field_id": office.field[farm] if at_field else None,
+        "name": "ريّ الصباح",
+        "trigger_sensor": "soil_moisture",
+        "trigger_operator": "<",
+        "trigger_threshold": 30,
+        "action_device": office.valve[farm],
+        "action_command": "open_valve",
+        "time_basis": "farm_local",
+    } | over
+    names = list(row)
+    return str(
+        await office.admin.fetchval(
+            f"INSERT INTO automation_rules ({', '.join(names)})"
+            f" VALUES ({', '.join(f'${n + 1}' for n in range(len(names)))}) RETURNING rule_id",
+            *row.values(),
+        )
+    )
+
+
+async def _tab(office, farm="north", expect=200):
+    answer = await office.client.get(f"/api/v1/farms/{office.farm.get(farm, farm)}/valve-rules")
+    assert answer.status_code == expect, answer.text[:400]
+    return answer.json()
+
+
+async def _change(office, rule, body, *, farm="north", version=None, expect=200):
+    if version is None:
+        version = {r["rule_id"]: r["version"] for r in (await _tab(office, farm))["rules"]}[rule]
+    answer = await office.client.patch(
+        f"/api/v1/farms/{office.farm.get(farm, farm)}/valve-rules/{rule}",
+        json={"expected_version": version} | body,
+    )
+    assert answer.status_code == expect, answer.text[:400]
+    return answer.json() if expect != 500 else None
+
+
+async def _zone(office, name, seen, *, farm="north", expect=200):
+    answer = await office.client.put(
+        f"/api/v1/farms/{office.farm.get(farm, farm)}/timezone",
+        json={"timezone": name, "expected_timezone": seen},
+    )
+    assert answer.status_code == expect, answer.text[:400]
+    return answer.json() if expect != 500 else None
+
+
+async def _stored(office, rule):
+    return dict(
+        await office.admin.fetchrow(
+            "SELECT time_basis, time_window_start::text AS start, time_window_end::text AS until,"
+            " days_of_week AS days, max_daily_runs AS runs, cooldown_sec AS wait,"
+            " last_reset_date AS day, action_payload::text AS payload, enabled, trigger_threshold"
+            " FROM automation_rules WHERE rule_id = $1::uuid",
+            rule,
+        )
+    )
+
+
+async def test_the_zone_of_a_farm_is_set_and_its_change_kept(monkeypatch):
+    async with _valves(monkeypatch, zone=None) as office:
+        rule = await _rule(office, time_window_start=time(6), time_window_end=time(8))
+        tab = await _tab(office)
+        assert tab["timezone"] is tab["utc_offset_minutes"] is None
+        assert tab["timezone_valid"] is False
+        assert tab["rules"][0]["schedule"]["utc"] is None
+        assert [n["code"] for n in tab["rules"][0]["notes"]] == ["no_farm_clock"]
+
+        await _zone(office, "Asia/Aden", None)
+        tab = await _tab(office)
+        assert (tab["timezone"], tab["utc_offset_minutes"]) == ("Asia/Aden", 180)
+        assert tab["timezone_valid"] is True and tab["clocks_move"] is False
+        assert tab["rules"][0]["schedule"]["utc"]["start"] == "03:00:00"
+        office.act("second")
+        await _zone(office, "Asia/Dubai", "Asia/Aden")
+        await _zone(office, "Asia/Dubai", "Asia/Dubai")  # the same again is no change
+        tab = await _tab(office)
+        # The figures of the rule stay; its instants moved by the hour between the two zones.
+        assert tab["rules"][0]["schedule"]["farm"]["start"] == "06:00:00"
+        assert tab["rules"][0]["schedule"]["utc"]["start"] == "02:00:00"
+        assert (await _stored(office, rule))["start"] == "06:00:00"
+        kept = [(h["rule_id"], h["previous"], h["new"], h["changed_by"]) for h in tab["history"]]
+        assert kept == [
+            (None, {"timezone": "Asia/Aden"}, {"timezone": "Asia/Dubai"}, "second"),
+            (None, {"timezone": None}, {"timezone": "Asia/Aden"}, "first"),
+        ]
+        stamps = [datetime.fromisoformat(h["changed_at"]) for h in tab["history"]]
+        assert all(abs(datetime.now(UTC) - s) < timedelta(minutes=5) for s in stamps)
+
+        for name in ("UTC", "Etc/GMT-3", "Asia/Nowhere", "", None, 3):
+            said = (await _zone(office, name, "Asia/Dubai", expect=422))["detail"]
+            assert said["code"] == "farm_timezone_invalid" and said["message_ar"]
+        said = (await _zone(office, "Asia/Aden", "Asia/Aden", expect=409))["detail"]
+        assert said["code"] == "farm_timezone_changed_meanwhile" and said["message_ar"]
+        tab = await _tab(office)
+        assert tab["timezone"] == "Asia/Dubai" and len(tab["history"]) == 2
+
+
+async def test_an_opening_rule_is_edited_and_the_actuators_columns_hold_it(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        rule = await _rule(office, action_payload=json.dumps({"duration_sec": 600}))
+        before = await _stored(office, rule)
+        body = {"time_window_start": "22:00", "time_window_end": "02:00", "days_of_week": [6, 0]}
+        await _change(office, rule, body | {"max_daily_runs": 2, "cooldown_sec": 5400})
+        after = await _stored(office, rule)
+        new = {"start": "22:00:00", "until": "02:00:00", "days": [0, 6], "runs": 2, "wait": 5400}
+        assert after == before | new
+        tab = await _tab(office)
+        shown = tab["rules"][0]
+        assert shown["schedule"] == {
+            "farm": {"start": "22:00:00", "end": "02:00:00", "days": [0, 6]},
+            "utc": {"start": "19:00:00", "end": "23:00:00", "days": [0, 6]},
+        }
+        assert [n["code"] for n in shown["notes"]] == ["crosses_midnight"]
+        change = tab["history"][0]
+        assert (change["rule_id"], change["changed_by"]) == (rule, "first")
+        assert change["previous"] == {
+            "time_window_start": None,
+            "time_window_end": None,
+            "days_of_week": None,
+            "max_daily_runs": 999,
+            "cooldown_sec": 0,
+        }
+        assert change["new"] == {
+            "time_window_start": "22:00:00",
+            "time_window_end": "02:00:00",
+            "days_of_week": [0, 6],
+            "max_daily_runs": 2,
+            "cooldown_sec": 5400,
+        }
+
+        # One value alone leaves the others; the same again writes nothing.
+        await _change(office, rule, {"cooldown_sec": 60})
+        assert await _stored(office, rule) == after | {"wait": 60}
+        await _change(office, rule, {"cooldown_sec": 60})
+        assert len((await _tab(office))["history"]) == 2
+
+
+async def test_a_refused_change_of_a_rule_writes_nothing_and_says_why(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        opening = await _rule(office)
+        close = await _rule(office, action_command="close", trigger_operator=">", cooldown_sec=60)
+        rows = await _stored(office, opening), await _stored(office, close)
+        whole = {"time_window_start": "06:00", "time_window_end": "08:00"}
+        for rule, body, code in (
+            (opening, whole | {"time_window_start": "24:00"}, "rule_hours_invalid"),
+            (opening, {"time_window_start": "06:00"}, "rule_hours_incomplete"),
+            (opening, whole | {"time_window_end": "06:00"}, "rule_hours_empty"),
+            (opening, {"days_of_week": []}, "rule_days_invalid"),
+            (opening, {"max_daily_runs": 0}, "rule_daily_limit_invalid"),
+            (opening, {"cooldown_sec": -5}, "rule_cooldown_invalid"),
+            (opening, {"action_payload": {"duration_sec": 9999}}, "rule_value_is_not_a_setting"),
+            (opening, {"trigger_threshold": 99}, "rule_value_is_not_a_setting"),
+            (opening, {"enabled": False}, "rule_value_is_not_a_setting"),
+            (opening, {}, "rule_change_empty"),
+            (opening, {"convert": "same_time"}, "rule_is_on_farm_time"),
+            (opening, {"convert": "same_time"} | whole, "rule_conversion_alone"),
+            (close, whole, "close_rule_is_never_limited"),
+            (close, {"days_of_week": [1]}, "close_rule_is_never_limited"),
+            (close, {"max_daily_runs": 1}, "close_rule_is_never_limited"),
+            (close, {"cooldown_sec": 0}, "close_rule_is_never_limited"),
+            (close, {"convert": "same_time"}, "close_rule_is_never_limited"),
+        ):
+            said = (await _change(office, rule, body, expect=422))["detail"]
+            assert said["code"] == code and said["message_ar"], body
+        assert (await _stored(office, opening), await _stored(office, close)) == rows
+        tab = await _tab(office)
+        assert tab["history"] == []
+        notes = {r["rule_id"]: [n["code"] for n in r["notes"]] for r in tab["rules"]}
+        assert notes == {close: ["close_carries_limits", "no_band"], opening: ["no_band"]}
+
+
+async def test_only_who_manages_the_farm_changes_its_clock_and_rules(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        rule = await _rule(office)
+        far = await _rule(office, farm="south")
+        version = (await _tab(office))["rules"][0]["version"]
+        before = await _stored(office, rule), await office.rows()
+        body = {"cooldown_sec": 60}
+        for user, role, tenant, sees in (
+            ("reader", "VIEWER", None, True),
+            ("reader", "AGRONOMIST", None, True),
+            ("nobody", "MANAGER", None, False),  # manages, but was not granted this farm
+            ("stranger", "OWNER", office.b, False),
+        ):
+            office.act(user, role=role, tenant=tenant)
+            tab = await _tab(office, expect=200 if sees else 404)
+            if sees:
+                assert tab["can_manage"] is False and len(tab["rules"]) == 1
+                assert tab["rules_without_farm"] is None
+            expect = 403 if sees else 404
+            await _change(office, rule, body, version=version, expect=expect)
+            await _zone(office, "Asia/Dubai", "Asia/Aden", expect=expect)
+        # The manager of ``north`` reaches no rule of ``south``, neither there nor under ``north``.
+        office.act("first")
+        await _tab(office, "south", expect=404)
+        await _zone(office, "Asia/Dubai", "Asia/Aden", farm="south", expect=404)
+        await _change(office, far, body, version=version, expect=404)
+        await _change(office, far, body, version=version, farm="south", expect=404)
+        for wrong in ("nothing", str(uuid.uuid4())):
+            said = (await _change(office, wrong, body, version=version, expect=404))["detail"]
+            assert said["code"] == "valve_rule_not_found"
+        assert (await _stored(office, rule), await office.rows()) == before
+        assert (await _stored(office, far))["wait"] == 0
+        zones = await office.admin.fetch(
+            "SELECT DISTINCT timezone FROM farms WHERE farm_id = ANY($1)",
+            [office.farm["north"], office.farm["south"]],
+        )
+        assert [row["timezone"] for row in zones] == ["Asia/Aden"]
+
+
+async def test_nobody_saves_over_a_rule_or_a_clock_they_did_not_see(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        rule = await _rule(office)
+        seen = (await _tab(office))["rules"][0]["version"]
+        path = f"/api/v1/farms/{office.farm['north']}/valve-rules/{rule}"
+        answers = await asyncio.gather(
+            *(
+                office.client.patch(path, json={"expected_version": seen, "cooldown_sec": n})
+                for n in (60, 120, 180)
+            )
+        )
+        assert sorted(a.status_code for a in answers) == [200, 409, 409]
+        said = next(a for a in answers if a.status_code == 409).json()["detail"]
+        assert said["code"] == "valve_rule_changed_meanwhile" and said["message_ar"]
+        assert len((await _tab(office))["history"]) == 1
+
+        # The clock moved after the form was opened, or somebody wrote to the database.
+        seen = (await _tab(office))["rules"][0]["version"]
+        await _zone(office, "Asia/Dubai", "Asia/Aden")
+        hours = {"time_window_start": "06:00", "time_window_end": "08:00"}
+        await _change(office, rule, hours, version=seen, expect=409)
+        seen = (await _tab(office))["rules"][0]["version"]
+        await office.admin.execute(
+            "UPDATE automation_rules SET max_daily_runs = 3 WHERE rule_id = $1::uuid", rule
+        )
+        await _change(office, rule, hours, version=seen, expect=409)
+        # A run in between changes nothing the person saw.
+        seen = (await _tab(office))["rules"][0]["version"]
+        await office.admin.execute(
+            "UPDATE automation_rules SET last_triggered = now(), today_run_count = 1,"
+            " last_reset_date = current_date WHERE rule_id = $1::uuid",
+            rule,
+        )
+        await _change(office, rule, hours, version=seen)
+
+        zones = await asyncio.gather(
+            *(
+                office.client.put(
+                    f"/api/v1/farms/{office.farm['north']}/timezone",
+                    json={"timezone": name, "expected_timezone": "Asia/Dubai"},
+                )
+                for name in ("Asia/Aden", "Asia/Amman", "Africa/Cairo")
+            )
+        )
+        assert sorted(a.status_code for a in zones) == [200, 409, 409]
+
+
+async def test_an_old_rule_is_converted_by_what_its_hours_meant(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        ran = datetime.now(UTC).replace(hour=22, minute=30) - timedelta(days=3)
+        old = {
+            "time_basis": "utc",
+            "time_window_start": time(22),
+            "time_window_end": time(23, 30),
+            "days_of_week": [0],
+            "max_daily_runs": 1,
+            "last_triggered": ran,
+            "last_reset_date": ran.date(),
+        }
+        kept, moved = await _rule(office, name="a", **old), await _rule(office, name="b", **old)
+        hours = {"time_window_start": "06:00", "time_window_end": "08:00"}
+        said = (await _change(office, kept, hours, expect=422))["detail"]
+        assert said["code"] == "rule_is_on_utc"
+
+        shown = {r["rule_id"]: r for r in (await _tab(office))["rules"]}[kept]
+        monday = {"start": "22:00:00", "end": "23:30:00", "days": [0]}
+        tuesday = {"start": "01:00:00", "end": "02:30:00", "days": [1]}
+        assert shown["schedule"] == {"utc": monday, "farm": tuesday}
+        assert shown["conversions"]["same_time"] == {"utc": monday, "farm": tuesday}
+        assert shown["conversions"]["same_hours"]["farm"] == monday
+
+        await _change(office, kept, {"convert": "same_time"})
+        await _change(office, moved, {"convert": "same_hours"})
+        rows = [await _stored(office, rule) for rule in (kept, moved)]
+        assert [(r["time_basis"], r["start"], r["until"], r["days"]) for r in rows] == [
+            ("farm_local", "01:00:00", "02:30:00", [1]),
+            ("farm_local", "22:00:00", "23:30:00", [0]),
+        ]
+        # The run of 22:30 in UTC was the next day at the farm.
+        assert {r["day"] for r in rows} == {ran.date() + timedelta(days=1)}
+        tab = await _tab(office)
+        after = {r["rule_id"]: r for r in tab["rules"]}
+        assert after[kept]["schedule"] == shown["conversions"]["same_time"]
+        assert after[moved]["schedule"] == shown["conversions"]["same_hours"]
+        change = next(h for h in tab["history"] if h["rule_id"] == kept)
+        assert change["previous"] == {
+            "time_window_start": "22:00:00",
+            "time_window_end": "23:30:00",
+            "days_of_week": [0],
+            "time_basis": "utc",
+        }
+        assert change["new"]["time_basis"] == "farm_local"
+        assert change["new"]["timezone"] == "Asia/Aden"
+        await _change(office, kept, {"convert": "same_time"}, expect=422)  # once
+
+
+async def test_a_rule_is_listed_on_the_farm_its_valve_stands_on(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        named = await _rule(office, name="a")
+        unnamed = await _rule(office, name="b", at_field=False)
+        await _rule(office, at_field=False, action_device="gone")
+        office.act("keeper", role="OWNER")
+        tab = await _tab(office)
+        assert {r["rule_id"] for r in tab["rules"]} == {named, unnamed}
+        assert tab["rules_without_farm"] == 1
+        assert (await _tab(office, "south"))["rules"] == []
+        await _change(office, unnamed, {"cooldown_sec": 60})
+        # A farm whose id begins with this one's and a colon does not lend it its changes.
+        near = f"{office.farm['north']}:x"
+        await office.admin.execute(
+            "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, $1, $2::uuid)", near, office.a
+        )
+        await _zone(office, "Asia/Amman", None, farm=near)
+        await _zone(office, "Asia/Dubai", "Asia/Aden")
+        assert len((await _tab(office))["history"]) == 2
+        assert len((await _tab(office, near))["history"]) == 1
+        # These rows are the system's: the general route neither lists nor writes them.
+        listed = (await office.client.get(PATH)).json()
+        assert not [row for row in listed if row["key"].startswith("fs1")]
+        await office.put({"scope": "farm", "key": f"fs1v:{named}:1", "value": {}}, 422)
+
+
+async def test_a_change_that_cannot_be_recorded_is_not_made(monkeypatch):
+    async with _valves(monkeypatch) as office:
+        edited, old = await _rule(office, name="a"), await _rule(office, time_basis="utc")
+        version = {r["rule_id"]: r["version"] for r in (await _tab(office))["rules"]}
+        before = await _stored(office, edited), await _stored(office, old)
+        await office.admin.execute(
+            "CREATE FUNCTION vr_refuse() RETURNS trigger LANGUAGE plpgsql AS"
+            " $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$"
+        )
+        try:
+            await office.admin.execute(
+                "CREATE TRIGGER vr_refuse BEFORE INSERT ON settings FOR EACH ROW"
+                f" WHEN (NEW.tenant_id = '{office.a}') EXECUTE FUNCTION vr_refuse()"
+            )
+            await _change(office, edited, {"cooldown_sec": 9}, version=version[edited], expect=500)
+            await _change(office, old, {"convert": "same_time"}, version=version[old], expect=500)
+            await _zone(office, "Asia/Dubai", "Asia/Aden", expect=500)
+        finally:
+            await office.admin.execute("DROP FUNCTION vr_refuse() CASCADE")
+        assert (await _stored(office, edited), await _stored(office, old)) == before
+        assert (await _tab(office))["timezone"] == "Asia/Aden"

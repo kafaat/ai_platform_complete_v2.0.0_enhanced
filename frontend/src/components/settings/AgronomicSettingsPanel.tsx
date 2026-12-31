@@ -6,7 +6,7 @@ import { Button, Card, Pill } from '../ds/atoms';
 import { T } from '../ds/tokens';
 import { apiErrorMessage } from '../../services/api';
 import { when } from '../../lib/farmAssets';
-import { useFarms } from '../../hooks/useApi';
+import FarmChoice, { inputStyle as input } from './FarmChoice';
 import {
   useAgronomicSettings, useSaveAgronomicSetting,
   type AgronomicSetting, type SettingChange,
@@ -22,9 +22,6 @@ const GROUPS: { title: string; has: (key: string) => boolean }[] = [
   { title: 'أقلّ كفاءة ريّ مقبولة لكلّ طريقة', has: (key) => key.startsWith('minimum_application_efficiency_pct.') },
 ];
 
-const input: React.CSSProperties = {
-  background: T.card, border: `1px solid ${T.line}`, color: T.ink, outline: 'none',
-};
 const said = (value: SettingChange['previous'], key: string) => (
   value.problem ? 'قيمة غير صالحة' : value.value == null ? 'غير محدد' : key.startsWith('links.') ? linkLabel(value.value) : key === CLAIM ? claimLabel(value.value) : String(value.value));
 
@@ -151,26 +148,12 @@ function FarmValues({ farmId }: { farmId: string }) {
 }
 
 export default function AgronomicSettingsPanel() {
-  const farms = useFarms();
-  const [chosen, setChosen] = useState('');
-  if (farms.isError && !farms.data) return <p role="alert" style={{ color: T.danger }}>تعذّر جلب المزارع</p>;
-  if (!farms.data) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
-  if (farms.data.length === 0) return <p style={{ color: T.muted }}>لا مزارع مسجّلة.</p>;
-
-  const farmId = chosen || (farms.data.length === 1 ? farms.data[0].farm_id : '');
   return (
     <div className="space-y-4" data-testid="agronomic-settings">
       <p style={{ fontSize: 13, color: T.muted }}>
         يحدّد المختصّ الزراعيّ هذه القيم لكلّ مزرعة. ما بقي «غير محدد» يعمل النظام فيه كما كان، دون قيمة مفترضة.
       </p>
-      <label className="block" style={{ fontSize: 13, color: T.ink }}>
-        المزرعة
-        <select value={farmId} onChange={(e) => setChosen(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm" style={input}>
-          <option value="">اختر المزرعة</option>
-          {farms.data.map((farm) => <option key={farm.farm_id} value={farm.farm_id}>{farm.name}</option>)}
-        </select>
-      </label>
-      {farmId && <FarmValues key={farmId} farmId={farmId} />}
+      <FarmChoice>{(farmId) => <FarmValues key={farmId} farmId={farmId} />}</FarmChoice>
     </div>
   );
 }

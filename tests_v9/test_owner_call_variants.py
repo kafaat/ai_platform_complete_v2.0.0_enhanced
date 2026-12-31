@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.asyncio
 async def test_all_four_variable_lock_plans_match_deployed_catalog(monkeypatch):
-    assert verify() == 123
+    assert verify() == 124
     ops = records()
     locks = set()
     monkeypatch.setattr(harvest_models, "require_server_farm_scope", AsyncMock())

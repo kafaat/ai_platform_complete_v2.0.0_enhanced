@@ -15,10 +15,11 @@ def test_guard_reports_separate_raw_infrastructure_and_domain_counts():
     counts = inventory["counts"]
     assert counts == {
         # 625/621 → 623/619 (#1766, option a): two calibration routes retired; budget stays 623.
-        "raw_routes": 627,
+        # 627/623 → 630/626 (owner's decision 2026-12-31, ADR-0068): the valve rules tab.
+        "raw_routes": 630,
         "infrastructure_routes": 4,
-        "domain_budget_routes": 623,
-        "domain_route_budget": 623,
+        "domain_budget_routes": 626,
+        "domain_route_budget": 626,
         "domain_budget_headroom": 0,
     }
 

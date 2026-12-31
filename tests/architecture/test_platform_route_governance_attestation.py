@@ -27,21 +27,22 @@ def test_generated_ownership_inventory_is_current():
         # RAW activation, mapped; the domain budget stays 623.
         # 629/625 → 627/623 (#1766 route-budget decision, option a): POST {region}/evidence and
         # POST {region}/adapt retired; the domain budget stays 623.
-        "surface_routes": 631,
-        "direct_routes": 627,
+        # 627/623 → 630/626 (owner's decision 2026-12-31, ADR-0068): three routes of the valve rules tab.
+        "surface_routes": 634,
+        "direct_routes": 630,
         "api_route_declarations": 4,
-        "mapped_routes": 631,
+        "mapped_routes": 634,
     }
 
 
 def test_attestation_cross_binds_budget_and_ownership_counts():
     attestation = build_attestation()
     statement = attestation["statement"]
-    assert statement["raw_routes"] == 627
+    assert statement["raw_routes"] == 630
     assert statement["infrastructure_routes"] == 4
-    assert statement["domain_budget_routes"] == 623
-    assert statement["domain_route_budget"] == 623
-    assert statement["full_ownership_surface"] == 631
+    assert statement["domain_budget_routes"] == 626
+    assert statement["domain_route_budget"] == 626
+    assert statement["full_ownership_surface"] == 634
     assert statement["api_route_declarations"] == 4
     assert len(attestation["statement_sha256"]) == 64
 

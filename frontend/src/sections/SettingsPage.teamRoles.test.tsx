@@ -15,6 +15,7 @@ vi.mock('./NotificationSettingsPage', () => ({ default: () => null }));
 vi.mock('../components/settings/AgronomicSettingsPanel', () => ({
   default: () => <p>agronomic panel</p>,
 }));
+vi.mock('../components/settings/ValveRulesPanel', () => ({ default: () => <p>valve panel</p> }));
 vi.mock('../components/sharing/SharingPanel', () => ({ default: () => null }));
 vi.mock('../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/api')>()),
@@ -43,10 +44,12 @@ describe('team members and roles (C-37)', () => {
     for (const r of ['owner', 'admin', 'platform_admin', '', null, undefined]) expect(isAssignableRole(r)).toBe(false);
   });
 
-  it('opens the agronomic settings', () => {
+  it('opens the agronomic settings and the tab of irrigation and valves', () => {
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole('button', { name: /القيم الزراعيّة/ }));
     expect(screen.getByText('agronomic panel')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /الري والصمامات/ }));
+    expect(screen.getByText('valve panel')).toBeInTheDocument();
   });
 
   it('offers only expert/farmer/viewer and locks protected owner/admin rows', async () => {

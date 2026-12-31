@@ -436,6 +436,8 @@ sahool-platform.farm-ledger.variance.season_id,query,sahool-platform,GET /api/v1
 sahool-platform.farms,mixed,sahool-platform,GET /api/v1/farms|POST /api/v1/farms,frontend,route,False
 sahool-platform.farms.farm_id.fields,query,sahool-platform,GET /api/v1/farms/{farm_id}/fields,frontend,route,False
 sahool-platform.farms.farm_id.priority-queue,query,sahool-platform,GET /api/v1/farms/{farm_id}/priority-queue,frontend,route,False
+sahool-platform.farms.farm_id.timezone,command,sahool-platform,PUT /api/v1/farms/{farm_id}/timezone,frontend,route,False
+sahool-platform.farms.farm_id.valve-rules,mixed,sahool-platform,GET /api/v1/farms/{farm_id}/valve-rules|PATCH /api/v1/farms/{farm_id}/valve-rules/{rule_id},frontend,route,False
 sahool-platform.features,query,sahool-platform,GET /api/v1/features,frontend,route,False
 sahool-platform.field-forms.path:path,command,sahool-platform,ANY /api/field-forms/{path:path},frontend,route,False
 sahool-platform.field-intelligence.analyze,command,sahool-platform,POST /api/v1/field-intelligence/analyze,frontend,route,False

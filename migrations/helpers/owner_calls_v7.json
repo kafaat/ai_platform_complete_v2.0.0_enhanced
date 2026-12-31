@@ -3089,6 +3089,21 @@
       "calls": [
         "services/field-management-service/field_commands/measurements.py::append"
       ]
+    },
+    "op_99dc0a1343d852c90da94ecc8770742cd4814952fc74eae0": {
+      "table": "farms",
+      "scope": "regular",
+      "arguments": [
+        "text",
+        "uuid",
+        "varchar",
+        "text"
+      ],
+      "returns": [],
+      "sql": "UPDATE farms SET timezone = $3\n           WHERE farm_id = $1 AND tenant_id = $2::uuid AND timezone IS NOT DISTINCT FROM $4",
+      "calls": [
+        "services/field-management-service/field_commands/fields.py::set_farm_timezone"
+      ]
     }
   }
 }
