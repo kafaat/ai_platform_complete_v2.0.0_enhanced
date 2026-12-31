@@ -226,9 +226,13 @@ def test_live_cog_dask_zarr_exact_roundtrip(fixture, monkeypatch):
     cog_writer, object_store = _raster_owner_modules(monkeypatch)
     valid, nodata = _write_actual_cog(cog_writer, fixture.file)
     fixture.args["store"] = object_store
-    fixture.layer["valid_pixel_ratio"] = valid / (valid + nodata)
+    # All clipped-field pixels are valid; the bounding grid includes pixels
+    # outside the field. The canonical catalogue can legitimately report 1.
+    fixture.layer["valid_pixel_ratio"] = 1.0
     evidence = asyncio.run(bridge.qualify_ready_asset(**fixture.args))
     assert evidence["valid_pixels"] == valid and evidence["nodata_pixels"] == nodata
+    assert evidence["catalogue_valid_pixel_ratio"] == 1.0
+    assert evidence["observed_grid_valid_ratio"] == valid / (valid + nodata) < 1.0
     assert evidence["dask_tasks"] > 0
     assert fixture.calls[-2:] == [("confirm", (1, "3"), "2026-01-01"), ("owner", FIELD)]
     result = fixture.args["output"]
@@ -241,6 +245,57 @@ def test_live_cog_dask_zarr_exact_roundtrip(fixture, monkeypatch):
     chunk.unlink()
     with pytest.raises(ValueError, match="zarr_chunk_digest_mismatch"):
         bridge.verify_bundle(result, digest)
+
+
+def test_live_rejects_non_cog_layout(fixture, monkeypatch):
+    _live_requirements()
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    _, object_store = _raster_owner_modules(monkeypatch)
+    with rasterio.open(
+        fixture.file,
+        "w",
+        driver="GTiff",
+        height=70,
+        width=73,
+        count=1,
+        crs="EPSG:32638",
+        transform=from_origin(400000, 1600000, 10, 10),
+        dtype="float32",
+    ) as dst:
+        dst.write(np.ones((70, 73), dtype="float32"), 1)
+    fixture.args["store"] = object_store
+    with pytest.raises(ValueError, match="unqualified_cog_layout"):
+        asyncio.run(bridge.qualify_ready_asset(**fixture.args))
+    assert not fixture.args["output"].exists()
+
+
+def test_live_rejects_unmasked_nonfinite_pixel(fixture, monkeypatch):
+    _live_requirements()
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    _, object_store = _raster_owner_modules(monkeypatch)
+    with rasterio.open(
+        fixture.file,
+        "w",
+        driver="GTiff",
+        height=70,
+        width=73,
+        count=1,
+        crs="EPSG:32638",
+        transform=from_origin(400000, 1600000, 10, 10),
+        dtype="float32",
+    ) as dst:
+        unmasked = np.ones((70, 73), dtype="float32")
+        unmasked[13, 37] = np.inf
+        dst.write(unmasked, 1)
+    uri = fixture.file.as_uri()
+    with pytest.raises(ValueError, match="unmasked_nonfinite_pixel"):
+        bridge._read_window(uri, object_store.version(uri), object_store, 0, 0, 64, 64)
 
 
 @pytest.mark.integration

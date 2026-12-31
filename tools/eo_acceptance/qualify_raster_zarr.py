@@ -1,7 +1,8 @@
 """Read-only qualification bridge: ready raster owner row -> verified local Zarr.
 
 This is NOT an alternative indicator engine, API, production store or scheduler.
-It materializes the existing canonical scalar COG without changing any pixels,
+It materializes the existing canonical scalar COG using local threaded Dask,
+without changing any valid pixels or the canonical NoData mask,
 and checks the owner's row/version again immediately before returning evidence.
 Use only an isolated qualification fixture database/store and a new destination.
 Optional heavy imports are kept inside the live operation.
@@ -108,13 +109,20 @@ def _read_window(uri, version, store, row, col, height, width):
     _need(store.version(uri) == version, "source_version_changed")
     with store.open_image(uri) as src:
         values = src.read(1, window=Window(col, row, width, height), masked=True)
-        values = np.ma.asarray(values, dtype="float32").filled(np.nan)
-        values[~np.isfinite(values)] = np.nan
+        values = np.ma.asarray(values, dtype="float32")
+        _need(
+            not np.any(
+                ~np.ma.getmaskarray(values) & ~np.isfinite(np.ma.getdata(values))
+            ),
+            "unmasked_nonfinite_pixel",
+        )
+        values = values.filled(np.nan)
     _need(store.version(uri) == version, "source_version_changed")
     return values
 
 
 def _materialize(uri, root, store, *, identity, expected_valid_ratio):
+    import cog_writer
     import dask
     import dask.array as da
     import numpy as np
@@ -123,6 +131,11 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
 
     seen = store.version(uri)
     source_sha = store.sha256(uri, seen)
+    _need(store.version(uri) == seen, "source_version_changed")
+    _need(
+        cog_writer.validate_cog(store.to_gdal_path(uri)).get("valid") is True,
+        "unqualified_cog_layout",
+    )
     _need(store.version(uri) == seen, "source_version_changed")
     with store.open_image(uri) as src:
         _need(src.count == 1 and src.crs is not None, "unsupported_scalar_cog")
@@ -208,14 +221,13 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
             )
             valid += int(np.isfinite(found).sum())
     _need(valid > 0, "empty_result")
-    # The DB ratio can be absent for legacy assets. For an observed value, the
-    # producer and COG must agree within 0.1 percentage-point rounding.
+    # The canonical producer uses the clipped field (or thermal-field)
+    # denominator, whereas the grid observed here includes the bounding box.
+    # Report both; never equate unknown/different denominators.
+    ratio = None
     if expected_valid_ratio is not None:
         ratio = float(expected_valid_ratio)
-        _need(
-            0.0 < ratio <= 1.0 and abs(valid / (height * width) - ratio) <= 0.001,
-            "catalogue_quality_disagrees",
-        )
+        _need(0.0 < ratio <= 1.0, "invalid_catalogue_valid_ratio")
     _need(
         store.version(uri) == seen and store.sha256(uri, seen) == source_sha,
         "source_bytes_changed",
@@ -232,6 +244,9 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
         "units": units,
         "valid_pixels": valid,
         "nodata_pixels": height * width - valid,
+        "observed_grid_valid_ratio": valid / (height * width),
+        "catalogue_valid_pixel_ratio": ratio,
+        "catalogue_ratio_denominator": "producer_field_clip_not_asserted",
         "dask_tasks": len(tasks),
         "chunk_files_sha256": _inventory(root / "data.zarr"),
     }
@@ -348,5 +363,7 @@ async def qualify_ready_asset(
         "identity": identity,
         "valid_pixels": manifest["valid_pixels"],
         "nodata_pixels": manifest["nodata_pixels"],
+        "observed_grid_valid_ratio": manifest["observed_grid_valid_ratio"],
+        "catalogue_valid_pixel_ratio": manifest["catalogue_valid_pixel_ratio"],
         "dask_tasks": manifest["dask_tasks"],
     }
