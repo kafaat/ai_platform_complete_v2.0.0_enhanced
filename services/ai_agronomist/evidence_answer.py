@@ -625,19 +625,20 @@ _DEVICE = (
     r"(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
     r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف)"
 )
-_IT_IS_LIVE = r"(?!.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف|مبلل|مبلول|رطب|[وف](?:طاح|اغمي)\b))"
-#: «ولدي تكهرب المضخة فيها عيب»، «ابني تكهرب ماطورنا»، «زوجتي تكهربت الغسالة قديمة»: whoever is
-#: named was struck, whatever thing stands beside the word. It is the thing only when it is said to
-#: be theirs («سوره»، «السور عنده»), or when it is asked what would happen («إذا نزل المطر»).
-#: A list of what may stand there lost hurt people each time it was tried.
+#: «ولدي تكهرب المضخة فيها عيب»، «ابني تكهرب من السلك وانا معه»: whoever is named was struck,
+#: whatever is told beside it. Silent are only two whole questions: the thing is said to be theirs and
+#: nothing follows («جاري تكهرب سوره»، «… السور القديم عنده»), or it is asked what would happen to it
+#: («السور إذا نزل المطر»). Every wider exception lost hurt people.
 _NOT_THEIRS = (
-    rf"(?! (?:علي(?:ه|ها|هم) )?{_DEVICE}\w*(?:ه|ها|هم)\b{_IT_IS_LIVE}| علي(?:ه|ها|هم) (?:ال)?{_DEVICE}"
-    rf"| (?:\w+ )?ال\w+ (?:\w+ )?(?:(?:عند|مع|حق|تبع)(?:ه|ها|هم)\b{_IT_IS_LIVE}|اذا\b|لو\b))"
+    rf"(?! (?:{_DEVICE}\w*(?:ه|ها|هم)|علي(?:ه|ها|هم) (?:ال)?{_DEVICE}\w*"
+    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|مع|حق|تبع)(?:ه|ها|هم))\s*[،,.؟!]*\s*$"
+    rf"| (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو) (?:نزل|هطل|امطر|جا|صار|كان|انقطع|طف|شغل|سقي|رش))"
 )
 #: «العمال تكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
-_A_THING = rf"(?! (?:عليه|(?:ال)?{_DEVICE})(?!\w* كانت?\b){_IT_IS_LIVE})"
-
-
+_A_THING = (
+    rf"(?! (?:عليه|(?:ال)?{_DEVICE})(?!\w* كانت?\b)"
+    r"(?!.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف|مبلل|مبلول|رطب|[وف](?:طاح|اغمي)\b)))"
+)
 _HIS_BURN_OR_FRIEND = r"\b[وف]?(?:(?:ال)?(?:حرق|جرح)|صاحب|زميل|صديق|رفيق)"
 
 
