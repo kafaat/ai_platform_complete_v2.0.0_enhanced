@@ -87,6 +87,10 @@ written by field-management-service, which owns `farms`, as one more routine of 
 - Moving the zone also moves the farm's day in what is kept by that day. After a move to an earlier clock
   (east) a new day of the farm may begin at once, and a rule's daily count with it.
 - In a farm whose clocks move, the hours in UTC on the screen are today's.
+- An opening that the actuator is sending at the moment its rule is converted is still noted on the UTC day
+  it was read with. Between midnight and the farm's offset (03:00 in Aden) a rule limited to one run a day
+  can then open a second time that day, once, if its cooldown has passed. Convert while the actuation of
+  rules is off (step 1 below), or outside the rule's hours.
 - Rules are not created, deleted, switched on or off here.
 - The phone app has no such screen.
 

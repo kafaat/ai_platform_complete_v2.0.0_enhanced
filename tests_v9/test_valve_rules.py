@@ -170,6 +170,8 @@ def test_an_edit_is_what_the_actuator_will_read():
         ({"time_window_start": "06:00"}, "rule_hours_incomplete"),
         ({"time_window_start": None}, "rule_hours_incomplete"),
         ({"time_window_end": None}, "rule_hours_incomplete"),
+        ({"time_window_start": None, "time_window_end": "09:00"}, "rule_hours_incomplete"),
+        ({"time_window_start": "06:00", "time_window_end": None}, "rule_hours_incomplete"),
         ({"time_window_start": "06:00", "time_window_end": "06:00"}, "rule_hours_empty"),
         ({"days_of_week": []}, "rule_days_invalid"),  # read as every day
         ({"days_of_week": [7]}, "rule_days_invalid"),
@@ -321,6 +323,18 @@ def test_a_clock_that_is_not_known_is_shown_as_unknown():
         assert shown["schedule"]["utc"] is None and shown["schedule"]["farm"]["start"] == "06:00:00"
         old = shown_rule(hours("06:00", "08:00"), [], zone, NOW)
         assert old["schedule"]["farm"] is None and old["conversions"] is None
+
+
+@pytest.mark.parametrize("stored", ["Infinity", "-Infinity", "NaN"])
+def test_a_threshold_that_is_no_number_does_not_hide_the_list(stored):
+    odd = rule(trigger_threshold=float(stored))
+    assert shown_rule(odd, [odd], "Asia/Aden", NOW)["threshold"] is None  # no JSON for the others
+
+
+def test_a_close_is_offered_no_conversion():
+    for command, offered in (("open", True), ("close", False)):
+        old = hours("06:00", "09:00", action_command=command)
+        assert bool(shown_rule(old, [old], "Asia/Aden", NOW)["conversions"]) is offered
 
 
 def test_the_version_is_what_was_shown_and_not_the_runs():
