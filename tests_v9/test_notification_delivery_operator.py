@@ -110,7 +110,10 @@ def test_cli_refuses_unmatched_confirmations_and_never_prints_credentials(
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="disposable platform PG with v83")
+@pytest.mark.skipif(
+    not os.getenv("TEST_DATABASE_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
+    reason="requires the migrated field copy with separate application and fixture roles",
+)
 def test_signed_receipt_under_platform_auth_and_real_rls(monkeypatch, evidence):
     import asyncpg
     from fastapi import FastAPI
@@ -141,6 +144,9 @@ def test_signed_receipt_under_platform_auth_and_real_rls(monkeypatch, evidence):
         async with asyncpg.create_pool(
             os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3
         ) as pool:
+            assert not await pool.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            )
             monkeypatch.setattr(runtime, "_DB_POOL", pool)
             with pytest.raises(operator.Refused, match="401"):
                 await operator.run(tenant, signed(), transport=transport)
