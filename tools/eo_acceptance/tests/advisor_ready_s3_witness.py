@@ -245,7 +245,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor):
     from tools.eo_acceptance import qualify_raster_zarr as bridge
     from tools.eo_acceptance.tests.test_qualify_raster_zarr_s3 import _remote_receipt
 
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).resolve().parents[3]
     platform_python = Path(os.environ["GEO_R17_ADVISOR_PYTHON"])
     _need(
         platform_python.is_absolute() and platform_python.is_file(),

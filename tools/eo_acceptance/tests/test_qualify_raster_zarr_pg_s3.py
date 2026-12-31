@@ -320,7 +320,7 @@ def test_live_restricted_pg16_minio_cog_zarr_dask_identity(tmp_path, monkeypatch
     advisor = None
     if os.getenv("GEO_R17_ADVISOR_LIVE_REQUIRED") == "1":
         assert remote, "advisor requires actual remote READY asset"
-        from tools.eo_acceptance.advisor_ready_s3_witness import run_witness
+        from tools.eo_acceptance.tests.advisor_ready_s3_witness import run_witness
 
         advisor = run_witness
     _run_minio_roundtrip(
