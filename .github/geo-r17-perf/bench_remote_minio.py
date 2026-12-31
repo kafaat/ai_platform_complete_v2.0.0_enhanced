@@ -16,6 +16,7 @@ import re
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -140,6 +141,8 @@ def measure(
     from scripts.ci.s3_minio_gdal_live_acceptance import _load
     from tools.eo_acceptance import qualify_raster_zarr as bridge
     from tools.eo_acceptance.tests.test_qualify_raster_zarr_s3 import _remote_receipt
+    from zarr.core.sync import sync as zarr_sync
+    from zarr.storage import FsspecStore
 
     raster = _load("services/raster-service/object_store.py", "r17_perf_raster_store")
     blob = _load("shared/storage/blob_store.py", "r17_perf_blob_store")
@@ -201,22 +204,41 @@ def measure(
     def open_cog():
         return raster.open_image(cog_uri)
 
+    @contextmanager
     def open_zarr():
-        # No xarray persistence or fsspec instance reuse between cold opens.
-        # The warm lane keeps the one reader and primes the same selections.
-        return xr.open_zarr(
-            f"s3://{bucket}/{prefix}/data.zarr",
-            consolidated=True,
-            chunks={},
-            storage_options={
-                "key": os.environ["S3_ACCESS_KEY"],
-                "secret": os.environ["S3_SECRET_KEY"],
-                "use_ssl": False,
-                "skip_instance_cache": True,
-                "client_kwargs": {"endpoint_url": endpoint, "region_name": "us-east-1"},
-                "config_kwargs": {"s3": {"addressing_style": "path"}},
-            },
+        # Xarray's URI shortcut owns no explicit S3FS session close. Bind a
+        # new async filesystem ourselves and create/close its client on Zarr's
+        # own synchronous bridge loop (the same loop as async store reads).
+        # Cold includes this open/close; warm uses exactly one primed handle.
+        fs = s3fs.S3FileSystem(
+            asynchronous=True,
+            key=os.environ["S3_ACCESS_KEY"],
+            secret=os.environ["S3_SECRET_KEY"],
+            use_ssl=False,
+            skip_instance_cache=True,
+            client_kwargs={"endpoint_url": endpoint, "region_name": "us-east-1"},
+            config_kwargs={"s3": {"addressing_style": "path"}},
         )
+        client = zarr_sync(fs.set_session())
+        try:
+            store = FsspecStore(
+                fs=fs, path=f"{bucket}/{prefix}/data.zarr", read_only=True
+            )
+            with xr.open_zarr(store, consolidated=True, chunks={}) as ds:
+                yield ds
+        except BaseException as operation_error:
+            try:
+                zarr_sync(client.close())
+            except BaseException as close_error:  # noqa: BLE001 - group both errors, never suppress
+                # A failed close must not hide a read, metadata or other
+                # primary failure; fail the benchmark with BOTH errors.
+                raise BaseExceptionGroup(
+                    "remote_zarr_operation_and_close_failed",
+                    [operation_error, close_error],
+                ) from None
+            raise
+        else:
+            zarr_sync(client.close())
 
     def zarr_grid(ds):
         arr = ds.indicator
@@ -342,6 +364,7 @@ def measure(
         "repetitions_per_lane": repeats,
         "workload": "1/100 48x48 windows from one synthetic scene; NOT field/API SLA",
         "cache_definition": "fresh reader or primed reader; no OS/server cache flush; no persist",
+        "zarr_session_lifecycle": "explicit new async S3FS and read-only FsspecStore per reader; client closed on Zarr loop",
         "timing_definition": "cold open+read+close; warm read; equality outside timing",
         "reference_pixel_counts": reference_counts,
         "network_bytes": "NOT_MEASURED",

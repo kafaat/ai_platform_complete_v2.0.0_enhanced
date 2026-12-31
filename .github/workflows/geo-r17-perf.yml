@@ -114,6 +114,7 @@ jobs:
           export GEO_R14_S3_REPORT="$RUNNER_TEMP/geo-r16-unified/unified.json"
           export GEO_R14_S3_JUNIT="$RUNNER_TEMP/geo-r16-unified/junit.xml"
           mkdir -m 700 "$RUNNER_TEMP/geo-r17-perf"
+          chmod 700 "$RUNNER_TEMP/geo-r16-unified"
           git show "$GITHUB_SHA:.github/geo-r17-perf/bench_remote_minio.py" > "$RUNNER_TEMP/geo-r17-perf/bench_remote_minio.py"
           git show "$GITHUB_SHA:.github/geo-r17-perf/test_remote_minio_perf.py" > "$RUNNER_TEMP/geo-r17-perf/test_remote_minio_perf.py"
           cp scripts/ci/run_s3_minio_gdal_live.sh scripts/ci/run_s3_minio_gdal_live_r17_perf.sh
