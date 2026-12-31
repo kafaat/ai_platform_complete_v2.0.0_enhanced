@@ -6270,19 +6270,19 @@
     "kind": "backend",
     "candidates": [
       {
+        "capability_id": "FM-002",
+        "score": 10,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
         "capability_id": "IRR-008",
         "score": 9,
         "signals": [
           "content:as applied irrigation",
           "content:irrigation receipt"
-        ]
-      },
-      {
-        "capability_id": "FM-002",
-        "score": 9,
-        "signals": [
-          "content:farm",
-          "content:farms"
         ]
       },
       {

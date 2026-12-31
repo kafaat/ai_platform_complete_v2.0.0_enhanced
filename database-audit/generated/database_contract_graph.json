@@ -16039,7 +16039,8 @@
         "services/sahool-platform/api/routers/simple_farm_book.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py"
       ],
       "created_in": "v211_simple_farm_book.sql",
       "has_tenant_id": true,
@@ -18950,10 +18951,12 @@
     {
       "code_readers": [
         "services/sahool-platform/api/farm_scope.py",
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/farm_scope.py"
+        "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v190_irrx1_authoritative_recommendation_provenance_lock.sql",
       "has_tenant_id": true,
@@ -18989,11 +18992,13 @@
         "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py",
         "services/sahool-platform/tests/test_task_irrigation_observations.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_manual_execution.py",
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v187_irrx1_manual_execution_lifecycle.sql",
       "has_tenant_id": true,
@@ -19023,11 +19028,13 @@
       "code_readers": [
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_inputs.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/routers/irrigation_engineering.py"
+        "services/sahool-platform/api/routers/irrigation_engineering.py",
+        "services/sahool-platform/tests/test_extension_withdrawals.py"
       ],
       "created_in": "v188_irrx1_verified_manual_as_applied_ledger_bridge.sql",
       "has_tenant_id": true,
@@ -24412,7 +24419,8 @@
         "services/sahool-platform/tests/test_w3_book_policy.py"
       ],
       "code_writers": [
-        "services/field-management-service/fm_task_costs.py"
+        "services/field-management-service/fm_task_costs.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py"
       ],
       "created_in": "v276_task_cost_trace.sql",
       "has_tenant_id": true,

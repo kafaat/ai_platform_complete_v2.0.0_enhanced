@@ -32,7 +32,7 @@
       "raw": 4087
     },
     "test_dependency_files": 2640,
-    "test_dependency_edges": 9835,
+    "test_dependency_edges": 9838,
     "test_dependency_bounded_files": 1463,
     "test_dependency_unresolved_relations": 48
   },
@@ -4193,6 +4193,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/task_irrigation_observations.py",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/docs/PROMPT_VERIFICATION.md",
           "score": 10,
           "signals": [
@@ -4266,14 +4274,6 @@
         },
         {
           "path": "services/sahool-platform/api/routers/settings.py",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/api/task_irrigation_observations.py",
           "score": 9,
           "signals": [
             "content:farm",
@@ -5313,6 +5313,10 @@
           "score": 10
         },
         {
+          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:36",
+          "score": 10
+        },
+        {
           "value": "advice_max_age_hours.irrigation @ tests_v9/test_agronomic_settings.py:148",
           "score": 9
         },
@@ -5378,10 +5382,6 @@
         },
         {
           "value": "task.created @ tests_v9/test_weather_save_point_in_field_live_pg.py:574",
-          "score": 9
-        },
-        {
-          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:36",
           "score": 9
         },
         {
@@ -63987,19 +63987,19 @@
       "kind": "backend",
       "candidates": [
         {
+          "capability_id": "FM-002",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "capability_id": "IRR-008",
           "score": 9,
           "signals": [
             "content:as applied irrigation",
             "content:irrigation receipt"
-          ]
-        },
-        {
-          "capability_id": "FM-002",
-          "score": 9,
-          "signals": [
-            "content:farm",
-            "content:farms"
           ]
         },
         {
@@ -80670,6 +80670,11 @@
           "line": 11
         },
         {
+          "source": "services/sahool-platform/api/farm_ledger_amounts.py",
+          "kind": "import",
+          "line": 165
+        },
+        {
           "source": "services/sahool-platform/api/harvest_models.py",
           "kind": "import",
           "line": 11
@@ -80850,6 +80855,16 @@
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
           "line": 144
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_manual_execution.py",
+          "kind": "import",
+          "line": 262
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_manual_ledger_bridge.py",
+          "kind": "import",
+          "line": 269
         },
         {
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
