@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9046,
+    "files_scanned": 9052,
     "files_by_kind": {
       "backend": 1407,
       "database": 464,
       "governance": 92,
       "mobile": 442,
       "other": 2494,
-      "tests": 3343,
-      "web": 804
+      "tests": 3344,
+      "web": 809
     },
-    "unmapped_artifacts": 4297,
+    "unmapped_artifacts": 4303,
     "ambiguous_artifacts": 360,
     "files_by_reading": {
       "python_functional": 4990,
-      "raw": 4056
+      "raw": 4062
     },
     "test_dependency_files": 2626,
-    "test_dependency_edges": 9738,
-    "test_dependency_bounded_files": 1461,
+    "test_dependency_edges": 9745,
+    "test_dependency_bounded_files": 1460,
     "test_dependency_unresolved_relations": 48
   },
   "capabilities": [
@@ -16228,15 +16228,15 @@
           "score": 20
         },
         {
-          "value": "TASKDATA.xml @ services/sahool-platform/api/routers/prescriptions.py:598",
+          "value": "TASKDATA.xml @ services/sahool-platform/api/routers/prescriptions.py:635",
           "score": 20
         },
         {
-          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:444",
+          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:458",
           "score": 20
         },
         {
-          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:552",
+          "value": "TASKDATA.zip @ services/sahool-platform/api/routers/prescriptions.py:588",
           "score": 20
         },
         {
@@ -40531,6 +40531,14 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/UnreadableImages.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/UnreadableImages.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/agrozones/AgroZonesPanel.tsx",
       "kind": "web"
     },
@@ -43159,6 +43167,14 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/sections/PrescriptionExportPanel.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/PrescriptionExportPanel.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/sections/PushTokenReadOnly.static.test.ts",
       "kind": "tests"
     },
@@ -43565,6 +43581,14 @@
     {
       "path": "frontend/src/services/api/platformConsumers.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/services/api/prescriptionExports.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/services/api/prescriptionExports.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/services/api/remoteSensingWorkspace.ts",
@@ -71003,42 +71027,47 @@
         {
           "source": "services/raster-service/cdse_client.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "services/raster-service/cdse_native_product.py",
           "kind": "import",
-          "line": 12
+          "line": 13
         },
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 445
+          "line": 471
         },
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 192
+          "line": 218
         },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "import",
-          "line": 393
+          "line": 199
         },
         {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
-          "line": 17
+          "line": 18
         },
         {
           "source": "services/raster-service/raster_asset_persistence.py",
           "kind": "import",
-          "line": 193
+          "line": 219
+        },
+        {
+          "source": "services/raster-service/raster_pixel_processing.py",
+          "kind": "import",
+          "line": 200
         },
         {
           "source": "services/raster-service/raster_processing_runtime.py",
           "kind": "import",
-          "line": 177
+          "line": 178
         }
       ],
       "unresolved": []
@@ -73571,13 +73600,40 @@
     },
     {
       "test": "services/raster-service/test_object_store_reads.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
       "edges": [
+        {
+          "source": "services/raster-service/layer_lookup.py",
+          "kind": "import",
+          "line": 386
+        },
+        {
+          "source": "services/raster-service/ndvi_batch.py",
+          "kind": "import",
+          "line": 387
+        },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "import",
-          "line": 12
+          "line": 14
+        },
+        {
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 460
+        },
+        {
+          "source": "services/raster-service/routers/analysis.py",
+          "kind": "import",
+          "line": 460
         }
       ],
       "unresolved": []
@@ -92372,7 +92428,7 @@
         {
           "source": "services/soil-service/standards_registry.py",
           "kind": "import",
-          "line": 10
+          "line": 16
         }
       ],
       "unresolved": []
@@ -100282,6 +100338,11 @@
           "source": "services/sahool-platform/api/routers/notifications.py",
           "kind": "import",
           "line": 74
+        },
+        {
+          "source": "services/sahool-platform/api/routers/prescriptions.py",
+          "kind": "import",
+          "line": 550
         },
         {
           "source": "services/sahool-platform/api/routers/recommendations.py",

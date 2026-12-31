@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import tarfile
 from types import SimpleNamespace
 
@@ -186,6 +187,31 @@ def test_actual_pixel_processor_emits_observed_mask_quality_and_time(tmp_path):
     assert stats["quality_score"] == product["quality_score"]
     assert stats["quality_score_semantics"] == "sahool.raster_pixel_qa/1"
     assert stats["quality_flags"]["qa_layer_present"] is True
+
+
+def test_no_two_images_share_a_stored_name(tmp_path, monkeypatch):
+    """A second upload under one name replaces the first, and the first row then shows its pixels.
+
+    Eight hex digits (32 bits) are few for the images of a whole service.
+    """
+    import inspect
+
+    import object_store
+    import raster_pixel_processing
+    from raster_processing_runtime import process_precomputed_pixels
+
+    keys = []
+    monkeypatch.setattr(object_store, "upload_cog", lambda _path, key: keys.append(key) or "s3://x")
+    req, _ = request(tmp_path)
+    for _ in range(2):
+        process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+    assert len(set(keys)) == 2
+    assert all(re.fullmatch(rf"{req.field_id}/ndvi_[0-9a-f]{{32}}\.tif", key) for key in keys)
+    # Every other upload of the module draws its name the same way and uses all of it.
+    source = inspect.getsource(raster_pixel_processing)
+    assert source.count("{cog_uid}.tif") == source.count("{cog_uid") >= 4
+    drawn = re.findall(r"cog_uid = uuid\.uuid4\(\)\.hex$", source, re.MULTILINE)
+    assert len(drawn) == source.count("object_store.upload_cog(") == 4
 
 
 def test_native_quality_and_algorithm_survive_actual_persistence_adapter(tmp_path, monkeypatch):

@@ -200,6 +200,9 @@ The verdict comes first and the pixels second (raised by the owner's audit, roun
   raster-service itself does not reuse a name; a person with write access to the bucket could. PR
   #2094 sets `CPL_VSIL_CURL_NON_CACHED` for the bucket. Tried here with GDAL 3.12.2 on a local
   stand-in for S3: without it the old pixels came back, with it the new ones. Not tried on a real S3.
+  Superseded on 30 December 2026: PR #2275 reads every stored image through
+  `object_store.open_image`, which asks the store at each open and pins one version, so GDAL's
+  memory no longer answers for it.
 - Each drone evidence read checks the latest history revision matching the tenant's current field
   geometry in the same query as the inspection. A missing or different revision disqualifies that
   record even while the invalidation worker has yet to mark the asset `stale`. An in-flight query

@@ -3,6 +3,7 @@
 // تفاصيل الحقل المتقدّمة (كيمياء/مناخ دقيق/ملكيّة). مُستخرجة من api.ts (تفكيك تدريجيّ؛ سلوك محفوظ).
 // ══════════════════════════════════════════════════════
 import { kongApi } from './client';
+import { getAuthScope } from '../../lib/authStorage';
 
 // ══════════════════════════════════════════════════════════════════
 // FIELD DETAIL — تفاصيل الحقل المتقدّمة (sahool-platform v37). ملء تدريجيّ
@@ -88,6 +89,9 @@ export const updateField = (fieldId: string, patch: FieldUpdatePatch): Promise<F
 // (geometry GeoJSON) ويضبط لكلّ منطقة معدّلاً + وحدة، ثمّ يحفظها (tenant-scoped، RLS).
 // لا توليد agronomic آليّ هنا. التصدير (GeoJSON/CSV) يتمّ في الواجهة (Blob/URL).
 export interface SavedPrescriptionZone {
+  rate_basis?: 'product' | null;
+  product_ref?: string | null;
+  product_grade_pct?: number | null;
   geometry: unknown;   // GeoJSON Polygon (يرسمه المستخدِم)
   rate:     number;    // المعدّل (seeds/m² أو kg/ha)
   unit:     string;    // الوحدة
@@ -125,9 +129,15 @@ export const fetchPrescriptions = (
   fieldId: string,
   options?: { signal?: AbortSignal; expectedAuthScope?: string },
 ): Promise<PrescriptionListResponse> => {
-  const path = `/api/v1/fields/${fieldId}/prescriptions`;
+  const path = `/api/v1/fields/${encodeURIComponent(fieldId)}/prescriptions`;
   return (options ? kongApi.get<PrescriptionListResponse>(path, options) : kongApi.get<PrescriptionListResponse>(path))
-    .then(r => r.data);
+    .then(({data}) => {
+      if (data?.field_id !== fieldId || !Array.isArray(data.prescriptions) ||
+          data.prescriptions.some(rx => rx?.field_id !== fieldId || !rx.prescription_id || !Array.isArray(rx.zones))) {
+        throw new Error('Mismatched prescription list');
+      }
+      return data;
+    });
 };
 
 /** حفظ وصفة يدويّة (field:edit). 422 نوع منتج غير مدعوم، 503 عند تعطّل DB. */
@@ -135,9 +145,15 @@ export const createPrescription = (
   fieldId: string,
   payload: PrescriptionCreateInput,
 ): Promise<SavedPrescription & { persisted: boolean }> =>
-  kongApi.post<SavedPrescription & { persisted: boolean }>(
-    `/api/v1/fields/${fieldId}/prescriptions`, payload,
-  ).then(r => r.data);
+  kongApi.post<SavedPrescription & { persisted: boolean; idempotent_replay?: boolean }>(
+    `/api/v1/fields/${encodeURIComponent(fieldId)}/prescriptions`, payload, { expectedAuthScope: getAuthScope() ?? undefined },
+  ).then(({data}) => {
+    if (data?.field_id !== fieldId || data.prescription_id !== payload.prescription_id ||
+        !(data.persisted === true || (data.persisted === false && data.idempotent_replay === true))) {
+      throw new Error('Unconfirmed prescription save');
+    }
+    return data;
+  });
 
 // ── استيراد حدّ حقل من ملفّ (GeoJSON/KML) أو نقاط GPS (field:create) ──
 // بدل الرسم اليدويّ: نرسل نصّ الملفّ (content) أو نقاط GPS (points) للخادم،
