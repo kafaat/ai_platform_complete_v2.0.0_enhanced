@@ -16351,6 +16351,7 @@
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/internal_service.py",
+        "services/sahool-platform/api/routers/nutrients.py",
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/routers/settings.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
@@ -17288,6 +17289,7 @@
         "services/sahool-platform/api/routers/learning_summary.py",
         "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/nl_gis.py",
+        "services/sahool-platform/api/routers/nutrients.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/routers/phenology.py",
@@ -19847,6 +19849,7 @@
       "code_writers": [
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_rules.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py"
       ],
       "created_in": "v156_durable_soil_lab_workflow.sql",
@@ -23475,7 +23478,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/lab_store.py",
-        "services/sahool-platform/tests/test_extension_observations.py"
+        "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_rules.py"
       ],
       "created_in": "v156_durable_soil_lab_workflow.sql",
       "has_tenant_id": true,

@@ -277,7 +277,13 @@ export default function AnalyzeCabin() {
             )}
           </>
         )}
-        <UnreadableImages dates={[rasterTsQ.data?.unreadable_dates, vegTsQ.data?.unreadable_dates]} drawn={points} />
+        <UnreadableImages
+          dates={[
+            rasterTsQ.isError ? undefined : rasterTsQ.data?.unreadable_dates,
+            vegTsQ.isError ? undefined : vegTsQ.data?.unreadable_dates,
+          ]}
+          drawn={points}
+        />
       </Card>
 
       {/* ── مخاطر الأمراض المناخيّة ── */}

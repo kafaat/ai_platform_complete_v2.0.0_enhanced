@@ -3104,7 +3104,7 @@ jobs:
             services/sahool-platform/tests/test_extension_program.py \
             services/sahool-platform/tests/test_extension_rules.py \
             services/sahool-platform/tests/test_extension_withdrawals.py \
-            -p tests_v9.required_passes --required-passes 401 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            -p tests_v9.required_passes --required-passes 411 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           TEST_ADMIN_URL="$TEST_DATABASE_ADMIN_URL" pytest -v -m integration -rs \
             services/scout-ingest-service/tests/test_media_live.py \
             services/scout-ingest-service/tests/test_evidence_ledgers_live.py \
@@ -3351,6 +3351,9 @@ jobs:
           tests/test_outcome_reconcile_order_live_pg.py
           tests/test_s5_exec_01_outcome_record_idempotency.py
           tests/test_snapshot_id_validation.py
+      - name: Task recipient batch scheduling tests
+        working-directory: services/decision-service
+        run: pytest tests/test_task_recipient_batch.py -q -p no:cacheprovider
       # IRR-F01 Gate B-delivery (thin inbox, real Postgres): a delivered reservation dispatch
       # INTENT is recorded idempotently (dedup on tenant+source_event_id), a corrupted redelivery
       # is rejected, the receipt is append-preserving, the consumer heartbeat advances — and a

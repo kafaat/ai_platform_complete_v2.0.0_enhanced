@@ -2160,3 +2160,79 @@ def test_task_recipient_refuses_replaceable_or_cross_tenant_inbox():
             assert (await js.stream_info(inbox)).state.messages == 0
 
     _run(run())
+
+
+@_requires_platform
+@pytest.mark.skipif(
+    not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
+)
+def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch):
+    """Regression from lab 2289-v1: one valid notice behind 25 refusals."""
+    import task_recipient
+    import task_relay
+    from nats.js.api import ConsumerConfig, DiscardPolicy
+
+    import nats
+
+    async def run():
+        tenant = str(uuid4())
+        monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+        name, inbox = "POINTER_" + uuid4().hex, "INBOX_" + uuid4().hex
+        key = uuid4().hex
+        for k, v in {
+            "DECISION_SERVICE_SOR_ENABLED": "true",
+            "DECISION_TASK_RECIPIENT_ENABLED": "1",
+            "DECISION_TASK_TENANT": tenant,
+            "DECISION_TASK_STREAM": name,
+            "DECISION_TASK_INBOX": inbox,
+            "DECISION_TASK_CONSUMER": "human",
+            "DECISION_TASK_DELIVERY_KEY": key,
+            "NATS_URL": os.environ["TEST_NATS_URL"],
+        }.items():
+            monkeypatch.setenv(k, v)
+        recipient = task_recipient.Recipient(
+            tenant, "human-provider", name, "human", inbox, key.encode()
+        )
+        async with AsyncExitStack() as cleanup:
+            client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+            cleanup.push_async_callback(client.close)
+            js = client.jetstream()
+            topic = task_relay.subject(tenant)
+            await js.add_stream(name=name, subjects=[topic])
+            cleanup.push_async_callback(js.delete_stream, name)
+            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=topic))
+            await js.add_stream(
+                name=inbox,
+                subjects=[recipient.prefix + "*"],
+                max_msgs_per_subject=1,
+                discard=DiscardPolicy.NEW,
+                discard_new_per_subject=True,
+                deny_delete=True,
+                deny_purge=True,
+            )
+            cleanup.push_async_callback(js.delete_stream, inbox)
+            async with _live_platform(monkeypatch) as (admin, field, actors, _specialty):
+                for _ in range(25):
+                    await js.publish(
+                        topic,
+                        json.dumps(
+                            {
+                                "tenant_id": tenant,
+                                "execution_request_id": "exec_" + uuid4().hex[:20],
+                            }
+                        ).encode(),
+                        headers={"Nats-Msg-Id": uuid4().hex},
+                    )
+                delivery = await _prepared_task(monkeypatch, admin, field, actors, "inbox")
+                rid = delivery["execution_request_id"]
+                assert await task_relay.publish_one(js, tenant, name)
+                assert await task_recipient.run_batch() == {"accepted": 1, "deferred": 25}
+                state = (await js.stream_info(inbox)).state
+                assert state.messages == 1
+                saved = await js.get_last_msg(inbox, recipient.prefix + rid)
+                assert json.loads(saved.data)["execution_request_id"] == rid
+                consumer = await js.consumer_info(name, "human")
+                assert consumer.num_pending == 0
+                assert consumer.num_ack_pending == 25
+
+    _run(run())

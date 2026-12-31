@@ -1135,7 +1135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd0abee42664af656ca69621351164d39087d1f237e235b20ceebb3a8edc2d40"
+          "content": "fa22b087ba85088ca4326dbe267588ed6372de18c5a4de1ba419bcc71af543c7"
         }
       ],
       "name": "frontend/src/components/UnreadableImages.test.tsx",
@@ -1145,7 +1145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b9ae2142c3fe1a7a225dfc7a2da3a95aa2a9319fb73f2d6eeff46bbaff744597"
+          "content": "9e85127e15b068687001e8c0dd61245163a780e97537c45f85bfc2b253176813"
         }
       ],
       "name": "frontend/src/components/UnreadableImages.tsx",
@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a79176f643e4ed5b2fcdae92a9b304b41a76705d128309568a451e2fba099256"
+          "content": "68a42aa4eec7394ec4b58783974643fd538e9f904cc7cdc7ae4ea581522919ba"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7465,7 +7465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "48446684693b09fa12965ce3ace92882f52a71ec09a6215ede266e457969531c"
+          "content": "d2a48afda1299302244906f1cffc8dd6bb4b29666c0590051b5e68ac9bb2a613"
         }
       ],
       "name": "frontend/src/sections/AnalyzeCabin.commonMask.test.tsx",
@@ -7485,7 +7485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a9794ebcadb1be3b1e4241fd90ca7e817b1aa12bba1afaad32403c415c39f8f5"
+          "content": "499afd244e17769b06d2c86afab8afdf608c7ca974b64934f2b1da4756340d72"
         }
       ],
       "name": "frontend/src/sections/AnalyzeCabin.tsx",
@@ -8085,7 +8085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "64acae7c6d7301d970c211ac12e633b93300412cd4c64cb450854f678f4ee5e5"
+          "content": "58443d8d100b98d069f75d796501022db6814a380c4400ea0b269b8dd2e00050"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
@@ -8095,7 +8095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bf4387ba8ca8d54ba551cb013979391e57c264a4f77782630ab3128011120da9"
+          "content": "6befb1879fe2e6166040ac6f9f94c274e473d0de552bdbada14f9a9b13753d54"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.tsx",
@@ -10585,7 +10585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99897fa30c929942ae6617f2c4b905a274abd8a7cedd0c96463d1e5b9d7e1838"
+          "content": "1e9d5c4e94a608a76516f376e113a57946a6aa804670a61d6856ad857dabb35b"
         }
       ],
       "name": "frontend/src/services/api/extensionImpact.ts",
@@ -24525,7 +24525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "67c0ce6e2cbed3126b4ffa0be5723c7b8c9502343bab8ffda6bcd372fc2bfa9d"
+          "content": "0edeb3dce09b33df629897f5690dab024e518aa5c13092b16906196e867f9a33"
         }
       ],
       "name": "services/decision-service/task_recipient.py",
@@ -25295,6 +25295,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "8995df0f8b1b7d26af3f1ee76a65a00dddf0c6cc8599817e95a84a40d58da1af"
+        }
+      ],
+      "name": "services/decision-service/tests/test_task_recipient_batch.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "4fa397fe92f2ea60a0fcb0a1f26bfeb5c8d5e45203638bcc659e65096ad78277"
         }
       ],
@@ -25345,7 +25355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "beffdea16afe8e6fb861bac0a3d277df33805914297e2a25420ffee9de369df1"
+          "content": "4fcfec6e148175a9173e24f0baade0521b5731f1ae12e96a2ada168efb4c07ad"
         }
       ],
       "name": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
@@ -27955,7 +27965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2041020d7e7dfbd7f015e05122c0f8ee0789293b04b39cbad8cb93308b26a98f"
+          "content": "87bb386c7ebe43861e0ed7fd15dbf31c34ffe2f3263ef442c99ae51614a1842a"
         }
       ],
       "name": "services/raster-service/object_store.py",
@@ -28445,7 +28455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3975946c9904a66db8a49deeb3965bbc8619460ad62142d27557747f8c4b8528"
+          "content": "d425998e65506587c713eada02259749cb7e524e01ba24a24e21101c40982d75"
         }
       ],
       "name": "services/raster-service/requirements.txt",
@@ -29915,7 +29925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d084845000014780d73bc71f4f1940f7a9f02110e4e9dc4b42cae411c5f6ad7b"
+          "content": "123b1ac01437a8a0d16a2def6a45b28d72817ce8630fadef2813fdbdc31192bd"
         }
       ],
       "name": "services/raster-service/test_object_store.py",
@@ -33135,7 +33145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "836e3c097b4c267d3bd17bc021a48f169fc6e7b50a7b3bfa0195af72427ec0bd"
+          "content": "bc3cf8c8f7b99136cb3aa839b9da1183a4fae636f52dce640beeb3898bcb4625"
         }
       ],
       "name": "services/sahool-platform/api/lab_store.py",
@@ -34655,7 +34665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b054013379c5fcad83fa2dc56b5b00bcf2f8cb8b0ff912663447553f78afd820"
+          "content": "f7877fad0ee99a0081c2e7f96dc7c2ba7793496d513699c6320610d40a124141"
         }
       ],
       "name": "services/sahool-platform/api/routers/nutrients.py",
@@ -35495,7 +35505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "67f1198a29dcb994cffdbf640dca81870d10b558a1859dd10d831d10934f84fd"
+          "content": "697d535f1c6c267f7ed1561dfb8400a4090a3ad1992b306898b8dc195baf9cad"
         }
       ],
       "name": "services/sahool-platform/api/task_irrigation_observations.py",
@@ -41575,7 +41585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "241f4d59b7d3ea6dc72a3490c541389f562614769f283300b06f91376ee895ea"
+          "content": "803b0b2a480d96241a640df4136be3e7b4ddc0abbf2c1154e7a412d1fb7b72c6"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_rules.py",

@@ -5287,6 +5287,11 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/decision-service/tests/test_task_recipient_batch.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_nats_relay_bounded_startup.py",
           "signal": "pytest.mark.unit"
         },
@@ -5428,6 +5433,7 @@
       ],
       "title": "Event bus integration",
       "unit_test_paths": [
+        "services/decision-service/tests/test_task_recipient_batch.py",
         "services/sahool-platform/tests/test_nats_relay_bounded_startup.py",
         "services/sahool-platform/tests/test_nats_staging_enablement.py",
         "services/vegetation-analysis-service/test_vegetation_event_admission.py",
@@ -10644,6 +10650,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_object_store.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_object_store_reads.py",
           "signal": "filename:test_"
         },
@@ -10909,11 +10920,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_advisor_reading_boundaries.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_eo07_mapped_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -11012,6 +11018,7 @@
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+        "services/raster-service/test_object_store.py",
         "services/raster-service/test_object_store_reads.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
         "services/raster-service/test_raster_indicator_product.py",
@@ -11065,7 +11072,6 @@
         "tests_v9/test_advisor_field_matrix.py",
         "tests_v9/test_advisor_field_sync.py",
         "tests_v9/test_advisor_ordinary_questions.py",
-        "tests_v9/test_advisor_reading_boundaries.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",

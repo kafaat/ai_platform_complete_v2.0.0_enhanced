@@ -5,15 +5,18 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 const st = vi.hoisted(() => ({
   ts: undefined as unknown,
+  veg: undefined as unknown,
+  rasterError: false,
+  vegError: false,
   calls: [] as unknown[][],
 }));
 const idle = { data: undefined, isLoading: false, isError: false };
 vi.mock('../hooks/useApi', () => ({
   useFieldTimeseries: (...args: unknown[]) => {
     st.calls.push(args);
-    return { data: st.ts, isLoading: false, isError: false };
+    return { data: st.ts, isLoading: false, isError: st.rasterError };
   },
-  useVegetationTimeseries: () => idle,
+  useVegetationTimeseries: () => ({ data: st.veg, isLoading: false, isError: st.vegError }),
   useDiseaseRisk: () => idle,
   useSeasons: () => idle,
 }));
@@ -54,7 +57,7 @@ beforeAll(() => {
   } as unknown as typeof ResizeObserver;
 });
 
-afterEach(() => { cleanup(); st.calls = []; });
+afterEach(() => { cleanup(); st.calls = []; st.ts = st.veg = undefined; st.rasterError = st.vegError = false; });
 
 describe('AnalyzeCabin common-mask trend', () => {
   it('requests the common mask and shows coverage and fit quality', () => {
@@ -156,5 +159,35 @@ describe('AnalyzeCabin common-mask trend', () => {
     render(<AnalyzeCabin />);
     expect(screen.getByText(/صاعد/)).toBeInTheDocument();
     expect(screen.getByTestId('trend-quality').textContent).toContain('خطّيّة');
+  });
+});
+
+describe('AnalyzeCabin unreadable scenes', () => {
+  it('reports unreadable days from both successful sources and excludes days with plotted values', () => {
+    st.ts = { available: true, points, unreadable_dates: ['2026-02-10'] };
+    st.veg = { timeseries: [{ date: '2026-01-10', ndvi: 0.43 }], unreadable_dates: ['2026-01-10', '2026-02-11'] };
+    render(<AnalyzeCabin />);
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-10');
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-11');
+    expect(screen.getByTestId('unreadable-images').textContent).not.toContain('2026-01-10');
+    expect(plotted()).toEqual([0.43, 0.57]);
+  });
+
+  it('keeps the vegetation fallback and both named gaps when raster returns no points', () => {
+    st.ts = { available: false, points: [], unreadable_dates: ['2026-02-10'] };
+    st.veg = { timeseries: [{ date: '2026-01-10', ndvi: 0.43 }], unreadable_dates: ['2026-02-11'] };
+    render(<AnalyzeCabin />);
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-11');
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-10');
+    expect(plotted()).toEqual([0.43]);
+  });
+
+  it('names a gap even if no points could be plotted, and clears the note on a failing request', () => {
+    st.ts = { available: false, points: [], unreadable_dates: ['2026-02-10'] };
+    const { rerender } = render(<AnalyzeCabin />);
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-10');
+    st.rasterError = true;
+    rerender(<AnalyzeCabin />);
+    expect(screen.queryByTestId('unreadable-images')).not.toBeInTheDocument();
   });
 });

@@ -6061,3 +6061,7 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
 - **رفع التعليق عن 2277:** «قوم برفع hold على طلب سحب» [#2277](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2277) «وهل تم استيعابه». السبب: ضمُّه إلى الحامل. بديلُه [#2281](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2281).
 - **إكمال الباقي:** «قوم باكمال باقي الأعمال و الفجوات المتبقية كاملة وصولاً إلى الدمج والترحيلات و النشر و عمل ماتراه مناسب و تبسيط الاجراءات». قراءةُ الجسر المبلَّغة للمالك: الترحيلات والنشر على staging بعد تمرينٍ ناجح ونسخةٍ احتياطية، والإنتاج بسؤالٍ مستقلّ.
 - **دمج الحامل الخامس والعشرين قبل الإيصال:** «قوم بالدمج وإصلاح اي تعليقات او فجوات في pr لاحق» [#2285](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2285)، والالتزام `61b1bcdf7`. السبب: ما يظهر من ملاحظات يُصلَح في طلبٍ لاحق.
+
+### 2026-12-31 — ترتيب حامل Farm180 بعد مسودة الصور
+
+يعتمد فرع التأهيل على [#2285](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2285) عند `fb99e625a`، لأنّه أخذ تغييرات عرض الصور. يبقى فرق المسودة محصورًا في DOK R7 وحماية الكتابة الأحادية. يبقى قرار القبول على HOLD؛ مرجع الطاقة [#2273](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2273).

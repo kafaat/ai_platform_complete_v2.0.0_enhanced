@@ -241,7 +241,11 @@ async def run_batch():
         js = client.jetstream()
         sub = await recipient.bind(js)
         accepted = deferred = 0
-        for _ in range(25):
+        # Refusals must not consume the successful-delivery quota. Read ahead
+        # within a separate bounded scan; never ACK an undelivered pointer.
+        for _ in range(100):
+            if accepted >= 25:
+                break
             try:
                 (msg,) = await sub.fetch(1, timeout=1)
             except nats.errors.TimeoutError:
