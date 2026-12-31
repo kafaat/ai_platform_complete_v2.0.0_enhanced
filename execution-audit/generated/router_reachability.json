@@ -2494,7 +2494,7 @@
     },
     {
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "2cbd11311aa31bb0b9ca73d4739d41e8de662c59c656dacc2788bed6306ea831",
+  "inventory_sha256": "70b7496ed651d624cbc9f2b73a064c218e374c728e6b5f61f38b837df268cd8f",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -6048,7 +6048,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 24,
+      "line": 26,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,

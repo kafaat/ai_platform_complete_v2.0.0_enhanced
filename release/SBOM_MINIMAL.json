@@ -23165,7 +23165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9aab903727fc9afa9ae2d4ca438b7292861041a1385417af50aada28bfe7cd9"
+          "content": "ea4ad443993c39f555c5dfb5df35fb0ae169e5b4a791e946604d7bd6c2d676c2"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -27175,7 +27175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e3b9e47c61839c06a348bbbf76b4c503d4c3e9c7c509d799e088206ac9246102"
+          "content": "70323a715c5bfe490cbf5adba301fedbed1fa7ac14e09c7a301aa4852ee39d86"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -39065,7 +39065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efef644e9516fb44c6637c047a2985b10dc6971e9dbadcf0a48de39241a840d9"
+          "content": "43fdce6c9470e92b021e29686a85c34eb431c41a7be061d24143449de71a3a02"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dfeec6d658494aa237413c23135f5ca3931bcb7479e38c68d2878385f5de88b0"
+          "content": "022aea98f9a89800ba77a24a4286fee8676643a5ffb2392179774904816b0dbe"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
@@ -48385,7 +48385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "179710ec100336ead6cc88ae9735507b2a00cbda5ac33d81cef40d55ed78480f"
+          "content": "76acfa82aa845e9cb14c437761f814715d3cc469ca133a54c123a7759d5be732"
         }
       ],
       "name": "services/vegetation-analysis-service/routers/diagnoses.py",
@@ -48525,7 +48525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "33738073a1a8897aef26219ccc2be0ce194f2c18a84be74e173cffc8f41e55e3"
+          "content": "7d1b1e2ada6b3a8c8670b648076525d3e2f1101bdd7d7bfe210980f67d502604"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",

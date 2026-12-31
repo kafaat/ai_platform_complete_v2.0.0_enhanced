@@ -1108,8 +1108,8 @@ vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/transition,tra
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-requests,request_ground_verification,services/vegetation-analysis-service/routers/anomalies.py,498
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-results,accept_verification_result,services/vegetation-analysis-service/routers/anomalies.py,523
 vegetation-analysis-service,POST,/v1/fields/{field_id}/baseline-comparisons,baseline_comparisons,services/vegetation-analysis-service/routers/baselines.py,35
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,64
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,88
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,109
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,133
 vegetation-analysis-service,GET,/healthz,healthz,services/vegetation-analysis-service/routers/health.py,23
 vegetation-analysis-service,GET,/readyz,readyz,services/vegetation-analysis-service/routers/health.py,28
 vegetation-analysis-service,GET,/metrics,metrics,services/vegetation-analysis-service/routers/health.py,68
