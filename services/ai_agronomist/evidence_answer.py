@@ -698,19 +698,21 @@ def _struck_by_power(q):
     really = r"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))"
     if _struck_by_a_wire(q):
         return True
-    of_another = rf"{_OPENS}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    of_another = rf"{_OPENS}(?P<who>{_TOLD_OF}) (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
         if _befell_him(q[people[0].end() :], q):
             return True
         # Each to his own words: the neighbour's bill does not make a bill of the son's shock.
         # Nor does the farmer's own bill before him.
         own = re.search(rf"\bضربتني {current}", q[: people[0].start()])
-        first = people[0].start() if own else 0
-        starts = [first, *(told.start() for told in people[1:]), len(q)]
-        return any(
+        first = people[0].start("who") if own else 0
+        starts = [first, *(told.start("who") for told in people[1:]), len(q)]
+        # Theirs may all be bills; what struck the farmer himself is still read below.
+        if any(
             not re.search(_PRICED, q[start:end])
             for start, end in zip(starts, starts[1:], strict=False)
-        )
+        ):
+            return True
     if told := re.search(rf"{really}\bضربتني {current}", q):
         rest = q[told.end() :]
         hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
