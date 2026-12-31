@@ -1,0 +1,196 @@
+name: GEO R12 combined qualification
+on:
+  push:
+    branches:
+      - codex/geo-r12-combined-ci-20261231
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Bind source and install generator dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          test -z "$(git status --porcelain)"
+          python -m pip install -c constraints-ci-tools.txt PyYAML packaging ruff 'jsonschema>=4.20.0'
+          mkdir -p "$RUNNER_TEMP/geo-r12-combined-evidence"
+      - name: Finish generation and verify convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r12-combined-evidence"
+          git rev-parse HEAD > "$GEO_EVIDENCE/source.txt"
+          git rev-parse HEAD^{tree} >> "$GEO_EVIDENCE/source.txt"
+          python scripts/ci/verify_all_generated.py --fix 2>&1 | tee "$GEO_EVIDENCE/generation.log"
+          python scripts/ci/verify_all_generated.py --check 2>&1 | tee "$GEO_EVIDENCE/check.log"
+          python scripts/release/validate_release_package.py --root . 2>&1 | tee "$GEO_EVIDENCE/release.log"
+          git diff HEAD --binary > "$GEO_EVIDENCE/generated.patch"
+          git status --porcelain=v1 > "$GEO_EVIDENCE/status.txt"
+          python - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["SERVICE_REGISTRY.md","capabilities/generated/capability_link_candidates.csv","capabilities/registry/capabilities.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/mapping/unmapped_artifacts.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/duplicate_definitions.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","service_inventory.csv","service_inventory.generated.json"])
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r12-verified-combined
+          path: ${{ runner.temp }}/geo-r12-combined-evidence
+          retention-days: 3
+          if-no-files-found: error
+  preserve-verified-result:
+    needs: [generate, frontend-regression, raster-quality-gate, offline-and-postgis]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: geo-r12-verified-combined
+          path: ${{ runner.temp }}/geo-r12-combined-evidence
+      - name: Preserve only verified generated outputs on disposable result branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r12-combined-evidence"
+          test "$(git rev-parse HEAD)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          test "$(head -n 1 "$GEO_EVIDENCE/source.txt")" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          test "$(git ls-remote origin refs/heads/codex/geo-r12-combined-qualification-20261231 | cut -f1)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          test -z "$(git status --porcelain)"
+          git apply --check "$GEO_EVIDENCE/generated.patch"
+          git apply "$GEO_EVIDENCE/generated.patch"
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["SERVICE_REGISTRY.md","capabilities/generated/capability_link_candidates.csv","capabilities/registry/capabilities.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/mapping/unmapped_artifacts.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/duplicate_definitions.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","service_inventory.csv","service_inventory.generated.json"])
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          if manifest != json.loads((root/"manifest.json").read_text()): raise SystemExit("artifact hash mismatch")
+          PY
+          git add -u
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(geo): verified generated outputs for combined GEO qualification"
+          git push origin HEAD:refs/heads/codex/geo-r12-combined-qualification-20261231
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+  frontend-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Verify source and run existing frontend regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          cd frontend
+          npm ci
+          npm run typecheck
+          npm test -- --run src/sections/SatellitePageRuntimeFix.static.test.ts src/components/UnreadableImages.test.tsx src/sections/AnalyzeCabin.commonMask.test.tsx
+  raster-quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Bind exact combined source
+        run: test "$(git rev-parse HEAD)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+      - name: Install raster-service test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f services/raster-service/requirements.txt ]; then
+            python -m pip install -r services/raster-service/requirements.txt
+          fi
+          # Pillow is TEST-only (test_soil_render/test_terrain_render decode PNGs) —
+          # not a runtime dep, so it is installed here, not in requirements.txt.
+          python -m pip install pytest pytest-asyncio Pillow
+      - name: Run raster service quality gate
+        run: bash scripts/ci/raster_quality_gate.sh
+  offline-and-postgis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgis:
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+        env:
+          POSTGRES_USER: eo_test
+          POSTGRES_PASSWORD: eo_disposable_only
+          POSTGRES_DB: eo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U eo_test -d eo_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      EO_TEST_DATABASE_URL: postgresql://eo_test:eo_disposable_only@localhost:5432/eo_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Bind exact combined source
+        run: test "$(git rev-parse HEAD)" = '1ffe5097c58b1a96b7d0b31ee810a76e44a554a0'
+      - run: python -m pip install -r tools/eo_acceptance/requirements.txt
+      - run: python -m pytest -q tools/eo_acceptance/tests --confcutdir=tools/eo_acceptance --junitxml=/tmp/eo-tests.xml
+      - run: python -m tools.eo_acceptance.run spatial --output /tmp/eo-spatial.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eo-acceptance-evidence
+          path: /tmp/eo-*.xml
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eo-spatial-measurements
+          path: /tmp/eo-spatial.json
+          if-no-files-found: warn
