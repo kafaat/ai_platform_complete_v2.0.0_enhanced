@@ -611,6 +611,23 @@ def test_three_exports_at_once_store_one_package(monkeypatch):
             )
             assert len(stored) == 1
             assert {a.headers["x-artifact-id"] for a in answers} == {stored[0]["id"]}
+
+            # Another content is another package, under an identifier of its own.
+            await live.owner.execute(
+                "UPDATE machine_control_profiles SET controller_model = 'N' WHERE profile_id = $1",
+                profile,
+            )
+            changed = await export()
+            assert changed.body != answers[0].body
+            packages = await live.owner.fetch(
+                "SELECT artifact_id::text AS id, package_bytes FROM machinery_export_artifacts"
+                " WHERE prescription_id = $1",
+                prescription,
+            )
+            assert {row["id"]: row["package_bytes"] for row in packages} == {
+                answer.headers["x-artifact-id"]: answer.body for answer in (answers[0], changed)
+            }
+            assert len(packages) == 2
         finally:
             await asyncio.gather(*requests, return_exceptions=True)
             async with live.owner.transaction():
