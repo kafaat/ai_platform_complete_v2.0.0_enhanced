@@ -234,7 +234,7 @@ def _owner_bytes(s3, bucket, key, sha):
     return version
 
 
-def run_witness(*, catalogue, bucket, prefix, output, anchor):
+def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults):
     """Called by isolated fixture after remote equality and before chunk mutation."""
     endpoint = _guard(bucket, prefix)
     import boto3
@@ -365,29 +365,48 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor):
                 # Platform reads HTTP only; it needs neither DB nor S3 credentials.
                 for k in ("DATABASE_URL", "PGPASSWORD", "S3_ACCESS_KEY", "S3_SECRET_KEY"):
                     platform_env.pop(k, None)
-                result = subprocess.run(
-                    [
-                        str(platform_python),
-                        str(Path(__file__).resolve()),
-                        "--platform-consumer",
-                        str(mean),
-                        uri,
-                        json.dumps(identity),
-                    ],
-                    cwd=repo,
-                    env=platform_env,
-                    capture_output=True,
-                    text=True,
-                    timeout=100,
-                    check=False,
-                )
-                if result.returncode:
-                    # Exception class/line information remains available in isolated
-                    # driver logs; abort without exposing the credential-bearing env.
-                    raise RuntimeError(
-                        "canonical_adviser_consumer_failed: " + result.stderr[-3000:]
+
+                def consume(mode):
+                    result = subprocess.run(
+                        [
+                            str(platform_python),
+                            str(Path(__file__).resolve()),
+                            "--platform-consumer",
+                            str(mean),
+                            uri,
+                            json.dumps(identity),
+                            mode,
+                        ],
+                        cwd=repo,
+                        env=platform_env,
+                        capture_output=True,
+                        text=True,
+                        timeout=100,
+                        check=False,
                     )
-                evidence = json.loads(result.stdout.strip().splitlines()[-1])
+                    if result.returncode:
+                        # Exception class/line information remains available in isolated
+                        # driver logs; abort without exposing the credential-bearing env.
+                        raise RuntimeError(
+                            "canonical_adviser_consumer_failed: " + result.stderr[-3000:]
+                        )
+                    return json.loads(result.stdout.strip().splitlines()[-1])
+
+                evidence = consume("healthy")
+                _need(
+                    _owner_bytes(s3, bucket, key, manifest["source_cog_sha256"]) == version,
+                    "owner_cog_version_changed",
+                )
+                _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "zarr_objects_changed")
+                _need(asyncio.run(_read_role_and_row(identity, uri)), "owner_after_mismatch")
+                faults = exercise_faults(consume)
+                _need(set(faults) == {"stale", "corrupt"}, "incomplete_fault_probes")
+                evidence["refusals"] = faults
+                _need(
+                    consume("healthy") == {k: v for k, v in evidence.items() if k != "refusals"},
+                    "recovery_mismatch",
+                )
+                evidence["http_recovered"] = True
             finally:
                 server.terminate()
                 try:
@@ -400,7 +419,6 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor):
             "owner_cog_version_changed",
         )
         _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "zarr_objects_changed")
-    _need(asyncio.run(_read_role_and_row(identity, uri)), "owner_after_mismatch")
     evidence.update(
         result="PASS_SCOPED",
         readonly_pg=True,
@@ -415,11 +433,12 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor):
     return evidence
 
 
-async def _platform_consumer(mean, uri, identity):
+async def _platform_consumer(mean, uri, identity, mode):
     from api import raster_service_client as client
     from api.canonical_spectral_state import resolve_canonical_spectral_state
     from api.routers.decision_confidence import _satellite_component
     from core.canonical_field_state import compose_canonical_field_state
+    from fastapi import HTTPException
 
     from services.ai_agronomist.field_measurements import measurements_ar
     from shared.ai.structured_advisory import fact_catalog
@@ -427,6 +446,42 @@ async def _platform_consumer(mean, uri, identity):
     field, tenant = identity["field_id"], identity["tenant_id"]
     day = identity["acquisition_date"]
     lineage = ("scene_id", "geometry_revision", "algorithm_version", "qa_mask_version")
+    if mode in ("stale", "corrupt"):
+        try:
+            rejected = await client.get_indicator_grid(
+                field, tenant_id=tenant, index="ndvi", date="latest", grid=16, timeout_s=20
+            )
+        except HTTPException as exc:
+            _need(exc.status_code in (404, 409, 422, 503), f"unexpected_http_{exc.status_code}")
+            status = exc.status_code
+        else:
+            _need(
+                client.raster_refused(rejected) or rejected.get("real_data") is False,
+                "grid_not_refused",
+            )
+            status = 200
+        state = await resolve_canonical_spectral_state(tenant_id=tenant, field_id=field)
+        _need(state is None, "refused_scene_in_canonical_state")
+        now = datetime.now(UTC)
+        snapshot = compose_canonical_field_state(
+            tenant_id=tenant,
+            field_id=field,
+            season_id=None,
+            as_of_time=now.isoformat(),
+            spectral=state,
+        ).to_dict()
+        _need(
+            "/spectral/indices/ndvi" not in fact_catalog(snapshot, field_id=field),
+            "refused_fact_visible",
+        )
+        shown = measurements_ar(snapshot, field_id=field, permitted={"spectral"}, now=now)
+        _need("NDVI" not in (shown or ""), "refused_measurement_rendered")
+        return {
+            "grid_http": status,
+            "canonical_absent": True,
+            "fact_absent": True,
+            "measurement_withheld": True,
+        }
     grid = await client.get_indicator_grid(
         field, tenant_id=tenant, index="ndvi", date="latest", grid=16, timeout_s=20
     )
@@ -520,9 +575,11 @@ if __name__ == "__main__":
     parser.add_argument("mean", type=float)
     parser.add_argument("uri")
     parser.add_argument("identity", type=json.loads)
+    parser.add_argument("mode", choices=("healthy", "stale", "corrupt"))
     args = parser.parse_args()
     print(
         json.dumps(
-            asyncio.run(_platform_consumer(args.mean, args.uri, args.identity)), sort_keys=True
+            asyncio.run(_platform_consumer(args.mean, args.uri, args.identity, args.mode)),
+            sort_keys=True,
         )
     )

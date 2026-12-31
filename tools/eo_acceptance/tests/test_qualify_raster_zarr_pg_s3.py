@@ -223,7 +223,7 @@ def _restricted_catalogue(source, values, monkeypatch, *, remote_uri=None, qa_ev
         finally:
             await conn.close()
 
-    async def revoke(args, old_identity, old_anchor):
+    async def revoke(args, old_identity, old_anchor, on_stale=None):
         assert old_identity == expected_identity
         old_layer = await current_row()
         await change_status("stale")
@@ -234,6 +234,8 @@ def _restricted_catalogue(source, values, monkeypatch, *, remote_uri=None, qa_ev
             await bridge.qualify_ready_asset(**dict(args, output=stale_output))
         assert not stale_output.exists()
         checked["stale_rejected"] = True
+        if on_stale is not None:
+            on_stale()
         # Test-fixture SQL restores READY to simulate a new version without
         # altering bytes. Old generation is still bound to obsolete xmin.
         await change_status("ready")
@@ -282,7 +284,9 @@ def _restricted_catalogue(source, values, monkeypatch, *, remote_uri=None, qa_ev
             indicator=indicator,
             acquired=acquired,
             verify=lambda generation: asyncio.run(verify(generation)),
-            revoke=lambda args, generation, anchor: asyncio.run(revoke(args, generation, anchor)),
+            revoke=lambda args, generation, anchor, on_stale=None: asyncio.run(
+                revoke(args, generation, anchor, on_stale)
+            ),
             label="real restricted PG16/PostGIS READY row; canonical owner API",
             report=lambda: {
                 "unified_pg16_minio_identity": True,

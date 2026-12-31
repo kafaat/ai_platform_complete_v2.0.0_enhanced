@@ -378,14 +378,6 @@ def _run_minio_roundtrip(
         tasks_count = read_remote()
         assert _remote_receipt(client, bucket, prefix, anchor) == before
         catalogue.verify(proof["identity"])
-        if advisor_witness is not None:
-            assert remote_ready
-            advisor_witness(
-                catalogue=catalogue, bucket=bucket, prefix=prefix, output=output, anchor=anchor
-            )
-            catalogue.verify(proof["identity"])
-            assert _remote_receipt(client, bucket, prefix, anchor) == before
-
         # Corrupt only a fresh synthetic Zarr chunk: a verified reader must refuse.
         chunk = next(name for name in before if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name))
         assert blob.upload_bytes(
@@ -408,35 +400,65 @@ def _run_minio_roundtrip(
         recovery_tasks = read_remote()
         assert _remote_receipt(client, bucket, prefix, anchor) == recovered
         catalogue.verify(proof["identity"])
-        catalogue.revoke(args, proof["identity"], anchor)
         source_version_rejected = False
-        if remote_ready:
-            # Independently invalidate the actual READY source object's ETag
-            # in this disposable bucket. Old generation reads must refuse even
-            # though the restored catalogue row is READY again. Restore original
-            # bytes by conditional retrieval from the owner store, not local COG.
-            object_key = "synthetic/indicator.tif"
-            with closing(
-                client.get_object(Bucket=bucket, Key=object_key, IfMatch=version[1])["Body"]
-            ) as stream:
-                original = stream.read()
-            assert _sha(original) == manifest["source_cog_sha256"]
-            try:
-                assert blob.upload_bytes(object_key, b"synthetic changed COG", "image/tiff") == ref
-                assert raster.version(ref) != version
-                with pytest.raises(ValueError, match="source_version_changed"):
-                    bridge._read_window(ref, version, raster, 0, 0, 1, 1)
-                source_version_rejected = True
-                # The active catalogued URI contains changed bytes and no longer
-                # has an eligible COG layout. A qualification cannot publish.
-                corrupt_output = output.parent / "corrupt-source"
-                with pytest.raises((ValueError, OSError)):
-                    asyncio.run(bridge.qualify_ready_asset(**dict(args, output=corrupt_output)))
-                assert not corrupt_output.exists()
-            finally:
-                assert blob.upload_bytes(object_key, original, "image/tiff") == ref
-            restored_version = raster.version(ref)
-            assert raster.sha256(ref, restored_version) == manifest["source_cog_sha256"]
+
+        def exercise_faults(consume):
+            nonlocal source_version_rejected
+            faults = {}
+
+            def on_stale():
+                faults["stale"] = consume("stale")
+
+            if consume is None:
+                catalogue.revoke(args, proof["identity"], anchor)
+            else:
+                catalogue.revoke(args, proof["identity"], anchor, on_stale)
+            source_version_rejected = False
+            if remote_ready:
+                # Independently invalidate the actual READY source object's ETag
+                # in this disposable bucket. Old generation reads must refuse even
+                # though the restored catalogue row is READY again. Restore original
+                # bytes by conditional retrieval from the owner store, not local COG.
+                object_key = "synthetic/indicator.tif"
+                with closing(
+                    client.get_object(Bucket=bucket, Key=object_key, IfMatch=version[1])["Body"]
+                ) as stream:
+                    original = stream.read()
+                assert _sha(original) == manifest["source_cog_sha256"]
+                try:
+                    assert (
+                        blob.upload_bytes(object_key, b"synthetic changed COG", "image/tiff") == ref
+                    )
+                    assert raster.version(ref) != version
+                    with pytest.raises(ValueError, match="source_version_changed"):
+                        bridge._read_window(ref, version, raster, 0, 0, 1, 1)
+                    source_version_rejected = True
+                    # The active catalogued URI contains changed bytes and no longer
+                    # has an eligible COG layout. A qualification cannot publish.
+                    corrupt_output = output.parent / "corrupt-source"
+                    with pytest.raises((ValueError, OSError)):
+                        asyncio.run(bridge.qualify_ready_asset(**dict(args, output=corrupt_output)))
+                    assert not corrupt_output.exists()
+                    if consume is not None:
+                        faults["corrupt"] = consume("corrupt")
+                finally:
+                    assert blob.upload_bytes(object_key, original, "image/tiff") == ref
+                restored_version = raster.version(ref)
+                assert raster.sha256(ref, restored_version) == manifest["source_cog_sha256"]
+            return faults
+
+        if advisor_witness is not None:
+            assert remote_ready
+            advisor_witness(
+                catalogue=catalogue,
+                bucket=bucket,
+                prefix=prefix,
+                output=output,
+                anchor=anchor,
+                exercise_faults=exercise_faults,
+            )
+        else:
+            exercise_faults(None)
         # No credentials, URLs or customer data in evidence.
         report = {
             "result": "PASS_SCOPED",
