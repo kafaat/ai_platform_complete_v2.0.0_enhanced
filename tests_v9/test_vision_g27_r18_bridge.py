@@ -173,21 +173,87 @@ def test_catalog_resolves_without_extra_top_level_fields():
     _assert_catalog({key: graph[key] for key in retained}, model)
 
 
-def check_external_r18_import():
-    """Explicit SDK qualification. Missing SDK is an error in this run."""
-    from architecture_twin_sdk import create_default_sdk
+def _committed_model(expected_commit, expected_tree):
+    revision = bridge.git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    tree = bridge.git("rev-parse", "--verify", revision + "^{tree}").decode().strip()
+    if (revision, tree) != (expected_commit, expected_tree):
+        raise ValueError("unexpected qualification commit or tree")
+    for local, path in [
+        (Path(__file__), "tests_v9/test_vision_g27_r18_bridge.py"),
+        (Path(bridge.__file__), "tools/vision_twin/vision_g27_r18_bridge.py"),
+        (bridge.TEMPLATE, "tools/vision_twin/vision_declared.json"),
+    ]:
+        if local.read_bytes() != bridge.read_git_blob(revision, path):
+            raise ValueError(f"qualification file differs from commit: {path}")
+    return bridge.build_model(revision, bridge.read_git_blob)
 
-    sdk = create_default_sdk()
+
+@pytest.fixture
+def committed_vision(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
-    model = bridge.build_model(REV, lambda rev, path: (root / path).read_bytes())
+    for path in (
+        *FILES,
+        "tests_v9/test_vision_g27_r18_bridge.py",
+        "tools/vision_twin/vision_g27_r18_bridge.py",
+        "tools/vision_twin/vision_declared.json",
+    ):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(FILES[path] if path in FILES else (root / path).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    bridge.git("init", "-q")
+    bridge.git("add", ".")
+    bridge.git(
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "vision",
+    )
+    return (
+        bridge.git("rev-parse", "HEAD").decode().strip(),
+        bridge.git("rev-parse", "HEAD^{tree}").decode().strip(),
+    )
+
+
+def test_external_subject_uses_pinned_commit_and_tree(committed_vision):
+    revision, tree = committed_vision
+    model = _committed_model(revision, tree)
+    assert model["project"]["revision"] == revision
+    assert all(f"/blob/{revision}/" in item["pointer"] for item in model["evidence"])
+    for pins in [(REV, tree), (revision, REV)]:
+        with pytest.raises(ValueError, match="unexpected qualification"):
+            _committed_model(*pins)
+
+
+def test_external_subject_ignores_uncommitted_source_bytes(committed_vision):
+    before = _committed_model(*committed_vision)
+    for path in FILES:
+        Path(path).write_bytes(b"uncommitted replacement")
+    bridge.git("add", ".")
+    assert _committed_model(*committed_vision) == before
+
+
+def _check_imported_catalog(sdk, model):
     graph = bridge.convert_g27_to_r18(model)
     imported = sdk.run("import.project", json.loads(json.dumps(graph)))
     assert (len(imported["nodes"]), len(imported["edges"])) == (13, 17)
     _assert_catalog(imported, model)
+    assert imported["project"]["revision"] == model["project"]["revision"]
+
+
+def check_external_r18_import(expected_commit, expected_tree):
+    """Require a matching checkout and an installed external SDK."""
+    from architecture_twin_sdk import create_default_sdk
+
+    model = _committed_model(expected_commit, expected_tree)
+    _check_imported_catalog(create_default_sdk(), model)
+    print("PASS external R18 import and catalog resolution", expected_commit, expected_tree)
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        raise RuntimeError("SDK qualification requires enabled assertions")
-    check_external_r18_import()
-    print("PASS external R18 import and catalog resolution")
+    if not __debug__ or len(sys.argv) != 3:
+        raise SystemExit("Enable assertions and supply expected commit and tree")
+    check_external_r18_import(sys.argv[1], sys.argv[2])

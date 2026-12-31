@@ -57,10 +57,14 @@ the validated top-level declarations for compatibility. Regenerate older
 R18 snapshots before verification. The unit suite always checks reference
 resolution using only the fields R18 retains. Run the separate import
 regression from the repository root with pytest and the external Light SDK
-available. Missing SDK or disabled assertions fail this command.
+available. Pin the full commit and tree from the reviewed candidate in
+EXPECTED_COMMIT and EXPECTED_TREE before running from its checkout root.
+The check reads committed source blobs, verifies the local adapter, template
+and regression against those blobs, and checks the imported revision.
+Missing SDK, mismatched pins or disabled assertions fail this command.
 
 ```sh
-PYTHONPATH=".:${R18_SDK_ROOT:?set the Light SDK root}" python tests_v9/test_vision_g27_r18_bridge.py
+PYTHONPATH=".:${R18_SDK_ROOT:?set the Light SDK root}" python tests_v9/test_vision_g27_r18_bridge.py "${EXPECTED_COMMIT:?}" "${EXPECTED_TREE:?}"
 ```
 
 ## Provenance and scope
