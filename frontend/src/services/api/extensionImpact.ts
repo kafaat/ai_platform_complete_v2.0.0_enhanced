@@ -8,7 +8,43 @@ export type Metric = typeof metricKeys[number];
 export const periods = [
   'baseline', 'current', 'change', 'control_baseline', 'control', 'control_change', 'difference_in_differences',
 ] as const;
+export type OwnerEconomics = {
+  causal_attribution: false;
+  task_bookings: Array<{
+    currency: string; income: string | null; cost: string | null; booked_margin: string | null;
+    entries_sha256: string;
+  }>;
+  pump_registry: { revision: string; matched_readings: number; sha256: string } | null;
+};
+export type SeasonalPlan = {
+  crop: string; target_yield_t_ha: number;
+  advisory_only: true; requires_agronomist_review: true;
+  evidence_ids: Record<string, string>;
+  balances: Array<{
+    assumptions: { nutrient_basis: 'N' | 'P2O5' | 'K2O'; supply_reference: string; fertilizer_grade_pct: number };
+    product_kg_ha: number;
+    uptake_curve: { stages: Array<{ stage: string; budget_product_kg_ha: number }> };
+  }>;
+};
+export const contrasts = ['B_minus_A', 'C_minus_A', 'C_minus_B'] as const;
+export type Cohort = {
+  group_id: string;
+  network: {
+    farmer_count: number; lead_count: number; member_count: number;
+    lead_fields: Array<{ field_id: string; season_id: string }>;
+    registered_fields: number; recommended_fields: number; accepted_fields: number;
+    observed_fields: number; adoption_rate: number | null;
+  };
+  comparison: {
+    status: 'blocked' | 'partial' | 'descriptive'; reason: string | null;
+    assignment: 'declared'; causal_claim: false; promotion_signal: false;
+    matched_pairs: { B: number; C: number }; min_replications: number;
+    currency: string | null;
+    metrics: Partial<Record<Metric, Record<typeof contrasts[number], number> | null>>;
+  };
+};
 export type Impact = {
+  owner_economics?: OwnerEconomics | null;
   status: 'partial' | 'complete';
   evidence_status: 'reported';
   causal_claim: false;
@@ -22,6 +58,8 @@ export type Impact = {
 
 export type Verdict = 'reviewed' | 'disputed';
 export type ExtensionReport = {
+  cohort?: Cohort | null;
+  seasonal_plan?: SeasonalPlan | null;
   field_id: string;
   season_id: string;
   revision: number;
@@ -40,6 +78,63 @@ export type ExtensionReport = {
 
 type Scope = { fieldId: string; seasonId: string; expectedAuthScope: string; signal: AbortSignal };
 
+const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+const label = (value: string) => typeof value === 'string' && !!value.trim() && !/\p{Cc}/u.test(value);
+const currency = (value: string) => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
+const digest = (value: string) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const amount = (value: string | null) => value === null || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value));
+
+function validEconomics({ causal_attribution, pump_registry: pump, task_bookings: rows }: OwnerEconomics) {
+  return causal_attribution === false && Array.isArray(rows)
+    && (pump === null ? rows.length > 0 : label(pump?.revision) && digest(pump.sha256)
+      && count(pump.matched_readings) && pump.matched_readings > 0)
+    && rows.every(row => currency(row?.currency) && digest(row.entries_sha256)
+      && [row.income, row.cost, row.booked_margin].every(amount)
+      && (row.booked_margin === null) === (row.income === null || row.cost === null))
+    && new Set(rows.map(row => row.currency)).size === rows.length;
+}
+
+function validSeasonalPlan(plan: SeasonalPlan) {
+  return plan.advisory_only === true && plan.requires_agronomist_review === true
+    && label(plan.crop) && Number.isFinite(plan.target_yield_t_ha) && plan.target_yield_t_ha > 0
+    && !!plan.evidence_ids && typeof plan.evidence_ids === 'object' && !Array.isArray(plan.evidence_ids)
+    && Object.keys(plan.evidence_ids).length > 0 && Object.values(plan.evidence_ids).every(label)
+    && Array.isArray(plan.balances) && plan.balances.length > 0
+    && plan.balances.every(line => {
+      const assumptions = line?.assumptions;
+      const stages = line?.uptake_curve?.stages;
+      return ['N','P2O5','K2O'].includes(assumptions?.nutrient_basis) && label(assumptions.supply_reference)
+        && Number.isFinite(assumptions.fertilizer_grade_pct) && assumptions.fertilizer_grade_pct >= 1
+        && assumptions.fertilizer_grade_pct <= 100 && Number.isFinite(line.product_kg_ha) && line.product_kg_ha >= 0
+        && Array.isArray(stages) && stages.length > 0 && stages.every(stage => label(stage?.stage)
+          && Number.isFinite(stage.budget_product_kg_ha) && stage.budget_product_kg_ha >= 0)
+        && stages.reduce((sum, stage) => sum + Math.round(stage.budget_product_kg_ha * 100), 0)
+          === Math.round(line.product_kg_ha * 100);
+    })
+    && new Set(plan.balances.map(line => line.assumptions.nutrient_basis)).size === plan.balances.length;
+}
+
+function validCohort({ group_id, network: n, comparison: c }: Cohort) {
+  if (!label(group_id) || !n || !c || c.assignment !== 'declared' || c.causal_claim !== false
+    || c.promotion_signal !== false || (c.currency !== null && !currency(c.currency))
+    || ![n.farmer_count, n.lead_count, n.member_count, n.registered_fields, n.recommended_fields,
+      n.accepted_fields, n.observed_fields, c.min_replications, c.matched_pairs?.B, c.matched_pairs?.C].every(count)
+    || n.farmer_count !== n.lead_count + n.member_count || n.farmer_count > n.registered_fields
+    || n.observed_fields > n.accepted_fields || n.accepted_fields > n.recommended_fields
+    || n.recommended_fields > n.registered_fields
+    || n.adoption_rate !== (n.recommended_fields ? n.observed_fields / n.recommended_fields : null)
+    || !Array.isArray(n.lead_fields) || n.lead_fields.length < n.lead_count || n.lead_fields.length > n.registered_fields
+    || !n.lead_fields.every(field => label(field?.field_id) && label(field.season_id))
+    || !c.metrics || typeof c.metrics !== 'object' || Array.isArray(c.metrics) || !c.min_replications) return false;
+  if (c.status === 'blocked') return !!c.reason && typeof c.reason === 'string' && !Object.keys(c.metrics).length;
+  return ['partial', 'descriptive'].includes(c.status) && c.reason === null
+    && Math.min(c.matched_pairs.B, c.matched_pairs.C) >= c.min_replications
+    && c.matched_pairs.B + c.matched_pairs.C <= n.registered_fields
+    && (c.currency !== null || c.metrics.margin_per_ha === null)
+    && metricKeys.every(key => c.metrics[key] === null ? c.status === 'partial'
+      : contrasts.every(contrast => Number.isFinite(c.metrics[key]?.[contrast])));
+}
+
 function validImpact(impact: Impact): boolean {
   return impact?.causal_claim === false && impact.evidence_status === 'reported'
     && impact.promotion_signal === false && impact.savings_claim?.status === 'not_established'
@@ -47,7 +142,8 @@ function validImpact(impact: Impact): boolean {
     && Number.isSafeInteger(impact.matched_pairs) && impact.matched_pairs > 0
     && Number.isSafeInteger(impact.trial_min_replications) && impact.trial_min_replications > 0
     && ['partial', 'complete'].includes(impact.status)
-    && (impact.currency === null || typeof impact.currency === 'string' && /^[A-Z]{3}$/.test(impact.currency))
+    && (impact.currency === null || currency(impact.currency))
+    && (impact.owner_economics == null || validEconomics(impact.owner_economics))
     && periods.every(period => {
       const row = impact[period];
       return (row?.margin_per_ha === null || impact.currency !== null)
@@ -79,6 +175,8 @@ export async function fetchExtensionReport(scope: Scope) {
       event?.revision === index + 1 && typeof event.kind === 'string'
       && typeof event.event_id === 'string' && typeof event.recorded_at === 'string'
       && Number.isFinite(Date.parse(event.recorded_at)))
+    || (data.cohort != null && !validCohort(data.cohort))
+    || (data.seasonal_plan != null && !validSeasonalPlan(data.seasonal_plan))
     || (data.impact !== null && !validImpact(data.impact))
     || (data.impact === null ? data.impact_evidence_current !== null : typeof data.impact_evidence_current !== 'boolean')
     || data.events.some(event => event.kind === 'impact') !== (data.impact !== null)

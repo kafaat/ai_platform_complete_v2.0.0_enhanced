@@ -91,3 +91,39 @@ silent no-op.
 - `alertmanager.rendered.yml` holds **live secrets** — gitignore it; it is written
   with `600` perms; the render script never echoes secret values.
 - Default behavior = **no delivery, no failures, no noise.**
+
+## Redis state memory
+
+The Compose state store (`sahool-redis-state`) holds token revocations and advisor
+records under `noeviction`. Its local health probe checks PING, reads two counters
+from `INFO memory`, and posts those values and the observation timestamp to the
+existing internal OTLP HTTP listener every health check. Only the state store
+reports this budget. The cache has a separate eviction policy. A failed metrics
+submission cannot make a healthy store fail its PING check.
+
+Deploy the Redis state service with its read-only probe mount, the collector,
+Prometheus and Alertmanager together. A production receiver must be configured
+and a test notification acknowledged before relying on delivery. Confirm that
+the `otel-collector` scrape is up and that
+`time() - sahool_redis_state_observed_seconds{job="otel-collector"}` stays
+within 120 seconds of zero. Compare `sahool_redis_state_used_bytes` and
+`sahool_redis_state_max_bytes` against the server's counters. This ratio measures
+the Redis memory budget, not the container's RSS.
+
+- At 75% for two minutes, review the growth rate and plan capacity. At 90% for
+  30 seconds, page operations. The critical notification inhibits the warning
+  for the same job. Confirm the state store can accept new revocations.
+- A missing or nonpositive limit, missing counters or a clock discrepancy above
+  120 seconds triggers a telemetry alert after one minute. Check the probe
+  mount, local Redis access, the OTLP metrics pipeline, clocks and scrape status.
+- Preserve the revocation and replay records. Do not flush keys or enable
+  eviction to silence an alert. Increase provisioned memory with headroom
+  for Redis persistence and resynchronize the configured budget if needed.
+
+Validate with Prometheus 2.53.0 from the repository root.
+
+```sh
+promtool check config prometheus/prometheus.yml
+promtool test rules prometheus/tests/redis-state-memory.test.yml
+pytest tests_v9/test_redis_state_memory_monitoring.py
+```

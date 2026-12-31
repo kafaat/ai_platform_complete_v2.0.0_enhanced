@@ -526,6 +526,10 @@ def test_etc_dual_uses_the_field_state_ece_rule():
     low = {"soil_ec": 1.0, "soil_ec_source": "soil_lab_results", "soil_ec_critical": critical}
     assert _soil_ece_input(None, low) == (1.0, "soil_lab_results", True)
 
+    # A request controls the model input. It cannot answer a standing critical lab reading.
+    assert _soil_ece_input(3.0, deep) == (3.0, "request", True)
+    assert _soil_ece_input(3.0, low) == (3.0, "request", True)
+
 
 def test_sustainability_signals_read_v156_names_without_inventing_units():
     import api.main  # noqa: F401

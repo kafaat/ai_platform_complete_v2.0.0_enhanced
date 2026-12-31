@@ -264,3 +264,174 @@ def test_conflicting_grid_factor_uuid_spellings_are_rejected(study, alias):
         _evaluate(study)
     study["current"]["factor_ref"] = "grid-factor-v2"
     assert _evaluate(study)["difference_in_differences"] != expected["difference_in_differences"]
+
+
+def _cohort(journals, **overrides):
+    from core.impact_measurement import summarize_cohort
+
+    scope = dict(tenant_id="t", farm_id="f", group_id="g", role="owner")
+    return summarize_cohort(journals, **(scope | overrides))
+
+
+def _journal(index, arm):
+    field, control = f"trial-{index}", f"control-{index}"
+    season = f"{field}-2025"
+    study = dict(
+        baseline=_row(field, 2024, 1, 1000, 100, 100, 200, 50),
+        current=_row(field, 2025, 1, 1300 if arm == "B" else 1600, 100, 100, 200, 50),
+        control_baseline=_row(control, 2024, 1, 1000, 100, 100, 200, 50),
+        control=_row(control, 2025, 1, 1100, 100, 100, 200, 50),
+    )
+    result = _evaluate(study, field_id=field, season_id=season)
+    return dict(
+        tenant_id="t",
+        farm_id="f",
+        field_id=field,
+        season_id=season,
+        impact_evidence_current=True,
+        calendar=[(1, 100), (365, 465)],
+        events=[
+            dict(
+                kind="register",
+                farm_id="f",
+                group_id="g",
+                farmer_id=f"farmer-{index}",
+                lead_farmer=index == 0,
+                trial_arm=arm,
+            ),
+            dict(
+                kind="baseline",
+                baseline=study["baseline"],
+                control_baseline=study["control_baseline"],
+            ),
+            dict(kind="recommendation"),
+            dict(kind="response", decision="accepted"),
+            dict(kind="verification", decision="observed"),
+            dict(
+                kind="impact",
+                event_id=f"impact-{index}",
+                current=study["current"],
+                control=study["control"],
+                result=result,
+            ),
+            dict(kind="review", verdict="reviewed", impact_event_id=f"impact-{index}"),
+        ],
+    )
+
+
+@pytest.fixture
+def cohort():
+    return [_journal(i, arm) for i, arm in enumerate("BBBCCC")]
+
+
+def test_cohort_reports_paired_contrasts_without_names_or_causal_claim(cohort):
+    view = _cohort(cohort)
+    assert "farmer-" not in str(view)
+    assert view["network"] == {
+        "farmer_count": 6,
+        "lead_count": 1,
+        "member_count": 5,
+        "lead_fields": [{"field_id": "trial-0", "season_id": "trial-0-2025"}],
+        "registered_fields": 6,
+        "recommended_fields": 6,
+        "accepted_fields": 6,
+        "observed_fields": 6,
+        "adoption_rate": 1,
+    }
+    result = view["comparison"]
+    assert result["status"] == "descriptive"
+    assert result["currency"] == "YER"
+    assert result["matched_pairs"] == {"B": 3, "C": 3}
+    assert result["metrics"]["yield_kg_ha"] == {
+        "B_minus_A": 200,
+        "C_minus_A": 500,
+        "C_minus_B": 300,
+    }
+    assert result["causal_claim"] is result["promotion_signal"] is False
+
+
+def test_cohort_legacy_journals_and_declined_recommendations(cohort):
+    for journal in cohort:
+        journal["events"][0].pop("trial_arm")
+        del journal["events"][1:]
+    assert _cohort(cohort)["network"]["adoption_rate"] is None
+    cohort[1]["events"][0]["farmer_id"] = "farmer-0"
+    for i in range(2):
+        cohort[i]["events"].append(dict(kind="recommendation"))
+    cohort[0]["events"].append(dict(kind="response", decision="rejected"))
+    cohort[1]["events"].append(dict(kind="response", decision="accepted"))
+    view = _cohort(cohort)
+    assert view["network"]["member_count"] == 4
+    assert view["network"]["accepted_fields"] == 1
+    assert view["network"]["adoption_rate"] == 0
+    assert view["comparison"]["matched_pairs"] == {"B": 0, "C": 0}
+
+
+@pytest.mark.parametrize("scope", ["role", "tenant_id", "farm_id", "group_id"])
+def test_cohort_refuses_scope_mismatch(cohort, scope):
+    with pytest.raises(ValueError, match="cohort_scope_mismatch"):
+        _cohort(cohort, **{scope: "other"})
+
+
+def test_cohort_refuses_duplicate_membership_and_cross_tenant_reports(cohort):
+    with pytest.raises(ValueError, match="duplicate_cohort_registration"):
+        _cohort([*cohort, cohort[0]])
+    cohort[1]["events"][-2]["control"]["tenant_id"] = "other"
+    with pytest.raises(ValueError, match="cohort_scope_mismatch"):
+        _cohort(cohort)
+
+
+def test_cohort_requires_replication_and_suppresses_incomplete_metric(cohort):
+    assert _cohort(cohort[:-1])["comparison"]["reason"] == "insufficient_replication"
+    cohort[0]["events"][-2]["result"]["difference_in_differences"]["yield_kg_ha"] = None
+    view = _cohort(cohort)["comparison"]
+    assert view["status"] == "partial"
+    assert view["metrics"]["yield_kg_ha"] is None
+    assert view["metrics"]["withdrawal_m3_ha"]["B_minus_A"] == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("stale", "current_reviewed_pairs_required"),
+        ("disputed", "current_reviewed_pairs_required"),
+        ("wrong_review", "current_reviewed_pairs_required"),
+        ("farmer", "distinct_fields_and_farmers_required"),
+        ("control", "distinct_fields_and_farmers_required"),
+        ("period", "matched_periods_crop_soil_irrigation_required"),
+        ("currency", "mixed_currencies"),
+        ("meter", "reused_observation"),
+        ("factor", "inconsistent_emissions_factor"),
+    ],
+)
+def test_cohort_blocks_instead_of_skipping_incompatible_pair(cohort, change, reason):
+    journal = cohort[-1]
+    register, *_, impact, review = journal["events"]
+    if change == "stale":
+        journal["impact_evidence_current"] = False
+    elif change == "disputed":
+        review["verdict"] = "disputed"
+    elif change == "wrong_review":
+        review["impact_event_id"] = "impact-0"
+    elif change == "farmer":
+        register["farmer_id"] = "FARMER-0"
+    elif change == "control":
+        impact["control"]["field_id"] = "CONTROL-0"
+    elif change == "period":
+        impact["current"]["period_id"] = None
+    elif change == "currency":
+        impact["result"]["currency"] = "EUR"
+    elif change == "meter":
+        impact["current"]["meter_ref"] = "meter-trial-0-2025"
+    elif change == "factor":
+        impact["current"]["grid_kg_co2e_per_kwh"] = 0.42
+    view = _cohort(cohort)["comparison"]
+    assert view["status"] == "blocked"
+    assert view["metrics"] == {}
+    assert view["reason"] == reason
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_same_period_label_cannot_override_disjoint_calendar(cohort, index):
+    cohort[-1]["calendar"][index] = (500, 600)
+    assert _cohort(cohort)["comparison"]["reason"] == "non_overlapping_seasons"

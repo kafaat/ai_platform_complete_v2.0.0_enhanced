@@ -173,7 +173,7 @@ def _permanent_contract() -> dict[tuple[str, str], str]:
     return out
 
 
-def _classify(path: str, method: str | None = None) -> str:
+def _classify(path: str, method: str | None = None, *, service: str | None = None) -> str:
     """يصنّف مساراً. مطابقة عقد التوافق الدائم تتطلّب `method` — المفتاح (method + مسار)
     بالعقد، فاستدعاء بمسار وحده لا يطابق عقداً دائماً بالتصميم لا بالسهو."""
     if _VERSIONED.match(path):
@@ -182,6 +182,9 @@ def _classify(path: str, method: str | None = None) -> str:
         return "internal_s2s"
     if path == "/graphql":
         return "graphql_facade"
+    # The actuator exposes only mode and feature flags on this read-only probe.
+    if service == "actuator-service" and path == "/safety-status" and method == "GET":
+        return "infra"
     # /runtime-identity is grouped with healthz/readyz/metrics as a provenance/
     # infrastructure route (CLAUDE.md, platform_route_placement_contract.json) and
     # is contract-declared, probe-configured (functional_probe_runner.py identity_path),
@@ -244,7 +247,7 @@ def collect():
             continue
         rows.extend(_routes(p))
     for r in rows:
-        r["classification"] = _classify(r["path"], r["method"])
+        r["classification"] = _classify(r["path"], r["method"], service=r["service"])
     return rows
 
 

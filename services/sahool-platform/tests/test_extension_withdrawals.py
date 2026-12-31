@@ -158,7 +158,8 @@ async def test_migrated_meter_evidence_under_tenant_role():
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
         await conn.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
         await conn.execute(f"""GRANT SELECT ON fields,farms,seasons,as_applied_irrigation_runs,
-            irrigation_manual_executions,irrigation_water_ledger_reconciliations,
+            irrigation_manual_executions,irrigation_manual_execution_events,
+            irrigation_manual_ledger_reconciliations,irrigation_water_ledger_reconciliations,
             canonical_as_applied_irrigation_truths,as_applied_irrigation_receipts,
             as_applied_irrigation_observations TO {role}""")
         await conn.execute(
@@ -231,9 +232,133 @@ async def test_migrated_meter_evidence_under_tenant_role():
             await withdrawals.validate_periods(
                 conn, [period.model_copy(update={"meter_ref": str(uuid4())})], now=_NOW
             )
+        await conn.execute("RESET ROLE")
+        manual = await _settle_manual_pair(conn, scope)
+        await conn.execute(f"SET LOCAL ROLE {role}")
+        with pytest.raises(ValueError, match="meter_bundle_mismatch"):
+            await withdrawals.validate_periods(conn, [period], now=_NOW)
+        mixed = period.model_copy(
+            update={
+                "meter_ref": withdrawals.meter_bundle_ref([manual, run]),
+                "metered_m3": 112,
+            }
+        )
+        await withdrawals.validate_periods(conn, [mixed], now=_NOW)
+        earlier = mixed.model_copy(update={"observed_at": _NOW - timedelta(seconds=1)})
+        with pytest.raises(ValueError, match="incomplete_meter_coverage"):
+            await withdrawals.validate_periods(conn, [earlier], now=_NOW)
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(uuid4()))
         with pytest.raises(ValueError, match="distinct_meter_runs_required"):
             await withdrawals.validate_periods(conn, [period], now=_NOW)
     finally:
         await tx.rollback()
         await conn.close()
+
+
+async def _settle_manual_pair(conn, scope):
+    """Continue a stopped execution through the owner's review and ledger bridge."""
+    from types import SimpleNamespace
+
+    from api.irrigation_manual_execution import (
+        ManualExecutionConfirmation,
+        derive_manual_as_applied,
+        recommendation_from_execution,
+        store_manual_confirmation,
+        store_manual_verification,
+    )
+    from api.irrigation_manual_ledger_bridge import (
+        ManualVerificationInput,
+        build_manual_water_ledger_event,
+        verify_manual_as_applied,
+    )
+
+    tenant = scope["tenant_id"]
+    run = str(uuid4())
+    await conn.execute(
+        """INSERT INTO irrigation_manual_execution_sources
+            (tenant_id,execution_plan_id,decision_id,review_id,candidate_lineage_id,field_id,season_id,
+             system_id,target_depth_mm,target_volume_m3,valid_from,valid_until,water_truth_digest,
+             plan_digest,source_payload,created_by)
+        VALUES ($1,'manual','dec','review','lineage',$2,$3,'sys',1,20,
+                $4::timestamptz-interval '4 hours',$4,repeat('a',64),repeat('b',64),'{}','creator')""",
+        tenant,
+        scope["field_id"],
+        scope["season_id"],
+        _NOW,
+    )
+    row = await conn.fetchrow(
+        """INSERT INTO irrigation_manual_executions
+            (execution_id,tenant_id,execution_plan_id,decision_id,field_id,season_id,system_id,
+             target_depth_mm,target_volume_m3,valid_from,valid_until,water_truth_digest,plan_digest,
+             created_by,recommendation_id,recommendation_digest,execution_mode,state,idempotency_key,
+             approved_at,started_at,stopped_at)
+        SELECT $1,tenant_id,execution_plan_id,decision_id,field_id,season_id,system_id,target_depth_mm,
+               target_volume_m3,valid_from,valid_until,water_truth_digest,plan_digest,created_by,
+               'rec',plan_digest,'manual_measured','stopped','key',valid_from,
+               valid_until-interval '3 hours',valid_until-interval '2 hours'
+          FROM irrigation_manual_execution_sources WHERE tenant_id=$2 AND execution_plan_id='manual'
+        RETURNING *""",
+        run,
+        tenant,
+    )
+    reading = ManualExecutionConfirmation(
+        started_at=row["started_at"],
+        stopped_at=row["stopped_at"],
+        completion_ratio=1,
+        meter_start_m3=81,
+        meter_end_m3=101,
+        evidence_digests=["c" * 64],
+    )
+    applied = derive_manual_as_applied(recommendation_from_execution(row), reading)
+    operator = SimpleNamespace(tenant_id=tenant, user_id="operator")
+    await store_manual_confirmation(conn, operator, run, reading, applied, {}, None)
+    request = ManualVerificationInput(
+        as_applied_digest=applied.as_applied_digest,
+        reviewer_id="reviewer",
+        reviewed_at=_NOW - timedelta(minutes=90),
+        evidence_digests=reading.evidence_digests,
+        volume_verified=True,
+        timing_verified=True,
+        field_verified=True,
+    )
+    verification = verify_manual_as_applied(
+        execution_id=run,
+        stored_as_applied=applied.model_dump(),
+        stored_as_applied_digest=applied.as_applied_digest,
+        execution_mode=row["execution_mode"],
+        confirmation=reading.model_dump(),
+        request=request,
+    )
+    reviewer = SimpleNamespace(tenant_id=tenant, user_id=request.reviewer_id)
+    await store_manual_verification(conn, reviewer, run, request, verification)
+    event = build_manual_water_ledger_event(
+        execution={
+            **row,
+            "state": "verified",
+            "ledger_eligible": True,
+            "as_applied": applied.model_dump(),
+            "as_applied_digest": applied.as_applied_digest,
+            "confirmation": reading.model_dump(),
+        },
+        verification_digest=verification.verification_digest,
+    )
+    await conn.execute(
+        """INSERT INTO irrigation_manual_ledger_reconciliations
+             (tenant_id,execution_id,field_id,season_id,ledger_date,applied_depth_mm,applied_volume_m3,
+              as_applied_digest,verification_digest,ledger_event_digest,payload,reconciled_by,reconciled_at)
+           SELECT tenant_id,execution_id,field_id,season_id,$2,1,20,as_applied_digest,
+                  verification_digest,$3,'{"ledger_booked":true}','accountant',$4
+             FROM irrigation_manual_executions WHERE execution_id=$1""",
+        run,
+        _NOW.date(),
+        event.ledger_event_digest,
+        _NOW,
+    )
+    await conn.execute(
+        """UPDATE irrigation_manual_executions SET state='reconciled', reconciled_at=$2,
+             ledger_event_digest=$3 WHERE execution_id=$1""",
+        run,
+        _NOW,
+        event.ledger_event_digest,
+    )
+    return run

@@ -243,7 +243,7 @@ async def test_a_meter_run_that_contradicts_itself_is_refused_even_with_a_valid_
 # when the DSN points to a test database with the full platform schema.
 _TABLES = """
 CREATE TEMP TABLE irrigation_manual_executions(tenant_id uuid, field_id text, season_id text,
-                                               state text, started_at timestamptz, stopped_at timestamptz);
+                                               state text, started_at timestamptz, stopped_at timestamptz, execution_id uuid);
 CREATE TEMP TABLE fields(tenant_id uuid, field_id text, farm_id text, geometry jsonb);
 CREATE TEMP TABLE farms(tenant_id uuid, farm_id text, timezone text);
 CREATE TEMP TABLE seasons(tenant_id uuid, field_id text, season_id text, status text,
@@ -688,3 +688,88 @@ async def test_the_first_night_of_a_season_is_counted_in_the_farms_day():
             await resolve_observation(conn, _PARSE(_FLOW), **_SCOPE)
     finally:
         await conn.close()
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize("change", ["farm", "season", "review", "future", "gap", "outside"])
+async def test_shared_probe_needs_same_farm_contiguous_surveys_and_target_review(owners, change):
+    conn, read = owners
+    edge = 44.00005
+
+    def polygon(west, east):
+        ring = [[west, 14], [east, 14], [east, 16], [west, 16], [west, 14]]
+        return json.dumps({"type": "Polygon", "coordinates": [ring]})
+
+    await conn.execute("UPDATE fields SET geometry=$1", polygon(edge, 45))
+    await conn.execute(
+        "INSERT INTO fields VALUES ($1,'source','farm',$2)", _TENANT, polygon(43, edge)
+    )
+    review = dict(
+        verified=True,
+        reviewed_by="agronomist",
+        reviewed_at=(datetime.now(UTC) - timedelta(days=1)).isoformat(),
+        season_id="s1",
+    )
+    survey = dict(_SURVEY, field_id="source", reviewed_targets={"f1": review})
+
+    async def install():
+        await conn.execute(
+            "UPDATE iot_devices SET field_id='source', metadata=$1 WHERE device_id='probe'",
+            json.dumps({"installation": survey}),
+        )
+
+    await install()
+    result = await read(_SENSOR)
+    assert result["covered"] and result["source_field_id"] == "source"
+    assert result["scope"] == "target_point" and not result["execution_authorized"]
+    if change == "farm":
+        await conn.execute("UPDATE fields SET farm_id='other' WHERE field_id='source'")
+    elif change == "season":
+        review["season_id"] = "other"
+    elif change == "review":
+        review["verified"] = False
+    elif change == "future":
+        review["reviewed_at"] = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    elif change == "gap":
+        await conn.execute(
+            "UPDATE fields SET geometry=$1 WHERE field_id='f1'", polygon(44.00009, 45)
+        )
+        assert (await read(_SENSOR))["status"] == "disconnected"
+        return
+    elif change == "outside":
+        await conn.execute("UPDATE fields SET geometry=$1 WHERE field_id='f1'", polygon(44.01, 45))
+    await install()
+    with pytest.raises(ValueError):
+        await read(_SENSOR)
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize("duplicate", [False, True])
+async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(owners, duplicate):
+    _, read = owners
+    line = dict(
+        nutrient_basis="N",
+        supply_reference="agronomist-interpretation/sample-1",
+        uptake_kg_per_t=25,
+        soil_supply_kg_ha=20,
+        fertilizer_grade_pct=40,
+        use_efficiency=0.8,
+    )
+    budget = dict(crop="wheat", target_yield_t_ha=4, lines=[line, line] if duplicate else [line])
+    if duplicate:
+        with pytest.raises(ValueError, match="duplicate_nutrient_basis"):
+            await read(dict(_SOIL, seasonal_budget=budget))
+        return
+    assert "seasonal_budget" not in await read(_SOIL)
+    result = await read(dict(_SOIL, seasonal_budget=budget))
+    plan = result["seasonal_plan"]
+    assert plan["evidence_ids"] == result["nutrient_plan"]["evidence_ids"]
+    assert plan["advisory_only"] and plan["requires_agronomist_review"]
+    assert not result["execution_authorized"]
+    (balance,) = plan["balances"]
+    assert balance["soil_supply_source"] == "agronomist_assumption_not_lab_measurement"
+    assert balance["product_kg_ha"] == 250
+    stages = balance["uptake_curve"]["stages"]
+    assert sum(stage["budget_product_kg_ha"] for stage in stages) == pytest.approx(250)

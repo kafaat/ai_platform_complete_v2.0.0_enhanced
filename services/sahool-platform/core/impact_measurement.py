@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from statistics import fmean
 from typing import Annotated, Any, Self
 from uuid import UUID
 
@@ -387,4 +388,161 @@ def evaluate_impact(
             "basis": "matched_reported_withdrawals",
             "not_a_saving_ar": "تغيّر السحب في حقلين لا يثبت وفر الاستهلاك ولا سببه.",
         },
+    }
+
+
+def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
+    arms = {"B": [], "C": []}
+    summary = {
+        "status": "blocked",
+        "assignment": "declared",
+        "matched_pairs": {"B": 0, "C": 0},
+        "min_replications": MIN_REPLICATIONS,
+        "metrics": {},
+        "currency": None,
+        "causal_claim": False,
+        "promotion_signal": False,
+    }
+    fields, farmers, strata, currencies = set(), set(), set(), set()
+    periods = [[], []]
+    reports = []
+    for journal, latest in assigned:
+        registration = latest["register"]
+        arm = registration["trial_arm"]
+        if arm not in arms:
+            return {**summary, "reason": "invalid_arm"}
+        impact = latest.get("impact")
+        review = latest.get("review", {})
+        if (
+            not impact
+            or journal.get("impact_evidence_current") is not True
+            or review.get("verdict") != "reviewed"
+            or review.get("impact_event_id") != impact["event_id"]
+        ):
+            # Never remove stale, disputed or unfinished members from a mean.
+            return {**summary, "reason": "current_reviewed_pairs_required"}
+        # Labels alone cannot prove that separate farms grew in the same season.
+        if len(journal.get("calendar", ())) != 2:
+            return {**summary, "reason": "season_calendar_required"}
+        for group, interval in zip(periods, journal["calendar"], strict=True):
+            group.append(interval)
+            if max(x[0] for x in group) > min(x[1] for x in group):
+                return {**summary, "reason": "non_overlapping_seasons"}
+        baseline = latest["baseline"]
+        study = ImpactStudy(
+            baseline=baseline["baseline"],
+            control_baseline=baseline["control_baseline"],
+            current=impact["current"],
+            control=impact["control"],
+        )
+        current = study.current
+        rows = (study.baseline, current, study.control_baseline, study.control)
+        if (
+            current.field_id != journal["field_id"]
+            or current.season_id != journal["season_id"]
+            or any(row.tenant_id != tenant_id for row in rows)
+        ):
+            raise ValueError("cohort_scope_mismatch")
+        pair = {_identity(current.field_id), _identity(study.control.field_id)}
+        farmer = _identity(registration["farmer_id"])
+        if len(pair) != 2 or fields & pair or farmer in farmers:
+            return {**summary, "reason": "distinct_fields_and_farmers_required"}
+        fields.update(pair)
+        farmers.add(farmer)
+        reports.extend(rows)
+        strata.add(
+            (
+                current.crop_id,
+                current.soil_class,
+                current.irrigation_method,
+                study.baseline.period_id or study.baseline.season_id,
+                current.period_id or current.season_id,
+            )
+        )
+        result = impact["result"]
+        if result["currency"]:
+            currencies.add(result["currency"])
+        arms[arm].append(result["difference_in_differences"])
+    if len(strata) > 1:
+        return {**summary, "reason": "matched_periods_crop_soil_irrigation_required"}
+    if len(currencies) > 1:
+        return {**summary, "reason": "mixed_currencies"}
+    try:
+        validate_period_references(*reports)
+    except ValueError as exc:
+        return {**summary, "reason": str(exc)}
+    summary["matched_pairs"] = {arm: len(pairs) for arm, pairs in arms.items()}
+    if min(summary["matched_pairs"].values()) < MIN_REPLICATIONS:
+        return {**summary, "reason": "insufficient_replication"}
+
+    # Each pair contributes once, with equal weight. Missing measurements
+    # suppress that endpoint across both arms, not just the affected field.
+    metrics = {}
+    for key in arms["B"][0]:
+        if any(pair.get(key) is None for pairs in arms.values() for pair in pairs):
+            metrics[key] = None
+            continue
+        b, c = (_checked(fmean(pair[key] for pair in pairs)) for pairs in arms.values())
+        metrics[key] = {"B_minus_A": b, "C_minus_A": c, "C_minus_B": _checked(c - b)}
+    return {
+        **summary,
+        "status": "descriptive" if all(metrics.values()) else "partial",
+        "reason": None,
+        "metrics": metrics,
+        "currency": next(iter(currencies), None),
+    }
+
+
+def summarize_cohort(
+    journals: list[dict], *, tenant_id: str, farm_id: str, group_id: str, role: str
+) -> dict:
+    """Report the lead network and reviewed pair contrasts without personal IDs."""
+    if role != "owner" or not tenant_id or not farm_id or not group_id:
+        raise ValueError("cohort_scope_mismatch")
+    farmers, leaders, registrations = set(), set(), set()
+    lead_fields, assigned = [], []
+    accepted = observed = recommended = 0
+    for journal in journals:
+        events = journal["events"]
+        if (
+            journal["tenant_id"] != tenant_id
+            or journal["farm_id"] != farm_id
+            or not events
+            or events[0]["kind"] != "register"
+            or events[0]["farm_id"] != farm_id
+            or events[0]["group_id"] != group_id
+        ):
+            raise ValueError("cohort_scope_mismatch")
+        key = (_identity(journal["field_id"]), _identity(journal["season_id"]))
+        if key in registrations:
+            raise ValueError("duplicate_cohort_registration")
+        registrations.add(key)
+        latest = {event["kind"]: event for event in events}
+        registration = events[0]
+        farmer = _identity(registration["farmer_id"])
+        farmers.add(farmer)
+        if registration["lead_farmer"] is True:
+            leaders.add(farmer)
+            lead_fields.append({"field_id": journal["field_id"], "season_id": journal["season_id"]})
+        if "recommendation" in latest:
+            recommended += 1
+            if latest.get("response", {}).get("decision") == "accepted":
+                accepted += 1
+                observed += latest.get("verification", {}).get("decision") == "observed"
+        if registration.get("trial_arm") is not None:
+            assigned.append((journal, latest))
+    return {
+        "group_id": group_id,
+        "network": {
+            "farmer_count": len(farmers),
+            "lead_count": len(leaders),
+            "member_count": len(farmers - leaders),
+            "lead_fields": lead_fields,
+            "registered_fields": len(registrations),
+            "recommended_fields": recommended,
+            "accepted_fields": accepted,
+            "observed_fields": observed,
+            "adoption_rate": observed / recommended if recommended else None,
+        },
+        "comparison": _compare(assigned, tenant_id),
     }

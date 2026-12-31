@@ -164,6 +164,55 @@ async def optimize_farm(query: main.AgentQuery, user: dict = Depends(main._get_c
     return answer
 
 
+def _optimization_guidance(reason, provenance, *, market_missing=False):
+    """Use only known owner reason codes. Never echo raw supplier errors to the farmer."""
+    season = (provenance or {}).get("season") or {}
+    weather = (provenance or {}).get("weather") or {}
+    if reason == "crop_required":
+        return {
+            "no_active_season": "لم نجد موسمًا نشطًا لهذا الحقل. راجع المواسم وفعّل الموسم الحالي وحدّد محصوله.",
+            "season_crop_missing": "بيانات محصول الموسم النشط غير مكتملة. راجع قائمة المحاصيل في سجل الموسم.",
+            "multi_crop_season": "يضم الموسم أكثر من محصول. لا يمكن مقارنة العائد قبل توثيق المساحة لكل محصول.",
+            "platform_season_context_unavailable": "تعذّرت قراءة موسم الحقل. لم تُستخدم بيانات بديلة لحساب العائد.",
+        }.get(season.get("reason"), "راجع محصول الحقل في سجل الموسم النشط. لم تصدر توصية.")
+    if reason == "crop_model_weather_required":
+        return {
+            "planting_date_required": "أكمل تاريخ الزراعة في سجل الموسم لتحديد فترة الطقس المطلوبة.",
+            "season_not_started": "تاريخ الزراعة في المستقبل. لا توجد قراءات للموسم بعد.",
+            "season_window_invalid": "راجع تاريخي الزراعة ونهاية الموسم. يجب ألا تسبق نهاية الموسم تاريخ الزراعة.",
+            "season_weather_not_yet_archived": "لم تتوفر قراءات مؤرشفة للموسم حتى الآن. أعد الطلب بعد وصولها.",
+            "field_location_missing": "استكمل إحداثيات الحقل في سجله لربطه بقراءات الطقس.",
+            "weather_coverage_incomplete": "لم تثبت تغطية الطقس لكل يوم من الموسم. راجع سجلات الأيام الناقصة أو المكررة.",
+        }.get(
+            weather.get("reason"), "لم تكتمل بيانات الطقس الموثّقة للموسم. تعذّرت مقارنة خيارات الريّ."
+        )
+    if reason == "market_price_unavailable" and market_missing:
+        return "حدّد السوق المطلوب. تستلزم مقارنة العائد سعرًا موثّقًا بالريال اليمني لكل كيلوغرام."
+    return {
+        "crop_model_inputs_rejected": "لم يقبل نموذج المحصول بيانات الموسم. راجع معلمات المحصول وقراءات الطقس.",
+        "crop_model_yield_or_water_unavailable": "تنقص المحاكاة تقديرات الغلة أو استهلاك المياه. لم تصدر توصية.",
+        "economics_plan_rejected": "لم يقبل محرك التخطيط بيانات التكلفة والسعر لهذا الموسم. لم يُحسب الربح.",
+    }.get(reason)
+
+
+def _matches_optimization_scope(context, tenant_id, field_id, simulation, quote):
+    """Do not combine another season's simulation or another market's observation."""
+    expected = {
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "crop": context.get("crop"),
+        "season_id": context.get("season_id"),
+        "market": context.get("market"),
+    }
+    for record in (simulation, simulation.get("structured"), quote, quote.get("structured")):
+        if record is not None and (
+            not isinstance(record, dict)
+            or any(record[k] != value for k, value in expected.items() if k in record)
+        ):
+            return False
+    return True
+
+
 async def _optimize(query: main.AgentQuery, user: dict):
     start_time = datetime.now(UTC)
     if not query.field_id:
@@ -179,10 +228,19 @@ async def _optimize(query: main.AgentQuery, user: dict):
     facts_provenance = skill_kwargs["context"].get("_facts_provenance")
     trace: list[str] = []
 
-    def degraded(reason):
-        return main._degraded_response(
+    def degraded(reason, *, market_missing=False):
+        answer = main._degraded_response(
             start_time, "optimization", reason, facts_provenance, invocation_ids=trace
         )
+        guidance = _optimization_guidance(reason, facts_provenance, market_missing=market_missing)
+        if guidance:
+            answer.response_ar = guidance
+        return answer
+
+    # The owner has already authorized the field. Missing season data cannot be
+    # supplied by the caller, a satellite image or a market quote.
+    if (facts_provenance or {}).get("trusted_path") and not skill_kwargs["context"].get("crop"):
+        return degraded("crop_required")
 
     async def invoke(domain, intent):
         try:
@@ -219,7 +277,15 @@ async def _optimize(query: main.AgentQuery, user: dict):
     # market skill reports USD for an unrecorded unit, never YER/kg).
     reason = main._optimization_inputs_gap(cm_result, mk_result)
     if reason:
-        return degraded(reason)
+        detail = mk_result.get("structured")
+        return degraded(
+            reason,
+            market_missing=isinstance(detail, dict) and detail.get("reason") == "market_required",
+        )
+    if not _matches_optimization_scope(
+        skill_kwargs["context"], trusted_tenant_id, query.field_id, cm_result, mk_result
+    ):
+        return degraded("economics_inconsistent")
     # airuntime-6: economics come from agriai /v1/plan (observed price, server-side costs);
     # an uncosted plan degrades instead of pricing invented unit costs.
     try:

@@ -5,7 +5,7 @@ import { canAccess, normalizeRole } from '../lib/permissions';
 import { asApiError } from '../services/api/auth';
 import {
   fetchExtensionReport, reviewExtensionReport, withdrawExtensionConsent, metricKeys,
-  type ExtensionReport, type Impact, type Metric, type Verdict,
+  contrasts, type Cohort, type OwnerEconomics, type SeasonalPlan, type ExtensionReport, type Impact, type Metric, type Verdict,
 } from '../services/api/extensionImpact';
 
 const statusLabels = {
@@ -65,6 +65,103 @@ function ImpactTable({ impact }: { impact: Impact }) {
       </table>
     </div>
   </>;
+}
+
+const blockedReasons = new Map(Object.entries({
+  insufficient_replication: 'لم يكتمل الحد الأدنى من الأزواج في كل مجموعة.',
+  current_reviewed_pairs_required: 'تحتاج بعض الأزواج إلى أدلة سارية ومراجعة مكتملة.',
+  distinct_fields_and_farmers_required: 'تكرّر حقل أو مزارع في العينة.',
+  matched_periods_crop_soil_irrigation_required: 'تختلف الفترات أو المحاصيل أو التربة أو طرق الري.',
+  mixed_currencies: 'تختلف العملات بين الأزواج.',
+  reused_observation: 'تكرّر مرجع قياس بين الأزواج.',
+  inconsistent_emissions_factor: 'تختلف قيم معامل الانبعاثات للمرجع نفسه.',
+}));
+
+function CohortView({ cohort }: { cohort: Cohort }) {
+  const { network, comparison } = cohort;
+  const { matched_pairs } = comparison;
+  return <section className="space-y-2 border-t border-slate-800 pt-3">
+    <h3 className="font-bold">مجموعة الإرشاد <bdi>{cohort.group_id}</bdi></h3>
+    <p>المزارعون {network.farmer_count} · القادة {network.lead_count} · الأعضاء {network.member_count}</p>
+    {network.lead_fields.length > 0 && <details>
+      <summary className="cursor-pointer">الحقول الإرشادية ومواسمها</summary>
+      <ul>{network.lead_fields.map(field => <li key={JSON.stringify([field.field_id, field.season_id])}>
+        <bdi>{field.field_id}</bdi> · <bdi>{field.season_id}</bdi>
+      </li>)}</ul>
+    </details>}
+    <p>سجلات الحقول والمواسم {network.registered_fields} · تلقت توصية {network.recommended_fields}
+      {' '}· وافقت عليها {network.accepted_fields} · ثبت التنفيذ {network.observed_fields}</p>
+    <p>نسبة التنفيذ من السجلات التي تلقت توصية {network.adoption_rate === null ? '—' :
+      <bdi dir="ltr">{format.format(network.adoption_rate * 100)}%</bdi>}</p>
+    <p>الأزواج المتطابقة <bdi>B {matched_pairs.B}</bdi> · <bdi>C {matched_pairs.C}</bdi>
+      {' '}· الحد الأدنى لكل مجموعة {comparison.min_replications}</p>
+    {comparison.status === 'blocked' ? <p className="text-amber-200">المقارنة معلّقة.{' '}
+      {blockedReasons.get(comparison.reason ?? '') ?? 'تحقّق من بيانات المجموعة.'}</p> :
+      <div className="overflow-x-auto">
+        <p>المجموعة A للحقول الضابطة، وB للأجهزة والمعلومات، وC للإرشاد والمتابعة مع الأجهزة.</p>
+        <table className="w-full tabular-nums">
+          <caption className="text-start text-slate-300">متوسط الفروق بين التغيّرات لكل زوج بحسب المجموعة المسجّلة.
+            {' '}المقارنة وصفية ولا تثبت السببية. الشرطة تعني نقص القياسات.</caption>
+          <thead><tr><th scope="col" className="text-start">المؤشر</th>
+            {['B − A', 'C − A', 'C − B'].map(title => <th key={title} scope="col" dir="ltr">{title}</th>)}
+          </tr></thead>
+          <tbody>{metricKeys.map(key => {
+            const values = comparison.metrics[key];
+            return <tr key={key} className="border-t border-slate-800">
+              <th scope="row" className="py-2 text-start font-normal">{metricLabels[key]}
+                {key === 'margin_per_ha' && comparison.currency && <> (<bdi>{comparison.currency}</bdi>)</>}</th>
+              {contrasts.map(contrast => <td key={contrast} dir="ltr" className="p-2 text-center">
+                {values ? format.format(values[contrast]) : '—'}
+              </td>)}
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+  </section>;
+}
+
+function Bookings({ economics }: { economics: OwnerEconomics }) {
+  const { task_bookings, pump_registry } = economics;
+  return <section className="space-y-2 border-t border-slate-800 pt-3">
+    <h3 className="font-bold">قيود المهمة وقراءات الضخ</h3>
+    {task_bookings.length > 0 && <div className="overflow-x-auto">
+      <table className="w-full text-start tabular-nums">
+        <caption className="text-start text-slate-300">الهامش الدفتري يخص القيود المرتبطة بالمهمة ولا يثبت الربح الناتج عن التدخل.
+          {' '}الشرطة تعني غياب القيد.</caption>
+        <thead><tr>{['العملة', 'الإيراد', 'التكلفة', 'الهامش'].map(title =>
+          <th key={title} className="p-2 text-start" scope="col">{title}</th>)}</tr></thead>
+        <tbody>{task_bookings.map(row => <tr key={row.currency} className="border-t border-slate-800">
+          <th className="p-2 text-start" scope="row"><bdi>{row.currency}</bdi></th>
+          {(['income', 'cost', 'booked_margin'] as const).map(key =>
+            <td key={key} className="p-2"><bdi dir="ltr">{row[key] ?? '—'}</bdi></td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {pump_registry && <p>قراءات الضخ المطابقة عند التسجيل {pump_registry.matched_readings}
+      {' '}· إصدار السجل <bdi>{pump_registry.revision}</bdi></p>}
+  </section>;
+}
+
+const stages = new Map(Object.entries({ initial: 'البداية', development: 'التطور', mid: 'منتصف الموسم', late: 'نهاية الموسم' }));
+
+function Nutrition({ plan }: { plan: SeasonalPlan }) {
+  return <section className="space-y-2 border-t border-slate-800 pt-3">
+    <h3 className="font-bold">خطة التسميد الموسمية · <bdi>{plan.crop}</bdi></h3>
+    <p>الغلة المستهدفة {format.format(plan.target_yield_t_ha)} طن/هكتار. الخطة تقديرية وتتطلب مراجعة المهندس الزراعي قبل التنفيذ.</p>
+    {plan.balances.map(({ assumptions, product_kg_ha, uptake_curve }) =>
+      <details key={assumptions.nutrient_basis}>
+        <summary className="cursor-pointer">
+          <bdi>{assumptions.nutrient_basis}</bdi> بتركيز {assumptions.fertilizer_grade_pct}% · {product_kg_ha} كجم منتج/هكتار
+        </summary>
+        <p>مرجع إمداد التربة <bdi>{assumptions.supply_reference}</bdi></p>
+        <ul>{uptake_curve.stages.map(item => <li key={item.stage}>
+          {stages.get(item.stage) ?? item.stage} · {item.budget_product_kg_ha} كجم منتج/هكتار
+        </li>)}</ul>
+      </details>)}
+    <details><summary className="cursor-pointer">مراجع التحاليل</summary>
+      {Object.entries(plan.evidence_ids).map(([key, id]) => <p key={key}><bdi>{key}</bdi> · <bdi>{id}</bdi></p>)}
+    </details>
+  </section>;
 }
 
 function Evidence({ report }: { report: ExtensionReport }) {
@@ -166,6 +263,11 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
     </div>
     {error && <p role="alert" className="text-amber-200">{error}</p>}
     {report && <Evidence report={report} />}
+    {normalizeRole(context.session[2]) === 'owner' && report && <>
+      {report.impact?.owner_economics && <Bookings economics={report.impact.owner_economics} />}
+      {report.seasonal_plan && <Nutrition plan={report.seasonal_plan} />}
+      {report.cohort && <CohortView cohort={report.cohort} />}
+    </>}
     {canWithdraw && report && <fieldset className="space-y-2 border-t border-slate-800 pt-3">
       <legend>سحب إذن مشاركة سجل الموسم</legend>
       <p>المراجع <bdi>{report.reviewer_id}</bdi>. يؤدي السحب إلى منع مراجعته وقراءته اللاحقتين مع حفظ التاريخ.</p>

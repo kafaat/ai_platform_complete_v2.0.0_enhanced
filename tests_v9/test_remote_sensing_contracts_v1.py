@@ -321,6 +321,29 @@ def test_diagnosis_alternative_rule_is_conditional():
     high = DiagnosisHypothesisV1(confidence=Decimal("0.95"), **base)
     assert high.alternative_conditions == ()
 
+    input_quality = {
+        **base,
+        "confidence": Decimal("0.99"),
+        "confidence_method": "rule_fusion_v1:input_quality_not_diagnostic_probability",
+    }
+    for missing_assessment in (
+        {},
+        {"alternative_assessment_note": " "},
+        {"alternative_conditions": (" ",)},
+    ):
+        with pytest.raises(
+            ValidationError, match="alternatives_or_assessment_note_required_for_input_quality"
+        ):
+            DiagnosisHypothesisV1(**input_quality, **missing_assessment)
+    for assessment in (
+        {"alternative_conditions": ("nutrient_stress",)},
+        {"alternative_assessment_note": "Reviewed evidence"},
+    ):
+        quality_diagnosis = DiagnosisHypothesisV1(**input_quality, **assessment)
+        assert quality_diagnosis.confidence_is_input_quality
+        assert "confidence_is_input_quality" not in quality_diagnosis.model_dump(mode="json")
+    assert not high.confidence_is_input_quality
+
 
 def test_identifier_and_ownership_invariants():
     assert "mean" not in RasterAssetPersistedV1.model_fields
