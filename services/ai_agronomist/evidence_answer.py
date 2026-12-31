@@ -629,10 +629,11 @@ _DEVICE = (
 #: whatever is told beside it. Silent are only two whole questions: the thing is said to be theirs and
 #: nothing follows in its clause («جاري تكهرب سوره»، «… السور القديم عنده»), or it is asked what rain
 #: would do («السور إذا نزل المطر»). Every wider exception lost hurt people: «إذا طفينا الكهرباء نلمسه؟»
-#: asks how to reach him.
+#: asks how to reach him, and «الماء معه» or «عليه الماطور» may tell how he was struck. «تكهربوا» is
+#: said of people only.
 _NOT_THEIRS = (
-    rf"(?! (?:{_DEVICE}\w*(?:ه|ها|هم)|علي(?:ه|ها|هم) (?:ال)?{_DEVICE}\w*"
-    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|مع|حق|تبع)(?:ه|ها|هم))\s*[،,.؟!]*\s*$"
+    rf"(?! (?:{_DEVICE}\w*(?:ه|ها|هم)"
+    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|حق|تبع)(?:ه|ها|هم))\s*[،,.؟!]*\s*$"
     rf"| (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو) (?:امطر|(?:نزل|هطل|جا|صار|كان)ت? (?:ال)?(?:مطر|امطار)))"
 )
 #: «العمال تكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
@@ -677,7 +678,7 @@ def _struck_by_a_wire(q):
     current = r"(?:ال)?(?:تيار|كهرباء?)"
     return (
         re.search(
-            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا)?\b{_NOT_THEIRS})"
+            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا\b|\b{_NOT_THEIRS}))"
             # «العامل ضربها سلك» beats the cow with one, unless a woman or several are told of.
             rf"|{woman}{_BETWEEN} {did}ها {_A_WIRE}|{several}{_BETWEEN} {did}هم {_A_WIRE}"
             rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_NOT_THEIRS}|{several}{_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
