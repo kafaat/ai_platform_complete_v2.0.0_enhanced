@@ -28,7 +28,7 @@ CHEMICAL_WO_TYPES: frozenset[str] = frozenset({"spraying", "fertilization"})
 # المطابقة على الرمز بعد نزع التشكيل وأدوات الإلحاق (ال/و/ب/لل…): «ري» كان يطابق «تقرير».
 _AR_TOKENS: dict[str, frozenset[str]] = {
     "irrigation": frozenset({"ري", "سقي", "سقاية", "ارواء", "إرواء"}),
-    "scouting": frozenset({"فحص", "استكشاف", "كشف", "معاينة", "تفقد"}),
+    "scouting": frozenset({"فحص", "افحص", "إفحص", "استكشاف", "كشف", "معاينة", "تفقد"}),
     "harvest": frozenset({"حصاد", "قطف", "جني"}),
 }
 _EN_PREFIXES: dict[str, tuple[str, ...]] = {
@@ -76,9 +76,51 @@ _NEGATION_AR = frozenset(
         "تأجيل",
         "تاجيل",
         "حظر",
+        "محظور",
         "غير",
         "إلغاء",
         "الغاء",
+        "بلا",
+        "أجل",
+        "اجل",
+        "ألغ",
+        "الغ",
+        "ألغى",
+        "الغى",
+        "مؤجل",
+        "موجل",
+        "تأخير",
+        "تاخير",
+        "وقف",
+        "انتظر",
+        "مو",
+        "مش",
+        "لم",
+    }
+)
+# Colloquial Arabic uses «ما ترش» / «وما ترش» for a chemical prohibition.
+# «ما» also introduces questions; only recognize it next to a complete action verb,
+# never as a global negation token (e.g. «ما مدة الانتظار؟»).
+_DIALECT_NEGATED_CHEMICAL_VERBS = frozenset(
+    {
+        "ترش",
+        "يرش",
+        "نرش",
+        "أرش",
+        "ارش",
+        "ترشوا",
+        "ترشون",
+        "يرشوا",
+        "يرشون",
+        "تسمد",
+        "يسمد",
+        "نسمد",
+        "أسمد",
+        "اسمد",
+        "تسمدوا",
+        "تسمدون",
+        "يسمدوا",
+        "يسمدون",
     }
 )
 _NEGATION_EN = frozenset(
@@ -102,6 +144,21 @@ _NEGATION_EN = frozenset(
         "wasn't",
         "weren't",
         "unnecessary",
+        "can't",
+        "cannot",
+        "cant",
+        "mustn't",
+        "shouldn't",
+        "needn't",
+        "defer",
+        "deferred",
+        "postponed",
+        "cancelled",
+        "canceled",
+        "prohibited",
+        "forbidden",
+        "banned",
+        "disallowed",
     }
 )
 _AR_PREFIXES = ("وال", "بال", "فال", "كال", "لل", "ال", "و", "ب", "ف")
@@ -135,7 +192,7 @@ def _ar_forms(token: str) -> set[str]:
 
 
 def _is_negated(tokens: list[str]) -> bool:
-    for token in tokens:
+    for i, token in enumerate(tokens):
         if token in _NEGATION_EN:
             return True
         # Arabic conjunctions can attach directly to negation (ولا، فلا، وتجنب).
@@ -143,11 +200,30 @@ def _is_negated(tokens: list[str]) -> bool:
         forms = (token, token[1:]) if token.startswith(("و", "ف")) else (token,)
         if any(form in _NEGATION_AR or form.startswith("تجنب") for form in forms):
             return True
+        if any(
+            form.startswith("لا") and form[2:] in _DIALECT_NEGATED_CHEMICAL_VERBS | {"رش", "تسميد"}
+            for form in forms
+        ):
+            return True
+        if (
+            "ما" in forms
+            and i + 1 < len(tokens)
+            and tokens[i + 1] in (_DIALECT_NEGATED_CHEMICAL_VERBS | {"يحتاج", "نحتاج", "تحتاج"})
+        ):
+            return True
     return False
 
 
 def _mentions_chemical(tokens: list[str]) -> bool:
-    return any(t.startswith(_CHEMICAL_EN) or _ar_forms(t) & _CHEMICAL_AR for t in tokens)
+    return any(
+        t.startswith(_CHEMICAL_EN)
+        or _ar_forms(t) & (_CHEMICAL_AR | _DIALECT_NEGATED_CHEMICAL_VERBS)
+        or any(
+            form.startswith("لا") and form[2:] in _DIALECT_NEGATED_CHEMICAL_VERBS | {"رش", "تسميد"}
+            for form in _ar_forms(t)
+        )
+        for t in tokens
+    )
 
 
 def _keyword_type(tokens: list[str]) -> str | None:
@@ -184,13 +260,13 @@ _FERT_EN = ("fertili", "fertigat")
 _FERT_AR = frozenset({"تسميد", "سماد", "أسمدة", "اسمدة"})
 
 
-# Only narrow, recognizable qualifiers of an already positive instruction are
-# exempted from generic negation. Never erase a disclaimer about the chemical
-# action itself or treat arbitrary text as permission to execute it.
-_CHEMICAL_QUALIFIERS = (
-    ("مع", "تجنب", "ساعات", "الرياح"),
-    ("دون", "تأخير"),
-    ("لا", "يتجاوز"),
+# Classify action verbs separately from materials (spraying foliar fertilizer is
+# a spraying action, not a second fertilizer-application instruction).
+_SPRAY_VERBS_AR = frozenset(
+    {"رش", "ترش", "يرش", "نرش", "أرش", "ارش", "ترشوا", "ترشون", "يرشوا", "يرشون", "مكافحة"}
+)
+_FERT_VERBS_AR = frozenset(
+    {"تسميد", "تسمد", "يسمد", "نسمد", "أسمد", "اسمد", "تسمدوا", "تسمدون", "يسمدوا", "يسمدون"}
 )
 
 
@@ -199,28 +275,138 @@ def _chemical_positions(tokens: list[str], wo_type: str) -> list[int]:
     return [i for i, t in enumerate(tokens) if t.startswith(en) or _ar_forms(t) & ar]
 
 
-def _positive_chemical_text(text: str, wo_type: str) -> bool:
+def _chemical_action_positions(tokens: list[str], wo_type: str) -> list[int]:
+    ar = _SPRAY_VERBS_AR if wo_type == "spraying" else _FERT_VERBS_AR
+    en = ("spray",) if wo_type == "spraying" else ("fertiliz", "fertilis", "fertigat")
+    positions = [
+        i
+        for i, token in enumerate(tokens)
+        if _ar_forms(token) & ar
+        or (
+            token.startswith(en)
+            and token
+            not in {"fertilizer", "fertilizers", "fertiliser", "fertilisers", "sprayer", "sprayers"}
+        )
+    ]
+    # "apply fertilizer" is an action; a bare material name is not.
+    material = _chemical_positions(tokens, wo_type)
+    if not positions:
+        positions = [i for i, token in enumerate(tokens) if token == "apply" and i + 1 in material]
+    return positions
+
+
+def _positive_chemical_text(text: str, wo_type: str, *, declared: bool = False) -> bool:
     tokens = _tokens(text.lower())
-    positions = _chemical_positions(tokens, wo_type)
+    positions = _chemical_action_positions(tokens, wo_type)
     other = "fertilization" if wo_type == "spraying" else "spraying"
-    if not positions or _chemical_positions(tokens, other):
+    if not positions or _chemical_action_positions(tokens, other):
         return False
-    # A different action before mentioning chemicals, e.g. "inspect before
-    # spraying", is not an actual chemical instruction.
-    if any(_keyword_type([token]) is not None for token in tokens[: positions[0]]):
+    # A material of the other family or an additional action is ambiguous absent
+    # the stored explicit type. A dependent clause ("inspect before spraying")
+    # does not authorize a chemical action; a clear explicit sequence can.
+    nonchemical = [i for i, token in enumerate(tokens) if _keyword_type([token]) is not None]
+    if not declared and (nonchemical or _chemical_positions(tokens, other)):
+        return False
+    first = positions[0]
+    if any(i < first for i in nonchemical) and (
+        not declared or tokens[first - 1] not in {"ثم", "then"}
+    ):
         return False
     remaining = tokens[:]
-    for qualifier in _CHEMICAL_QUALIFIERS:
-        n = len(qualifier)
-        for i in range(len(tokens) - n + 1):
-            if i <= positions[0] or tuple(tokens[i : i + n]) != qualifier:
-                continue
-            if qualifier == ("لا", "يتجاوز") and (
-                i + n >= len(tokens) or not tokens[i + n].isdecimal()
+    # Only bounded qualifiers *after* the affirmative action, with explicit stored
+    # type, are not action negation. An unrecognized qualifier remains a refusal.
+    if declared:
+        for i in range(first + 1, len(tokens)):
+            form = tokens[i][1:] if tokens[i].startswith(("و", "ف")) else tokens[i]
+            tail = tokens[i:]
+            if tuple(tail[:2]) in {("دون", "تأخير"), ("without", "delay")}:
+                remaining[i : i + 2] = ["", ""]
+            elif tuple(tail[:2]) == ("لا", "يتجاوز") and len(tail) > 2 and tail[2].isdecimal():
+                remaining[i : i + 2] = ["", ""]
+            elif tuple(tail[:3]) == ("لا", "يقل", "عن") and len(tail) > 3 and tail[3].isdecimal():
+                remaining[i : i + 3] = [""] * 3
+            elif (
+                len(tail) > 3
+                and tuple(tail[:3]) in {("no", "more", "than"), ("no", "less", "than")}
+                and tail[3].isdecimal()
             ):
-                continue
-            remaining[i : i + n] = [""] * n
+                remaining[i : i + 3] = [""] * 3
+            elif (tokens[i] == "تجنب" or form == "تجنب") and (
+                tuple(tail[1:2]) in {("الرياح",), ("الحر",)}
+                or tuple(tail[1:3]) in {("ساعات", "الرياح"), ("ساعات", "الحر")}
+            ):
+                remaining[i] = ""
+            elif tuple(tail[:3]) == ("avoid", "windy", "hours"):
+                remaining[i] = ""
+            elif tokens[i] == "غير" and tokens[i - 1] == "البقع" and tail[1:2] == ["المعالجة"]:
+                remaining[i] = ""
     return not _is_negated(remaining)
+
+
+def _nonchemical_primary_matches(text: str, wo_type: str) -> bool:
+    # Punctuation separates clauses. A negative chemical clause can precede
+    # an independently affirmative inspection, but no later contradiction or
+    # second action can be hidden by returning after the first accepted clause.
+    matched = False
+    for clause in re.split(r"[,،;؛.!?]+", text.lower()):
+        tokens = _tokens(clause)
+        chemical = [i for i, token in enumerate(tokens) if _mentions_chemical([token])]
+        nonchemical = [
+            (i, found) for i, token in enumerate(tokens) if (found := _keyword_type([token]))
+        ]
+        if matched:
+            if chemical or _is_negated(tokens) or any(found != wo_type for _, found in nonchemical):
+                return False
+            continue
+        if chemical and (not nonchemical or chemical[0] < nonchemical[0][0]):
+            if _is_negated(tokens) and not nonchemical:
+                continue
+            return False
+        if not nonchemical:
+            continue
+        if nonchemical[0][1] != wo_type or _is_negated(tokens):
+            return False
+        if any(found != wo_type for _, found in nonchemical):
+            return False
+        if chemical:
+            # Only a subordinate temporal reference, not an independently
+            # executable secondary chemical action, may describe this work.
+            first = chemical[0]
+            if first == 0 or tokens[first - 1] not in {"بعد", "قبل", "after", "before"}:
+                return False
+            if any(token in {"ثم", "then", "and", "بعدها"} for token in tokens[first + 1 :]):
+                return False
+            actions = [
+                index
+                for kind in CHEMICAL_WO_TYPES
+                for index in _chemical_action_positions(tokens, kind)
+            ]
+            if len(actions) > 1:
+                return False
+        matched = True
+    return matched
+
+
+def _nonchemical_type_matches(rec: dict, wo_type: str) -> bool:
+    texts = [
+        (value, _tokens(value.lower()))
+        for key in ("action", "kind", "type", "category", "title")
+        if isinstance((value := rec.get(key)), str) and value.strip()
+    ]
+    # Keep the existing nonchemical behavior when no chemical context needs
+    # this exception. Otherwise every action-bearing field must agree: a safe
+    # subordinate mention in a title cannot override a conflicting action field.
+    if not any(_mentions_chemical(tokens) for _, tokens in texts):
+        return True
+    for value, tokens in texts:
+        if _mentions_chemical(tokens):
+            if not _nonchemical_primary_matches(value, wo_type):
+                return False
+        elif _is_negated(tokens) or any(
+            found != wo_type for token in tokens if (found := _keyword_type([token]))
+        ):
+            return False
+    return True
 
 
 def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
@@ -240,7 +426,7 @@ def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
     for value in texts:
         tokens = _tokens(value.lower())
         if _mentions_chemical(tokens) or _chemical_positions(tokens, wo_type):
-            if not _positive_chemical_text(value, wo_type):
+            if not _positive_chemical_text(value, wo_type, declared=declared == wo_type):
                 return False
         elif _is_negated(tokens) or any(_keyword_type([token]) is not None for token in tokens):
             return False
@@ -259,7 +445,7 @@ def classify_recommendation(rec: dict, requested: str | None = None) -> tuple[st
     text = _action_text(rec)
     tokens = _tokens(text)
     if wo_type is not None:
-        if wo_type not in CHEMICAL_WO_TYPES and _mentions_chemical(tokens):
+        if wo_type not in CHEMICAL_WO_TYPES and not _nonchemical_type_matches(rec, wo_type):
             return None, "chemical_requires_explicit_type"
         return wo_type, "explicit"
     if not text.strip():

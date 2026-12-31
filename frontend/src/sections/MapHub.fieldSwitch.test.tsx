@@ -1718,3 +1718,49 @@ it.each([['on', true], ['off', false], ['unread', null]])(
     if (economics) await waitFor(() => expect(tab()).toBeInTheDocument());
     else expect(tab()).not.toBeInTheDocument();
   });
+
+it('renders scoped ledger values and a read-failure warning on the actual map screen', async () => {
+  const id = 'ledger-read-s1';
+  answers[pathOf(A.field_id, 'seasons')] = async () => [season(A, id)];
+  const reply = {
+    season_id: id, profitability: {
+      season_id: id, revenue: 230, total_cost: 100, gross_margin: 130, margin_percent: 56.5,
+      yield_quantity: null, unit: null, cost_per_unit: null, revenue_per_unit: null, currency: 'USD',
+    },
+  };
+  let failure: 'none' | 'transient' | 'forbidden' = 'none';
+  const path = `/api/v1/farm-ledger/profitability/${id}`;
+  answers[path] = async () => {
+    if (failure === 'transient') throw new Error('temporary ledger read failure');
+    if (failure === 'forbidden') throw Object.assign(new Error('forbidden'), { response: { status: 403 } });
+    return reply;
+  };
+  answers['/api/v1/farm-ledger/summary'] = async () => ({ summary: null });
+  answers[`/api/v1/farm-ledger/variance/${id}`] = async () => ({ season_id: id, variance: [], recommendations: [] });
+  answers[`/api/v1/farm-ledger/economic-state/${id}`] = async () => ({ season_id: id, economic_state: null });
+  const get = vi.mocked(kongApi.get).getMockImplementation()!;
+  vi.mocked(kongApi.get).mockImplementation(async (url, config) => {
+    const known = url === '/api/v1/fields' || answers[url] || /available-dates$/.test(url)
+      || FIELDS.some(field => url === `/api/v1/fields/${field.field_id}`);
+    if (!known) throw new Error('not in this test');
+    return get(url, config);
+  });
+  localStorage.setItem('sahool:fieldview:mode', 'expert');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[`/map-center?field_id=${A.field_id}`]}><MapHub /></MemoryRouter>
+  </QueryClientProvider>);
+  const card = await screen.findByTestId('season-profitability');
+  await waitFor(() => expect(card).toHaveTextContent('230 USD'));
+  expect(within(card).queryByTestId('season-profitability-read-failed')).not.toBeInTheDocument();
+  failure = 'transient';
+  await act(async () => { await client.invalidateQueries({ queryKey: ['season-profitability', id] }); });
+  await waitFor(() => expect(within(card).getByTestId('season-profitability-read-failed')).toBeInTheDocument());
+  expect(card).toHaveTextContent('230 USD');
+  expect(card).not.toHaveTextContent('لا بيانات ربحيّة بعد');
+  expect(card).not.toHaveTextContent('رابح');
+  failure = 'forbidden';
+  await act(async () => { await client.invalidateQueries({ queryKey: ['season-profitability', id] }); });
+  await waitFor(() => expect(card).not.toHaveTextContent('230 USD'));
+  expect(within(card).getByTestId('season-profitability-read-failed')).toBeInTheDocument();
+});
