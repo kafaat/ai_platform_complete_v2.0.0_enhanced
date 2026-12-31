@@ -2313,7 +2313,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 638,
+      "evidence_count": 639,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2643,6 +2643,7 @@
         "services/sahool-platform/api/machinery_export.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/outcome_measurement.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase9_autonomous_farm_os.py",
         "services/sahool-platform/api/phase_runtime_store.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
@@ -4802,7 +4803,7 @@
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json"
       ],
       "source_evidence_count": 280,
-      "target_evidence_count": 638,
+      "target_evidence_count": 639,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4876,7 +4877,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 638,
+      "source_evidence_count": 639,
       "target_evidence_count": 87,
       "static_supported": true,
       "runtime_verified": false
@@ -5194,5 +5195,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "bc4ceac35cc4393659fc6556d89aae409d62d67aeca7db890bd742dc68fa5397"
+  "content_sha256": "8d98920baa1b606909db3e7fa4b8205ebfd4eb38a05a6e5d146cdb36b923a3a2"
 }

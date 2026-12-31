@@ -11465,7 +11465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba526bc062e7c572ac2dbbb2b5dd048d558f33160a7ea18217f5bf26251c918e"
+          "content": "6de76eefa301f872a4a19e126e9ff0941e47453304d9fd4cd938c1180e8c754f"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -31655,7 +31655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc5f7435784b32446260321cc3215a871f0205b9f06fba27bb69e0b9f9b1bbcf"
+          "content": "f5c1049f01b467fac20fa506666699fc103e479fc543043cb5433e0264c382aa"
         }
       ],
       "name": "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
@@ -31675,7 +31675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f31368c6a0d1943b18a28a432ebe8207078e0a60ee935f65e017b863fafc26a"
+          "content": "2234c8037728eeee307df62395085ac3e22f7adc4030bbc67ecd102d1aa08c3a"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -32875,7 +32875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2df3027221682354a702a8fd1f4a948f46426ef3e552854213b3fd013f0bff06"
+          "content": "6c2d51378121d50cf4c84e9a39b1b6e52f2c1c5fda97e339f7f64effadba0fe7"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
@@ -33375,7 +33375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "753877bb4d3480da0fe0a4492f6570f810ea10013a0f7a961b041227c374aeb7"
+          "content": "4bf0f72f83da73aa47faa223de40ef03a494931a30e22dde95e0f94cec1dc0ff"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -42915,7 +42915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c5bf379d66862d9a7112526f1df28254074b86bfc08d4d181888f44198320d89"
+          "content": "8d453a4f853ac72cb1dc401f754fbafaa8b033946491b2f31515f0f5038962ee"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
@@ -42935,7 +42935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "599e4a8013d00067c2fb11fc6678e1adfefa86526b888ab74b276c22d011ba8c"
+          "content": "09d80b52547d58fecca8fb0e154e4ceec650cafa874dafa0eaadac0fdc4e40e5"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
