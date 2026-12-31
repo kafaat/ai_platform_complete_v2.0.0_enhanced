@@ -163,6 +163,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--size", type=int, default=1536)
+    parser.add_argument("--existing-cog", type=Path, help="read only the same verified fixture as Zarr")
     args = parser.parse_args()
     assert args.repeats >= 20 and 1024 <= args.size <= 1999
     assert re.fullmatch(r"[0-9a-f]{40}", args.sha)
@@ -204,9 +205,17 @@ def main():
         "acceptance": {"correctness_required": True, "performance_decision": "NO_PRODUCTION_CLAIM"},
     }
     with TemporaryDirectory(prefix="r14-cog-bench-") as tmp:
-        fixture = Path(tmp) / "cog.tif"
-        wrote = cog_writer.write_cog(arr, str(fixture), from_origin(400000, 1600000, 10, 10), crs="EPSG:32638")
-        assert wrote["written"] and wrote["validation"]["valid"], wrote
+        if args.existing_cog:
+            assert not args.existing_cog.is_symlink() and args.existing_cog.is_file()
+            fixture = args.existing_cog.resolve(strict=True)
+            assert cog_writer.validate_cog(str(fixture))["valid"] is True
+            with rasterio.open(fixture) as source:
+                assert source.shape == arr.shape
+                assert np.array_equal(normalize(source.read(1, masked=True)), arr, equal_nan=True)
+        else:
+            fixture = Path(tmp) / "cog.tif"
+            wrote = cog_writer.write_cog(arr, str(fixture), from_origin(400000, 1600000, 10, 10), crs="EPSG:32638")
+            assert wrote["written"] and wrote["validation"]["valid"], wrote
         result["fixture_sha256"] = digest(fixture.read_bytes())
         result["fixture_bytes"] = fixture.stat().st_size
         counters = Counters()
@@ -256,6 +265,7 @@ def main():
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+        assert digest(fixture.read_bytes()) == result["fixture_sha256"]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as out:
         json.dump(result, out, indent=2, allow_nan=False)

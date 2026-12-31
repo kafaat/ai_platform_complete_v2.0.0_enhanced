@@ -32,8 +32,15 @@ jobs:
           set -euo pipefail
           export PYTHONPATH=.:services/raster-service:tools/eo_acceptance/geo_r15_perf
           python tools/eo_acceptance/geo_r15_perf/create_fixture.py
-          python tools/eo_acceptance/geo_r15_perf/bench_cog_read.py --source-tree . --sha "$(git rev-parse HEAD)" --writer-blob "$(git rev-parse HEAD:services/raster-service/cog_writer.py)" --size 1024 --repeats 20 --output "$RUNNER_TEMP/geo-r15-perf/cog.json"
+          python tools/eo_acceptance/geo_r15_perf/bench_cog_read.py --source-tree . --sha "$(git rev-parse HEAD)" --writer-blob "$(git rev-parse HEAD:services/raster-service/cog_writer.py)" --size 1024 --existing-cog "$RUNNER_TEMP/geo-r15-perf-fixture/source.tif" --repeats 20 --output "$RUNNER_TEMP/geo-r15-perf/cog.json"
           python tools/eo_acceptance/geo_r15_perf/bench_zarr_read.py --qualifier tools/eo_acceptance/qualify_raster_zarr.py --qualifier-blob "$(git rev-parse HEAD:tools/eo_acceptance/qualify_raster_zarr.py)" --source-sha "$(git rev-parse HEAD)" --bundle "$RUNNER_TEMP/geo-r15-perf-fixture/bundle" --manifest-sha256 "$(cat "$RUNNER_TEMP/geo-r15-perf-fixture/manifest.sha256")" --cog "$RUNNER_TEMP/geo-r15-perf-fixture/source.tif" --repeats 20 --output "$RUNNER_TEMP/geo-r15-perf/zarr.json"
+          python - <<'PY'
+          import os, pathlib, json
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'geo-r15-perf'
+          c=json.loads((p/'cog.json').read_text())
+          z=json.loads((p/'zarr.json').read_text())
+          assert c['fixture_sha256']==z['cog_sha256'], 'source fixture differs'
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
