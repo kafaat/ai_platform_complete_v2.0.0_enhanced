@@ -1626,3 +1626,34 @@ async def test_r13_receipt_rejects_local_document_change_before_commit(monkeypat
     assert "local order changed" in local.error
     assert local.attempts["PO-1"]["status"] == "reconciliation_required"
     assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_procurement_cancel_after_intent_commit_blocks_create(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    transaction = local.transaction
+
+    @asynccontextmanager
+    async def cancel_after_commit():
+        async with transaction() as conn:
+            yield conn
+        if local.attempts and not provider.created:
+            local.order["status"] = "cancelled"
+
+    monkeypatch.setattr(local, "transaction", cancel_after_commit)
+    result = await mod.sync_procurement_orders_to_odoo()
+
+    assert not provider.created
+    assert result.failed_rows == 1
+    assert local.order["status"] == "cancelled"
+    assert local.status == "pending"
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+def test_r13_payload_rejects_invalid_notes_on_direct_use(monkeypatch):
+    mod = _load_main(monkeypatch)
+    with pytest.raises(ValueError, match="purchase_order_notes_invalid"):
+        mod._procurement_payload({"notes": 42}, "SAHOOL-PO-1", 2, [])

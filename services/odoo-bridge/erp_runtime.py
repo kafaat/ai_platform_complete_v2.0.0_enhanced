@@ -1066,7 +1066,7 @@ async def _sync_procurement_orders_to_odoo():
                             "purchase_order_reconciliation_required: unrecorded origin"
                         )
                     # Authorize the send and commit its intent against the same owner
-                    # state. Release the locks before contacting the provider.
+                    # state. Commit the intent before any provider write.
                     async with conn.transaction():
                         if not await _locked_procurement_order_matches(conn, row, local_snapshot):
                             failed_rows += 1
@@ -1084,7 +1084,15 @@ async def _sync_procurement_orders_to_odoo():
                         "notes": payload["notes"],
                         "date_order": attempt["details"]["date_order"],
                     }
-                    po_id = await odoo.create("purchase.order", po_vals)
+                    # An owner can cancel while the intent commits. Serialize the
+                    # first create with owner updates, retaining the durable intent
+                    # for reconciliation if the provider response is lost.
+                    async with conn.transaction():
+                        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
+                            failed_rows += 1
+                            logger.warning("PO changed after intent: %s", row["order_id"])
+                            continue
+                        po_id = await odoo.create("purchase.order", po_vals)
                     if not _is_odoo_record_id(po_id):
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: missing header receipt"
