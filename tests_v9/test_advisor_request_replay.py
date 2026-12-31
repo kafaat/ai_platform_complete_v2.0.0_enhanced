@@ -822,6 +822,24 @@ def test_bytes_counted_for_an_answer_not_yet_stored_are_not_given_away(one_shard
     ]
 
 
+@pytest.mark.parametrize("days", [1, 29])
+def test_bytes_of_a_retained_answer_stay_counted_on_later_days(one_shard, monkeypatch, days):
+    """Given back while the answer is still stored, they would let the shared Redis fill."""
+    _, store = one_shard
+    now = agent_stores._now()
+    monkeypatch.setattr(agent_stores, "_now", lambda: now)
+    answer = {"answer": "x" * 100}
+    monkeypatch.setattr(
+        agent_stores, "_ADVISOR_TENANT_RESPONSE_BYTES", len(json.dumps(answer).encode())
+    )
+    kept = _run(store, "first", answer=answer)
+    now += days * 86400
+    later = _run(store, "second", answer=answer)
+    assert store.claim(*kept, TENANT) == (answer, None)
+    with pytest.raises(AdvisorResponseNotRetained):
+        store.claim(*later, TENANT)
+
+
 def test_bytes_of_a_completion_that_died_are_free_again_with_its_slot(one_shard, monkeypatch):
     _, store = one_shard
     now = agent_stores._now()
