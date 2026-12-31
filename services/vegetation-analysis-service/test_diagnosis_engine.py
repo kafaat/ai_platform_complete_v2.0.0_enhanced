@@ -290,8 +290,11 @@ def test_invalid_referral_never_opens_http_client(monkeypatch, key):
     client.assert_not_called()
 
 
-def _referral_race(monkeypatch, tmp_path, *, fail_second=False):
+def _referral_race(
+    monkeypatch, tmp_path, *, fail_second=False, first_receipts=None, request_keys=None
+):
     import asyncio
+    import json
     from functools import partial
 
     import httpx
@@ -319,13 +322,34 @@ def _referral_race(monkeypatch, tmp_path, *, fail_second=False):
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def send(request):
-        posts.append(request.url.path)
+        path = request.url.path
+        posts.append(path)
+        if request_keys is not None:
+            request_keys.append((path, request.headers["Idempotency-Key"]))
         if fail_second and len(posts) == 2:
             return httpx.Response(503)
         if len(posts) == 1:
             entered.set()
             await asyncio.wait_for(release.wait(), 5)
-        return httpx.Response(200, json={"snapshot_id": "fixture", "decision_id": "candidate"})
+        body = json.loads(request.content)
+        if path.endswith("/vegetation-snapshots"):
+            receipt = {
+                "persisted": True,
+                "snapshot_id": "veg_fixture",
+                "snapshot_hash": body["snapshot_hash"],
+            }
+        else:
+            receipt = {
+                "accepted": True,
+                "authoritative": True,
+                "persisted": True,
+                "tenant_id": tenant,
+                "stage": body["stage"],
+                "decision_id": "dec_candidate",
+            }
+        if first_receipts and path in first_receipts:
+            return first_receipts.pop(path)(receipt)
+        return httpx.Response(200, json=receipt)
 
     monkeypatch.setattr(
         httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(send))
@@ -397,5 +421,77 @@ def test_referral_failure_requires_fresh_version_for_retry(monkeypatch, tmp_path
         assert result["anomaly"]["aggregate_version"] == 8
         assert result["anomaly"]["status"] == "decision_referred"
         assert posts[2:] == posts[:2]
+
+    asyncio.run(retry())
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "status", "override"),
+    [
+        ("snapshot", 200, []),
+        ("snapshot", 200, {"snapshot_id": None}),
+        ("snapshot", 200, {"snapshot_hash": "wrong"}),
+        ("snapshot", 200, {"persisted": False}),
+        ("decision", 200, []),
+        ("decision", 200, {"authoritative": False, "persisted": False}),
+        ("decision", 200, {"persisted": "true"}),
+        ("decision", 200, {"accepted": False}),
+        ("decision", 200, {"decision_id": ""}),
+        ("decision", 200, {"tenant_id": "other-tenant"}),
+        ("decision", 200, {"stage": "recommendation"}),
+        ("decision", 302, {}),
+        ("decision", 200, "invalid json"),
+    ],
+)
+def test_bad_referral_receipt_releases_claim_without_advancing(
+    monkeypatch, tmp_path, endpoint, status, override
+):
+    import asyncio
+
+    import httpx
+    from fastapi import HTTPException
+    from routers import diagnoses
+
+    snapshot_path = "/v1/evidence/vegetation-snapshots"
+    decision_path = "/v1/decisions/record"
+    failed_path = snapshot_path if endpoint == "snapshot" else decision_path
+
+    def first_receipt(receipt):
+        if override == "invalid json":
+            return httpx.Response(status, content=b"not JSON")
+        body = {**receipt, **override} if isinstance(override, dict) else override
+        return httpx.Response(status, json=body)
+
+    async def retry():
+        keys = []
+        call, posts, _, release = _referral_race(
+            monkeypatch, tmp_path, first_receipts={failed_path: first_receipt}, request_keys=keys
+        )
+        release.set()
+        with pytest.raises(HTTPException) as err:
+            await call(4)
+        assert err.value.status_code == 424
+        expected_posts = (
+            [snapshot_path] if endpoint == "snapshot" else [snapshot_path, decision_path]
+        )
+        assert posts == expected_posts
+        fixture = confirmed_record()
+        record = await diagnoses._store.get(fixture["anomaly_ref"], tenant_id=fixture["tenant_id"])
+        assert record["aggregate_version"] == 6
+        assert record["status"] == "diagnosis_proposed"
+        assert "referral_pending" not in record["payload"]
+        assert "decision_service" not in record["payload"]
+        assert "decision_referral" not in record["payload"]
+        assert (
+            record["payload"]["referral_retry_context"]["field_state_ref"]
+            == "urn:sahool:field-state:1"
+        )
+
+        result = await call(6)
+        assert result["anomaly"]["status"] == "decision_referred"
+        assert result["decision_service"]["persisted"] is True
+        assert posts == [*expected_posts, snapshot_path, decision_path]
+        for request_path, key in keys[: len(expected_posts)]:
+            assert (request_path, key) in keys[len(expected_posts) :]
 
     asyncio.run(retry())

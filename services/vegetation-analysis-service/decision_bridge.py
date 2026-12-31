@@ -24,6 +24,22 @@ def candidate_lineage_id(diagnosis_ref: str, snapshot_hash: str) -> str:
     return "rs8_" + hashlib.sha256(f"{diagnosis_ref}|{snapshot_hash}".encode()).hexdigest()[:16]
 
 
+def _read_receipt(response: httpx.Response, operation: str) -> dict[str, Any]:
+    if not 200 <= response.status_code < 300:
+        raise RuntimeError(f"{operation}_rejected:{response.status_code}")
+    try:
+        receipt = response.json()
+    except ValueError as exc:
+        raise RuntimeError(f"{operation}_receipt_invalid") from exc
+    if not isinstance(receipt, dict):
+        raise RuntimeError(f"{operation}_receipt_invalid")
+    return receipt
+
+
+def _has_receipt_id(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 class DecisionBridge:
     def __init__(self, base_url: str | None = None, timeout_s: float = 8.0) -> None:
         self.base_url = (base_url or os.getenv("DECISION_SERVICE_URL", "")).rstrip("/")
@@ -101,9 +117,14 @@ class DecisionBridge:
                 headers=headers,
                 json=snapshot_payload,
             )
-            if snap.status_code >= 400:
-                raise RuntimeError(f"decision_snapshot_rejected:{snap.status_code}")
-            snapshot_id = snap.json()["snapshot_id"]
+            snapshot = _read_receipt(snap, "decision_snapshot")
+            snapshot_id = snapshot.get("snapshot_id")
+            if (
+                snapshot.get("persisted") is not True
+                or snapshot.get("snapshot_hash") != snapshot_hash
+                or not _has_receipt_id(snapshot_id)
+            ):
+                raise RuntimeError("decision_snapshot_receipt_unconfirmed")
             decision_payload = {
                 "field_id": diagnosis.field_id,
                 "season_id": diagnosis.season_id,
@@ -143,9 +164,16 @@ class DecisionBridge:
                 headers=decision_headers,
                 json=decision_payload,
             )
-            if dec.status_code >= 400:
-                raise RuntimeError(f"decision_referral_rejected:{dec.status_code}")
-            result = dec.json()
+            result = _read_receipt(dec, "decision_referral")
+            if (
+                result.get("accepted") is not True
+                or result.get("authoritative") is not True
+                or result.get("persisted") is not True
+                or result.get("tenant_id") != str(diagnosis.tenant_id)
+                or result.get("stage") != decision_payload["stage"]
+                or not _has_receipt_id(result.get("decision_id"))
+            ):
+                raise RuntimeError("decision_referral_receipt_unconfirmed")
 
         return {
             "referral": referral.model_dump(mode="json"),
