@@ -92,7 +92,8 @@ def _written_once(raster, client, bucket: str, tmp: Path, image: bytes) -> str:
         with closing(client.get_object(Bucket=bucket, Key=key)["Body"]) as body:
             return body.read()
 
-    first, raced = "synthetic/ndvi_00000001.tif", "synthetic/ndvi_00000002.tif"
+    first = f"synthetic/ndvi_{1:032x}.tif"
+    raced = f"synthetic/ndvi_{2:032x}.tif"
     assert upload("one", image, first)
     assert not upload("two", image + b"2", first)
     assert upload("one", image, first), "equal-content retries must be idempotent"

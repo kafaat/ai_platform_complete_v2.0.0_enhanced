@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +23,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from shared.farm_clock import farm_zone
 
 router = APIRouter()
 
@@ -38,14 +41,25 @@ async def nutrient_4r_plan(
         try:
             async with tenant_connection(user) as conn:
                 await _assert_field_in_tenant(conn, field_id)
+                # Same stored farm clock as the extension observation. Older fields
+                # without a usable zone retain this route's existing default policy.
+                timezone = await conn.fetchval(
+                    """SELECT a.timezone FROM fields f
+                         JOIN farms a ON a.tenant_id=f.tenant_id AND a.farm_id=f.farm_id
+                        WHERE f.tenant_id=$1::uuid AND f.field_id=$2""",
+                    str(user.tenant_id),
+                    field_id,
+                )
+                zone = farm_zone(timezone)
+                eligibility = {"as_of": datetime.now(UTC).astimezone(zone).date()} if zone else {}
                 rows = await lab_store.latest_soil_4r_rows(
-                    conn, tenant_id=str(user.tenant_id), field_id=field_id
+                    conn, tenant_id=str(user.tenant_id), field_id=field_id, **eligibility
                 )
         except HTTPException:
             raise
         except Exception as exc:
             raise _db_unavailable("قراءة تحليل التربة", exc) from exc
-        return approved_sample_4r_plan(field_id, rows)
+        return approved_sample_4r_plan(field_id, rows, **eligibility)
     if req is None:
         raise HTTPException(422, "field_id_or_manual_inputs_required")
     soil = SoilContext(

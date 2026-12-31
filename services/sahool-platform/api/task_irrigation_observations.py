@@ -357,11 +357,13 @@ async def _meter(conn, obs: FlowMeter, tenant_id, field_id, season_id, now):
     }
 
 
-async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, season, crops):
+async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, as_of, season, crops):
     if not crops or season["status"] not in ("planned", "active"):
         raise ValueError("cropped_open_season_required")
     # Match the field 4R route: a client cannot cherry-pick a superseded analysis.
-    rows = await lab_store.latest_soil_4r_rows(conn, tenant_id=tenant_id, field_id=field_id)
+    rows = await lab_store.latest_soil_4r_rows(
+        conn, tenant_id=tenant_id, field_id=field_id, as_of=as_of
+    )
     if not rows or any(
         row["sample_id"] != obs.sample_id
         or row["quality_status"] != "approved"
@@ -370,7 +372,7 @@ async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, season, crop
         for row in rows
     ):
         raise ValueError("current_approved_sample_required")
-    plan = approved_sample_4r_plan(field_id, rows, as_of=now.date())
+    plan = approved_sample_4r_plan(field_id, rows, as_of=as_of)
     if plan["status"] != "available":
         raise ValueError("current_usable_sample_required")
     plan["sampled_on"] = plan["sampled_on"].isoformat()
@@ -489,12 +491,13 @@ async def resolve_observation(
     now = now.astimezone(UTC)
     end = season["season_end"]
     if isinstance(obs, (SensorCoverage, SoilPlan)):
-        if season["status"] == "closed" or end and now.astimezone(zone).date() > end:
+        local_day = now.astimezone(zone).date()
+        if season["status"] == "closed" or end and local_day > end:
             raise ValueError("season_ended")
         if isinstance(obs, SensorCoverage):
             data = await _coverage(conn, obs, tenant_id, field_id, now)
         else:
-            data = await _soil_plan(conn, obs, tenant_id, field_id, now, season, crops)
+            data = await _soil_plan(conn, obs, tenant_id, field_id, now, local_day, season, crops)
     else:
         if isinstance(obs, FlowMeter):
             data = await _meter(conn, obs, tenant_id, field_id, season_id, now)

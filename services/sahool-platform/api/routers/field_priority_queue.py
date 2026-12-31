@@ -115,62 +115,92 @@ async def _assert_farm_in_tenant(conn, farm_id: str) -> None:
         raise HTTPException(status_code=404, detail="المزرعة غير موجودة ضمن هذا المستأجِر")
 
 
+# Page *after* merging the two sources. Row versions include priority edits even
+# when the writer leaves updated_at unchanged. They are a freshness signal only,
+# never an authorization token. Keep the database's native per-source ordering.
+_FIELD_ALERTS = f"""
+    SELECT 'alert'::text AS kind, alert_id::text AS id, field_id,
+           CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+                WHEN 'info' THEN 3 WHEN 'low' THEN 3 ELSE 2 END AS severity_rank,
+           row_number() OVER (ORDER BY {most_severe_first("alerts")}) AS source_rank,
+           xmin::text AS revision, severity, title_ar, message_ar, created_at,
+           NULL::text AS task_type, NULL::integer AS priority, NULL::text AS status,
+           NULL::date AS recommended_date
+    FROM alerts WHERE field_id = $1 AND status = 'active'
+"""
+_FIELD_TASKS = """
+    SELECT 'task'::text AS kind, task_id::text AS id, field_id,
+           CASE WHEN priority <= 1 AND priority <> 0 THEN 1
+                WHEN priority = 2 THEN 2 ELSE 3 END AS severity_rank,
+           row_number() OVER (ORDER BY priority ASC, recommended_date ASC NULLS LAST,
+                              created_at DESC, task_id) AS source_rank,
+           xmin::text AS revision, NULL::text AS severity, NULL::text AS title_ar,
+           NULL::text AS message_ar, created_at, task_type, priority, status, recommended_date
+    FROM field_tasks WHERE field_id = $1 AND status IN ('pending', 'in_progress')
+"""
+
+
+async def _field_page(conn, sources: tuple[str, ...], field_id: str, limit: int, offset: int):
+    # Only constant source queries are interpolated. A missing optional table
+    # must not abort the tenant transaction before we read the remaining source.
+    sql = """
+        WITH candidates AS ({} )
+        SELECT *, count(*) OVER () AS total,
+               bit_xor(hashtextextended(kind || ':' || id || ':' || revision, 0))
+                   OVER () AS version
+        FROM candidates
+        ORDER BY severity_rank, kind, source_rank
+        LIMIT $2 OFFSET $3
+    """.format(" UNION ALL ".join(sources))
+    try:
+        async with conn.transaction():
+            return await conn.fetch(sql, field_id, limit, offset), None
+    except Exception as exc:  # noqa: BLE001 — fall back to reading healthy sources
+        return [], f"تعذّر قراءة مصدر اختياري ({type(exc).__name__})"
+
+
 @router.get("/api/v1/fields/{field_id}/priority-queue")
 async def field_priority_queue(
     field_id: str,
     limit: int = 20,
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    offset: int = 0,
 ):
-    """أولويات تشغيلية لحقل واحد من مصادر حقيقية فقط.
-
-    لا ترتّب أو تضيف عناصر من الواجهة؛ كل عنصر يعود من ``alerts`` أو
-    ``field_tasks``. عند تعذر أحد المصدرين تعود قائمة جزئية مع ``degraded=true``.
-    """
-    items: list[dict] = []
+    """أولويات الحقل بترتيب موحّد. عند تغيّر snapshot تُستأنف القراءة من الصفحة الأولى."""
+    size = max(1, min(int(limit or 20), 100))
+    if not 0 <= offset <= 2_147_483_647:
+        raise HTTPException(status_code=422, detail="بداية صفحة الأولويات غير صالحة")
     warnings: list[str] = []
     try:
-        async with tenant_connection(user) as conn:
+        async with tenant_connection(user, read_only=True, consistent_snapshot=True) as conn:
             await _assert_field_in_tenant(conn, field_id)
-            alert_rows, warning = await _optional_fetch(
-                conn,
-                f"""
-                SELECT alert_id, field_id, alert_type, severity, title_ar, message_ar, created_at
-                FROM alerts
-                WHERE field_id = $1 AND status = 'active'
-                ORDER BY {most_severe_first("alerts")}
-                LIMIT $2
-                """,
-                field_id,
-                max(1, min(int(limit or 20), 100)),
-            )
+            sources = (_FIELD_ALERTS, _FIELD_TASKS)
+            rows, warning = await _field_page(conn, sources, field_id, size, offset)
             if warning:
                 warnings.append(warning)
-            task_rows, warning = await _optional_fetch(
-                conn,
-                """
-                SELECT task_id, field_id, task_type, priority, status, recommended_date, created_at
-                FROM field_tasks
-                WHERE field_id = $1 AND status IN ('pending', 'in_progress')
-                ORDER BY priority ASC, recommended_date ASC NULLS LAST, created_at DESC
-                LIMIT $2
-                """,
-                field_id,
-                max(1, min(int(limit or 20), 100)),
-            )
-            if warning:
-                warnings.append(warning)
+                for source in sources:
+                    rows, failed = await _field_page(conn, (source,), field_id, size, offset)
+                    if not failed and rows:
+                        break
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — فشل أساسي في DB/اتصال/RLS
         raise _db_unavailable("قراءة أولويات الحقل", exc) from exc
 
-    items.extend(_shape_alert(r) for r in alert_rows)
-    items.extend(_shape_task(r) for r in task_rows)
-    items = sorted(items, key=_sort_key)[: max(1, min(int(limit or 20), 100))]
+    items = [
+        _shape_alert({**row, "alert_id": row["id"]})
+        if row["kind"] == "alert"
+        else _shape_task({**row, "task_id": row["id"]})
+        for row in rows
+    ]
+    total = rows[0]["total"] if rows else 0
+    version = rows[0]["version"] if rows else 0
     return {
         "scope": "field",
         "field_id": field_id,
         "items": items,
+        "snapshot": f"{total}:{version}:{int(bool(warnings))}",
+        "next_offset": offset + len(items) if offset + len(items) < total else None,
         "degraded": bool(warnings),
         "warning_ar": "؛ ".join(warnings) if warnings else None,
         "note_ar": "تُبنى الأولوية من بيانات تشغيلية مخزنة فقط؛ لا توجد عناصر مصطنعة.",

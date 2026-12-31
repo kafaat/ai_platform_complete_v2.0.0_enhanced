@@ -252,6 +252,19 @@ def test_output_dir_redirects_every_output_and_the_default_stays_the_tree(tmp_pa
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(_CAP_OUTPUTS)
+    # Compare logical records (Git may normalize line endings). A checksum
+    # alone can still certify a stale matrix after capability links change.
+    import csv
+
+    def matrix(directory):
+        with (directory / "capability_certification_matrix.csv").open(
+            encoding="utf-8", newline=""
+        ) as stream:
+            return list(csv.DictReader(stream))
+
+    assert matrix(_CAP_GENERATED) == matrix(tmp_path), (
+        "Regenerate with python scripts/ci/capability_certification_gate.py"
+    )
     assert _tree_fingerprint(_CAP_GENERATED) == before
 
     # الافتراضيّ لم يتغيّر: الكاتب ومسار إعادة التوليد يكتبان المصنوعات الملتزَمة.

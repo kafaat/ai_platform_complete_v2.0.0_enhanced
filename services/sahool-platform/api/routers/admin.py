@@ -14,9 +14,12 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from api.event_bus import dead_letter_summary
 from api.farm_scope import refuse_dead_letter
@@ -29,9 +32,19 @@ router = APIRouter()
 _OUTBOX_MAX_RETRIES = 5
 
 
+class ReviewedDeadLetters(BaseModel):
+    """Explicit operator selection. An empty review must never mean "all"."""
+
+    model_config = ConfigDict(extra="forbid")
+    reviewed_outbox_ids: list[Annotated[StrictInt, Field(gt=0, le=2**63 - 1)]] = Field(
+        min_length=1, max_length=500
+    )
+
+
 @router.get("/api/v1/admin/events/dead-letter")
 async def admin_events_dead_letter(
     user: UserSchema = Depends(require_permission(Permission.AUDIT_VIEW)),
+    include_review: bool = False,
 ):
     """حوكمة الأحداث الفاشلة (DLQ): يعرض أحداث event_outbox الميّتة + تفاصيلها.
 
@@ -69,6 +82,7 @@ async def admin_events_dead_letter(
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة الأحداث الميّتة (DLQ)", e) from e
     return {
+        **({"reviewed_requeue_supported": True} if include_review else {}),
         "dead_letter": rows,
         "total": len(rows),
         "note_ar": (
@@ -100,11 +114,34 @@ async def admin_requeue_dead_letter(
 @router.post("/api/v1/admin/events/dead-letter/requeue-all")
 async def admin_requeue_all_dead_letter(
     user: UserSchema = Depends(require_permission(Permission.EVENT_REQUEUE)),
+    review: ReviewedDeadLetters | None = None,
+    require_review: bool = False,
 ):
     """يعيد جدولة كلّ الأحداث الميّتة (تشغيل ops بعد إصلاح NATS). فوق requeue_all_dead_letter."""
     try:
         async with tenant_connection(user) as conn:
             refuse_dead_letter(user)
+            if require_review and review is None:
+                raise HTTPException(422, "missing_dead_letter_review")
+            if review is not None:
+                ids = sorted(review.reviewed_outbox_ids)
+                if len(ids) != len(set(ids)):
+                    raise HTTPException(422, "duplicate_reviewed_outbox_id")
+                # Restrict the UPDATE itself. Rows that fail after review are never swept in.
+                # A changed or foreign ID aborts the entire tenant_connection transaction.
+                rows = await conn.fetch(
+                    """UPDATE event_outbox o
+                          SET status = 'pending', retry_count = 0, last_error = NULL
+                         FROM events e
+                        WHERE e.event_id = o.event_id AND e.tenant_id = $1::uuid
+                          AND o.status = 'failed' AND o.outbox_id = ANY($2::bigint[])
+                    RETURNING o.outbox_id""",
+                    str(user.tenant_id),
+                    ids,
+                )
+                if sorted(row["outbox_id"] for row in rows) != ids:
+                    raise HTTPException(409, "dead_letter_review_changed")
+                return {"requeued_count": len(ids), "requeued_outbox_ids": ids}
             count = await conn.fetchval("SELECT requeue_all_dead_letter()")
     except HTTPException:
         raise

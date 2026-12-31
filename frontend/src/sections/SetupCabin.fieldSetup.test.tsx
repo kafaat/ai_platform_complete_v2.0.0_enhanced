@@ -129,6 +129,8 @@ it('propagates a field creation failure and advances with the same idempotency k
   const payload: FieldData = {
     name: 'حقل جديد', manager: 'مالك الحقل', crop: 'قمح صلب', soil_type: 'loam',
     area_ha: 3, geometry: { type: 'Polygon', coordinates: [[[44, 15], [44.1, 15], [44.1, 15.1], [44, 15]]] },
+    boundary_metadata: { source: 'manual', mode: 'manual' },
+    map_view: { lat: 15, lng: 44, zoom: 12 },
     idempotency_key: 'stable-create-key',
   };
 
@@ -141,6 +143,10 @@ it('propagates a field creation failure and advances with the same idempotency k
   expect(post).toHaveBeenCalledTimes(2);
   expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
   expect(post.mock.calls[1]?.[0]).toBe('/api/v1/fields');
+  expect(post.mock.calls[1]?.[1]).toMatchObject({
+    soil_type: payload.soil_type, geometry: payload.geometry, boundary_metadata: payload.boundary_metadata,
+  });
+  expect(post.mock.calls[1]?.[1]).not.toHaveProperty('map_view');
   expect(post.mock.calls[1]?.[1]).not.toHaveProperty('idempotency_key');
   expect(post.mock.calls[1]?.[2]).toEqual({ headers: { 'Idempotency-Key': 'stable-create-key' } });
 });

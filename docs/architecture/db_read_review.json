@@ -168,6 +168,17 @@
         ]
       ]
     },
+    "custody_chain_events::mcp_servers": {
+      "owner": "sahool-platform",
+      "purpose": "Exclude legacy offers with a failed quality check even if the lot subsequently moved",
+      "queries": [
+        [
+          "services/mcp_servers/market_db_authz.py",
+          "<module>",
+          "8cbbc7c451196a6bec62af9f7a25522804221328e629cff483d1946ace771297"
+        ]
+      ]
+    },
     "decision_model_activation_requests::scripts": {
       "owner": "decision-service",
       "purpose": "C12 staging receipt, bound to a single tenant activation chain",
@@ -416,6 +427,17 @@
         ]
       ]
     },
+    "harvest_lots::mcp_servers": {
+      "owner": "sahool-platform",
+      "purpose": "Exclude missing, rejected and sold lots from active offers before limiting results or summing values",
+      "queries": [
+        [
+          "services/mcp_servers/market_db_authz.py",
+          "<module>",
+          "8cbbc7c451196a6bec62af9f7a25522804221328e629cff483d1946ace771297"
+        ]
+      ]
+    },
     "inventory_batches::mcp_servers": {
       "owner": "sahool-platform",
       "purpose": "batch visibility proof under tenant RLS before sale",
@@ -445,17 +467,17 @@
     },
     "market_sales_listings::mcp_servers": {
       "owner": "sahool-platform",
-      "purpose": "catalogue search and tenant dashboard aggregate",
+      "purpose": "Apply tenant and lot eligibility to catalogue search and dashboard totals",
       "queries": [
         [
           "services/mcp_servers/market_server.py",
           "tool_analytics_dashboard",
-          "35218ac4120408538656fe616af009791f075b65f117f489b3a94892fd45e8c7"
+          "68cb29ec39d49aef8ce9016ae8e3025028d29ec643d233aa4be820102ffa18b3"
         ],
         [
           "services/mcp_servers/market_server.py",
           "tool_search_sales",
-          "494e576d60fc39a523b660adf24dde0d79cc1626aaf3f19015d557f7e7296ee1"
+          "003e588670f0ba96ec354a5bc7afd4fbc8ad1d0f7937b8db984408b411ae5313"
         ]
       ]
     },

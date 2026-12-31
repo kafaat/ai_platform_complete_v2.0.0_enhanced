@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "f264af0f82c53399f8f46243fae30f7bfa36df53",
+  "measured_on": "7562cdb7e17b758e71b3ed40407a9674bd73246d",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "e287a0f1b644843747aa502c94a76c76e2978ae509ed5deb7fbb91557632a05f",
+  "measurement_input_digest": "aaf508a57d07149b445c958c02c16436a309a14883154a836b82e49223b1572c",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "306867d8125b6556abd69414f704e2fa10ef087623c7a951e0e30492c51a00bf",
+  "measurement_basis_digest": "26c6fc5a86da3a3e87e85f66194429055cb0eea627842c4fffcb849aef441a3d",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -87,6 +87,10 @@
       "sha256": "af84b43b3445a4df13bfd4f3b7aaed45fc78b9baf980e1e1699c69a09647475e"
     },
     {
+      "path": "services/decision-service/task_recipient.py",
+      "sha256": "0edeb3dce09b33df629897f5690dab024e518aa5c13092b16906196e867f9a33"
+    },
+    {
       "path": "services/decision-service/task_relay.py",
       "sha256": "c08848df24ac08f391273a1a3a9db89b6b55323f10336c86318284f3c1e73f3f"
     },
@@ -120,11 +124,11 @@
     },
     {
       "path": "services/mcp_servers/market_db_authz.py",
-      "sha256": "350beb2bed90f407b2ac610d5bcdeefd5faf75f49bf299a66213530e9f11387a"
+      "sha256": "8f44e8495d03d5adc678304b6b6ed57cc107aedc592b2dde6ac8edeca68ceea2"
     },
     {
       "path": "services/mcp_servers/market_server.py",
-      "sha256": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
+      "sha256": "359f47933bb7e37ce0c5cce06513f1e6fef064cac4767231a6464c26ea606473"
     },
     {
       "path": "services/mcp_servers/shared/oauth_middleware.py",

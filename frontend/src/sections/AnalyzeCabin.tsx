@@ -113,16 +113,6 @@ export default function AnalyzeCabin() {
     return { points: [], sourceLabel: null, basis: null };
   }, [raster, vegetation]);
 
-  // Name gaps from the series actually plotted. An unused fallback must not
-  // make a valid raster chart appear incomplete; with no points, prefer named raster gaps.
-  const unreadableDates = basis === 'vegetation'
-    ? vegTsQ.data?.unreadable_dates
-    : basis !== null
-      ? raster?.unreadable_dates
-      : !rasterTsQ.isError && rasterTsQ.data?.unreadable_dates?.length
-        ? rasterTsQ.data.unreadable_dates
-        : !vegTsQ.isError ? vegTsQ.data?.unreadable_dates : undefined;
-
   // اتّجاه السلسلة من raster-service (slope/direction) إن توفّر — لا نحسبه يدويّاً.
   // اتّجاهٌ يُعرَض فقط بجوار سلسلة القناع المشترك؛ «تغطية غير كافية» تُعلَن دون اتّجاه.
   const comparable = basis === 'common_mask';
@@ -287,7 +277,13 @@ export default function AnalyzeCabin() {
             )}
           </>
         )}
-        {activeId && <UnreadableImages dates={unreadableDates} />}
+        <UnreadableImages
+          dates={[
+            rasterTsQ.isError ? undefined : rasterTsQ.data?.unreadable_dates,
+            vegTsQ.isError ? undefined : vegTsQ.data?.unreadable_dates,
+          ]}
+          drawn={points}
+        />
       </Card>
 
       {/* ── مخاطر الأمراض المناخيّة ── */}

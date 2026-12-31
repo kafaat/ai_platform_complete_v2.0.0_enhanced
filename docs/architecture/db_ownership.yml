@@ -211,7 +211,7 @@ tables:
   custody_chain_events:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []  # DW-02: the remainder check moved into the platform with the listing write
+    readers: [mcp_servers]  # Read-only visibility of offers. DW-02 keeps the remainder check in the platform.
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   decision_policies:
     owner: agriai-engine
@@ -846,7 +846,7 @@ tables:
   harvest_lots:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []  # DW-02: the lot lock moved into the platform with the listing write
+    readers: [mcp_servers]  # Read-only visibility of offers. DW-02 keeps the lot lock in the platform.
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   imagery_automation_fields:
     owner: raster-service

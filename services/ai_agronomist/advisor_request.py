@@ -294,7 +294,7 @@ async def run_advisor_request(
             actor_headers=actor_headers,
         )
     try:
-        cached, token = await asyncio.to_thread(store.claim, key, digest)
+        cached, token = await asyncio.to_thread(store.claim, key, digest, tenant_id)
     except AdvisorRequestConflict as exc:
         raise HTTPException(409, "idempotency_key_payload_conflict") from exc
     except AdvisorResponseNotRetained as exc:

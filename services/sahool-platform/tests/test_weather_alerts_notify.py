@@ -120,3 +120,38 @@ def test_notify_endpoint_registered_as_authenticated_post():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["severity", "field", "tenant", "actor", "coordinates"])
+async def test_stale_weather_review_refused_before_writing(monkeypatch, change):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import weather
+
+    user = SimpleNamespace(tenant_id="tenant", user_id="actor")
+    sample = {"type": "heat", "severity": "warning"}
+    monkeypatch.setattr(weather, "weather_operation_plan", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        weather, "_get_weather_sample_cached", AsyncMock(return_value=({}, "", 0, None))
+    )
+    monkeypatch.setattr(weather, "derive_weather_alerts", lambda *_: [sample.copy()])
+    request = weather.WeatherAlertsNotifyRequest(field_id="A", lat=15, lon=44, dry_run=True)
+    preview = await weather.weather_alerts_notify(request, user)
+    assert preview["would_notify"] and preview["created"] is False
+    request.expected_preview_digest = preview["preview_digest"]
+    request.dry_run = False
+    if change == "severity":
+        sample["severity"] = "critical"
+    if change == "field":
+        request.field_id = "B"
+    if change == "tenant":
+        user.tenant_id = "other"
+    if change == "actor":
+        user.user_id = "other"
+    if change == "coordinates":
+        request.lat = 16
+    with pytest.raises(weather.HTTPException) as exc:
+        await weather.weather_alerts_notify(request, user)
+    assert exc.value.status_code == 409

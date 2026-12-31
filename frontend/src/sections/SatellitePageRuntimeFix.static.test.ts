@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 // الذي يفشل في vitest بـ«URL must be of scheme file»).
 const hooks = readFileSync(resolve(__dirname, '../hooks/useApi.ts'), 'utf8');
 const apiClient = readFileSync(resolve(__dirname, '../services/api/client.ts'), 'utf8');
+const satellitePage = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
 
 describe('Satellite runtime fixes', () => {
   it('تحليل الآن يستخدم imagery refresh القانوني لا vegetation /v1/analyze بمعرّف fld_*', () => {
@@ -27,12 +28,16 @@ describe('Satellite runtime fixes', () => {
   });
 });
 
-describe('SatellitePage unreadable scenes', () => {
-  it('shows named gaps from the displayed raster or vegetation fallback source only', () => {
-    const page = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
-    expect(page).toContain('usesVegetationSeries');
-    expect(page).toContain('rasterTs?.unreadable_dates');
-    expect(page).toContain('tsData?.unreadable_dates');
-    expect(page).toContain('<UnreadableImages dates={unreadableDates} />');
+describe('SatellitePage unreadable images', () => {
+  it('names farm chart gaps only from successful raster responses', () => {
+    const analytics = readFileSync(resolve(__dirname, './AnalyticsPage.tsx'), 'utf8');
+    expect(analytics).toContain('isError={tsQ.isError}');
+    expect(analytics).toContain('<UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />');
+  });
+
+  it('names gaps only from successful raster and NDVI vegetation responses, excluding drawn dates', () => {
+    expect(satellitePage).toContain('isError: tsError } = useVegetationTimeseries');
+    expect(satellitePage).toContain('isError: rasterTsError } =');
+    expect(satellitePage).toMatch(/<UnreadableImages\s+dates=\{\[\s*rasterTsError \? undefined : rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && !tsError && tsData\?\.unreadable_dates,\s*\]\}\s+drawn=\{approvedPoints\}/);
   });
 });

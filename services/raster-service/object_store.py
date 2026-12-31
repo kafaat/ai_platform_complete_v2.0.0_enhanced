@@ -127,6 +127,14 @@ GDAL_HTTP_DEFAULTS = {
 
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
+    # Importing Rasterio names its own certificates here unless some are named already, and the
+    # sources of an operator behind a private authority were then refused. As in curl, the file
+    # replaces the public authorities: it has to hold them too where public sources are read.
+    for name in ("CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        bundle = os.getenv(name, "")
+        if os.path.isfile(bundle) and os.path.getsize(bundle):
+            os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+            break
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
@@ -135,9 +143,8 @@ class ObjectStoreUploadError(RuntimeError):
     """رفع COG إلى S3 المُهيّأة فشل — fail-closed (لا تدهور صامت إلى file://)."""
 
 
-# The existing NDVI writer uses an eight-hex-digit basename. Reconcile #2094's
-# conditional publication without restoring the older, unsafe SDK error logging.
-_WRITTEN_ONCE = re.compile(r"ndvi_[0-9a-f]{8}\.tif")
+# Protect the full UUID names used by new NDVI uploads and the legacy short names.
+_WRITTEN_ONCE = re.compile(r"ndvi_(?:[0-9a-f]{32}|[0-9a-f]{8})\.tif")
 _BUSY_WAITS = (0.2, 0.5, 1.0)
 
 
@@ -364,6 +371,10 @@ def open_image(path, **options):
 
     name = os.fspath(path)
     if not name.startswith(("s3://", "/vsis3/")):
+        local = to_gdal_path(name)
+        if os.path.exists(local) and not os.path.isfile(local):
+            # GDAL waits on a pipe for ever, and holds one of the few image threads.
+            raise OSError("image is not a file")
         with rasterio.open(path, **options) as src:
             yield src
         return
@@ -481,11 +492,11 @@ def exists_locally(uri: str) -> bool:
     """فحص التوافر: لـ`file://` نفحص القرص؛ لـ`s3://`/`/vsis3` نُرجِع True
     (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا)."""
     if uri.startswith("file://"):
-        return os.path.exists(uri[len("file://") :])
+        return os.path.isfile(uri[len("file://") :])
     if uri.startswith("s3://") or uri.startswith("/vsis3"):
         return True
     # مسار قرص خام (بلا scheme) — افحصه كما هو.
-    return os.path.exists(uri)
+    return os.path.isfile(uri)
 
 
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).

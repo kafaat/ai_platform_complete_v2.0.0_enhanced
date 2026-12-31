@@ -63,10 +63,6 @@
       "readiness_percent": 44.4
     },
     {
-      "id": "FM-002",
-      "readiness_percent": 44.4
-    },
-    {
       "id": "FM-004",
       "readiness_percent": 44.4
     },
@@ -83,7 +79,11 @@
       "readiness_percent": 44.4
     },
     {
-      "id": "SEC-004",
+      "id": "OPS-001",
+      "readiness_percent": 44.4
+    },
+    {
+      "id": "OPS-003",
       "readiness_percent": 44.4
     }
   ]

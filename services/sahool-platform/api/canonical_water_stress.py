@@ -126,6 +126,9 @@ def water_stress_spectral_inputs(product: dict | None) -> dict:
     Each index must carry its own quality and acquisition date. Product IDs are
     retained for audit; this adapter does not independently authenticate metadata.
     The water consumer checks the dates and its explicit age policy separately.
+
+    A quality that rests on raster's gate alone (``quality_basis``) shows an index and confirms no
+    water stress: whether it may is a decision nobody has taken (ADR-0069).
     """
     empty = {
         "ndmi": None,
@@ -158,7 +161,11 @@ def water_stress_spectral_inputs(product: dict | None) -> dict:
             continue
         result[index] = value
         result[index + "_date"] = record.get("acquisition_date")
-        eligible = eligible and record.get("quality_status") == "validated"
+        eligible = (
+            eligible
+            and record.get("quality_status") == "validated"
+            and record.get("quality_basis") is None
+        )
         for key in ("product_id", "scene_id", "asset_id"):
             item = record.get(key)
             if isinstance(item, str) and item and len(item) <= 4096 and item not in evidence:

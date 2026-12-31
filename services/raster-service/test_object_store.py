@@ -99,11 +99,12 @@ def _write_local(tmp_path, payload):
     return str(path)
 
 
-_NATIVE_NDVI = "field/ndvi_0123abcd.tif"
+_NATIVE_NDVI = f"field/ndvi_{123:032x}.tif"
+_LEGACY_NDVI = "field/ndvi_0123abcd.tif"
 
 
-def test_ndvi_name_never_overwrites_different_image(immutable_bucket, tmp_path):
-    key = _NATIVE_NDVI
+@pytest.mark.parametrize("key", [_NATIVE_NDVI, _LEGACY_NDVI])
+def test_ndvi_name_never_overwrites_different_image(immutable_bucket, tmp_path, key):
     assert object_store.upload_cog(_write_local(tmp_path, b"first"), key) == f"s3://images/{key}"
     with pytest.raises(object_store.ObjectStoreUploadError):
         object_store.upload_cog(_write_local(tmp_path, b"second"), key)

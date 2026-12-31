@@ -296,7 +296,7 @@ export default function SatellitePage() {
   // cloud: نسبة الغيوم لكلّ تاريخ (raster فقط) — null في مصدر vegetation البديل.
   // نقاط الشريط مُثراة بصورة مُصغَّرة لكلّ تاريخ (cdse-thumbnail) وبفرق المؤشّر عن
   // التاريخ الأسبق — لبطاقات السجلّ الزمنيّ (تاريخ · صورة · متوسّط + تغيّر).
-  const { stripPoints, usesVegetationSeries } = useMemo(() => {
+  const stripPoints: ScrubberPoint[] = useMemo(() => {
     const base: ScrubberPoint[] = rasterPoints.flatMap((p) => {
       const date = acquisitionUtcDay(p.datetime);
       if (!date) return [];
@@ -319,8 +319,7 @@ export default function SatellitePage() {
         thumbUrl: item.thumbnail_url, thumbProduct: item.thumbnail_index ?? null,
         acquisitionDatetime: item.acquisition_datetime ?? null });
     }
-    const usesVegetationSeries = !base.length && gridIndex === 'ndvi' && ts.length > 0;
-    if (usesVegetationSeries) {
+    if (!base.length && gridIndex === 'ndvi') {
       for (const t of ts) {
         const date = acquisitionUtcDay(t.date);
         if (date) base.push({ date, value: t.ndvi ?? null, cloud: null });
@@ -329,13 +328,8 @@ export default function SatellitePage() {
     base.sort((a, b) => a.date.localeCompare(b.date));
     // فرق المؤشّر عن التاريخ المعتمد الأسبق (ترتيب زمنيّ تصاعديّ).
     const changes = changesBetweenApproved(base);
-    return { stripPoints: base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null })), usesVegetationSeries };
+    return base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null }));
   }, [rasterPoints, timelineByDay, ts, gridIndex]);
-  // The raster endpoint reports gaps for all indexes, while vegetation is an NDVI-only fallback.
-  // Never attribute gaps from the other source or an unsuccessful/stale response to this chart.
-  const unreadableDates = usesVegetationSeries
-    ? !tsError ? tsData?.unreadable_dates : undefined
-    : !rasterTsError ? rasterTs?.unreadable_dates : undefined;
 
   // خطّ السلسلة يصل قياسات القمر المعتمَدة وحدها؛ والمرفوضة تبقى في الشريط موسومة «للعرض فقط»،
   // وصورُ الدرون موسومةً «درون».
@@ -912,7 +906,13 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
-        <UnreadableImages dates={unreadableDates} />
+        <UnreadableImages
+          dates={[
+            rasterTsError ? undefined : rasterTs?.unreadable_dates,
+            gridIndex === 'ndvi' && !tsError && tsData?.unreadable_dates,
+          ]}
+          drawn={approvedPoints}
+        />
       </div>
       )}
     </div>

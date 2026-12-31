@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import tarfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import cdse_client
@@ -186,6 +188,31 @@ def test_actual_pixel_processor_emits_observed_mask_quality_and_time(tmp_path):
     assert stats["quality_score"] == product["quality_score"]
     assert stats["quality_score_semantics"] == "sahool.raster_pixel_qa/1"
     assert stats["quality_flags"]["qa_layer_present"] is True
+
+
+def test_no_two_images_share_a_stored_name(tmp_path, monkeypatch):
+    """A second upload under one name replaces the first, and the first row then shows its pixels.
+
+    Eight hex digits (32 bits) are few for the images of a whole service.
+    """
+    import inspect
+
+    import object_store
+    import raster_pixel_processing
+    from raster_processing_runtime import process_precomputed_pixels
+
+    keys = []
+    monkeypatch.setattr(object_store, "upload_cog", lambda _path, key: keys.append(key) or "s3://x")
+    req, _ = request(tmp_path)
+    for _ in range(2):
+        process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+    assert len(set(keys)) == 2
+    assert all(re.fullmatch(rf"{req.field_id}/ndvi_[0-9a-f]{{32}}\.tif", key) for key in keys)
+    # Every other upload of the module draws its name the same way and uses all of it.
+    source = inspect.getsource(raster_pixel_processing)
+    assert source.count("{cog_uid}.tif") == source.count("{cog_uid") >= 4
+    drawn = re.findall(r"cog_uid = uuid\.uuid4\(\)\.hex$", source, re.MULTILINE)
+    assert len(drawn) == source.count("object_store.upload_cog(") == 4
 
 
 def test_native_quality_and_algorithm_survive_actual_persistence_adapter(tmp_path, monkeypatch):
@@ -508,3 +535,29 @@ def test_native_no_observation_in_field_is_not_rescued_by_other_pixels(tmp_path)
     }
     with pytest.raises(ValueError, match="cdse_native_single_contributor_required"):
         process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+
+
+def test_two_backfilled_images_of_one_scene_never_share_a_file(monkeypatch, tmp_path):
+    """The file is written before the job reads it: a shared name gives one job the other's image."""
+    import cdse_client
+    from raster_backfill_scene_processing import process_backfill_scene_cdse
+
+    images = [b"first image", b"second image"]
+    client = SimpleNamespace(process_index=lambda **_: images[len(seen)])
+    monkeypatch.setattr(cdse_client, "backfill_request_bbox", lambda *_: [44.0, 15.0, 44.1, 15.1])
+    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
+    seen = []
+    ctx = SimpleNamespace(
+        UPLOAD_DIR=str(tmp_path),
+        ProcessRequest=SimpleNamespace,
+        IndicatorKind=str,
+        SourceFormat=SimpleNamespace(sentinel2_l2a="sentinel2_l2a"),
+        BandMapping=dict,
+        _run_processing=lambda jid, request: seen.append(request.raster_url),
+    )
+    scene = {"item_id": "S2A", "datetime": "2026-12-01T07:00:00Z"}
+    for jid in ("one", "two"):
+        process_backfill_scene_cdse(ctx, scene, "ndvi", "f1", "t1", None, None, jid)
+
+    assert [Path(p).read_bytes() for p in seen] == images
+    assert all(re.fullmatch(r"cdse_bf_ndvi_[0-9a-f]{32}\.tif", Path(p).name) for p in seen)

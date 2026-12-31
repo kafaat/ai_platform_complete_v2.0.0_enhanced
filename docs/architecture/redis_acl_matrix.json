@@ -1440,8 +1440,8 @@
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 1255,
-              "needle": "return f\"{_ADVISOR_REQUEST_KEY}admission:{shard:02x}\"",
+              "line": 1293,
+              "needle": "return f\"{_ADVISOR_REQUEST_KEY}admission:shares:{shard:02x}\"",
               "why": "Admission shards use the existing advisor request namespace"
             }
           ],

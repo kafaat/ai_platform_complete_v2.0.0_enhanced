@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "ba41809f376f8f07cd2ffed952b65498836bf953d1810a87837fd8ca050e3523",
+  "inventory_sha256": "9fdcb03a145c10bf03f83fd187c7bade5c614a39f600ffb03397343c1a404044",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "b7df08579055d68ea2780a1ce883af4f6ac882f2ef01ff32623583ac8921053d"
+    "policy_sha256": "4479f511128602c385daa3858686e2c74939b87accfb78fe14b92e3ad19c79fa"
   },
   "routes": [
     {
@@ -114,7 +114,7 @@
     {
       "classification": "domain",
       "function": "admin_events_dead_letter",
-      "line": 32,
+      "line": 44,
       "method": "GET",
       "path": "/api/v1/admin/events/dead-letter",
       "source": "api/routers/admin.py"
@@ -122,7 +122,7 @@
     {
       "classification": "domain",
       "function": "admin_outbox_dead_letter",
-      "line": 122,
+      "line": 159,
       "method": "GET",
       "path": "/api/v1/admin/outbox/dead-letter",
       "source": "api/routers/admin.py"
@@ -994,7 +994,7 @@
     {
       "classification": "domain",
       "function": "farm_priority_queue",
-      "line": 180,
+      "line": 210,
       "method": "GET",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -1226,7 +1226,7 @@
     {
       "classification": "domain",
       "function": "field_priority_queue",
-      "line": 118,
+      "line": 162,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -2298,7 +2298,7 @@
     {
       "classification": "domain",
       "function": "weather_action_recommendation",
-      "line": 2351,
+      "line": 2355,
       "method": "GET",
       "path": "/api/v1/weather/action-recommendation",
       "source": "api/routers/weather.py"
@@ -2306,7 +2306,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts",
-      "line": 2416,
+      "line": 2420,
       "method": "GET",
       "path": "/api/v1/weather/alerts",
       "source": "api/routers/weather.py"
@@ -2314,7 +2314,7 @@
     {
       "classification": "domain",
       "function": "weather_current",
-      "line": 1899,
+      "line": 1903,
       "method": "GET",
       "path": "/api/v1/weather/current",
       "source": "api/routers/weather.py"
@@ -2322,7 +2322,7 @@
     {
       "classification": "domain",
       "function": "weather_env_doctor",
-      "line": 1878,
+      "line": 1882,
       "method": "GET",
       "path": "/api/v1/weather/env-doctor",
       "source": "api/routers/weather.py"
@@ -2330,7 +2330,7 @@
     {
       "classification": "domain",
       "function": "weather_field_summary",
-      "line": 2293,
+      "line": 2297,
       "method": "GET",
       "path": "/api/v1/weather/field-weather-summary",
       "source": "api/routers/weather.py"
@@ -2338,7 +2338,7 @@
     {
       "classification": "domain",
       "function": "weather_forecast",
-      "line": 1905,
+      "line": 1909,
       "method": "GET",
       "path": "/api/v1/weather/forecast",
       "source": "api/routers/weather.py"
@@ -2346,7 +2346,7 @@
     {
       "classification": "domain",
       "function": "weather_health",
-      "line": 1767,
+      "line": 1771,
       "method": "GET",
       "path": "/api/v1/weather/health",
       "source": "api/routers/weather.py"
@@ -2354,7 +2354,7 @@
     {
       "classification": "domain",
       "function": "weather_historical",
-      "line": 1911,
+      "line": 1915,
       "method": "GET",
       "path": "/api/v1/weather/historical",
       "source": "api/routers/weather.py"
@@ -2378,7 +2378,7 @@
     {
       "classification": "domain",
       "function": "weather_layers_manifest",
-      "line": 1922,
+      "line": 1926,
       "method": "GET",
       "path": "/api/v1/weather/layers",
       "source": "api/routers/weather.py"
@@ -2386,7 +2386,7 @@
     {
       "classification": "domain",
       "function": "weather_metrics_prometheus",
-      "line": 2152,
+      "line": 2156,
       "method": "GET",
       "path": "/api/v1/weather/metrics.prom",
       "source": "api/routers/weather.py"
@@ -2394,7 +2394,7 @@
     {
       "classification": "domain",
       "function": "weather_observability",
-      "line": 2121,
+      "line": 2125,
       "method": "GET",
       "path": "/api/v1/weather/observability",
       "source": "api/routers/weather.py"
@@ -2402,7 +2402,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_plan",
-      "line": 2337,
+      "line": 2341,
       "method": "GET",
       "path": "/api/v1/weather/operation-plan",
       "source": "api/routers/weather.py"
@@ -2410,7 +2410,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_tile_data",
-      "line": 2227,
+      "line": 2231,
       "method": "GET",
       "path": "/api/v1/weather/operation-tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2418,7 +2418,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_window",
-      "line": 2279,
+      "line": 2283,
       "method": "GET",
       "path": "/api/v1/weather/operation-window",
       "source": "api/routers/weather.py"
@@ -2426,7 +2426,7 @@
     {
       "classification": "domain",
       "function": "weather_probe",
-      "line": 2246,
+      "line": 2250,
       "method": "GET",
       "path": "/api/v1/weather/probe",
       "source": "api/routers/weather.py"
@@ -2434,7 +2434,7 @@
     {
       "classification": "domain",
       "function": "weather_rate_limit_backend",
-      "line": 2108,
+      "line": 2112,
       "method": "GET",
       "path": "/api/v1/weather/rate-limit/backend",
       "source": "api/routers/weather.py"
@@ -2442,7 +2442,7 @@
     {
       "classification": "domain",
       "function": "weather_readyz",
-      "line": 1784,
+      "line": 1788,
       "method": "GET",
       "path": "/api/v1/weather/readyz",
       "source": "api/routers/weather.py"
@@ -2450,7 +2450,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_contract",
-      "line": 1865,
+      "line": 1869,
       "method": "GET",
       "path": "/api/v1/weather/runtime-contract",
       "source": "api/routers/weather.py"
@@ -2458,7 +2458,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_smoke_plan",
-      "line": 1891,
+      "line": 1895,
       "method": "GET",
       "path": "/api/v1/weather/runtime-smoke-plan",
       "source": "api/routers/weather.py"
@@ -2466,7 +2466,7 @@
     {
       "classification": "domain",
       "function": "weather_self_test",
-      "line": 1798,
+      "line": 1802,
       "method": "GET",
       "path": "/api/v1/weather/self-test",
       "source": "api/routers/weather.py"
@@ -2474,7 +2474,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_backend",
-      "line": 2101,
+      "line": 2105,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/backend",
       "source": "api/routers/weather.py"
@@ -2482,7 +2482,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_stats",
-      "line": 2115,
+      "line": 2119,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/stats",
       "source": "api/routers/weather.py"
@@ -2490,7 +2490,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_data",
-      "line": 2204,
+      "line": 2208,
       "method": "GET",
       "path": "/api/v1/weather/tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2506,7 +2506,7 @@
     {
       "classification": "domain",
       "function": "weather_wind_source_selftest",
-      "line": 1808,
+      "line": 1812,
       "method": "GET",
       "path": "/api/v1/weather/wind-source-selftest",
       "source": "api/routers/weather.py"
@@ -2858,7 +2858,7 @@
     {
       "classification": "domain",
       "function": "admin_requeue_all_dead_letter",
-      "line": 100,
+      "line": 114,
       "method": "POST",
       "path": "/api/v1/admin/events/dead-letter/requeue-all",
       "source": "api/routers/admin.py"
@@ -2866,7 +2866,7 @@
     {
       "classification": "domain",
       "function": "admin_requeue_dead_letter",
-      "line": 81,
+      "line": 95,
       "method": "POST",
       "path": "/api/v1/admin/events/dead-letter/{outbox_id}/requeue",
       "source": "api/routers/admin.py"
@@ -2874,7 +2874,7 @@
     {
       "classification": "domain",
       "function": "admin_outbox_requeue_dead_letter",
-      "line": 160,
+      "line": 197,
       "method": "POST",
       "path": "/api/v1/admin/outbox/dead-letter/requeue",
       "source": "api/routers/admin.py"
@@ -3058,7 +3058,7 @@
     {
       "classification": "domain",
       "function": "cameras_register",
-      "line": 33,
+      "line": 90,
       "method": "POST",
       "path": "/api/v1/cameras/register",
       "source": "api/routers/cameras.py"
@@ -3066,7 +3066,7 @@
     {
       "classification": "domain",
       "function": "cameras_snapshot_evidence",
-      "line": 54,
+      "line": 124,
       "method": "POST",
       "path": "/api/v1/cameras/snapshot-evidence",
       "source": "api/routers/cameras.py"
@@ -3890,7 +3890,7 @@
     {
       "classification": "domain",
       "function": "reconcile_irrigation_execution",
-      "line": 771,
+      "line": 765,
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
       "source": "api/routers/irrigation_mpc.py"
@@ -4114,7 +4114,7 @@
     {
       "classification": "domain",
       "function": "nutrient_4r_plan",
-      "line": 28,
+      "line": 31,
       "method": "POST",
       "path": "/api/v1/nutrients/4r-plan",
       "source": "api/routers/nutrients.py"
@@ -4402,7 +4402,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts_notify",
-      "line": 2482,
+      "line": 2466,
       "method": "POST",
       "path": "/api/v1/weather/alerts/notify",
       "source": "api/routers/weather.py"
@@ -4434,7 +4434,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_prune",
-      "line": 2168,
+      "line": 2172,
       "method": "POST",
       "path": "/api/v1/weather/tile-cache/prune",
       "source": "api/routers/weather.py"

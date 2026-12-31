@@ -163,21 +163,22 @@ describe('AnalyzeCabin common-mask trend', () => {
 });
 
 describe('AnalyzeCabin unreadable scenes', () => {
-  it('reports named gaps from the plotted raster source, not the unused vegetation series', () => {
+  it('reports unreadable days from both successful sources and excludes days with plotted values', () => {
     st.ts = { available: true, points, unreadable_dates: ['2026-02-10'] };
-    st.veg = { timeseries: [{ date: '2026-01-10', ndvi: 0.43 }], unreadable_dates: ['2026-02-11'] };
+    st.veg = { timeseries: [{ date: '2026-01-10', ndvi: 0.43 }], unreadable_dates: ['2026-01-10', '2026-02-11'] };
     render(<AnalyzeCabin />);
     expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-10');
-    expect(screen.getByTestId('unreadable-images').textContent).not.toContain('2026-02-11');
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-11');
+    expect(screen.getByTestId('unreadable-images').textContent).not.toContain('2026-01-10');
     expect(plotted()).toEqual([0.43, 0.57]);
   });
 
-  it('reports gaps from the vegetation series when that is the actual fallback', () => {
+  it('keeps the vegetation fallback and both named gaps when raster returns no points', () => {
     st.ts = { available: false, points: [], unreadable_dates: ['2026-02-10'] };
     st.veg = { timeseries: [{ date: '2026-01-10', ndvi: 0.43 }], unreadable_dates: ['2026-02-11'] };
     render(<AnalyzeCabin />);
     expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-11');
-    expect(screen.getByTestId('unreadable-images').textContent).not.toContain('2026-02-10');
+    expect(screen.getByTestId('unreadable-images').textContent).toContain('2026-02-10');
     expect(plotted()).toEqual([0.43]);
   });
 
@@ -188,5 +189,19 @@ describe('AnalyzeCabin unreadable scenes', () => {
     st.rasterError = true;
     rerender(<AnalyzeCabin />);
     expect(screen.queryByTestId('unreadable-images')).not.toBeInTheDocument();
+  });
+
+  it('keeps the raster gap when a vegetation refresh fails with cached gaps', () => {
+    st.ts = { available: true, points, unreadable_dates: ['2026-02-10'] };
+    st.veg = { timeseries: [], unreadable_dates: ['2026-02-11'] };
+    const { rerender } = render(<AnalyzeCabin />);
+    expect(screen.getByTestId('unreadable-images')).toHaveTextContent('2026-02-11');
+
+    st.vegError = true;
+    rerender(<AnalyzeCabin />);
+    const note = screen.getByTestId('unreadable-images');
+    expect(note).toHaveTextContent('2026-02-10');
+    expect(note).not.toHaveTextContent('2026-02-11');
+    expect(plotted()).toEqual([0.43, 0.57]);
   });
 });

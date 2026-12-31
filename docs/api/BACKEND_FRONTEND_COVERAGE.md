@@ -9,14 +9,14 @@
 
 | الجمهور | المسارات | مغطّى نصّيّاً |
 |---|---|---|
-| admin | 19 | 9 |
-| agronomist | 208 | 203 |
-| farmer | 241 | 195 |
+| admin | 19 | 14 |
+| agronomist | 208 | 204 |
+| farmer | 241 | 204 |
 | internal | 455 | 132 |
-| manager | 61 | 59 |
+| manager | 61 | 60 |
 | owner | 3 | 3 |
 
-العقد الملزِم (core): 490 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
+العقد الملزِم (core): 503 endpoint في `config/endpoint_ui_coverage.json` — تحرسها بوّابة CI.
 
 ## استدعاءات تتحقق البوابة من طريقتها ومسارها داخل ملف العميل
 
@@ -24,11 +24,21 @@
 
 | الطلب | الملف | الصلاحية | الأدوار |
 |---|---|---|---|
+| `GET /api/v1/auth/me` | `frontend/src/sections/SessionHealth.tsx` | — | — |
+| `POST /api/v1/automation/imagery/register-field` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `GET /api/v1/automation/imagery/status` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `GET /api/v1/automation/weather/cached` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `POST /api/v1/automation/weather/register` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `GET /api/v1/automation/weather/status` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
 | `POST /api/v1/calibration/fields/{field_id}/irrigation-raw` | `frontend/src/services/api/irrigationCalibration.ts` | CALIBRATION_RUN | owner, manager, agronomist |
+| `POST /api/v1/cameras/register` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
 | `POST /api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute` | `frontend/src/services/api/planActions.ts` | DECISION_EXECUTE | owner, manager |
 | `POST /api/v1/execution-plans/{execution_plan_id}/authorize-dispatch` | `frontend/src/services/api/decisionOperations.ts` | DECISION_DISPATCH_AUTHORIZE | owner, manager |
 | `POST /api/v1/execution-requests/{execution_request_id}/verify-outcome` | `frontend/src/services/api/decisionOperations.ts` | DECISION_EXECUTE | owner, manager |
 | `GET /api/v1/fields/{field_id}/indicator-observations/{view}` | `frontend/src/services/api/indicatorObservations.ts` | — | — |
+| `POST /api/v1/irrigation/executions/reconcile` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `POST /api/v1/irrigation/mpc/plan` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
+| `POST /api/v1/irrigation/mpc/simulate` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
 | `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` | `frontend/src/services/waterQuality.ts` | IRRIGATION_MANAGE | owner, manager, agronomist |
 | `POST /api/v1/learning/activation-requests` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_REQUEST | owner, manager |
 | `POST /api/v1/learning/activation-requests/{activation_request_id}/review` | `frontend/src/services/api/modelRelease.ts` | DECISION_MODEL_ACTIVATION_APPROVE | owner |
@@ -41,6 +51,7 @@
 | `POST /api/v1/realtime/xiaozhi/leases` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | verified_user_and_field_consent | — |
 | `DELETE /api/v1/realtime/xiaozhi/leases/{session_id}` | `mobile/sahool_app/lib/features/realtime/device_lease_api.dart` | lease_owner | — |
 | `POST /api/v1/scenario/economics` | `frontend/src/services/api/economicScenarios.ts` | — | — |
+| `POST /api/v1/weather/alerts/notify` | `frontend/src/services/api/fieldServiceTools.ts` | — | — |
 
 ## الجدول الكامل
 
@@ -91,17 +102,17 @@
 | `/api/v1/astronomical-timing/cross-check` | farmer | ✅ |
 | `/api/v1/astronomical-timing/stars` | farmer | ✅ |
 | `/api/v1/auth/login` | farmer | — |
-| `/api/v1/auth/logout` | farmer | — |
-| `/api/v1/auth/me` | farmer | — |
+| `/api/v1/auth/logout` | farmer | ✅ |
+| `/api/v1/auth/me` | farmer | ✅ |
 | `/api/v1/auth/signup` | farmer | — |
 | `/api/v1/automation/alerts/run` | admin | ✅ |
-| `/api/v1/automation/imagery/register-field` | admin | — |
-| `/api/v1/automation/imagery/status` | admin | — |
+| `/api/v1/automation/imagery/register-field` | admin | ✅ |
+| `/api/v1/automation/imagery/status` | admin | ✅ |
 | `/api/v1/automation/runs` | admin | ✅ |
 | `/api/v1/automation/scheduler-status` | admin | ✅ |
-| `/api/v1/automation/weather/cached` | admin | — |
-| `/api/v1/automation/weather/register` | admin | — |
-| `/api/v1/automation/weather/status` | admin | — |
+| `/api/v1/automation/weather/cached` | admin | ✅ |
+| `/api/v1/automation/weather/register` | admin | ✅ |
+| `/api/v1/automation/weather/status` | admin | ✅ |
 | `/api/v1/calendars/context` | farmer | ✅ |
 | `/api/v1/calendars/himyarite-months` | farmer | ✅ |
 | `/api/v1/calendars/lunar-mansions` | farmer | ✅ |
@@ -120,7 +131,7 @@
 | `/api/v1/calibration/{region}/override` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/propose-values` | agronomist | ✅ |
 | `/api/v1/calibration/{region}/resolved` | agronomist | ✅ |
-| `/api/v1/cameras/register` | manager | — |
+| `/api/v1/cameras/register` | manager | ✅ |
 | `/api/v1/cameras/snapshot-evidence` | manager | ✅ |
 | `/api/v1/capabilities` | internal | — |
 | `/api/v1/chemical-safety/banned` | agronomist | ✅ |
@@ -149,7 +160,7 @@
 | `/api/v1/crop-suitability` | agronomist | ✅ |
 | `/api/v1/crop-twin/compose` | agronomist | ✅ |
 | `/api/v1/crop-twin/decision` | agronomist | ✅ |
-| `/api/v1/crop-twin/decision-candidate` | agronomist | — |
+| `/api/v1/crop-twin/decision-candidate` | agronomist | POST web |
 | `/api/v1/crop-twin/decision/profit-aware` | agronomist | ✅ |
 | `/api/v1/crops/compare-drought-resilience` | agronomist | ✅ |
 | `/api/v1/crops/drought-resilience` | agronomist | ✅ |
@@ -398,11 +409,11 @@
 | `/api/v1/irrigation/engineering/manual-executions/{execution_id}/verify` | farmer | POST web |
 | `/api/v1/irrigation/engineering/network-calculate` | farmer | POST web |
 | `/api/v1/irrigation/engineering/projects/{project_id}/capability-graph` | farmer | POST web |
-| `/api/v1/irrigation/executions/reconcile` | farmer | — |
+| `/api/v1/irrigation/executions/reconcile` | farmer | ✅ |
 | `/api/v1/irrigation/moisture-decision` | farmer | ✅ |
 | `/api/v1/irrigation/mpc/capabilities` | farmer | ✅ |
-| `/api/v1/irrigation/mpc/plan` | farmer | — |
-| `/api/v1/irrigation/mpc/simulate` | farmer | — |
+| `/api/v1/irrigation/mpc/plan` | farmer | ✅ |
+| `/api/v1/irrigation/mpc/simulate` | farmer | ✅ |
 | `/api/v1/irrigation/network/feasibility` | farmer | ✅ |
 | `/api/v1/irrigation/schedules` | farmer | ✅ |
 | `/api/v1/irrigation/schedules/{schedule_id}` | farmer | ✅ |
@@ -443,7 +454,7 @@
 | `/api/v1/nl-sql` | agronomist | ✅ |
 | `/api/v1/notifications/delivery` | farmer | — |
 | `/api/v1/notifications/preferences` | farmer | ✅ |
-| `/api/v1/notifications/ws` | farmer | — |
+| `/api/v1/notifications/ws` | farmer | ✅ |
 | `/api/v1/nutrients/4r-plan` | agronomist | ✅ |
 | `/api/v1/observations` | agronomist | ✅ |
 | `/api/v1/onboarding/questionnaire` | farmer | ✅ |
@@ -553,7 +564,7 @@
 | `/api/v1/weather-analytics/planting-guide` | farmer | ✅ |
 | `/api/v1/weather/action-recommendation` | farmer | ✅ |
 | `/api/v1/weather/alerts` | farmer | ✅ |
-| `/api/v1/weather/alerts/notify` | farmer | — |
+| `/api/v1/weather/alerts/notify` | farmer | ✅ |
 | `/api/v1/weather/current` | farmer | ✅ |
 | `/api/v1/weather/env-doctor` | farmer | — |
 | `/api/v1/weather/field-weather-summary` | farmer | ✅ |
@@ -709,8 +720,8 @@
 | `/v1/auth/invitations/accept` | farmer | — |
 | `/v1/auth/invitations/{invitation_id}` | farmer | — |
 | `/v1/auth/login` | farmer | — |
-| `/v1/auth/logout` | farmer | — |
-| `/v1/auth/me` | farmer | — |
+| `/v1/auth/logout` | farmer | ✅ |
+| `/v1/auth/me` | farmer | ✅ |
 | `/v1/auth/mfa/activate` | farmer | — |
 | `/v1/auth/mfa/disable` | farmer | — |
 | `/v1/auth/mfa/setup` | farmer | — |

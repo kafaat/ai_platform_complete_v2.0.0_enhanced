@@ -156,19 +156,22 @@ function EconomicsSection() {
         {cats.data?.note_ar && <div className="text-[10px] mt-1" style={{ color: T.faint }}>{cats.data.note_ar}</div>}
       </Panel>
 
-      <Panel title="التكلفة لكلّ حقل" icon={Briefcase}>
+      <Panel title="تكلفة المهامّ المكتملة لكلّ حقل (USD)" icon={Briefcase}>
+        <Muted>المبالغ المسجّلة للمهامّ المكتملة فقط، دون ترشيح الموسم أو الفترة؛ لا تمثّل جميع تكاليف الحقول.</Muted>
         {costs.isLoading ? <Muted>جارٍ القراءة…</Muted>
+          : costs.isError ? <Muted>تعذّرت قراءة تكاليف المهامّ.</Muted>
           : isDisabled(costs.data) ? <DisabledNote />
+          : !Array.isArray(costs.data) ? <Muted>بيانات التكلفة غير متاحة.</Muted>
+          : costsData.length === 0 ? <Muted>لا مهامّ مكتملة تحمل تكلفة مسجّلة في النطاق.</Muted>
           : (
             <>
-              <div className="text-[12px]" style={{ color: T.ink }}>الإجماليّ: <b>{fmtNum(costsByFieldTotal(costsData))}</b> · حقول: <b>{costsData.length}</b></div>
+              <div className="text-[12px]" style={{ color: T.ink }}>إجماليّ المبالغ المسجّلة: <b>{fmtNum(costsByFieldTotal(costsData))} USD</b> · حقول: <b>{costsData.length}</b></div>
               <div className="flex flex-col gap-0.5 mt-1">
                 {costsData.slice(0, 6).map((r) => (
                   <div key={r.field_id} className="text-[11px] flex justify-between" style={{ color: T.muted }}>
                     <span>{dash(r.field_id)}</span><b>{fmtNum(r.total_usd)}</b>
                   </div>
                 ))}
-                {costsData.length === 0 && <Muted>لا تكاليف مُسجَّلة (لا صفوف).</Muted>}
               </div>
             </>
           )}

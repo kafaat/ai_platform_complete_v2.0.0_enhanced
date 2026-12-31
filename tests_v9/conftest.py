@@ -167,6 +167,18 @@ def mock_jwt_token(mock_field_data) -> str:
 
 
 @pytest.fixture
+def scoped_farmer_token(mock_field_data):
+    """Use the seeded tenant and grant only the scope exercised by each request."""
+
+    def issue(scope: str) -> str:
+        return make_token(
+            user_id=1, role="farmer", tenant_id=mock_field_data["tenant_id"], scope=scope
+        )
+
+    return issue
+
+
+@pytest.fixture
 def mock_field_data() -> dict:
     """بيانات حقل اختباريّة لاختبارات التكامل (كانت مفقودة).
 

@@ -658,7 +658,7 @@
     },
     {
       "kind": "router",
-      "line": 25,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.admin",
       "node_id": "services.sahool-platform.api.routers.admin:router",
       "route_count": 5,
@@ -802,7 +802,7 @@
     },
     {
       "kind": "router",
-      "line": 30,
+      "line": 23,
       "module": "services.sahool-platform.api.routers.cameras",
       "node_id": "services.sahool-platform.api.routers.cameras:router",
       "route_count": 2,
@@ -1621,7 +1621,7 @@
     },
     {
       "kind": "router",
-      "line": 25,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,
@@ -2107,7 +2107,7 @@
     },
     {
       "kind": "router",
-      "line": 57,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2574,7 +2574,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 124,
+  "include_edge_count": 125,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -3069,6 +3069,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.sahool-platform.tests.test_extension_program:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "nutrients.router",
+      "line": 1584,
+      "module": "services/sahool-platform/tests/test_extension_rules.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_extension_rules:<dynamic-source>",
       "target": null
     },
     {
@@ -3693,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "f01b3a90663f27750407ec338c19ff108201d1cc378c8e07a455317ccf29622b",
+  "inventory_sha256": "60e7720cab4530224ec5c08d5ade82a8296f86eb4de5b44f959a958ecd12fd9a",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4099,7 +4108,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 25,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.admin",
       "node_id": "services.sahool-platform.api.routers.admin:router",
       "route_count": 5,
@@ -4259,7 +4268,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 30,
+      "line": 23,
       "module": "services.sahool-platform.api.routers.cameras",
       "node_id": "services.sahool-platform.api.routers.cameras:router",
       "route_count": 2,
@@ -5169,7 +5178,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 25,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.nutrients",
       "node_id": "services.sahool-platform.api.routers.nutrients:router",
       "route_count": 1,
@@ -5709,7 +5718,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 57,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -6114,7 +6123,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 113,
+  "unresolved_include_count": 114,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6491,6 +6500,14 @@
       "module": "services.sahool-platform.tests.test_extension_program",
       "source": null,
       "target_expression": "decision_impact.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_extension_rules.py",
+      "line": 1584,
+      "module": "services.sahool-platform.tests.test_extension_rules",
+      "source": null,
+      "target_expression": "nutrients.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

@@ -21,6 +21,7 @@ import {
 } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
+import UnreadableImages from '../components/UnreadableImages';
 import { LineChartCard, BarChartCard, ChartShell } from '../components/ds';
 import { inSatelliteSeries } from '../lib/imageApproval';
 import { gridSeverityColor } from '../lib/indicatorGridSeverity';
@@ -119,6 +120,7 @@ export default function AnalyticsPage() {
         />
 
         {/* اتّجاه NDVI الحقيقيّ */}
+        <div>
         <LineChartCard
           title="اتّجاه NDVI عبر الزمن"
           icon={Activity}
@@ -132,6 +134,8 @@ export default function AnalyticsPage() {
           onRetry={() => tsQ.refetch()}
           emptyHint="لا توجد مشاهد Sentinel-2 صافية لهذا الحقل بعد."
         />
+        <UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />
+        </div>
 
         {/* رطوبة المناطق (NDMI حقيقيّ) — تلوين فرديّ لكلّ منطقة حسب شدّتها */}
         <BarChartCard
