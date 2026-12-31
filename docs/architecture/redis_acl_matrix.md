@@ -84,8 +84,9 @@ before returning a saved field response.
 The 32 admission shards hold up to 512 new records each, and one tenant at most 128 of
 them (ADR-0066). Each response is capped at 256 KiB. Each shard can retain up to 1 MiB of
 response payloads, and one tenant up to 256 KiB of it, for 32 MiB across the shards. This
-payload bound excludes ledger metadata and old records. A slot is free again after 31 days,
-when its response has expired. The marker of its request stays.
+payload bound excludes ledger metadata and old records. A slot is free again 30 to 31 days
+after its request. The marker of its request stays, so markers have no lifetime bound: at a
+full ledger they grow by about 56 MB a year, and nothing alerts on this server's memory yet.
 A full shard, or a tenant's full share of it, refuses new claims with
 `503 advisor_idempotency_capacity_exhausted` and logs which of the two was full.
 The request, response, and admission keys all use `sahool:agent:request:*`.

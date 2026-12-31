@@ -794,6 +794,101 @@ def test_a_tenant_retains_answers_within_its_own_bytes(one_shard, monkeypatch):
     assert slots[kept[0]] == _slot(size) and slots[dropped[0]] == _slot()
 
 
+def test_bytes_counted_for_an_answer_not_yet_stored_are_not_given_away(one_shard, monkeypatch):
+    """A completion counts its bytes before it stores the answer; another must not take them."""
+    redis, store = one_shard
+    answer = {"answer": "x" * 100}
+    size = len(json.dumps(answer).encode())
+    monkeypatch.setattr(agent_stores, "_ADVISOR_TENANT_RESPONSE_BYTES", size)
+    first, second = (_scoped_key(store, name) for name in ("first", "second"))
+    tokens = [store.claim(*key, TENANT)[1] for key in (first, second)]
+    for key, token in zip((first, second), tokens, strict=True):
+        store.begin_effects(*key, token)
+    account = store._account_response
+
+    def another_completes_in_between(*args):
+        retained = account(*args)
+        monkeypatch.setattr(store, "_account_response", account)
+        store.complete(*second, tokens[1], answer)
+        return retained
+
+    monkeypatch.setattr(store, "_account_response", another_completes_in_between)
+    store.complete(*first, tokens[0], answer)
+    assert store.claim(*first, TENANT) == (answer, None)
+    with pytest.raises(AdvisorResponseNotRetained):
+        store.claim(*second, TENANT)
+    assert [name for name in redis.records if name.endswith(":response")] == [
+        f"{first[0]}:response"
+    ]
+
+
+def test_bytes_of_a_completion_that_died_are_free_again_with_its_slot(one_shard, monkeypatch):
+    _, store = one_shard
+    now = agent_stores._now()
+    monkeypatch.setattr(agent_stores, "_now", lambda: now)
+    answer = {"answer": "x" * 100}
+    size = len(json.dumps(answer).encode())
+    monkeypatch.setattr(agent_stores, "_ADVISOR_TENANT_RESPONSE_BYTES", size)
+    died = _scoped_key(store, "first")
+    _, token = store.claim(*died, TENANT)
+    store.begin_effects(*died, token)
+    assert store._account_response(store._admission_key(died[0]), died[0], size)
+    now += (agent_stores._ADVISOR_SLOT_DAYS + 1) * 86400
+    later = _run(store, "second", answer=answer)
+    assert store.claim(*later, TENANT) == (answer, None)
+    with pytest.raises(AdvisorRequestUnconfirmed):
+        store.claim(*died, TENANT)
+
+
+def test_two_completions_never_count_over_each_other(one_shard):
+    redis, store = one_shard
+    first, second = (_scoped_key(store, name) for name in ("first", "second"))
+    admission_key = store._admission_key(first[0])
+    for key in (first, second):
+        store.claim(*key, TENANT)
+    redis.before_exec = lambda: store._account_response(admission_key, second[0], 7)
+    assert store._account_response(admission_key, first[0], 5)
+    assert json.loads(redis.records[admission_key]) == {first[0]: _slot(5), second[0]: _slot(7)}
+
+
+def test_a_request_asked_again_on_a_later_day_is_dated_that_day(one_shard, monkeypatch):
+    """With its first day, a running request would lose its slot before it completes."""
+    redis, store = one_shard
+    now = agent_stores._now()
+    monkeypatch.setattr(agent_stores, "_now", lambda: now)
+    key = _scoped_key(store, "first")
+    store.claim(*key, TENANT)
+    redis.tick(agent_stores._ADVISOR_RESERVATION_LEASE_S)
+    now += 30 * 86400
+    assert store.claim(*key, TENANT)[1]
+    assert json.loads(redis.records[store._admission_key(key[0])]) == {key[0]: _slot()}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda key, slot: [],
+        lambda key, slot: {key: 5},
+        lambda key, slot: {key: slot[:2]},
+        lambda key, slot: {key: [True, *slot[1:]]},
+        lambda key, slot: {key: [-1, *slot[1:]]},
+        lambda key, slot: {key: [agent_stores._ADVISOR_RESPONSE_MAX_BYTES + 1, *slot[1:]]},
+        lambda key, slot: {f"other:{key}": slot},
+        lambda key, slot: {f"{key[:-1]}{n}": slot for n in range(6)},
+        lambda key, slot: {f"{key[:-1]}{n}": [250 * 1024, *slot[1:]] for n in range(5)},
+    ],
+)
+def test_a_damaged_list_of_slots_is_refused_and_never_replaced(one_shard, change):
+    """Read as empty, it would give every tenant its share a second time."""
+    redis, store = one_shard
+    key = _scoped_key(store, "first")
+    damaged = json.dumps(change(key[0], _slot()))
+    redis.set(store._admission_key(key[0]), damaged)
+    with pytest.raises(RuntimeError, match="invalid advisor request admission ledger"):
+        store.claim(*key, TENANT)
+    assert redis.records == {store._admission_key(key[0]): damaged}
+
+
 def test_the_lists_of_the_former_version_neither_block_nor_change(one_shard):
     redis, store = one_shard
     former = f"{agent_stores._ADVISOR_REQUEST_KEY}admission:00"

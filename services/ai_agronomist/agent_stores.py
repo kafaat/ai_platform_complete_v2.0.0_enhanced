@@ -1120,8 +1120,8 @@ _ADVISOR_SHARD_RESPONSE_BYTES = 1024 * 1024
 # One tenant's share of a shard (ADR-0066): what it fills leaves the rest to the others.
 _ADVISOR_TENANT_ENTRIES = 128
 _ADVISOR_TENANT_RESPONSE_BYTES = 256 * 1024
-# A slot counts for as long as an answer admitted that day can still be stored. The marker of
-# its request stays without it.
+# A slot counts for 30 to 31 days from its request, by the day it was admitted. The marker of
+# its request stays without it, so markers are bounded by the rate of requests, not in total.
 _ADVISOR_SLOT_DAYS = _ADVISOR_RESPONSE_TTL_S // 86400 + 1
 _ADVISOR_AOF_TIMEOUT_MS = 2000
 _ADVISOR_CAS_ATTEMPTS = 4
@@ -1498,6 +1498,17 @@ class RedisAdvisorRequestStore:
             released = self._record(digest, _PHASE_RELEASED, "")
             return self._commit(connection, ("SET", key, released, "XX", "PX", 1))
 
+    def _holds_response(self, connection: Any, member: str) -> bool:
+        """Whether the bytes counted for ``member`` are stored, or are still to be stored.
+
+        A completion counts its bytes first and stores the response in a later transaction.
+        Its record keeps the token until then, so the record is read before the response.
+        """
+        record = self._read_record(connection, member)
+        if record is not None and record.get("token"):
+            return True
+        return self._command(connection, "GET", f"{member}:response") is not None
+
     def _reserve_response(
         self, connection: Any, entries: dict[str, list[Any]], key: str, size: int
     ) -> bool:
@@ -1514,9 +1525,12 @@ class RedisAdvisorRequestStore:
         if size > _ADVISOR_RESPONSE_MAX_BYTES:
             return False
         if not fits():
-            # The shard is watched so a concurrent cache write cannot race with accounting.
+            today = int(_now() // 86400)
             for member, slot in entries.items():
-                if slot[0] and self._command(connection, "GET", f"{member}:response") is None:
+                if slot[0] and (
+                    today - slot[1] > _ADVISOR_SLOT_DAYS
+                    or not self._holds_response(connection, member)
+                ):
                     slot[0] = 0
             if not fits():
                 return False
