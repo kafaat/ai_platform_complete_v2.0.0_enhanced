@@ -1,0 +1,137 @@
+name: Energy R5 isolated generation
+on:
+  push:
+    branches: [qualification/energy-r5-gen-20261231-9bc9017b]
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/qualification/energy-r5-gen-20261231-9bc9017b' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '9bc9017b4a38520e468909cd7f86e1fc14cc7c58'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify pinned source and lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '9bc9017b4a38520e468909cd7f86e1fc14cc7c58'
+          test -z "$(git status --porcelain)"
+          python -m pip install -c constraints-ci-tools.txt ruff pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          ruff --version
+          ruff check scripts/ci/owner_call_contract.py scripts/staging/writer_cutover.py services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_commissioning_certification.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_energy_horizon_budget.py tests_v9/test_irrigation_commissioning_certification.py tests_v9/test_owner_energy_pending_contract.py tests_v9/test_shared_battery_settlement_simulation.py || { ruff check --diff scripts/ci/owner_call_contract.py scripts/staging/writer_cutover.py services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_commissioning_certification.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_energy_horizon_budget.py tests_v9/test_irrigation_commissioning_certification.py tests_v9/test_owner_energy_pending_contract.py tests_v9/test_shared_battery_settlement_simulation.py; exit 1; }
+          ruff format --check scripts/ci/owner_call_contract.py scripts/staging/writer_cutover.py services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_commissioning_certification.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_energy_horizon_budget.py tests_v9/test_irrigation_commissioning_certification.py tests_v9/test_owner_energy_pending_contract.py tests_v9/test_shared_battery_settlement_simulation.py || { ruff format --diff scripts/ci/owner_call_contract.py scripts/staging/writer_cutover.py services/sahool-platform/api/canonical_energy_microgrid_capability.py services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py services/sahool-platform/api/irrigation_authoritative_reservation.py services/sahool-platform/api/irrigation_commissioning_certification.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_energy_horizon_budget.py tests_v9/test_irrigation_commissioning_certification.py tests_v9/test_owner_energy_pending_contract.py tests_v9/test_shared_battery_settlement_simulation.py; exit 1; }
+      - name: Canonical generation and release validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/ci/verify_all_generated.py --fix
+          python scripts/ci/verify_all_generated.py --check
+          python scripts/release/validate_release_package.py
+      - name: Verify intended generated output paths and identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/energy-r5"
+          python - <<'PY'
+          import subprocess, pathlib, hashlib, json, os
+          def allowed(p):
+              return p.startswith(("docs/capability-registry/generated/", "capabilities/generated/", "execution-audit/generated/", "governance/generated/")) or p in {"capabilities/registry/capabilities.json", "release/FILE_CHECKSUMS.sha256", "release/SAHOOL_RELEASE_MANIFEST_20260626.json", "release/SBOM_MINIMAL.json", "service_inventory.csv", "service_inventory.generated.json", "SERVICE_REGISTRY.md", "docs/runbooks/GUARD_CATALOGUE.md"}
+          def names(*args):
+              return [x for x in subprocess.check_output(["git",*args]).decode("utf-8").split("\0") if x]
+          extra=names("ls-files","-z","--others","--exclude-standard")
+          assert all(allowed(p) for p in extra), extra
+          if extra:
+              subprocess.run(["git","add","-N","--",*extra],check=True)
+          paths=names("diff","--name-only","-z","HEAD")
+          assert paths and all(allowed(p) for p in paths), paths
+          assert all(pathlib.Path(p).is_file() and not pathlib.Path(p).is_symlink() for p in paths), paths
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"energy-r5"
+          manifest=[{"path":p,"blob":subprocess.check_output(["git","hash-object",p],text=True).strip(),"sha256":hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in sorted(paths)]
+          (out/"manifest.json").write_text(json.dumps({"source":"9bc9017b4a38520e468909cd7f86e1fc14cc7c58","files":manifest},indent=2)+"\n")
+          print((out/"manifest.json").read_text())
+          (out/"generated.patch").write_bytes(subprocess.check_output(["git","diff","--binary","HEAD","--",*paths]))
+          print("PATCH_SHA256",hashlib.sha256((out/"generated.patch").read_bytes()).hexdigest())
+          PY
+          git diff --check HEAD
+          python scripts/ci/capability_impact.py --json $(git diff --name-only 'c45259fc2db341e4d774dddc8cdb163b5c0b6f92') > "$RUNNER_TEMP/energy-r5/capability-impact-final.json"
+          python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0,"scripts/ci")
+          from railway_deploy_impact import impact, load_snapshot
+          folder=Path(os.environ["RUNNER_TEMP"])/"energy-r5"
+          data=json.loads((folder/"capability-impact-final.json").read_text())
+          result=impact(data["changed_paths"],load_snapshot())
+          (folder/"deploy-impact-final.json").write_text(json.dumps(result,indent=2))
+          print("CAPABILITY_IMPACT", "ALL" if data["governance_wide"] else ",".join(data["affected"]))
+          print("DEPLOY_IMPACT",json.dumps(result["triggered"]))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: energy-r5-generated
+          path: ${{ runner.temp }}/energy-r5/
+          if-no-files-found: error
+          retention-days: 7
+  transfer:
+    needs: generate
+    if: github.ref == 'refs/heads/qualification/energy-r5-gen-20261231-9bc9017b' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: energy-r5-generated
+          path: ${{ runner.temp }}/energy-r5
+      - name: Transfer verified generated bytes to this qualification branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = 'refs/heads/qualification/energy-r5-gen-20261231-9bc9017b'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = '9bc9017b4a38520e468909cd7f86e1fc14cc7c58'
+          test -z "$(git status --porcelain)"
+          git apply --check "$RUNNER_TEMP/energy-r5/generated.patch"
+          git apply "$RUNNER_TEMP/energy-r5/generated.patch"
+          python - <<'PY'
+          import subprocess, pathlib, hashlib, json, os
+          def allowed(p):
+              return p.startswith(("docs/capability-registry/generated/", "capabilities/generated/", "execution-audit/generated/", "governance/generated/")) or p in {"capabilities/registry/capabilities.json", "release/FILE_CHECKSUMS.sha256", "release/SAHOOL_RELEASE_MANIFEST_20260626.json", "release/SBOM_MINIMAL.json", "service_inventory.csv", "service_inventory.generated.json", "SERVICE_REGISTRY.md", "docs/runbooks/GUARD_CATALOGUE.md"}
+          manifest=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"energy-r5"/"manifest.json").read_text())
+          assert manifest["source"]=="9bc9017b4a38520e468909cd7f86e1fc14cc7c58"
+          files=manifest["files"]
+          assert files and len({x["path"] for x in files})==len(files)
+          paths=[x["path"] for x in files]
+          assert all(allowed(p) for p in paths), paths
+          for row in files:
+              p=pathlib.Path(row["path"])
+              assert p.is_file() and not p.is_symlink()
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==row["sha256"]
+              assert subprocess.check_output(["git","hash-object",str(p)],text=True).strip()==row["blob"]
+          subprocess.run(["git","add","--",*paths],check=True)
+          staged=set(x for x in subprocess.check_output(["git","diff","--cached","--name-only","-z"]).decode().split("\0") if x)
+          assert staged==set(paths),(staged,paths)
+          assert not subprocess.check_output(["git","diff","--name-only"])
+          assert not subprocess.check_output(["git","ls-files","--others","--exclude-standard"])
+          print(json.dumps(manifest))
+          PY
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: isolated canonical energy R5 generated artifacts'
+          git push origin "HEAD:refs/heads/qualification/energy-r5-gen-20261231-9bc9017b"
+          echo "TRANSFER_COMMIT=$(git rev-parse HEAD)"
+          echo "TRANSFER_TREE=$(git rev-parse HEAD^{tree})"
