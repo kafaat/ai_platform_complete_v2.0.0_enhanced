@@ -1,0 +1,48 @@
+name: GEO R15 advisor regressions
+on:
+  push:
+    branches:
+      - codex/geo-r15-advisor-ci-20261231
+permissions:
+  contents: read
+jobs:
+  advisor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install repository test stack
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/geo-r15-advisor"
+          git rev-parse HEAD > "$RUNNER_TEMP/geo-r15-advisor/source.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r15-advisor/source.txt"
+          git diff --name-only faf1d1b70ec493bb9164bac465ebc443f5c1cb7d HEAD >> "$RUNNER_TEMP/geo-r15-advisor/source.txt"
+          test -z "$(git status --porcelain)"
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip check
+      - name: Run exact-head decision consumer regressions
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:services/sahool-platform python -m pytest -q -rs -p no:cacheprovider -o addopts= tests_v9/test_w1_21_ndvi_raster_readers.py tests_v9/test_nl_gis_common_mask_drop.py services/sahool-platform/tests/test_decision_raster_outages.py --junitxml="$RUNNER_TEMP/geo-r15-advisor/junit.xml" | tee "$RUNNER_TEMP/geo-r15-advisor/test.log"
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path=pathlib.Path(os.environ['RUNNER_TEMP'])/'geo-r15-advisor/junit.xml'
+          root=ET.parse(path).getroot()
+          suites=[root] if root.tag=='testsuite' else list(root.findall('testsuite'))
+          assert sum(int(s.attrib['tests']) for s in suites)>=49
+          assert all(int(s.attrib.get(k,0))==0 for s in suites for k in ('failures','errors','skipped'))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r15-advisor-regressions
+          path: ${{ runner.temp }}/geo-r15-advisor
+          retention-days: 3
+          if-no-files-found: error

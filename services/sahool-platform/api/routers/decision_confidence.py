@@ -89,8 +89,13 @@ def _satellite_component(points: list[dict] | None, today: date) -> tuple[float 
         return None, "raster-service غير متاح الآن — نضارة NDVI غير معروفة (needs_data)"
     if not points:
         return _satellite_value(None)
-    observed = date.fromisoformat(points[0]["datetime"])
-    return _satellite_value(max(0, (today - observed).days))
+    try:
+        observed = date.fromisoformat(points[0]["datetime"])
+    except (KeyError, TypeError, ValueError):
+        return None, "تاريخ NDVI غير صالح (needs_data)"
+    if observed > today:
+        return None, "تاريخ NDVI في المستقبل (needs_data)"
+    return _satellite_value((today - observed).days)
 
 
 @router.get("/api/v1/fields/{field_id}/decision-confidence")

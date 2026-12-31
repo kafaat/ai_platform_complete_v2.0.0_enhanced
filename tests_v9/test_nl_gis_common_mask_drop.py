@@ -176,6 +176,58 @@ async def test_common_mask_outage_after_selection_is_none_not_no_data(monkeypatc
     assert await rsc.latest_index_points("F-1", tenant_id="t", count=1, common_mask=True) is None
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unread_selected",
+        "missing_selected",
+        "refused_selected",
+        "nonfinite_selected",
+        "duplicate_selected",
+        "drone_selected",
+        "malformed_unread",
+    ],
+)
+async def test_common_mask_second_read_must_preserve_the_selected_images(monkeypatch, change):
+    """Both images were readable first; the second read must not silently downgrade the pair."""
+    latest = "2026-11-10"
+    previous = "2026-10-31"
+    points = [
+        {"datetime": latest, "mean": 0.4},
+        {"datetime": previous, "mean": 0.6},
+    ]
+
+    async def fake_get_json(path, *, params=None, **kwargs):
+        if path.endswith("/available-dates"):
+            return {
+                "field_id": "F-1",
+                "dates": [{"date": p["datetime"], "has_cog": True} for p in points],
+            }
+        if (params or {}).get("common_mask") != "true":
+            return {"points": points}
+        assert params["dates"] == f"{latest},{previous}"
+        masked = [{**p, "common_mask_mean": p["mean"]} for p in points]
+        body = {"points": masked, "common_mask": _mask()}
+        if change == "unread_selected":
+            body["unreadable_dates"] = [latest]
+        elif change == "missing_selected":
+            body["points"] = masked[1:]
+        elif change == "refused_selected":
+            masked[0]["quality_gate_passed"] = False
+        elif change == "nonfinite_selected":
+            masked[0]["mean"] = float("nan")
+        elif change == "duplicate_selected":
+            masked.append(masked[0].copy())
+        elif change == "drone_selected":
+            masked[0]["drone_image"] = True
+        else:
+            body["unreadable_dates"] = "not a list"
+        return body
+
+    monkeypatch.setattr(rsc, "raster_get_json", fake_get_json)
+    assert await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True) is None
+
+
 # ── NL-GIS drop on the common mask ───────────────────────────────────────────────────
 
 
