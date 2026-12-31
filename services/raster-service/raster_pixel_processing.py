@@ -469,7 +469,7 @@ def process_precomputed_pixels(ctx, req, layer_id: str):
     try:
         import cog_writer
 
-        cog_uid = uuid.uuid4().hex[:8]
+        cog_uid = uuid.uuid4().hex
         cog_path = os.path.join(ctx.UPLOAD_DIR, f"{req.indicator.value}_{cog_uid}.tif")
         cog_info = cog_writer.write_cog(
             arr,
@@ -617,7 +617,7 @@ def process_precomputed_truecolor(ctx, req):
         raster_validated_product.assert_indicator_accepts_validated_product(validated_product)
         stats["validated_raster_product"] = validated_product.model_dump(mode="json")
         try:
-            cog_uid = uuid.uuid4().hex[:8]
+            cog_uid = uuid.uuid4().hex
             cog_path = os.path.join(ctx.UPLOAD_DIR, f"truecolor_{cog_uid}.tif")
             cog_info = cog_writer.write_rgba_cog_source(src, cog_path, spatial_sampling=sampling)
             stats["cog"] = cog_info
@@ -829,7 +829,7 @@ def _process_pixels_truecolor(ctx, req, layer_id: str, *, shared_src=None, share
     try:
         import cog_writer
 
-        cog_uid = uuid.uuid4().hex[:8]
+        cog_uid = uuid.uuid4().hex
         cog_path = os.path.join(ctx.UPLOAD_DIR, f"truecolor_{cog_uid}.tif")
         cog_info = cog_writer.write_rgba_cog(
             rgba, cog_path, transform, crs=cog_crs, spatial_sampling=sampling
@@ -1406,7 +1406,7 @@ def process_pixels(ctx, req, layer_id: str, *, shared_src=None, shared_cache=Non
         try:
             import cog_writer
 
-            cog_uid = uuid.uuid4().hex[:8]
+            cog_uid = uuid.uuid4().hex
             cog_path = os.path.join(ctx.UPLOAD_DIR, f"{req.indicator.value}_{cog_uid}.tif")
             cog_info = cog_writer.write_cog(
                 arr,

@@ -6,7 +6,13 @@ from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
-from compliance_engine import Observation, classify_band, evaluate_profile, evaluate_standards
+from compliance_engine import (
+    Observation,
+    classify_band,
+    evaluate_profile,
+    evaluate_standards,
+    standard_in_force,
+)
 from standards_registry import (
     FAO29_WATER_QUALITY,
     FARMLAND_AUDIT_CATALOG,
@@ -997,3 +1003,19 @@ def test_dated_supersession_preserves_only_the_proven_historical_window(
     successor = evaluate_profile(reg, "P-floating", obs, on=cutoff)
     assert successor.standards["TEST-STD@v2"]["adoption"] == "reference_only"
     assert successor.legally_binding is False
+
+
+@pytest.mark.parametrize(
+    ("effective_from", "expected"),
+    [(date(2025, 6, 1), True), (date(2025, 6, 2), False), (None, False)],
+)
+def test_a_superseded_version_is_in_force_from_its_own_start_only(effective_from, expected):
+    """A proven end does not stand in for the start: before it, or without one, nothing is in force."""
+    standard = _std(
+        "v1",
+        effective_from,
+        status="superseded",
+        superseded_by="TEST-STD@v2",
+        effective_to=date(2026, 1, 1),
+    )
+    assert standard_in_force(standard, date(2025, 6, 1)) is expected
