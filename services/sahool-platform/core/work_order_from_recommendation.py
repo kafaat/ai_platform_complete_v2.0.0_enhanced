@@ -305,11 +305,11 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
     """
     # A comma can separate a chemical action from its deferral or danger qualifier.
     # Inspect the whole sentence for those qualifiers, then inspect questions clause by clause.
-    for sentence in re.split(r"[;؛.!?؟\n]+", text.lower()):
+    for sentence in re.split(r"[.!?؟\n]+", text.lower()):
         tokens = _tokens(sentence)
         if _chemical_action_positions(tokens, wo_type) and any(
             _ar_forms(token) & {"لاحق", "لاحقا", "خطر", "خطير", "خطرة"}
-            or token in {"later", "unsafe", "dangerous", "hazardous", "risky"}
+            or token in {"later", "unsafe", "danger", "dangerous", "hazardous", "risky"}
             for token in tokens
         ):
             return True

@@ -471,8 +471,13 @@ def test_emergency_response_does_not_depend_on_a_field_snapshot(monkeypatch):
     ("question", "expected"),
     [
         ("العامل مع البقرة فقد وعيه.", "medical_help_required"),
+        ("العامل في حظيرة البقر فقد وعيه.", "medical_help_required"),
+        ("فقد العامل وعيه بجانب البقرة.", "medical_help_required"),
         ("العامل بجانب البقرة فاقد وعيه.", "medical_help_required"),
         ("طفل فاقد للوعي في حظيرة الغنم.", "medical_help_required"),
+        ("Someone lost consciousness beside the cow.", "medical_help_required"),
+        ("He lost consciousness beside the cow.", "medical_help_required"),
+        ("The worker by our cow lost consciousness.", "medical_help_required"),
         ("A worker beside the cow lost consciousness.", "medical_help_required"),
         ("The farmer says the cow lost consciousness.", "livestock_health_unverified"),
         ("العامل يراقب الحصان الذي فقد الوعي.", "livestock_health_unverified"),

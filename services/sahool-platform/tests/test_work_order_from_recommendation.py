@@ -613,6 +613,8 @@ def test_text_after_or_beside_the_inspection_cannot_hide_a_second_action(wo_type
         ("spraying", "رش المبيد، خطر اليوم"),
         ("spraying", "خطر اليوم، رش المبيد"),
         ("spraying", "الرش، لاحقا"),
+        ("spraying", "Spray, danger today"),
+        ("spraying", "Spray; unsafe today"),
         ("spraying", "Spray, dangerous today"),
         ("spraying", "Spray, after review, unsafe today"),
         ("spraying", "رش مبيد، الرش خطر اليوم"),
