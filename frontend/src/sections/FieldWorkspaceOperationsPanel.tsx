@@ -1,4 +1,5 @@
 import { Wrench } from 'lucide-react';
+import FieldServicesGate from './FieldServicesGate';
 import FieldWorkspacePriorityPanel from './FieldWorkspacePriorityPanel';
 import FieldWorkspaceTasksPanel from './FieldWorkspaceTasksPanel';
 
@@ -16,10 +17,10 @@ export default function FieldWorkspaceOperationsPanel({ fieldId, seasonId }: Fie
           <div>
             <h2 className="text-base font-bold text-slate-100">تشغيل الحقل</h2>
             <p className="mt-1 text-sm leading-relaxed text-slate-400">
-              يجمع هذا التبويب قائمة الأولويات والمهام الفعلية للحقل. لا تُنشأ أوامر تشغيل أو مهام من الواجهة بدون endpoint كتابة صريح وسجلّ evidence.
+              راجع الأولويات والمهام، ثم اختر أدوات الرصد أو التخطيط المفعّلة للمزرعة. معاينة الخطة لا تُشغّل معدّة.
             </p>
             <p className="mt-2 text-xs text-slate-500">
-              context: <code>{fieldId}</code>{seasonId ? <> · season: <code>{seasonId}</code></> : ' · لا موسم نشط'}
+              الحقل <code>{fieldId}</code>{seasonId ? <> · الموسم <code>{seasonId}</code></> : ' · لا موسم نشط'}
             </p>
           </div>
         </div>
@@ -28,6 +29,7 @@ export default function FieldWorkspaceOperationsPanel({ fieldId, seasonId }: Fie
         <FieldWorkspacePriorityPanel fieldId={fieldId} />
         <FieldWorkspaceTasksPanel fieldId={fieldId} />
       </div>
+      <FieldServicesGate key={JSON.stringify([fieldId, seasonId])} fieldId={fieldId} />
     </section>
   );
 }
