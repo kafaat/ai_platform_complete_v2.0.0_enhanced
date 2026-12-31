@@ -190,4 +190,18 @@ describe('AnalyzeCabin unreadable scenes', () => {
     rerender(<AnalyzeCabin />);
     expect(screen.queryByTestId('unreadable-images')).not.toBeInTheDocument();
   });
+
+  it('keeps the raster gap when a vegetation refresh fails with cached gaps', () => {
+    st.ts = { available: true, points, unreadable_dates: ['2026-02-10'] };
+    st.veg = { timeseries: [], unreadable_dates: ['2026-02-11'] };
+    const { rerender } = render(<AnalyzeCabin />);
+    expect(screen.getByTestId('unreadable-images')).toHaveTextContent('2026-02-11');
+
+    st.vegError = true;
+    rerender(<AnalyzeCabin />);
+    const note = screen.getByTestId('unreadable-images');
+    expect(note).toHaveTextContent('2026-02-10');
+    expect(note).not.toHaveTextContent('2026-02-11');
+    expect(plotted()).toEqual([0.43, 0.57]);
+  });
 });
