@@ -1,0 +1,123 @@
+name: GEO R19 permanent live qualification generation
+on:
+  push:
+    branches:
+      - codex/geo-r19-shadow-gen-9d4c1ead
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Bind source and install generator dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          test -z "$(git status --porcelain)"
+          python -m pip install -c constraints-ci-tools.txt PyYAML packaging ruff pytest 'jsonschema>=4.20.0'
+          mkdir -p "$RUNNER_TEMP/geo-r18combined-reconciled-evidence"
+      - name: Exact-source static CI and Ruff
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee "$RUNNER_TEMP/geo-r18combined-reconciled-evidence/static.log") 2>&1
+          python -m scripts.ci.owner_call_contract
+          python scripts/ci/embedded_writer_sources.py --write
+          test -z "$(git status --porcelain)"
+          python scripts/ci/embedded_writer_sources.py
+          ruff check .
+          ruff format --check .
+          PYTHONPATH=. python -m pytest -q -o addopts= --noconftest tests_v9/test_live_tests_are_wired.py::test_every_test_that_needs_a_database_is_run_somewhere tests_v9/test_live_tests_are_wired.py::test_a_test_that_waits_for_a_switch_has_somebody_who_sets_it
+      - name: Finish generation and verify convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r18combined-reconciled-evidence"
+          git rev-parse HEAD > "$GEO_EVIDENCE/source.txt"
+          git rev-parse HEAD^{tree} >> "$GEO_EVIDENCE/source.txt"
+          python scripts/ci/verify_all_generated.py --fix 2>&1 | tee "$GEO_EVIDENCE/generation.log"
+          python scripts/ci/verify_all_generated.py --check 2>&1 | tee "$GEO_EVIDENCE/check.log"
+          python scripts/release/validate_release_package.py --root . 2>&1 | tee "$GEO_EVIDENCE/release.log"
+          git diff HEAD --binary > "$GEO_EVIDENCE/generated.patch"
+          git status --porcelain=v1 > "$GEO_EVIDENCE/status.txt"
+          python - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["SERVICE_REGISTRY.md","capabilities/generated/capability_link_candidates.csv","capabilities/registry/capabilities.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/mapping/unmapped_artifacts.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/duplicate_definitions.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","service_inventory.csv","service_inventory.generated.json","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json","execution-audit/generated/route_handlers.csv","docs/capability-registry/generated/mapping/capability_mapping.csv","capabilities/generated/capability_traceability.csv","capability_inventory.generated.csv","docs/capability-registry/generated/capability_registry.json","docs/capability-registry/generated/capability_registry_summary.json","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/roadmap/roadmap_manifest.json","dependency_graph.generated.json","docs/architecture/PLATFORM_CATALOG.generated.md","platform_catalog.generated.json","frontend/src/lib/platformCatalog.generated.ts","runtime_capability_manifest.generated.json","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256","docs/architecture/generated/platform_route_ownership_inventory.json","docs/architecture/generated/platform_route_governance_attestation.json","docs/architecture/generated/platform_route_budget_inventory.json","api_versioning_inventory.csv","api_versioning_inventory.generated.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/evidence_manifest.json","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json","route_inventory.csv","route_inventory.generated.json"])
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r18combined-verified-combined
+          path: ${{ runner.temp }}/geo-r18combined-reconciled-evidence
+          retention-days: 3
+          if-no-files-found: error
+  preserve-verified-result:
+    needs: [generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: geo-r18combined-verified-combined
+          path: ${{ runner.temp }}/geo-r18combined-reconciled-evidence
+      - name: Preserve only verified generated outputs on disposable result branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r18combined-reconciled-evidence"
+          test "$(git rev-parse HEAD)" = '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          test "$(head -n 1 "$GEO_EVIDENCE/source.txt")" = '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          test "$(git ls-remote origin refs/heads/codex/geo-r19-shadow-20270101 | cut -f1)" = '9d4c1ead97f1799ea176680c913b75f102650dd4'
+          test -z "$(git status --porcelain)"
+          git apply --check "$GEO_EVIDENCE/generated.patch"
+          git apply "$GEO_EVIDENCE/generated.patch"
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["SERVICE_REGISTRY.md","capabilities/generated/capability_link_candidates.csv","capabilities/registry/capabilities.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/mapping/unmapped_artifacts.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/duplicate_definitions.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","service_inventory.csv","service_inventory.generated.json","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json","execution-audit/generated/route_handlers.csv","docs/capability-registry/generated/mapping/capability_mapping.csv","capabilities/generated/capability_traceability.csv","capability_inventory.generated.csv","docs/capability-registry/generated/capability_registry.json","docs/capability-registry/generated/capability_registry_summary.json","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/roadmap/roadmap_manifest.json","dependency_graph.generated.json","docs/architecture/PLATFORM_CATALOG.generated.md","platform_catalog.generated.json","frontend/src/lib/platformCatalog.generated.ts","runtime_capability_manifest.generated.json","governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256","docs/architecture/generated/platform_route_ownership_inventory.json","docs/architecture/generated/platform_route_governance_attestation.json","docs/architecture/generated/platform_route_budget_inventory.json","api_versioning_inventory.csv","api_versioning_inventory.generated.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/evidence_manifest.json","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json","route_inventory.csv","route_inventory.generated.json"])
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          if manifest != json.loads((root/"manifest.json").read_text()): raise SystemExit("artifact hash mismatch")
+          PY
+          git add -u
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(geo): verified generated outputs for reconciled GEO qualification"
+          git push origin HEAD:refs/heads/codex/geo-r19-shadow-20270101
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+
+
