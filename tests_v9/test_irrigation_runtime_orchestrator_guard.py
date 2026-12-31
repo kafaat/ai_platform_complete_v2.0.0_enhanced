@@ -118,8 +118,9 @@ def test_current_solver_passes_guard(checkout):
 
 
 def test_equivalent_source_formatting_passes_guard(checkout):
-    path = checkout / HOURLY
-    path.write_text(ast.unparse(ast.parse(path.read_text(encoding="utf-8"))), encoding="utf-8")
+    for relative in (HOURLY, SERVICE):
+        path = checkout / relative
+        path.write_text(ast.unparse(ast.parse(path.read_text(encoding="utf-8"))), encoding="utf-8")
     result = run_guard(checkout)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -155,12 +156,76 @@ def test_removed_limit_or_debit_fails_guard(checkout, mutation, diagnostic):
 def test_governed_solver_argument_is_still_required(checkout):
     path = checkout / SERVICE
     text = path.read_text(encoding="utf-8")
-    old = "irrigation_capability=capability"
+    old = "irrigation_capability=solver_capability"
     assert text.count(old) == 1
     path.write_text(text.replace(old, "irrigation_capability={}"), encoding="utf-8")
     result = run_guard(checkout)
     assert result.returncode != 0
-    assert 'isinstance(kw["irrigation_capability"], ast.Name)' in result.stderr
+    assert "hourly MPC must receive the governed solver capability" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "diagnostic"),
+    [
+        pytest.param(
+            "capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)",
+            "capability = request_graph",
+            "current owner graph for this field and season",
+            id="unowned-graph",
+        ),
+        pytest.param(
+            "solver_capability = capability",
+            "solver_capability = {}",
+            "preserve the eligible ordinary graph",
+            id="replace-ordinary-graph",
+        ),
+        pytest.param(
+            "shared_battery = shared_battery_graph_candidate(capability)",
+            "shared_battery = True",
+            "preserve the eligible ordinary graph",
+            id="unguarded-shared-route",
+        ),
+        pytest.param(
+            "if solver_capability is None:",
+            "if False:",
+            "require a scoped shared receipt",
+            id="missing-receipt-falls-through",
+        ),
+        pytest.param(
+            "    schedule = solve_hourly_energy_aware_mpc(",
+            '    solver_capability["maximum_daily_depth_mm"] = 10000\n'
+            "    schedule = solve_hourly_energy_aware_mpc(",
+            "not rebind or modify the governed graph",
+            id="tamper-after-qualification",
+        ),
+        pytest.param(
+            "    if not shared_battery_graph_candidate(graph):",
+            "    if False:",
+            "verify the candidate and bind receipt identities",
+            id="skip-candidate-check",
+        ),
+        pytest.param(
+            'battery_observation_digest=battery["battery_observation_digest"],',
+            'battery_observation_digest="unbound",',
+            "load the current owner receipt using the graph-bound identity",
+            id="unbound-observation",
+        ),
+        pytest.param(
+            "    return shared_battery_mpc_constraints(graph, reservation)",
+            "    return graph",
+            "derive constraints from the owner receipt",
+            id="bypass-owner-projection",
+        ),
+    ],
+)
+def test_ungoverned_solver_capability_path_fails_guard(checkout, before, after, diagnostic):
+    path = checkout / SERVICE
+    text = path.read_text(encoding="utf-8")
+    assert text.count(before) == 1
+    path.write_text(text.replace(before, after), encoding="utf-8")
+    result = run_guard(checkout)
+    assert result.returncode != 0
+    assert diagnostic in result.stderr, result.stdout + result.stderr
 
 
 def test_physical_dispatch_is_still_forbidden(checkout):
