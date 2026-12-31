@@ -55,10 +55,10 @@
     },
     {
       "kind": "router",
-      "line": 15,
+      "line": 18,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
-      "route_count": 3,
+      "route_count": 4,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "60e7720cab4530224ec5c08d5ade82a8296f86eb4de5b44f959a958ecd12fd9a",
+  "inventory_sha256": "053b152e46cc94d17a10e490017ec2e19a83859b2dae45d7b4d044d7b0471301",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3718,10 +3718,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 15,
+      "line": 18,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
-      "route_count": 3,
+      "route_count": 4,
       "safe_to_delete": false,
       "symbol": "router"
     },

@@ -32945,7 +32945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a3ee99332544e16e10b8aed5460fa923b5fbdabaeac4754e10d43f92206270c6"
+          "content": "cc34718041014b02385b0c4495fed883469306689103c5e5eff477d30f59459d"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
