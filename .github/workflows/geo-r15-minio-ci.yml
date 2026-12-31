@@ -1,0 +1,55 @@
+name: GEO R15 disposable MinIO qualification
+on:
+  push:
+    branches:
+      - codex/geo-r15-minio-ci-20261231
+permissions:
+  contents: read
+jobs:
+  minio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Bind and install qualification-only dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/geo-r15-minio"
+          git rev-parse HEAD > "$RUNNER_TEMP/geo-r15-minio/source.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r15-minio/source.txt"
+          git diff --name-only HEAD^ HEAD >> "$RUNNER_TEMP/geo-r15-minio/source.txt"
+          test -z "$(git status --porcelain)"
+          python -m venv "$RUNNER_TEMP/geo-r15-venv"
+          "$RUNNER_TEMP/geo-r15-venv/bin/python" -m pip install -r tools/eo_acceptance/requirements-zarr-s3.txt -r services/raster-service/requirements.txt
+          "$RUNNER_TEMP/geo-r15-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/geo-r15-venv/bin/python" -m pip freeze > "$RUNNER_TEMP/geo-r15-minio/installed.txt"
+      - name: Execute canonical S3 MinIO lane and GEO extension
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/geo-r15-venv/bin:$PATH"
+          export SAHOOL_GEO_R14_ZARR_S3_LIVE=1
+          export S3_TEST_REPORT="$RUNNER_TEMP/geo-r15-minio/cog.json"
+          export GEO_R14_S3_REPORT="$RUNNER_TEMP/geo-r15-minio/zarr.json"
+          export GEO_R14_S3_JUNIT="$RUNNER_TEMP/geo-r15-minio/junit.xml"
+          bash scripts/ci/run_s3_minio_gdal_live.sh | tee "$RUNNER_TEMP/geo-r15-minio/test.log"
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET, json
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'geo-r15-minio'
+          root=ET.parse(p/'junit.xml').getroot()
+          suites=[root] if root.tag=='testsuite' else list(root.findall('testsuite'))
+          assert sum(int(s.attrib.get('tests',0)) for s in suites)==7
+          assert all(int(s.attrib.get(k,0))==0 for s in suites for k in ('failures','errors','skipped'))
+          assert json.loads((p/'zarr.json').read_text())['result']=='PASS_SCOPED'
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r15-minio-qualification
+          path: ${{ runner.temp }}/geo-r15-minio
+          retention-days: 3
+          if-no-files-found: error

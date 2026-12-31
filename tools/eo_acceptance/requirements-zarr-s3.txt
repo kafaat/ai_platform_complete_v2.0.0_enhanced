@@ -1,0 +1,4 @@
+# Optional lab-only S3/Zarr reader; never installed by production service images.
+-r requirements-zarr.txt
+# Match fsspec resolver generation from the real R14 local-window test.
+s3fs==2026.9.0
