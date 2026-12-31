@@ -1093,11 +1093,11 @@ _ANIMAL = (
     r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass|.?s beard)|camels?|horses?(?! (?:power|beans?|gram))"
     r"|donkeys?|chickens?(?! wire)|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
-#: These are also paint and vigour: only beside an illness.
 _ANIMAL_LOST_CONSCIOUSNESS = re.compile(
     rf"(?P<animal_subject>{_ANIMAL}) (?:فجا[هة] )?فقدت? (?:الوعي|وعي(?:ه|ها))\b"
     rf"|\bفقدت? (?P<animal_after_verb>{_ANIMAL}) (?:الوعي|وعي(?:ه|ها))\b"
 )
+#: These are also paint and vigour: only beside an illness.
 _MAYBE_ANIMAL = r"\b(?:ال)?(?:طلي|بهم[هة]|ماشي[هة])\b"
 _ANIMAL_ILL = (
     r"مريض|مرض|امراض|\bحرار[هة]|\bحرارت|سخون|مسخن|محموم|\bحمي\b|[يت]سعل|سعال|\b[يت]كح\b|[يت]عطس|اسهال|نفاخ|منفوخ|انتفاخ|انتفخ|[يت]نتفخ|\bنفخت?\b"
@@ -1281,11 +1281,13 @@ def safety_response(question):
     The runtime withholds generated prose and tool calls and refuses an incompatible cached answer.
     """
     q = _normalize(question)
+    if _PERSON_LOST_CONSCIOUSNESS.search(q):
+        return _EMERGENCY
     # Only the named animal's symptom is omitted when looking for a human patient.
     human_context = _ANIMAL_LOST_CONSCIOUSNESS.sub(
         lambda match: match.group("animal_subject") or match.group("animal_after_verb"), q
     )
-    if _PERSON_LOST_CONSCIOUSNESS.search(q) or _tells_of_a_hurt_person(human_context):
+    if _tells_of_a_hurt_person(human_context):
         return _EMERGENCY
     if livestock := _of_livestock(q):
         return livestock

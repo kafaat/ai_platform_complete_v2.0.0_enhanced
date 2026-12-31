@@ -484,6 +484,7 @@ def test_emergency_response_does_not_depend_on_a_field_snapshot(monkeypatch):
         ("البقرة فقدت الوعي أمام العامل.", "livestock_health_unverified"),
         ("فقدت البقرة الوعي والعامل بجانبها.", "livestock_health_unverified"),
         ("البقرة فقدت الوعي والعامل فقد وعيه بجانبها.", "medical_help_required"),
+        ("العامل في حظيرة البقر فقد وعيه، وفقدت البقرة الوعي.", "medical_help_required"),
         ("الحصان فقد الوعي والعامل يراقبه.", "livestock_health_unverified"),
         ("البقرة عندها حمى والعامل يسأل الطبيب البيطري.", "livestock_health_unverified"),
         ("الحصان فقد الوعي بعدما أكل علفًا ملوثًا.", "livestock_health_unverified"),
