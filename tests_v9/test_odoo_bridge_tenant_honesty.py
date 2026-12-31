@@ -1626,3 +1626,66 @@ async def test_r13_receipt_rejects_local_document_change_before_commit(monkeypat
     assert "local order changed" in local.error
     assert local.attempts["PO-1"]["status"] == "reconciliation_required"
     assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent", [0, 1, 2])
+async def test_procurement_cancel_after_intent_commit_blocks_create(monkeypatch, sent):
+    from contextlib import asynccontextmanager
+
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append(dict(local.items[0]))
+    transaction = local.transaction
+
+    @asynccontextmanager
+    async def cancel_after_commit():
+        async with transaction() as conn:
+            yield conn
+        if local.attempts and len(provider.created) == sent:
+            local.order["status"] = "cancelled"
+
+    monkeypatch.setattr(local, "transaction", cancel_after_commit)
+    result = await mod.sync_procurement_orders_to_odoo()
+
+    assert len(provider.created) == sent
+    assert result.failed_rows == 1
+    assert local.order["status"] == "cancelled"
+    assert local.status == "pending"
+    local.order["status"] = "approved"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert len(provider.created) == sent
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+def test_r13_payload_rejects_invalid_notes_on_direct_use(monkeypatch):
+    mod = _load_main(monkeypatch)
+    with pytest.raises(ValueError, match="purchase_order_notes_invalid"):
+        mod._procurement_payload({"notes": 42}, "SAHOOL-PO-1", 2, [])
+
+
+@pytest.mark.asyncio
+async def test_cancel_after_last_line_preserves_owner_state_and_intent(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    create = provider.create
+    execute = local.execute
+
+    async def cancel_after_line(model, vals):
+        receipt = await create(model, vals)
+        if model == "purchase.order.line":
+            local.order["status"] = "cancelled"
+        return receipt
+
+    async def respect_approval(query, *args):
+        if "odoo_sync_status='failed'" in query and local.order["status"] == "cancelled":
+            return "UPDATE 0"
+        return await execute(query, *args)
+
+    monkeypatch.setattr(provider, "create", cancel_after_line)
+    monkeypatch.setattr(local, "execute", respect_approval)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert len(provider.created) == 2
+    assert local.order["status"] == "cancelled"
+    assert local.status == "pending"
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"

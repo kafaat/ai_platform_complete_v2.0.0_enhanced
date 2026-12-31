@@ -854,8 +854,8 @@ async def _reconcile_procurement_order(odoo, existing: list, payload: dict, atte
     return po_id
 
 
-async def _locked_procurement_order_matches(conn, row, local_snapshot) -> bool:
-    """Recheck the owner state under locks held by the caller's transaction."""
+async def _locked_approved_procurement_header(conn, row):
+    """Serialize each provider write with owner changes to approval and identity."""
     current = await conn.fetchrow(
         """SELECT order_id, tenant_id, status, notes, created_at,
                   odoo_sync_status, odoo_document_id
@@ -869,6 +869,14 @@ async def _locked_procurement_order_matches(conn, row, local_snapshot) -> bool:
         or current["tenant_id"] != row["tenant_id"]
         or current["odoo_document_id"] != row["odoo_document_id"]
     ):
+        return None
+    return current
+
+
+async def _locked_procurement_order_matches(conn, row, local_snapshot) -> bool:
+    """Recheck the owner state under locks held by the caller's transaction."""
+    current = await _locked_approved_procurement_header(conn, row)
+    if current is None:
         return False
     current_items = await conn.fetch(
         "SELECT * FROM procurement_order_items WHERE order_id=$1 FOR SHARE", row["order_id"]
@@ -1066,7 +1074,7 @@ async def _sync_procurement_orders_to_odoo():
                             "purchase_order_reconciliation_required: unrecorded origin"
                         )
                     # Authorize the send and commit its intent against the same owner
-                    # state. Release the locks before contacting the provider.
+                    # state. Commit the intent before any provider write.
                     async with conn.transaction():
                         if not await _locked_procurement_order_matches(conn, row, local_snapshot):
                             failed_rows += 1
@@ -1084,16 +1092,31 @@ async def _sync_procurement_orders_to_odoo():
                         "notes": payload["notes"],
                         "date_order": attempt["details"]["date_order"],
                     }
-                    po_id = await odoo.create("purchase.order", po_vals)
+                    # An owner can cancel while the intent commits. Serialize the
+                    # first create with owner updates, retaining the durable intent
+                    # for reconciliation if the provider response is lost.
+                    async with conn.transaction():
+                        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
+                            failed_rows += 1
+                            logger.warning("PO changed after intent: %s", row["order_id"])
+                            continue
+                        po_id = await odoo.create("purchase.order", po_vals)
                     if not _is_odoo_record_id(po_id):
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: missing header receipt"
                         )
                     line_receipts: set[int] = set()
                     for line in payload["lines"]:
-                        line_id = await odoo.create(
-                            "purchase.order.line", {"order_id": po_id, **line}
-                        )
+                        # Keep the lock scoped to one RPC. Do not reread the full
+                        # set of items for every line of a large order.
+                        async with conn.transaction():
+                            if await _locked_approved_procurement_header(conn, row) is None:
+                                failed_rows += 1
+                                logger.warning("PO changed before line: %s", row["order_id"])
+                                break
+                            line_id = await odoo.create(
+                                "purchase.order.line", {"order_id": po_id, **line}
+                            )
                         if not _is_odoo_record_id(line_id):
                             raise RuntimeError(
                                 "purchase_order_reconciliation_required: missing line receipt"
@@ -1103,6 +1126,8 @@ async def _sync_procurement_orders_to_odoo():
                                 "purchase_order_reconciliation_required: duplicate line receipt"
                             )
                         line_receipts.add(line_id)
+                    if len(line_receipts) != len(payload["lines"]):
+                        continue
                 await _finish_procurement_attempt(conn, row, attempt, po_id, local_snapshot)
                 # The durable intent now records success; a secondary log failure
                 # must never regress the already committed receipt to failed.
@@ -1137,6 +1162,17 @@ async def _sync_procurement_orders_to_odoo():
                         row["odoo_document_id"],
                     )
                     if changed != "UPDATE 1":
+                        owner = await conn.fetchrow(
+                            "SELECT status, tenant_id FROM procurement_orders WHERE order_id=$1 FOR UPDATE",
+                            row["order_id"],
+                        )
+                        if (
+                            owner is not None
+                            and owner["tenant_id"] == row["tenant_id"]
+                            and owner["status"] == "cancelled"
+                        ):
+                            logger.warning("PO cancelled during export: %s", row["order_id"])
+                            continue
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: local failure state changed"
                         ) from e
