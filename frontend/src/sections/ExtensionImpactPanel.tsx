@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { assertInspectionSession, inspectionScope, type InspectionScope } from '../lib/inspectionSession';
-import { canAccess } from '../lib/permissions';
+import { canAccess, normalizeRole } from '../lib/permissions';
 import { asApiError } from '../services/api/auth';
 import {
-  fetchExtensionReport, reviewExtensionReport, metricKeys,
+  fetchExtensionReport, reviewExtensionReport, withdrawExtensionConsent, metricKeys,
   type ExtensionReport, type Impact, type Metric, type Verdict,
 } from '../services/api/extensionImpact';
 
@@ -97,15 +97,21 @@ export default function ExtensionImpactPanel({ fieldId, seasonId }: { fieldId: s
 function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonId: string; context: InspectionScope }) {
   const [report, setReport] = useState<ExtensionReport | null>(null);
   const [reason, setReason] = useState('');
+  const canWithdraw = normalizeRole(context.session[2]) === 'owner' && report?.consent_active === true
+    && !!report.reviewer_id && !!report.expires_at;
   const validReason = Array.from(reason.trim()).length >= 3 && !/\p{Cc}/u.test(reason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
+  // This component is keyed by the exact authenticated session, field and season.
+  // A failed reread must not discard a confirmed receipt or the latest displayed revision.
+  const revisionFloor = useRef(0);
   useEffect(() => () => request.current?.abort(), []);
 
-  // Keep the manual inspection out of the shared query cache. Re-read after every review.
-  async function inspect(verdict?: Verdict) {
-    if (request.current || (verdict && !validReason)) return;
+  // Keep the manual inspection out of the shared query cache. Re-read after every write.
+  async function inspect(action?: Verdict | 'withdraw') {
+    const withdrawing = action === 'withdraw';
+    if (request.current || (withdrawing ? !canWithdraw : action && !validReason)) return;
     const controller = new AbortController();
     request.current = controller;
     const scope = { fieldId, seasonId, expectedAuthScope: context.authScope, signal: controller.signal };
@@ -115,21 +121,34 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
     setReason('');
     try {
       assertInspectionSession(context);
-      if (verdict && report) {
-        await reviewExtensionReport(scope, report.revision, verdict, reason.trim());
+      if (action && report) {
+        if (withdrawing && report.reviewer_id) {
+          const savedRevision = await withdrawExtensionConsent(scope, report.revision, report.reviewer_id);
+          revisionFloor.current = Math.max(revisionFloor.current, savedRevision);
+        } else if (action !== 'withdraw') {
+          await reviewExtensionReport(scope, report.revision, action, reason.trim());
+          revisionFloor.current = Math.max(revisionFloor.current, report.revision + 1);
+        }
         assertInspectionSession(context);
         if (scope.signal.aborted) return;
       }
       const result = await fetchExtensionReport(scope);
       assertInspectionSession(context);
-      if (!scope.signal.aborted) setReport(result);
+      // The server can allow a stale-page withdrawal at a later revision. Do not display
+      // a replica read that predates that receipt, and never repeat the write automatically.
+      if (result.revision < revisionFloor.current) throw new Error('Stale extension record');
+      if (!scope.signal.aborted) {
+        revisionFloor.current = result.revision;
+        setReport(result);
+      }
     } catch (e) {
       const status = asApiError(e).response?.status;
       if (!scope.signal.aborted) setError(
         status === 401 || status === 403 ? 'لا تملك صلاحية هذا الإجراء.' :
         status === 404 ? 'سجل الإرشاد غير متاح لهذا الحقل والموسم.' :
-        status === 409 ? 'تغيّر السجل. أعد تحميل الأدلة قبل المراجعة.' :
-        verdict ? 'تعذّر تأكيد حالة المراجعة. أعد قراءة السجل قبل أي محاولة جديدة.' :
+        status === 409 ? 'تغيّر السجل. أعد تحميل الأدلة قبل أي إجراء جديد.' :
+        withdrawing ? 'تعذّر تأكيد حالة الإذن. أعد قراءة السجل قبل أي محاولة جديدة.' :
+        action ? 'تعذّر تأكيد حالة المراجعة. أعد قراءة السجل قبل أي محاولة جديدة.' :
         'تعذّر التحقق من أدلة الحقل والموسم. أعد المحاولة.');
     } finally {
       if (request.current === controller) request.current = null;
@@ -147,6 +166,11 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
     </div>
     {error && <p role="alert" className="text-amber-200">{error}</p>}
     {report && <Evidence report={report} />}
+    {canWithdraw && report && <fieldset className="space-y-2 border-t border-slate-800 pt-3">
+      <legend>سحب إذن مشاركة سجل الموسم</legend>
+      <p>المراجع <bdi>{report.reviewer_id}</bdi>. يؤدي السحب إلى منع مراجعته وقراءته اللاحقتين مع حفظ التاريخ.</p>
+      <button type="button" className={button} onClick={() => void inspect('withdraw')}>سحب إذن المشاركة نيابةً عن المزارع</button>
+    </fieldset>}
     {report?.can_review === true && report.consent_active && report.review_status === 'pending' && report.impact &&
       <fieldset className="space-y-3 border-t border-slate-800 pt-3">
         <legend>مراجعة مستقلة للإصدار {report.revision}</legend>

@@ -290,9 +290,9 @@ async def latest_soil_analysis(
 
 
 async def latest_soil_4r_rows(
-    conn, *, tenant_id: str, field_id: str, sample_id: str | None = None
+    conn, *, tenant_id: str, field_id: str, sample_id: str | None = None, as_of: date | None = None
 ) -> list:
-    """Read one sample with approved results, including a sample reopened for correction."""
+    """Read one approved sample on the caller's day (default: database's current date)."""
     return await conn.fetch(
         """WITH sample AS (
                SELECT s.sample_id, s.tenant_id, s.sampled_on, s.sampling_origin,
@@ -307,7 +307,7 @@ async def latest_soil_4r_rows(
                      WHERE eligible.tenant_id=s.tenant_id AND eligible.sample_id=s.sample_id
                        AND eligible.quality_status='approved' AND eligible.observed_at<=now()
                  )
-                 AND COALESCE(s.sampled_on, s.created_at::date) <= CURRENT_DATE
+                 AND COALESCE(s.sampled_on, s.created_at::date) <= COALESCE($4::date, CURRENT_DATE)
                ORDER BY COALESCE(s.sampled_on, s.created_at::date) DESC,
                         s.created_at DESC, s.sample_id DESC LIMIT 1
            )
@@ -323,6 +323,7 @@ async def latest_soil_4r_rows(
         tenant_id,
         field_id,
         sample_id,
+        as_of,
     )
 
 

@@ -100,6 +100,53 @@ async def test_survey_coverage(lon, expected):
     assert result["covered"] == (expected == "covered")
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("zone", "now", "sampled_on", "expected"),
+    [
+        ("Asia/Aden", _NOW, date(2026, 9, 16), True),
+        ("Asia/Aden", _NOW, date(2026, 9, 16) - timedelta(days=730), True),
+        ("Asia/Aden", _NOW, date(2026, 9, 16) - timedelta(days=731), False),
+        ("America/Lima", datetime(2026, 9, 16, 1, tzinfo=UTC), date(2026, 9, 16), False),
+    ],
+)
+async def test_soil_plan_currency_and_owner_query_use_the_farm_day(zone, now, sampled_on, expected):
+    from zoneinfo import ZoneInfo
+
+    conn = AsyncMock()
+    conn.fetchrow.return_value = dict(
+        farm_timezone=zone, crops='["wheat"]', status="active", season_end=None
+    )
+    conn.fetch.return_value = [
+        dict(
+            sample_id="sample-1",
+            sampled_on=sampled_on,
+            zone_id=None,
+            depth_cm_from=0,
+            depth_cm_to=20,
+            analyte="phosphorus_mg_kg",
+            result_id=str(uuid4()),
+            unit="mg/kg",
+            value_json=5,
+            method_code="olsen",
+            quality_status="approved",
+            approved_at=now - timedelta(minutes=30),
+        )
+    ]
+    scope = _SCOPE | {"now": now}
+    if expected:
+        result = await resolve_observation(conn, _PARSE(_SOIL), **scope)
+        assert result["status"] == "advisory"
+        assert result["nutrient_plan"]["sampled_on"] == sampled_on.isoformat()
+        assert result["execution_authorized"] is False
+    else:
+        with pytest.raises(ValueError, match="current_usable_sample_required"):
+            await resolve_observation(conn, _PARSE(_SOIL), **scope)
+    query, *parameters = conn.fetch.await_args.args
+    assert "COALESCE($4::date, CURRENT_DATE)" in query
+    assert parameters == [_TENANT, "f1", None, now.astimezone(ZoneInfo(zone)).date()]
+
+
 def meter_evidence(tenant_id, field_id, season_id, now):
     """Use the real meter producer and immutable snapshot format."""
     digest = "d" * 64
