@@ -27175,7 +27175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d7a9eb2a084f28c14b1089a0dfae7224a35c6954f7fa002270c364155e50800f"
+          "content": "e3b9e47c61839c06a348bbbf76b4c503d4c3e9c7c509d799e088206ac9246102"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
