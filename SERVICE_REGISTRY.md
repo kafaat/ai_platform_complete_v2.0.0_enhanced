@@ -7,7 +7,7 @@
 ## Inventory summary
 
 - Services discovered: **33**
-- Python LOC discovered: **524,913**
+- Python LOC discovered: **524,981**
 - Routes discovered: **1214**
 - Largest service concentration: **sahool-platform**
 - Protected product decision: **MapHub default must be raw field satellite image / truecolor, not weather and not NDVI-only.**
@@ -18,7 +18,7 @@
 |---|---|---|---|---|---:|---:|---:|---:|---|---|---|---|
 | `actuator-service` | IoT Actuation | `actuator-service` | execution | service | 20 | 9762 | 8 | 9 | `services/actuator-service/main.py` | `services/actuator-service/Dockerfile` | `services/actuator-service/requirements.txt` | `normal` |
 | `agriai-engine` | AI Advisor | `agriai-engine` | simulation-experimental | service | 21 | 3613 | 5 | 9 | `services/agriai-engine/main.py` | `services/agriai-engine/Dockerfile` | `services/agriai-engine/requirements.txt` | `normal` |
-| `ai_agronomist` | AI Advisor | `ai_agronomist` | agents | service | 53 | 16216 | 2 | 15 | `services/ai_agronomist/main.py` | `services/ai_agronomist/Dockerfile` | `services/ai_agronomist/requirements.txt` | `normal` |
+| `ai_agronomist` | AI Advisor | `ai_agronomist` | agents | service | 53 | 16260 | 2 | 15 | `services/ai_agronomist/main.py` | `services/ai_agronomist/Dockerfile` | `services/ai_agronomist/requirements.txt` | `normal` |
 | `auth` | Identity & Access | `auth` | identity | service | 23 | 3372 | 2 | 29 | `services/auth/main.py` | `services/auth/Dockerfile` | `services/auth/requirements.txt` | `normal` |
 | `decision-service` | Decision SoR | `decision-service` | decision-governance | service | 126 | 41553 | 98 | 76 | `services/decision-service/main.py` | `services/decision-service/Dockerfile` | `services/decision-service/requirements.txt` | `normal` |
 | `edge-inference` | Edge Inference | `edge-inference` | edge | service | 15 | 3239 | 4 | 7 | `services/edge-inference/main.py` | `services/edge-inference/Dockerfile.arm64` | `services/edge-inference/requirements.txt` | `normal` |
@@ -39,7 +39,7 @@
 | `realtime-agent` | realtime-voice-experimental | `realtime-agent` | realtime-voice-experimental | worker | 21 | 2753 | 11 | 0 | `services/realtime-agent/main.py` | `services/realtime-agent/Dockerfile` | `services/realtime-agent/requirements.txt` | `medium-runtime-contract-gap` |
 | `realtime-session` | realtime-control-plane-experimental | `realtime-session` | realtime-control-plane-experimental | service | 17 | 2417 | 2 | 13 | `services/realtime-session/main.py` | `services/realtime-session/Dockerfile` | `services/realtime-session/requirements.txt` | `normal` |
 | `remote-sensing-workspace-bff` | remote-sensing-workspace | `remote-sensing-workspace-bff` | remote-sensing-workspace | bff | 2 | 748 | 1 | 3 | `services/remote-sensing-workspace-bff/main.py` | `services/remote-sensing-workspace-bff/Dockerfile` | `services/remote-sensing-workspace-bff/requirements.txt` | `normal` |
-| `sahool-platform` | Core Field Platform | `sahool-platform` | platform-core | service | 1336 | 280667 | 647 | 631 | `services/sahool-platform/api/main.py` | `services/sahool-platform/Dockerfile` | `-` | `critical-core-concentration` |
+| `sahool-platform` | Core Field Platform | `sahool-platform` | platform-core | service | 1336 | 280691 | 647 | 631 | `services/sahool-platform/api/main.py` | `services/sahool-platform/Dockerfile` | `-` | `critical-core-concentration` |
 | `sam2-inference` | Field Boundary AI | `sam2-inference` | fields-boundary | service | 4 | 1645 | 1 | 4 | `services/sam2-inference/main.py` | `services/sam2-inference/Dockerfile` | `services/sam2-inference/requirements.txt` | `normal` |
 | `scout-ingest-service` | ground-ingest | `scout-ingest-service` | ground-ingest | service | 21 | 7288 | 6 | 45 | `services/scout-ingest-service/main.py` | `services/scout-ingest-service/Dockerfile` | `services/scout-ingest-service/requirements.txt` | `normal` |
 | `soil-service` | Soil Intelligence | `soil-service` | soil | service | 117 | 21303 | 64 | 64 | `services/soil-service/main.py` | `services/soil-service/Dockerfile` | `services/soil-service/requirements.txt` | `normal` |

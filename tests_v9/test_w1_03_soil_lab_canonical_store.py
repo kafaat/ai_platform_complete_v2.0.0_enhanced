@@ -178,7 +178,9 @@ def test_candidate_sql_dates_undated_samples_and_carries_the_ec_method():
     store = _store()
     for fn in (store.soil_analyte_candidates, store.latest_approved_soil_analysis):
         src = inspect.getsource(fn)
-        assert "COALESCE(s.sampled_on, s.created_at::date)" in src, fn.__name__
+        assert "COALESCE(s.sampled_on, (s.created_at AT TIME ZONE 'UTC')::date)" in src, fn.__name__
+        assert "COALESCE(sampled_on, (created_at AT TIME ZONE 'UTC')::date)" in src, fn.__name__
+        assert "WHERE sampled_on <= (now() AT TIME ZONE 'UTC')::date" in src, fn.__name__
         assert "'sample_created_at'" in src and "'legacy_created_at'" in src, fn.__name__
         assert "method_code" in src, f"{fn.__name__} must read the EC method"
     analysis = inspect.getsource(store.latest_approved_soil_analysis)

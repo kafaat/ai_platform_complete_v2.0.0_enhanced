@@ -33667,7 +33667,7 @@
           "score": 11
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:2138",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:2145",
           "score": 10
         },
         {
@@ -37050,7 +37050,7 @@
           "score": 12
         },
         {
-          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:2138",
+          "value": "canonical_field_state.v1 @ services/ai_agronomist/ai_evidence_runtime.py:2145",
           "score": 12
         },
         {
@@ -87328,7 +87328,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_recommendation_policy.py",
           "kind": "import",
-          "line": 441
+          "line": 470
         },
         {
           "source": "services/sahool-platform/api/lab_store.py",
@@ -87338,12 +87338,12 @@
         {
           "source": "services/sahool-platform/api/soil_evidence_bridge.py",
           "kind": "import",
-          "line": 475
+          "line": 504
         },
         {
           "source": "services/sahool-platform/core/__init__.py",
           "kind": "import",
-          "line": 704
+          "line": 426
         },
         {
           "source": "services/sahool-platform/core/alert_engine.py",
@@ -87358,7 +87358,7 @@
         {
           "source": "services/sahool-platform/core/field_intelligence_card.py",
           "kind": "import",
-          "line": 705
+          "line": 734
         },
         {
           "source": "services/sahool-platform/core/field_intelligence_coordinator.py",
@@ -87373,7 +87373,7 @@
         {
           "source": "shared/federated_agents_phase11.py",
           "kind": "import",
-          "line": 707
+          "line": 736
         }
       ],
       "unresolved": [
@@ -98135,12 +98135,12 @@
         {
           "source": "shared/ai/__init__.py",
           "kind": "import",
-          "line": 468
+          "line": 536
         },
         {
           "source": "shared/ai/seed_claims.py",
           "kind": "import",
-          "line": 468
+          "line": 536
         },
         {
           "source": "tests_v9/advisor_safety_cases.py",
@@ -136798,7 +136798,7 @@
         {
           "source": "services/sahool-platform/api/canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 542
+          "line": 544
         },
         {
           "source": "services/sahool-platform/api/lab_store.py",
@@ -136808,27 +136808,27 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 205
+          "line": 207
         },
         {
           "source": "services/sahool-platform/api/routers/etc_dual.py",
           "kind": "import",
-          "line": 492
+          "line": 494
         },
         {
           "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
-          "line": 591
+          "line": 593
         },
         {
           "source": "services/sahool-platform/api/routers/reports.py",
           "kind": "import",
-          "line": 532
+          "line": 534
         },
         {
           "source": "services/sahool-platform/api/routers/season_workspace.py",
           "kind": "import",
-          "line": 206
+          "line": 208
         }
       ],
       "unresolved": []
