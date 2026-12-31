@@ -197,6 +197,18 @@ def test_collect_excludes_test_file_routes_structurally():
     assert test_file_rows == [], f"routes leaked from test files: {test_file_rows}"
 
 
+def test_safety_status_infra_is_only_the_actuator_read_probe():
+    probes = [row for row in guard.collect() if row["path"] == "/safety-status"]
+    assert [(r["service"], r["method"], r["classification"]) for r in probes] == [
+        ("actuator-service", "GET", "infra")
+    ]
+    for service, method in (("actuator-service", "POST"), ("other", "GET"), (None, "GET")):
+        assert (
+            guard._classify("/safety-status", method, service=service)
+            == "legacy_unversioned_business"
+        )
+
+
 def test_runtime_identity_is_infra_not_legacy_business():
     """GET /runtime-identity is grouped with healthz/readyz/metrics as a
     provenance/infrastructure route (CLAUDE.md; platform_route_ownership_guard
