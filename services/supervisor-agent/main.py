@@ -582,8 +582,24 @@ async def _plan_economics(context: dict, price_yer_kg: float) -> dict:
 
 def _observed_price_yer_kg(mk: dict) -> float | None:
     """The market's observed YER/kg price, or None; a missing price is never assumed."""
-    price = mk.get("price_yer_kg") if isinstance(mk, dict) else None
-    return _positive(price)
+    if not isinstance(mk, dict) or mk.get("type") in ("error", "unavailable"):
+        return None
+    price = _positive(mk.get("price_yer_kg"))
+    if price is None:
+        return None
+    # Reject contradictory owner metadata. A USD quote or a missing unit in an
+    # observation cannot be converted by merely adding a field named price_yer_kg.
+    for record in (mk, mk.get("structured", {})):
+        if (
+            not isinstance(record, dict)
+            or ("currency" in record and record["currency"] != "YER")
+            or ("unit" in record and record["unit"] != "kg")
+            or record.get("status") in ("error", "unavailable", "degraded")
+            or any(key in record for key in ("price_usd", "current_price_usd"))
+            or ("price_yer_kg" in record and _positive(record["price_yer_kg"]) != price)
+        ):
+            return None
+    return price
 
 
 def _generate_scenarios(rs: dict, cm: dict, mk: dict, economics: dict | None = None) -> list[dict]:
