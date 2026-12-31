@@ -3987,6 +3987,20 @@ jobs:
           python -m pytest -q -rs -o addopts= --junitxml="$RUNNER_TEMP/manual-cog.xml" \
             services/raster-service/test_registry_writes_owner_api.py::test_manual_cog_replay_preserves_the_original_scene_in_postgres
           python -c "import sys,xml.etree.ElementTree as ET; cases=ET.parse(sys.argv[1]).findall('.//testcase');assert len(cases)==1 and cases[0].find('skipped') is None" "$RUNNER_TEMP/manual-cog.xml"
+      - name: Qualify Zarr readback under the restricted PostgreSQL role
+        env:
+          GEO_ZARR_LIVE_REQUIRED: "1"
+          GEO_ZARR_LIVE_PG_REQUIRED: "1"
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+        run: |
+          set -euo pipefail
+          python -m venv --system-site-packages "$RUNNER_TEMP/eo-zarr-venv"
+          "$RUNNER_TEMP/eo-zarr-venv/bin/python" -m pip install -r tools/eo_acceptance/requirements-zarr.txt
+          "$RUNNER_TEMP/eo-zarr-venv/bin/python" -m pytest -q \
+            tools/eo_acceptance/tests/test_qualify_raster_zarr.py \
+            --confcutdir=tools/eo_acceptance -m integration \
+            -p tests_v9.required_passes --required-passes 1
       - name: Certify raster concurrency on PostgreSQL 16
         id: raster_live_pg16
         env:
