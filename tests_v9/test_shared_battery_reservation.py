@@ -464,3 +464,24 @@ async def test_live_v352_atomic_hold_scope_refresh_and_rollback():
             await db.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}")
         finally:
             await db.close()
+
+
+@pytest.mark.unit
+def test_historical_cooldown_applies_to_its_own_receipt_only():
+    start = datetime(2026, 7, 13, 12, tzinfo=UTC)
+    actions = [{"hour": start, "required_load_ids": ["pump"]}]
+    profiles = {"pump": {"minimum_off_minutes": 30}}
+    ledger = {
+        "old": {
+            "minimum_off_minutes": 180,
+            "actions": [{"hour": start - timedelta(days=1), "runtime_minutes": 60}],
+        },
+        "recent": {
+            "minimum_off_minutes": 60,
+            "actions": [{"hour": start - timedelta(minutes=90), "runtime_minutes": 30}],
+        },
+    }
+    assert authority._energy_hold_cooldown(actions, profiles, ledger) == 30
+    actions[0]["hour"] -= timedelta(seconds=1)
+    with pytest.raises(authority.SharedBatteryReservationUnavailable, match="rest_conflict"):
+        authority._energy_hold_cooldown(actions, profiles, ledger)

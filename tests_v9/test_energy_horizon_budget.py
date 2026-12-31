@@ -663,3 +663,21 @@ def test_reference_does_not_round_certified_source_limit_up(limit):
     plan = plan_shared_battery_recommendation(result, _shared_requests(weather), now=now)
     assert plan["status"] == "blocked"
     assert plan["reason"] == "request_exceeds_source_power"
+
+
+def test_unused_pivot_cooldown_cannot_displace_higher_priority_work():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(
+        now=now, load_changes={"pivot-b": {"minimum_off_minutes": 180}}
+    )
+    a, b = _shared_requests(weather)
+    high = [a, dict(a, request_id="a2")]
+    reference = plan_shared_battery_recommendation(result, high, now=now)
+    plan = plan_shared_battery_recommendation(result, [b, *high], now=now)
+    assert len(reference["actions"]) == 2
+    assert plan["actions"] == reference["actions"]
+    assert plan["unscheduled_request_ids"] == ["b"]
+    assert plan["request_set_digest"] != reference["request_set_digest"]
+    # When b is selected, its rest still applies across the whole receipt.
+    mixed = plan_shared_battery_recommendation(result, [a, b], now=now)
+    assert mixed["unscheduled_request_ids"] == ["b"]

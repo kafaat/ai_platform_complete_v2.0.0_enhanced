@@ -457,7 +457,7 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                     TENANT,
                     request,
                     kind,
-                    "different" if proof == "wrong_receipt" else receipt,
+                    "different-" + uuid4().hex if proof == "wrong_receipt" else receipt,
                 )
                 if proof != "accepted_only":
                     await conn.execute(
@@ -2001,7 +2001,15 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
     not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
 )
 @pytest.mark.parametrize(
-    "fault", ["lost_receipt", "lost_ack", "revoked_before_delivery", "publish_commit_race"]
+    "fault",
+    [
+        "lost_receipt",
+        "lost_ack",
+        "revoked_before_delivery",
+        "publish_commit_race",
+        "expired_before_claim",
+        "expired_after_claim",
+    ],
 )
 def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
     """A real, separate provider stream stores at most one notice despite lost returns."""
@@ -2103,7 +2111,15 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
 
                 assert await task_relay.publish_one(js, tenant, name)
                 (msg,) = await sub.fetch(1, timeout=2)
-                if fault == "revoked_before_delivery":
+                if fault == "expired_before_claim":
+                    monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "0.000001")
+                    assert (
+                        await recipient.deliver(js, msg) is task_recipient.DeliveryOutcome.REJECTED
+                    )
+                    assert not await attempts()
+                    assert (await js.stream_info(inbox)).state.messages == 0
+                    return
+                if fault in {"revoked_before_delivery", "expired_after_claim"}:
                     import hmac
 
                     delivery["delivery_token"] = hmac.digest(
@@ -2112,7 +2128,10 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
                     # Crash after a valid claim but before creating any provider notice.
                     first = await claim_execution_request(**delivery)
                     assert first["status"] == "ok" and first["plan_window_remaining_s"] > 0
-                    await specialty("revoke")
+                    if fault == "expired_after_claim":
+                        monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "0.000001")
+                    else:
+                        await specialty("revoke")
                     outcome = await recipient.deliver(js, msg)
                     assert outcome is task_recipient.DeliveryOutcome.DEFERRED
                     assert (await js.stream_info(inbox)).state.messages == 0
@@ -2281,5 +2300,51 @@ def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch,
                 consumer = await js.consumer_info(name, "human")
                 assert consumer.num_pending == 0
                 assert consumer.num_ack_pending == 0
+
+    _run(run())
+
+
+def test_task_pointer_for_another_target_survives_primary_lookup(monkeypatch):
+    """One tenant subject can contain messages for multiple task targets."""
+    import task_recipient as task
+
+    async def run():
+        conn = await _connect()
+        try:
+            await conn.execute(f"""
+                CREATE TEMP VIEW decision_execution_requests AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'exec_00000000000000000001' execution_request_id,
+                    'task' target_type, 'south' target_id, 'irrigation' operation_type,
+                    'd' decision_id, 'a' dispatch_authorization_id, now() requested_at;
+                CREATE TEMP VIEW decision_record AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'd' decision_id, 'f' field_id,
+                    '{{"task_source":{{"target_id":"south","season_id":"s"}}}}'::jsonb decision_value;
+                CREATE TEMP VIEW decision_outbox_events AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'exec_00000000000000000001' aggregate_id,
+                    'e' event_id, 'EXECUTION_REQUEST_CREATED' event_type,
+                    'decision_execution_requests' aggregate_type, 'published' status,
+                    now() published_at,
+                    '{{"target_type":"task","target_id":"south","dispatch_authorization_id":"a"}}'::jsonb payload;
+            """)
+
+            async def acquire():
+                return conn
+
+            monkeypatch.setattr(task, "acquire_connection", acquire)
+            recipient = task.Recipient(TENANT, "north", "tasks", "worker", "inbox", b"k" * 32)
+            msg = SimpleNamespace(
+                subject=task.subject(TENANT),
+                data=json.dumps(
+                    {
+                        "tenant_id": TENANT,
+                        "execution_request_id": "exec_00000000000000000001",
+                    }
+                ).encode(),
+                headers={"Nats-Msg-Id": "e"},
+            )
+            assert await recipient.deliver(None, msg) is task.DeliveryOutcome.DEFERRED
+        finally:
+            if not conn.is_closed():
+                await conn.close()
 
     _run(run())

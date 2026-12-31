@@ -106,3 +106,39 @@ def test_recipient_scans_past_refusals_without_acknowledging_them(
     assert all(not m.acks for m in messages if not m.deliverable)
     assert all(delay == 30 for m in messages for delay in m.naks)
     assert idle_pulls == expected_idle_pulls
+
+
+@pytest.mark.parametrize(
+    "standby,other_target,expected",
+    [
+        (False, True, "DEFERRED"),
+        (True, False, "DEFERRED"),
+        (False, False, "REJECTED"),
+    ],
+)
+def test_recipient_preserves_other_target_on_shared_subject(
+    monkeypatch, standby, other_target, expected
+):
+    import json
+    from contextlib import nullcontext
+    from unittest.mock import AsyncMock
+
+    import task_recipient as task
+
+    tenant = "00000000-0000-0000-0000-000000001010"
+    recipient = task.Recipient(tenant, "north", "tasks", "worker", "inbox", b"k" * 32)
+    msg = SimpleNamespace(
+        subject=task.subject(tenant),
+        data=json.dumps({"tenant_id": tenant, "execution_request_id": "exec_" + "a" * 20}).encode(),
+        headers={"Nats-Msg-Id": "event"},
+    )
+    conn = SimpleNamespace(
+        transaction=lambda **kw: nullcontext(),
+        execute=AsyncMock(),
+        fetchval=AsyncMock(return_value=standby),
+        fetchrow=AsyncMock(return_value={"target_matches": False} if other_target else None),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(task, "acquire_connection", AsyncMock(return_value=conn))
+    assert asyncio.run(recipient.deliver(None, msg)).name == expected
+    conn.close.assert_awaited_once()

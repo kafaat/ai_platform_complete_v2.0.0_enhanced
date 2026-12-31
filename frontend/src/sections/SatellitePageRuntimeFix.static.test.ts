@@ -36,8 +36,10 @@ describe('SatellitePage unreadable images', () => {
 
   it('names gaps from successful queries, including vegetation for NDVI alone, and excludes drawn days', () => {
     expect(satellitePage).toMatch(/isError: vegetationTsError } = useVegetationTimeseries/);
+    expect(satellitePage).toContain('const rasterTs = rasterTsError ? undefined : cachedRaster;');
+    expect(satellitePage).toContain('const tsData = vegetationTsError ? undefined : cachedVegetation;');
     expect(satellitePage).toMatch(
-      /const unreadableDates = \[\s*!rasterTsError && rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && !vegetationTsError && tsData\?\.unreadable_dates,/,
+      /const unreadableDates = \[\s*rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && tsData\?\.unreadable_dates,/,
     );
     expect(satellitePage).toContain('<UnreadableImages dates={unreadableDates} drawn={approvedPoints} />');
   });

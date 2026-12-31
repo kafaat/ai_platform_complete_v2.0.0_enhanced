@@ -137,6 +137,12 @@ def test_fsync_failure_distinguishes_uncommitted_from_uncertain_durability(
         return fsync(fd)
 
     monkeypatch.setattr(os, "fsync", fail_selected)
+    if stage == "directory":
+        # After replace, the temporary name no longer belongs to this writer.
+        def unexpected_unlink(*args, **kwargs):
+            raise OSError("cleanup after rename")
+
+        monkeypatch.setattr(os, "unlink", unexpected_unlink)
     with pytest.raises(Exception) as caught:
         store._publish(tenant, b"new")
     if stage == "file":

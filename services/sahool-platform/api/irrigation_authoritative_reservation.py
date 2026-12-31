@@ -726,6 +726,28 @@ def _energy_hold_current(
     )
 
 
+def _energy_hold_cooldown(actions, profiles, ledger):
+    """Match v352: each receipt owns its rest, pairs use the longer of the two."""
+    import math
+    from datetime import timedelta
+
+    rest = max(
+        math.ceil(profiles[i]["minimum_off_minutes"])
+        for action in actions
+        for i in action["required_load_ids"]
+    )
+    first = min(_energy_hold_time(a["hour"]) for a in actions)
+    for receipt in ledger.values():
+        gap = max(rest, receipt["minimum_off_minutes"])
+        for previous in receipt["actions"]:
+            end = _energy_hold_time(previous["hour"]) + timedelta(
+                minutes=previous["runtime_minutes"]
+            )
+            if first < end + timedelta(minutes=gap):
+                raise SharedBatteryReservationUnavailable("energy_hold_shared_pump_rest_conflict")
+    return rest
+
+
 async def reserve_shared_battery_energy(
     conn: Any,
     *,
@@ -836,23 +858,7 @@ async def reserve_shared_battery_energy(
         old_ids = {a["request_id"] for a in old_actions}
         if any(a["request_id"] in old_ids for a in actions):
             raise SharedBatteryReservationUnavailable("energy_hold_request_already_charged")
-        profiles = payload["evidence"]["load_profiles"]
-        import math
-
-        # Respect the old approved cooldown even after current profiles change.
-        rest = max(
-            [
-                math.ceil(profiles[i]["minimum_off_minutes"])
-                for a in actions
-                for i in a["required_load_ids"]
-            ]
-            + [r["minimum_off_minutes"] for r in ledger.values()]
-        )
-        if old_actions and min(_energy_hold_time(a["hour"]) for a in actions) < max(
-            _energy_hold_time(a["hour"]) + timedelta(minutes=a["runtime_minutes"] + rest)
-            for a in old_actions
-        ):
-            raise SharedBatteryReservationUnavailable("energy_hold_shared_pump_rest_conflict")
+        rest = _energy_hold_cooldown(actions, payload["evidence"]["load_profiles"], ledger)
         total = _energy_hold_validate_ledger(ledger, scope)
         budget = min(
             _energy_hold_units(source["canonical_observation"]["available_discharge_energy_kwh"]),

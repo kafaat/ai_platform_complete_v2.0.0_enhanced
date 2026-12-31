@@ -838,7 +838,6 @@ def plan_shared_battery_recommendation(
     jobs = []
     ids = set()
     pumps = set()
-    rest = 0
     for request in requests:
         if not isinstance(request, dict):
             return blocked("invalid_request")
@@ -883,7 +882,7 @@ def plan_shared_battery_recommendation(
             for item in required
         ):
             return blocked("certified_runtime_and_rest_required")
-        rest = max(rest, math.ceil(max(item["minimum_off_minutes"] for item in required)))
+        rest = math.ceil(max(item["minimum_off_minutes"] for item in required))
         kw = sum(Decimal(str(item["continuous_kw"])) for item in required)
         kva = sum(Decimal(str(item["starting_kva"])) for item in required)
         if kw > Decimal(str(limit_kw)) or kva > Decimal(str(data["inverter_peak_kva"])):
@@ -899,6 +898,7 @@ def plan_shared_battery_recommendation(
                 frozenset(eligible),
                 tuple(sorted(load_ids)),
                 kw,
+                rest,
             )
         )
     if len(pumps) != 1:
@@ -913,28 +913,40 @@ def plan_shared_battery_recommendation(
         )
 
     @cache
-    def search(i, mask, not_before):
+    def search(i, mask, not_before, rest):
         if i == len(hours):
             return ()
-        best = search(i + 1, mask, not_before)
+        best = search(i + 1, mask, not_before, rest)
         used = sum(j[3] for k, j in enumerate(jobs) if mask & (1 << k))
         if starts[i] >= not_before:
             for k, job in enumerate(jobs):
                 if (
                     mask & (1 << k)
+                    or job[7] > rest
                     or hours[i] not in job[4]
                     or hours[i] + timedelta(minutes=job[2]) > valid_until
                     or used + job[3] > budget_units
                 ):
                     continue
-                candidate = ((i, k),) + search(i + 1, mask | (1 << k), starts[i] + job[2] + rest)
+                candidate = ((i, k),) + search(
+                    i + 1, mask | (1 << k), starts[i] + job[2] + rest, rest
+                )
                 if score(candidate) > score(best) or (
                     score(candidate) == score(best) and candidate < best
                 ):
                     best = candidate
         return best
 
-    solution = search(0, 0, 0)
+    # v352 uses the maximum cooldown of the loads actually selected. Every
+    # nonempty feasible plan has one of these (at most eight) maxima.
+    solution = ()
+    for cooldown in sorted({job[7] for job in jobs}):
+        candidate = search(0, 0, 0, cooldown)
+        search.cache_clear()
+        if score(candidate) > score(solution) or (
+            score(candidate) == score(solution) and candidate < solution
+        ):
+            solution = candidate
     actions = [
         {
             "hour": windows[i]["hour"],

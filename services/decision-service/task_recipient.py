@@ -30,14 +30,14 @@ from task_relay import subject
 # Lookup also works after expiry or revocation. It authorizes no new delivery. A saved
 # provider receipt can be reconciled without reopening an expired action window.
 _SOURCE = """
-SELECT r.dispatch_authorization_id, r.decision_id, d.field_id,
+SELECT r.target_id=$3 AS target_matches, r.dispatch_authorization_id, r.decision_id, d.field_id,
        d.decision_value->'task_source'->>'season_id' AS season_id,
        EXTRACT(EPOCH FROM clock_timestamp() - r.requested_at)::float8 AS request_age_s,
        e.status='published' AND e.published_at IS NOT NULL AS published
 FROM decision_execution_requests r
 JOIN decision_record d ON d.tenant_id=r.tenant_id AND d.decision_id=r.decision_id
 JOIN decision_outbox_events e ON e.tenant_id=r.tenant_id AND e.aggregate_id=r.execution_request_id
-WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2 AND r.target_id=$3
+WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2
   AND r.target_type='task' AND r.operation_type='irrigation'
   AND d.decision_value->'task_source'->>'target_id'=r.target_id
   AND e.event_id=$4 AND e.event_type='EXECUTION_REQUEST_CREATED'
@@ -110,6 +110,29 @@ class Recipient:
             raise RuntimeError("expected immutable recipient-owned task inbox")
         return await js.pull_subscribe_bind(consumer=self.durable, stream=self.stream)
 
+    async def _still_unclaimed(self, rid: str) -> bool:
+        # Re-read after the claim refusal. A racing claim may already have sent
+        # a notice, in which case the pointer is still needed for receipt recovery.
+        conn = await acquire_connection()
+        try:
+            async with conn.transaction(readonly=True):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", self.tenant)
+                return await conn.fetchval(
+                    """SELECT NOT pg_is_in_recovery() AND EXISTS (
+                           SELECT 1 FROM decision_execution_requests r
+                           WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2
+                             AND r.target_id=$3 AND r.status='queued'
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM decision_execution_delivery_attempts a
+                                 WHERE a.tenant_id=r.tenant_id
+                                   AND a.execution_request_id=r.execution_request_id))""",
+                    self.tenant,
+                    rid,
+                    self.target,
+                )
+        finally:
+            await conn.close()
+
     async def deliver(self, js, msg) -> DeliveryOutcome:
         """Accept only after durable provider readback and the authoritative receipt."""
         if msg.subject != subject(self.tenant) or len(msg.data) > 1024:
@@ -141,6 +164,10 @@ class Recipient:
         if not row:
             # The relay only publishes a pointer for a committed outbox identity.
             return DeliveryOutcome.DEFERRED if standby else DeliveryOutcome.REJECTED
+        # The relay subject is tenant-wide. A different target can still consume
+        # this committed pointer, so a mismatched worker must never terminate it.
+        if not row["target_matches"]:
+            return DeliveryOutcome.DEFERRED
         if not row["published"] or not row["field_id"] or not row["season_id"]:
             # Broker publish can succeed before the outbox status update commits.
             return DeliveryOutcome.DEFERRED
@@ -170,6 +197,13 @@ class Recipient:
             # Only an absent task can reach the live grant check. Replay responses
             # with zero remaining seconds permit receipt recovery only.
             claim = await claim_execution_request(**identity, adapter_kind="task")
+            if (
+                claim.get("status") == "conflict"
+                and claim.get("reason") in {"execution_request_expired", "plan_expired"}
+                and not standby
+                and await self._still_unclaimed(rid)
+            ):
+                return DeliveryOutcome.REJECTED
             window = claim.get("plan_window_remaining_s")
             if (
                 claim.get("status") != "ok"
