@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9099,
+    "files_scanned": 9100,
     "files_by_kind": {
       "backend": 1408,
       "database": 466,
       "governance": 92,
       "mobile": 442,
       "other": 2509,
-      "tests": 3364,
+      "tests": 3365,
       "web": 818
     },
-    "unmapped_artifacts": 4322,
+    "unmapped_artifacts": 4321,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5014,
+      "python_functional": 5015,
       "raw": 4085
     },
     "test_dependency_files": 2640,
-    "test_dependency_edges": 9836,
+    "test_dependency_edges": 9838,
     "test_dependency_bounded_files": 1462,
     "test_dependency_unresolved_relations": 50
   },
@@ -28686,7 +28686,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 37,
-        "tests": 36
+        "tests": 37
       },
       "evidence_counts": {
         "backend": 68,
@@ -29221,6 +29221,14 @@
           ]
         },
         {
+          "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
+          "score": 10,
+          "signals": [
+            "content:cloud mask",
+            "content:scl"
+          ]
+        },
+        {
           "path": "frontend/src/components/maphub/ImageryAutoRefreshGuard.static.test.ts",
           "score": 9,
           "signals": [
@@ -29351,7 +29359,7 @@
         "events": 1,
         "web": 0,
         "mobile": 0,
-        "tests": 17,
+        "tests": 18,
         "governance": 0,
         "other_evidence": 8
       },
@@ -57655,10 +57663,6 @@
     },
     {
       "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
       "kind": "tests"
     },
     {
@@ -135917,12 +135921,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 303
+          "line": 317
         },
         {
           "source": "services/sahool-platform/api/canonical_spectral_state.py",
           "kind": "import",
-          "line": 304
+          "line": 318
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -135932,7 +135936,7 @@
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
           "kind": "import",
-          "line": 303
+          "line": 317
         },
         {
           "source": "services/sahool-platform/api/routers/internal_service.py",
@@ -135942,12 +135946,12 @@
         {
           "source": "services/sahool-platform/core/canonical_field_state.py",
           "kind": "import",
-          "line": 305
+          "line": 319
         },
         {
           "source": "shared/ai/__init__.py",
           "kind": "import",
-          "line": 388
+          "line": 402
         },
         {
           "source": "shared/ai/structured_advisory.py",
@@ -139869,17 +139873,17 @@
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 198
+          "line": 253
         },
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 309
+          "line": 364
         },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "import",
-          "line": 199
+          "line": 254
         },
         {
           "source": "tools/eo_acceptance/qualify_raster_zarr.py",
@@ -139900,21 +139904,26 @@
         {
           "source": "tools/eo_acceptance/qualify_raster_zarr.py",
           "kind": "import",
-          "line": 18
+          "line": 21
+        },
+        {
+          "source": "tools/eo_acceptance/tests/advisor_ready_s3_witness.py",
+          "kind": "import",
+          "line": 323
         },
         {
           "source": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
           "kind": "import",
-          "line": 19
+          "line": 22
         }
       ],
       "unresolved": [
         {
-          "line": 58,
+          "line": 61,
           "import": "db_persist"
         },
         {
-          "line": 60,
+          "line": 63,
           "import": "indicator_product_identity"
         }
       ]
@@ -139935,17 +139944,22 @@
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 197
+          "line": 199
         },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "source_read",
-          "line": 218
+          "line": 220
+        },
+        {
+          "source": "services/raster-service/raster_cloud_mask_strategies.py",
+          "kind": "import",
+          "line": 239
         },
         {
           "source": "shared/storage/blob_store.py",
           "kind": "source_read",
-          "line": 219
+          "line": 221
         },
         {
           "source": "tools/eo_acceptance/qualify_raster_zarr.py",

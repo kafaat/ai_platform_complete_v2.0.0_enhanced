@@ -11394,7 +11394,8 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
-        "tests_v9/test_deferred_satellite_integration_v30_4.py"
+        "tests_v9/test_deferred_satellite_integration_v30_4.py",
+        "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -11482,6 +11483,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_imagery_aoi_cloud_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Cloud screening",
