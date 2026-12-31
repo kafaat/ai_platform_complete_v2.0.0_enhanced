@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9052,
+    "files_scanned": 9057,
     "files_by_kind": {
       "backend": 1407,
       "database": 464,
       "governance": 92,
       "mobile": 442,
-      "other": 2494,
+      "other": 2499,
       "tests": 3344,
       "web": 809
     },
     "unmapped_artifacts": 4302,
     "ambiguous_artifacts": 360,
     "files_by_reading": {
-      "python_functional": 4990,
-      "raw": 4062
+      "python_functional": 4993,
+      "raw": 4064
     },
     "test_dependency_files": 2626,
     "test_dependency_edges": 9747,
@@ -13105,11 +13105,11 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1117",
+          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1113",
           "score": 16
         },
         {
@@ -13129,23 +13129,23 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:882",
+          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:878",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:919",
+          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:915",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1010",
+          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1006",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1035",
+          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1031",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:817",
+          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:813",
           "score": 16
         },
         {
@@ -13153,19 +13153,19 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1190",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1186",
           "score": 16
         },
         {
@@ -23476,11 +23476,11 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1117",
+          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1113",
           "score": 18
         },
         {
@@ -23500,23 +23500,23 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:882",
+          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:878",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:919",
+          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:915",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1010",
+          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1006",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1035",
+          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1031",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:817",
+          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:813",
           "score": 18
         },
         {
@@ -23524,19 +23524,19 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1190",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1186",
           "score": 18
         },
         {

@@ -12,7 +12,7 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9052**
+- Files scanned: **9057**
 - Ambiguous artifacts queued: **360**
 - Unmapped artifacts queued: **4302**
 
