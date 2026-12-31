@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9085,
+    "files_scanned": 9086,
     "files_by_kind": {
       "backend": 1408,
       "database": 464,
       "governance": 92,
       "mobile": 442,
       "other": 2507,
-      "tests": 3355,
+      "tests": 3356,
       "web": 817
     },
-    "unmapped_artifacts": 4313,
+    "unmapped_artifacts": 4314,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5005,
+      "python_functional": 5006,
       "raw": 4080
     },
-    "test_dependency_files": 2633,
-    "test_dependency_edges": 9805,
+    "test_dependency_files": 2634,
+    "test_dependency_edges": 9806,
     "test_dependency_bounded_files": 1461,
     "test_dependency_unresolved_relations": 48
   },
@@ -47562,6 +47562,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/raster-service/test_geo_snapshot_identity.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/raster-service/test_imagery_source_gate.py",
       "kind": "tests"
     },
@@ -72727,6 +72731,21 @@
           "source": "services/raster-service/scene_policy.py",
           "kind": "import",
           "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_geo_snapshot_identity.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/geo_snapshot_files.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []

@@ -7204,6 +7204,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_geo_snapshot_identity.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_imagery_source_gate.py",
     "kind": "tests"
   },
