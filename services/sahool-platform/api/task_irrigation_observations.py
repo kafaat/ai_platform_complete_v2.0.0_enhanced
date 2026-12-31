@@ -28,7 +28,7 @@ from api.canonical_as_applied_irrigation import (
 from api.idempotency import request_digest
 from api.irrigation_observations import IrrigationObservationInput
 from api.irrigation_state_guard import _as_recorded
-from api.nutrient_4r import approved_sample_4r_plan
+from api.nutrient_4r import SeasonalBudget, approved_sample_4r_plan, seasonal_plan
 from shared.agronomy import pest_taxonomy
 from shared.farm_clock import farm_zone
 from shared.gis.spatial_buffer import distance_m
@@ -212,6 +212,7 @@ class FlowMeter(_Reference):
 class SoilPlan(_Reference):
     kind: Literal["soil_plan"]
     sample_id: _Ref
+    seasonal_budget: SeasonalBudget | None = None
 
 
 class PestVisit(_Reference):
@@ -239,15 +240,16 @@ def _utc(at: datetime) -> str:
     return at.astimezone(UTC).isoformat()
 
 
-async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, now):
+async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, season_id, now):
     # Reuse the same check as the device map for the survey, CRS, polygon and its holes.
     from api.routers.devices import _installation, _survey_boundary
 
     row = await conn.fetchrow(
         """SELECT d.device_id, d.field_id, (d.metadata->'installation')::text AS installation,
-                  f.geometry::text AS geometry
+                  f.geometry::text AS geometry, target.geometry::text AS target_geometry
              FROM iot_devices d JOIN fields f USING (tenant_id,field_id)
-            WHERE d.tenant_id=$1::uuid AND d.field_id=$2 AND d.device_id=$3
+             JOIN fields target ON target.tenant_id=f.tenant_id AND target.farm_id=f.farm_id
+            WHERE d.tenant_id=$1::uuid AND target.field_id=$2 AND d.device_id=$3
               AND d.type IN ('soil_moisture','weather_station')""",
         tenant_id,
         field_id,
@@ -256,8 +258,33 @@ async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, now):
     if not row:
         raise ValueError("sensor_not_found")
     boundary = _survey_boundary(row["geometry"])
-    point = _installation(row, tenant_id, {field_id: boundary})["installation"]
-    if not point or not boundary.covers(Point(obs.lon, obs.lat)):
+    source = row["field_id"]
+    point = _installation(row, tenant_id, {source: boundary})["installation"]
+    shared = {}
+    if source != field_id:
+        # A radius alone does not establish that a neighbour represents this season.
+        # Only a target-specific approval on the owner's verified survey can do so.
+        if not point:
+            raise ValueError("sensor_not_found")
+        targets = json.loads(row["installation"]).get("reviewed_targets")
+        review = targets.get(field_id) if isinstance(targets, dict) else None
+        if (
+            not isinstance(review, dict)
+            or review.get("verified") is not True
+            or review.get("season_id") != season_id
+            or not isinstance(review.get("reviewed_by"), str)
+            or not review["reviewed_by"].strip()
+        ):
+            raise ValueError("sensor_not_found")
+        try:
+            reviewed = datetime.fromisoformat(review.get("reviewed_at"))
+            if reviewed.utcoffset() is None or reviewed > now:
+                raise ValueError
+        except (ValueError, TypeError) as exc:
+            raise ValueError("sensor_not_found") from exc
+        shared = {"source_field_id": source, "coverage_reviewed_at": _utc(reviewed)}
+    target_boundary = _survey_boundary(row["target_geometry"]) if shared else boundary
+    if not point or not target_boundary or not target_boundary.covers(Point(obs.lon, obs.lat)):
         raise ValueError("sensor_or_target_not_in_surveyed_field")
     radius = json.loads(row["installation"]).get("coverage_radius_m")
     if type(radius) not in (int, float) or not 0 < radius < math.inf:
@@ -266,6 +293,8 @@ async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, now):
     target = (obs.lat, obs.lon)
     distance = distance_m(origin, target)
     # A radius cannot silently bridge a hole or jump to another part of a multipolygon.
+    if shared:
+        boundary = boundary.context.union(target_boundary.context)
     contiguous = origin == target or boundary.covers(LineString([origin[::-1], target[::-1]]))
     covered = contiguous and distance <= radius
     return {
@@ -276,6 +305,7 @@ async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, now):
         "distance_m": distance,
         "coverage_radius_m": radius,
         "scope": "target_point",
+        **shared,
     }
 
 
@@ -332,7 +362,10 @@ async def _meter(conn, obs: FlowMeter, tenant_id, field_id, season_id, now):
         meter["reliable"] is not True
         or meter["volume_m3"] != volume
         or volume != row["applied_volume_m3"]
-        or not 0 <= volume < math.inf
+        or not all(
+            type(v) in (float, int) and 0 <= v < math.inf
+            for v in (volume, meter["volume_m3"], start["m3"], end["m3"])
+        )
         or not math.isclose(end["m3"] - start["m3"], volume)
         or not bracketed
         or last > now
@@ -382,6 +415,11 @@ async def _soil_plan(conn, obs: SoilPlan, tenant_id, field_id, now, as_of, seaso
         "status": "advisory",
         "season_crops": crops,
         "nutrient_plan": plan,
+        **(
+            {"seasonal_plan": seasonal_plan(obs.seasonal_budget, crops, plan)}
+            if obs.seasonal_budget
+            else {}
+        ),
     }
 
 
@@ -495,7 +533,7 @@ async def resolve_observation(
         if season["status"] == "closed" or end and local_day > end:
             raise ValueError("season_ended")
         if isinstance(obs, SensorCoverage):
-            data = await _coverage(conn, obs, tenant_id, field_id, now)
+            data = await _coverage(conn, obs, tenant_id, field_id, season_id, now)
         else:
             data = await _soil_plan(conn, obs, tenant_id, field_id, now, local_day, season, crops)
     else:
@@ -519,7 +557,7 @@ async def resolve_observation(
                 if at > now or day < start or end and day > end:
                     raise ValueError("observation_outside_season")
     return {
-        **obs.model_dump(mode="json"),
+        **obs.model_dump(mode="json", exclude_none=isinstance(obs, SoilPlan)),
         **data,
         "tenant_id": tenant_id,
         "field_id": field_id,
@@ -542,12 +580,122 @@ _RUNS = """
 SELECT ARRAY(SELECT r.id FROM as_applied_irrigation_runs r
               WHERE r.tenant_id=$1::uuid AND r.field_id=$2 AND r.season_id=$3
               ORDER BY r.id) AS run_ids,
+       ARRAY(SELECT m.execution_id FROM irrigation_manual_executions m
+              WHERE m.tenant_id=$1::uuid AND m.field_id=$2 AND m.season_id=$3
+                AND m.state='reconciled' ORDER BY m.execution_id) AS manual_ids,
        EXISTS(SELECT 1 FROM irrigation_manual_executions m
                WHERE m.tenant_id=$1::uuid AND m.field_id=$2 AND m.season_id=$3
+                 AND m.state IS DISTINCT FROM 'reconciled'
                  AND (m.started_at IS NOT NULL OR m.stopped_at IS NOT NULL
                       OR m.state IN ('started','stopped','confirmed','verified','reconciled')))
             AS manual
 """
+
+
+# Manual executions have their own immutable owner events. Recheck the complete
+# chain for meter pairs only. Measured flow x runtime is not a totalizer delta.
+_MANUAL_METER_SQL = """
+SELECT m.*, s.sowing_date, s.season_end, a.timezone, w.applied_volume_m3, w.applied_depth_mm
+  FROM irrigation_manual_executions m
+  JOIN fields f USING (tenant_id,field_id)
+  JOIN farms a ON a.tenant_id=m.tenant_id AND a.farm_id=f.farm_id
+  JOIN seasons s ON s.tenant_id=m.tenant_id AND s.field_id=m.field_id AND s.season_id=m.season_id
+  JOIN irrigation_manual_ledger_reconciliations w
+    ON w.tenant_id=m.tenant_id AND w.execution_id=m.execution_id AND w.field_id=m.field_id
+   AND w.season_id=m.season_id AND w.status='reconciled' AND w.payload->'ledger_booked'='true'::jsonb
+   AND w.as_applied_digest=m.as_applied_digest AND w.verification_digest=m.verification_digest
+   AND w.ledger_event_digest=m.ledger_event_digest
+ WHERE m.tenant_id=$1::uuid AND m.field_id=$2 AND m.season_id=$3 AND m.execution_id=$4
+   AND m.state='reconciled' AND m.ledger_eligible AND m.execution_mode='manual_measured'
+   AND s.status<>'planned' AND m.created_by<>m.verified_by
+   AND m.started_at<m.stopped_at AND m.stopped_at<=m.verified_at
+   AND m.verified_at<=m.reconciled_at AND m.reconciled_at<=$5 AND w.reconciled_at<=$5
+   AND EXISTS (SELECT 1 FROM irrigation_manual_execution_events c
+                WHERE c.tenant_id=m.tenant_id AND c.execution_id=m.execution_id
+                  AND c.from_state='stopped' AND c.to_state='confirmed' AND c.actor_id<>m.verified_by
+                  AND c.payload->>'as_applied_digest'=m.as_applied_digest)
+   AND EXISTS (SELECT 1 FROM irrigation_manual_execution_events v
+                WHERE v.tenant_id=m.tenant_id AND v.execution_id=m.execution_id
+                  AND v.from_state='confirmed' AND v.to_state='verified' AND v.actor_id=m.verified_by
+                  AND v.payload->>'verification_digest'=m.verification_digest)
+"""
+
+
+def _manual_meter(row) -> dict:
+    from api.irrigation_manual_execution import (
+        ManualExecutionConfirmation,
+        derive_manual_as_applied,
+        recommendation_from_execution,
+    )
+    from api.irrigation_manual_ledger_bridge import (
+        ManualVerificationInput,
+        build_manual_water_ledger_event,
+        verify_manual_as_applied,
+    )
+
+    if not row:
+        raise ValueError("incomplete_meter_coverage")
+    try:
+        plan = recommendation_from_execution(row)
+        confirmation = json.loads(row["confirmation"])
+        review = json.loads(row["verification"])
+        reading = ManualExecutionConfirmation.model_validate(confirmation)
+        applied = derive_manual_as_applied(plan, reading).model_dump(mode="json")
+        request = ManualVerificationInput.model_validate(
+            {key: review[key] for key in ManualVerificationInput.model_fields if key in review}
+        )
+        verified = verify_manual_as_applied(
+            execution_id=plan.execution_id,
+            stored_as_applied=applied,
+            stored_as_applied_digest=row["as_applied_digest"],
+            execution_mode=row["execution_mode"],
+            confirmation=confirmation,
+            request=request,
+        )
+        # Replay the input state of the ledger bridge, without writing or rebooking.
+        event = build_manual_water_ledger_event(
+            execution={
+                **row,
+                "state": "verified",
+                "confirmation": confirmation,
+                "as_applied": applied,
+            },
+            verification_digest=verified.verification_digest,
+        )
+        zone = farm_zone(row["timezone"])
+        if (
+            applied["quality"] != "measured_meter"
+            or any(
+                type(confirmation[k]) not in (float, int)
+                for k in ("meter_start_m3", "meter_end_m3")
+            )
+            or applied != json.loads(row["as_applied"])
+            or applied["as_applied_digest"] != row["as_applied_digest"]
+            or verified.status != "verified"
+            or verified.reviewer_id != row["verified_by"]
+            or verified.verified_at != row["verified_at"]
+            or verified.verification_digest != row["verification_digest"]
+            or event.ledger_event_digest != row["ledger_event_digest"]
+            or event.applied_volume_m3 != float(row["applied_volume_m3"])
+            or event.applied_depth_mm != float(row["applied_depth_mm"])
+            or reading.started_at != row["started_at"]
+            or reading.stopped_at != row["stopped_at"]
+            or not zone
+            or not row["sowing_date"]
+            or reading.started_at.astimezone(zone).date() < row["sowing_date"]
+            or row["season_end"]
+            and reading.stopped_at.astimezone(zone).date() > row["season_end"]
+        ):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("inconsistent_manual_meter_evidence") from exc
+    return {
+        "meter_ref": plan.execution_id,
+        "as_applied_digest": event.as_applied_digest,
+        "metered_m3": event.applied_volume_m3,
+        "meter_start_at": _utc(reading.started_at),
+        "meter_end_at": _utc(reading.stopped_at),
+    }
 
 
 def meter_bundle_ref(run_ids: Iterable[str | UUID]) -> str:
@@ -576,20 +724,26 @@ async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: date
         inventory = await conn.fetchrow(_RUNS, *scope)
         if inventory["manual"] or row.observed_at > now:
             raise ValueError("incomplete_meter_coverage")
-        runs = inventory["run_ids"]
+        manual = set(inventory.get("manual_ids", ()))
+        runs = [*inventory["run_ids"], *manual]
         if row.meter_ref != meter_bundle_ref(runs):
             raise ValueError("meter_bundle_mismatch")
         volumes = []
         windows = []
         for run in runs:
-            result = await resolve_observation(
-                conn,
-                FlowMeter(kind="flow_meter", run_id=run),
-                tenant_id=row.tenant_id,
-                field_id=row.field_id,
-                season_id=row.season_id,
-                now=row.observed_at,
-            )
+            if run in manual:
+                result = _manual_meter(
+                    await conn.fetchrow(_MANUAL_METER_SQL, *scope, run, row.observed_at)
+                )
+            else:
+                result = await resolve_observation(
+                    conn,
+                    FlowMeter(kind="flow_meter", run_id=run),
+                    tenant_id=row.tenant_id,
+                    field_id=row.field_id,
+                    season_id=row.season_id,
+                    now=row.observed_at,
+                )
             digest = result["as_applied_digest"]
             if not digest or digest in seen or result["meter_ref"] != str(run):
                 raise ValueError("duplicate_or_misbound_meter_evidence")
