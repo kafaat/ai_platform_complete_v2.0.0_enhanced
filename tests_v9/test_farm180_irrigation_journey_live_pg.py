@@ -267,7 +267,15 @@ class Farm(WellWorld):
     async def __aexit__(self, *exc):
         try:
             await self.platform.aclose()
-            for table in ("seasons", "management_zones", "irrigation_water_quality_samples"):
+            # The base fixture deletes fields with cascades disabled. Clean
+            # dependent rows created by alerts and field-state refreshes first.
+            for table in (
+                "alerts",
+                "field_state",
+                "seasons",
+                "management_zones",
+                "irrigation_water_quality_samples",
+            ):
                 await self._planted(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", self.tenant)
         finally:
             await super().__aexit__(*exc)
@@ -841,6 +849,13 @@ async def farm(monkeypatch, signed_identities, decision_service, weather_service
     monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", "true")
     async with Farm(monkeypatch, decision_service, weather_service, manual_live) as live:
         yield live
+
+    # Use the independent setup connection after all parent teardowns commit.
+    for table in ("alerts", "field_state", "irrigation_manual_execution_events"):
+        assert not await manual_live["admin"].fetchval(
+            f"SELECT EXISTS (SELECT 1 FROM {table} WHERE tenant_id = $1::uuid)",
+            manual_live["tenant"],
+        ), f"Farm180 teardown left {table} rows behind"
 
 
 async def _irrigate_a(farm, *, used=A_USED_M3, minutes=25) -> tuple[dict, dt.datetime]:
