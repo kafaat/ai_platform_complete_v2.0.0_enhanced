@@ -231,7 +231,7 @@
     "architecture_domain": "erp-projection",
     "component_kind": "service",
     "python_files": 13,
-    "python_loc": 2651,
+    "python_loc": 2656,
     "tests": 2,
     "routes": 11,
     "main": "services/odoo-bridge/main.py",
