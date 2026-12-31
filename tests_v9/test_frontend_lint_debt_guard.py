@@ -58,6 +58,7 @@ def _at_baseline() -> list:
 
 def test_the_measured_baseline_passes():
     """المرساة المقابلة: بلا هذا قد تمرّ كلّ التكذيبات لأنّ الحارس يرفض دائماً."""
+    assert MOD.BASELINE == {ANY_RULE: 0, UNUSED_RULE: 0}
     assert MOD.violations(_at_baseline()) == []
 
 
@@ -101,27 +102,29 @@ def test_one_more_warning_is_blocked():
     assert any("دَينٌ جديد" in line for line in problems)
 
 
-def test_paying_debt_without_lowering_the_ceiling_is_blocked():
+def test_paying_debt_without_lowering_the_ceiling_is_blocked(monkeypatch):
     """**البند الثاني: النقصان مخالفةٌ كالزيادة — وهذا هو غير البديهيّ.**
 
     سقفٌ يبقى ٤٦ بعد سداد خمسة يبتلع **عودتها** صامتاً: تُصلَح خمس ثمّ تُضاف خمس
     فيبقى العدّاد ٤٦ والحارس أخضر. راتشِتٌ لا يُخفَّض ليس راتشِتاً بل سقفٌ مُرتخٍ.
     """
+    monkeypatch.setitem(MOD.BASELINE, ANY_RULE, 5)
     counts = dict(MOD.BASELINE)
-    counts[ANY_RULE] -= 5
+    counts[ANY_RULE] = 0
     problems = MOD.violations(_report(counts))
     assert problems, "نقصانٌ بلا خفض السقف مرّ — السقف مُرتخٍ"
     assert any("اخفِض" in line for line in problems)
 
 
-def test_a_rule_outside_the_baseline_is_blocked():
+def test_a_rule_outside_the_baseline_is_blocked(monkeypatch):
     """**البند الثالث: سقفٌ إجماليّ وحده يسمح باستبدال دَينٍ بأسوأ منه.**
 
     لو كان المفروض مجموعاً، لَمرّ تحويلُ عشرة `any` إلى عشرة `no-unsafe-assignment`
     بلا أثر. فالسقف **لكلّ قاعدة**، والقاعدة الجديدة تُحمِر حتى لو ثبت المجموع.
     """
+    monkeypatch.setitem(MOD.BASELINE, ANY_RULE, 3)
     counts = dict(MOD.BASELINE)
-    counts[ANY_RULE] -= 3
+    counts[ANY_RULE] = 0
     counts["@typescript-eslint/no-unsafe-assignment"] = 3
     problems = MOD.violations(_report(counts))
     assert any("خارج الأساس" in line for line in problems), (

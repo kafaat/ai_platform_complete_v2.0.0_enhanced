@@ -14648,6 +14648,7 @@
     },
     {
       "code_readers": [
+        "services/mcp_servers/market_db_authz.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
@@ -17622,6 +17623,7 @@
     },
     {
       "code_readers": [
+        "services/mcp_servers/market_db_authz.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/harvest_models.py",

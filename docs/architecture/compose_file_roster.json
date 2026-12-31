@@ -151,6 +151,13 @@
         "docs/runbooks/FARM_LINKS_AR.md"
       ],
       "purpose": "إعداد ربط أدلة الإجهاد وتسجيل الأجهزة فوق v9 بملفات أسرار خاصة."
+    },
+    "tests_v9/test_support/mvp_simulator/compose.yaml": {
+      "role": "test_stack",
+      "consumers": [
+        "tests_v9/test_support/mvp_simulator/run.py"
+      ],
+      "purpose": "قاعدة PostGIS مؤقتة ومعزولة لمحاكاة قراءات السوق بمستأجرين. تُحذف بعد تشغيل الاختبار."
     }
   }
 }

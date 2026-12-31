@@ -22,6 +22,7 @@ import { useAuthStore, UNAUTH_TENANT_KEY } from '../hooks/useAuth';
 import { ROLE_LABEL_AR, normalizeRole, canAccess, canMutate, type Role } from '../lib/permissions';
 import { kongApi, type FieldImportInput } from '../services/api';
 import { toastStore } from '../services/websocket';
+import type { FieldData } from '../components/AddFieldWithMap';
 import FieldSetupWizard from '../components/fieldsetup/FieldSetupWizard';
 import type { PageId } from '../App';
 import {
@@ -95,16 +96,16 @@ export default function SetupCabin() {
   // (useSelectedField يلفّ useFields ويربطه بسياق FieldView المشترك).
   const invalidateFields = () => qc.invalidateQueries({ queryKey: QK.fields(tid) });
 
-  const handleWizardSaveField = async (data: any): Promise<Record<string, unknown>> => {
+  const handleWizardSaveField = async (data: FieldData): Promise<Record<string, unknown>> => {
     const fieldPayload = {
       name: data.name, crop: data.crop,
-      soil_type: data.soil_type ?? data.soil,
+      soil_type: data.soil_type,
       manager: data.manager,
       field_code: data.field_code ?? null,
       water_source: data.water_source ?? null,
       irrigation_type: data.irrigation_type ?? null,
       pivot: data.pivot ?? null,
-      ownership_type: data.ownership_type ?? null,
+      boundary_metadata: data.boundary_metadata,
       country: data.country ?? null,
       region: data.region ?? null,
       geometry: data.geometry,
