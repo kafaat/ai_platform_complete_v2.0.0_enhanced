@@ -21,6 +21,16 @@ lost right jobs public.weather_automation_locations UPDATE
 lost triggerfunction public.field_lifecycle_transitions trg_lifecycle_transition_emit_event()
 lost uniqueindex public.as_applied_irrigation_runs as_applied_irrigation_runs_tenant_id_execution_plan_id_key
 lost uniqueindex public.decision_execution_requests uq_execution_request_tenant_auth
+may new definerright app queue_season_learning_refresh()
+may new definerright jobs queue_season_learning_refresh()
+may new viewright app public.audit_log_all DELETE
+may new viewright app public.audit_log_all INSERT
+may new viewright app public.audit_log_all SELECT
+may new viewright app public.audit_log_all UPDATE
+may new viewright jobs public.audit_log_all DELETE
+may new viewright jobs public.audit_log_all INSERT
+may new viewright jobs public.audit_log_all SELECT
+may new viewright jobs public.audit_log_all UPDATE
 new column public.activities actuals jsonb
 new column public.activities cancelled_at timestamp_with_time_zone
 new column public.activities cancelled_by character_varying(100)
@@ -597,7 +607,6 @@ new definer field_record_farm_ledger(uuid,text,jsonb) 9039a542fb03e423151701328b
 new definer queue_season_learning_refresh() 51421af4cf5cc2fa3a2c9c545a51a021
 new definer weather_publish_cell(text,jsonb,timestamp with time zone) bfee75011c1428047e3ddfedb6a2de31
 new definer weather_register_cell(text,double precision,double precision,text) f810a2588dd99581551e9db756180e32
-new definerright app queue_season_learning_refresh()
 new policy public.asset_as_built_versions sc_farm_scope fa08e9c4fc4c7d9c4186a6b16b6fea24
 new policy public.asset_as_built_versions tenant_isolation 098d66681f66464adfec34300173dc63
 new policy public.asset_as_built_versions writer_is_the_caller 20948c7ed4a706645f92f627394dd1c0
@@ -776,7 +785,3 @@ new uniqueindex public.season_learning_event_aliases season_learning_event_alias
 new uniqueindex public.season_learning_refresh_requests season_learning_refresh_requests_pkey e8e5b45ecd5c8c2d9412319a72eb5ffc
 new uniqueindex public.user_specialty_events user_specialty_events_pkey 25c0825b30f152889917605d4f74e666
 new view public.audit_log_all 1f923b2cf1b0acd720ccd41390522a99
-new viewright app public.audit_log_all DELETE
-new viewright app public.audit_log_all INSERT
-new viewright app public.audit_log_all SELECT
-new viewright app public.audit_log_all UPDATE

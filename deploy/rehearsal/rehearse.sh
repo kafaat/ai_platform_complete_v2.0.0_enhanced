@@ -147,9 +147,9 @@ changed() { # what differs from before the files and is not in expected.txt; the
   # everything lost and everything new, but the rights on a new table: they follow the source's defaults and are listed as a fact
   { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|triggerfunction|default|policy|policyfunction|constraint|uniqueindex|definer|view|rule) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
     comm -13 "$RUN/surface.before" "$T/surf.$1" | grep -vE "^right [a-z]+ ($NEW_RE) " | sed 's/^/new /'; } | sort > "$RUN/changes.$1" || true
-  local odd; odd=$(comm -23 "$RUN/changes.$1" <(sort "$KIT/expected.txt")); echo "$1: changes in columns, constraints, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
+  local odd; odd=$(comm -23 "$RUN/changes.$1" <(sed "s/^may //" "$KIT/expected.txt" | sort)); echo "$1: changes in columns, constraints, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
   [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/NOT EXPECTED $1: /"; }
-  # a line that says something new must be there; what is lost depends on what the source had
+  # "may": depends on the source's default rights, allowed and not required; a line that says something new must be there; what is lost depends on what the source had
   odd=$(comm -13 "$RUN/changes.$1" <(grep '^new ' "$KIT/expected.txt" | sort)); [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/MISSING $1: /"; }
   # a column with another type is compared; one that is gone cannot be
   if [ -n "$(comm -23 <(sed -n 's/^\(column [^ ]* [^ ]*\) .*/\1/p' "$RUN/surface.before" | sort) <(sed -n 's/^\(column [^ ]* [^ ]*\) .*/\1/p' "$T/surf.$1" | sort))" ]; then echo "content $1: not compared, a column is gone"; flag "$1"; return 0; fi
