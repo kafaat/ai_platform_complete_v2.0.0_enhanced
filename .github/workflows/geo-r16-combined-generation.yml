@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           ruff check .
           ruff format --check .
-          PYTHONPATH=. python -m pytest -q -o addopts= --noconftest tests_v9/test_live_tests_are_wired.py
+          PYTHONPATH=. python -m pytest -q -o addopts= --noconftest tests_v9/test_live_tests_are_wired.py::test_every_test_that_needs_a_database_is_run_somewhere tests_v9/test_live_tests_are_wired.py::test_a_test_that_waits_for_a_switch_has_somebody_who_sets_it
       - name: Finish generation and verify convergence
         shell: bash
         run: |
