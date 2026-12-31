@@ -11,6 +11,16 @@
 -- An INSERT waits for the lock. An UPDATE or DELETE already holds its row when a trigger runs, and
 -- the other side takes the field first and rows second, so waiting there could deadlock. It never
 -- waits: it is refused with 55P03 (lock_not_available), changes nothing, and is tried again.
+--
+-- A hand-written script that changes more than one row takes the locks of all its fields first, in
+-- one statement and in the order of the key, or PostgreSQL may end it, or a reservation, as a
+-- deadlock (for example: it updates a source row and then inserts an assignment, or it inserts for
+-- two fields in another order than somebody else):
+--     SELECT pg_advisory_xact_lock(key) FROM (
+--         SELECT DISTINCT hashtextextended('field-water-source:' || tenant_id || ':' || field_id, 0)
+--                AS key FROM ... ORDER BY key) AS k;
+-- Each field is one lock in shared memory until the commit: run a very large erase or change of
+-- type in batches. A change of a source's type runs in READ COMMITTED only.
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 
@@ -57,6 +67,14 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     v_field record;
 BEGIN
+    -- Any other level reads the assignments of its first statement: one committed since would be
+    -- missed, and its field not locked.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'water_source_change_requires_read_committed'
+            USING ERRCODE = 'invalid_transaction_state',
+                  DETAIL = 'this transaction is ' || current_setting('transaction_isolation'),
+                  HINT = 'Nothing was changed. Run it again with ISOLATION LEVEL READ COMMITTED.';
+    END IF;
     FOR v_field IN
         SELECT DISTINCT field_id,
                hashtextextended('field-water-source:' || tenant_id || ':' || field_id, 0) AS key

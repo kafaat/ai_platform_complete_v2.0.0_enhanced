@@ -135,6 +135,24 @@ async def enforce_or_raise(
         raise IrrigationActivationNotEnabled(e, f"gate_unreachable:{type(exc).__name__}") from exc
 
 
+async def ask_before_locking() -> Callable[[], Awaitable[None]]:
+    """Ask the gate now; the returned guard applies that answer where the reservation asks for it.
+
+    The call may take ``ACTIVATION_GATE_TIMEOUT_SECONDS``, so it must not be made while holding a
+    lock others wait for. The answer is for the reservation of this same transaction only."""
+    refusal: IrrigationActivationNotEnabled | None = None
+    try:
+        await activation_guard()()
+    except IrrigationActivationNotEnabled as exc:
+        refusal = exc
+
+    async def _answer() -> None:
+        if refusal is not None:
+            raise refusal
+
+    return _answer
+
+
 def activation_guard(
     *, env: str | None = None, client: httpx.AsyncClient | None = None
 ) -> Callable[[], Awaitable[None]]:

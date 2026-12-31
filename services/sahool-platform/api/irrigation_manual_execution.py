@@ -928,19 +928,28 @@ async def _reserve_for_approval(
     refused reservation refuses the approval: nothing is approved without its water.
     """
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
-    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
-    from api.irrigation_source_binding import aquifer_allocation_blocker
+    from api.idempotency import WriteInProgress
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled, ask_before_locking
+    from api.irrigation_source_binding import aquifer_allocation_blocker, lock_field_water_sources
 
-    blocker = await aquifer_allocation_blocker(
-        conn,
-        row["field_id"],
-        tenant_id=str(tenant_id),
-        season_id=row["season_id"],
-        start=max(now, row["valid_from"]),
-        end=row["valid_until"],
-    )
-    if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
+    async def on_well() -> bool:
+        blocker = await aquifer_allocation_blocker(
+            conn,
+            row["field_id"],
+            tenant_id=str(tenant_id),
+            season_id=row["season_id"],
+            start=max(now, row["valid_from"]),
+            end=row["valid_until"],
+        )
+        return blocker == AQUIFER_ALLOCATION_UNVERIFIED
+
+    gate = await ask_before_locking() if await on_well() else None
+    # No wait: the execution's row is held here, and a cancel needs it.
+    await lock_field_water_sources(conn, tenant_id, row["field_id"], wait=False)
+    if not await on_well():
         return None
+    if gate is None:  # it became a well field between the two reads: the gate was not asked
+        raise WriteInProgress()
     try:
         return await reserve_manual_execution(
             conn,
@@ -948,6 +957,7 @@ async def _reserve_for_approval(
             row=row,
             now=now,
             aquifer_budget_digest=aquifer_budget_digest,
+            activation_guard=gate,
         )
     except IrrigationActivationNotEnabled as exc:
         raise ManualReservationRefused("IRR_F01_RESERVATION_NOT_ACTIVATED", 403) from exc
@@ -962,8 +972,10 @@ async def _start_gate(
     from datetime import UTC
 
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
-    from api.irrigation_source_binding import aquifer_allocation_blocker
+    from api.irrigation_source_binding import aquifer_allocation_blocker, lock_field_water_sources
 
+    # No wait: the execution's row is held here, and a cancel needs it.
+    await lock_field_water_sources(conn, tenant_id, row["field_id"], wait=False)
     # Manual confirmation is not a machine-dispatch request: the reservation is the manual
     # path's own governed lifecycle, so a known well never bypasses the MPC water-source gate.
     now = datetime.now(UTC)
@@ -1027,11 +1039,6 @@ async def manual_transition_reservation(
         raise ManualReservationRefused("AQUIFER_BUDGET_DIGEST_ONLY_AT_APPROVAL", 422)
     if req.emergency_reason is not None and target != ManualExecutionState.STARTED:
         raise ManualReservationRefused("EMERGENCY_REASON_ONLY_AT_START", 422)
-    if target in (ManualExecutionState.APPROVED, ManualExecutionState.STARTED):
-        from api.irrigation_source_binding import lock_field_water_sources
-
-        # Both ask below whether the field draws on a well. A cancel or a stop never waits here.
-        await lock_field_water_sources(conn, tenant_id, row["field_id"])
     if target == ManualExecutionState.APPROVED:
         return await _reserve_for_approval(
             conn,

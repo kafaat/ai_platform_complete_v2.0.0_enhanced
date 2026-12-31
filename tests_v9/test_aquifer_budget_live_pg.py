@@ -3100,6 +3100,49 @@ async def test_a_source_changes_type_only_after_an_assignment_to_it_is_committed
         await watch.close()
 
 
+@pytest.mark.parametrize("isolation", ["repeatable_read", "serializable"])
+async def test_a_source_changes_type_in_read_committed_only(live, writer, isolation):
+    """An older snapshot misses an assignment committed since, so its field would not be locked."""
+    target, _, assigned = await _on_a_canal(live)
+    fresh = f"aq-fresh-{uuid4()}"
+    with pytest.raises(asyncpg.InvalidTransactionStateError, match="requires_read_committed") as no:
+        async with writer.transaction(isolation=isolation):
+            await writer.fetchval("SELECT count(*) FROM field_irrigation_source_assignments")
+            await live["admin"].execute(ASSIGN_SQL, live["tenant"], fresh, assigned, VALID_FROM)
+            await writer.execute(RETYPE_SQL, live["tenant"], assigned, "well")
+    assert "READ COMMITTED" in no.value.hint
+    async with writer.transaction(isolation=isolation):  # what is not the type is not refused
+        await writer.execute(
+            "UPDATE irrigation_water_sources SET name='renamed' WHERE tenant_id=$1 AND id=$2",
+            live["tenant"],
+            assigned,
+        )
+    assert await writer.execute(RETYPE_SQL, live["tenant"], assigned, "well") == "UPDATE 1"
+
+
+async def test_the_entry_point_asks_the_gate_before_it_takes_the_fields_lock(
+    live, writer, monkeypatch
+):
+    from api import irrigation_activation_gate as gate
+
+    target, start, digest = await _on_the_well(live)
+    free = []
+
+    async def enforce(**_):
+        free.append(
+            await writer.fetchval(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+                f"field-water-source:{live['tenant']}:{target}",
+            )
+        )
+
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    await _reserve_governed(
+        live, target_id=target, start=start, flow="10", ref="gate-first", digest=digest
+    )
+    assert free == [True]
+
+
 async def test_a_change_met_halfway_never_deadlocks_the_reservation(live, writer, monkeypatch):
     """The reservation holds the field and wants the source row, the change holds the row."""
     from api import irrigation_source_binding as budget

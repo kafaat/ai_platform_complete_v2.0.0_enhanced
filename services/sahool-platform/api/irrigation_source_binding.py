@@ -557,21 +557,25 @@ WHERE tenant_id = $1::uuid AND water_source_id = $2 AND budget_kind IS NOT NULL
 """
 
 
-async def lock_field_water_sources(conn: Any, tenant_id: Any, field_id: str) -> None:
+async def lock_field_water_sources(
+    conn: Any, tenant_id: Any, field_id: str, *, wait: bool = True
+) -> None:
     """Order a decision on the field's water source against every change of that source.
 
     v353's triggers take the same key for any writer of the field's assignments or of the type of
     a source it draws on, so what is read after this call holds until the caller's commit. Take it
     before the hydraulic nodes, the source rows and the aquifer. Never for a stop, a close or a
     settlement: those must not wait for a person editing sources. Waits at most ``LOCK_WAIT_S``.
+    ``wait=False`` for a caller that already holds a row a stop needs (``fields``, or a manual
+    execution): it is refused at once, so the stop does not wait behind it.
     """
-    from api.idempotency import take_lock
+    from api.idempotency import WriteInProgress, take_lock
 
-    await take_lock(
-        conn,
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        f"field-water-source:{uuid.UUID(str(tenant_id))}:{field_id}",
-    )
+    key = f"field-water-source:{uuid.UUID(str(tenant_id))}:{field_id}"
+    if wait:
+        await take_lock(conn, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key)
+    elif not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))", key):
+        raise WriteInProgress()
 
 
 class AquiferBudgetUnresolvable(ValueError):
@@ -1328,7 +1332,7 @@ async def field_source_view(conn, user, field_id: str):
 
 async def change_field_sources(conn, user, field_id, req, key):
     from api.command_store import CommandStore
-    from api.idempotency import _idempotent, model_digest, take_lock
+    from api.idempotency import _idempotent, conflict_means_try_again, model_digest, take_lock
     from api.platform_runtime import get_pool
 
     if not key:
@@ -1376,14 +1380,17 @@ async def change_field_sources(conn, user, field_id, req, key):
                 "status": "registered",
             }
 
-        # Before any row a reservation of this field reads: v353 takes it again, at no wait.
-        await lock_field_water_sources(conn, tenant, field_id)
-        catalog = await conn.fetch(_SOURCE_ROWS + " FOR SHARE OF s,p", tenant, farm, field_id)
+        # ``fields`` is held since _source_farm, and with farm scope on a stop needs it: from here
+        # nothing waits. The field's lock comes before any row a reservation of the field reads.
+        await lock_field_water_sources(conn, tenant, field_id, wait=False)
+        catalog = await conn.fetch(
+            _SOURCE_ROWS + " FOR SHARE OF s,p NOWAIT", tenant, farm, field_id
+        )
         allowed = {s["source_id"] for s in catalog if _selectable(s)}
         if any(str(s.source_id) not in allowed for s in req.sources):
             raise HTTPException(409, "source_not_selectable")
         now = await conn.fetchval("SELECT clock_timestamp()")
-        old = await conn.fetch(_ASSIGNMENTS + " FOR UPDATE", tenant, field_id, now)
+        old = await conn.fetch(_ASSIGNMENTS + " FOR UPDATE NOWAIT", tenant, field_id, now)
         if _mix_revision(tenant, field_id, farm, old) != req.expected_revision:
             raise HTTPException(409, "source_assignment_changed")
         if any(row["valid_from"] >= now or row["valid_to"] is not None for row in old):
@@ -1414,16 +1421,17 @@ async def change_field_sources(conn, user, field_id, req, key):
             "source_ids": [r["source_id"] for r in current],
         }
 
-    return await _idempotent(
-        CommandStore(get_pool(), conn=conn),
-        key,
-        work,
-        command_type="water_source." + req.source_action,
-        actor_id=actor,
-        tenant_id=tenant,
-        payload={"field_id": field_id, "farm_id": farm},
-        request_digest=model_digest(req, [field_id, farm]),
-    )
+    async with conflict_means_try_again():
+        return await _idempotent(
+            CommandStore(get_pool(), conn=conn),
+            key,
+            work,
+            command_type="water_source." + req.source_action,
+            actor_id=actor,
+            tenant_id=tenant,
+            payload={"field_id": field_id, "farm_id": farm},
+            request_digest=model_digest(req, [field_id, farm]),
+        )
 
 
 async def _pending_reviews(conn, user, active):

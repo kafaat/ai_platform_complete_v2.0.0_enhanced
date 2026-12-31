@@ -49,7 +49,7 @@ from test_automatic_irrigation_reservation_live_pg import (  # noqa: F401
     auto,
     manual_live,
 )
-from test_manual_irrigation_reservation_live_pg import _until_waiting
+from test_manual_irrigation_reservation_live_pg import _gate_that_looks, _until_waiting
 
 pytestmark = pytest.mark.integration
 KEPT = ["reserved", "reserved"]
@@ -646,12 +646,47 @@ async def test_an_opening_without_water_waits_for_a_well_not_yet_committed(auto)
         assert ctx["owner"].asked == []
         opening = asyncio.create_task(_refused(ctx, authorization))
         await _until_waiting(opening)
-    # The field is on a well now, and this one has no hydraulic path to charge.
-    assert await asyncio.wait_for(opening, 20) == (
-        409,
-        "AQUIFER_AUTOMATIC_HYDRAULIC_TARGET_UNBOUND",
-    )
+    # The field is on a well now. The gate was not asked for one, so this try reserves nothing.
+    changed = await asyncio.wait_for(opening, 20)
+    assert changed == (503, "AQUIFER_FIELD_SOURCE_BEING_CHANGED")
+    # The next one asks it, and this field has no hydraulic path to charge.
+    unbound = (409, "AQUIFER_AUTOMATIC_HYDRAULIC_TARGET_UNBOUND")
+    assert await _refused(ctx, authorization) == unbound
     assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+async def test_an_opening_asks_the_gate_once_and_before_the_fields_lock(  # noqa: F811
+    auto,  # noqa: F811
+    monkeypatch,
+):
+    ctx = auto
+    await _budget(ctx, "2500")
+    free = _gate_that_looks(monkeypatch, ctx, ctx["f1"])
+    out = await _execute(ctx, ctx["owner"].authorize(ctx["f1"]))
+    assert out["water_reservation"]["reused"] is False
+    assert free == [True]
+
+
+async def test_an_opening_over_two_fields_locks_both_in_one_order(auto):  # noqa: F811
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    ctx, peer = auto, auto["peer"]
+    await _budget(ctx, "2500")
+    await _zone(ctx, "north", ctx["f1"])
+    await _zone(ctx, "south", ctx["f2"])
+    first, second = sorted((ctx["f1"], ctx["f2"]))
+    authorization = ctx["owner"].authorize(None, target_zone_ids=["north", "south"])
+    async with peer.transaction():
+        await lock_field_water_sources(peer, ctx["tenant"], second)
+        held = await asyncio.wait_for(_refused(ctx, authorization), 10)
+        assert held == (503, "AQUIFER_FIELD_SOURCE_BEING_CHANGED")
+    async with peer.transaction():
+        await lock_field_water_sources(peer, ctx["tenant"], first)
+        opening = asyncio.create_task(_refused(ctx, authorization))
+        await _until_waiting(opening)
+        # It waits for the first, so it does not hold the second yet.
+        await lock_field_water_sources(peer, ctx["tenant"], second, wait=False)
+    assert await asyncio.wait_for(opening, 20) == (409, "AQUIFER_TARGET_FIELD_AMBIGUOUS")
 
 
 async def test_recording_a_run_never_waits_for_a_change_of_the_source(auto):  # noqa: F811

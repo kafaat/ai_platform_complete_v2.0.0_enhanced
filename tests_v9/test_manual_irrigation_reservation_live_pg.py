@@ -1449,11 +1449,13 @@ async def test_a_reassignment_cannot_slip_between_the_check_and_the_activation(
     try:
         async with owner.transaction():
             await _move_to_other_well(owner, ctx)
-            start = asyncio.create_task(_start_result(route, ctx, execution_id))
-            await _until_waiting(start)
+            # Refused at once, not queued: a start that waits holds the row a cancel needs.
+            status, detail = await asyncio.wait_for(_start_result(route, ctx, execution_id), 10)
+            assert (status, detail["reason_code"]) == (503, "write_in_progress")
     finally:
         await owner.close()
-    assert await asyncio.wait_for(start, 20) == (409, "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED")
+    start = await _start_result(route, ctx, execution_id)
+    assert start == (409, "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED")
     assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"reserved"}
 
 
@@ -1938,8 +1940,17 @@ _WELL_AGAIN = (
 )
 
 
+async def _refused_for_now(call) -> None:
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as refused:
+        await asyncio.wait_for(call, 10)
+    assert refused.value.status_code == 503
+    assert refused.value.detail["reason_code"] == "write_in_progress"
+
+
 @pytest.mark.parametrize("target", ["approved", "started"])
-async def test_a_decision_without_water_waits_for_a_well_not_yet_committed(
+async def test_a_decision_without_water_is_not_taken_beside_a_well_not_yet_committed(
     manual_live, monkeypatch, target
 ):
     """A field that is off its well asks for no reservation; a well coming back must be seen."""
@@ -1949,25 +1960,241 @@ async def test_a_decision_without_water_waits_for_a_well_not_yet_committed(
     await ctx["admin"].execute(
         _WELL_AGAIN.replace("'active'", "'suspended'"), ctx["tenant"], ctx["f1"]
     )
-    execution_id = await _execution(
-        ctx, "f1", **({"state": "approved"} if target == "started" else {})
-    )
-    decide = (
-        _start_result(route, ctx, execution_id)
-        if target == "started"
-        else _transition(route, ctx, execution_id, "approved")
-    )
+    before = {"state": "approved" if target == "started" else "recommended"}
+    execution_id = await _execution(ctx, "f1", **before)
     await _scope(ctx["peer"], ctx["tenant"])
     async with ctx["peer"].transaction():
         await ctx["peer"].execute(_WELL_AGAIN, ctx["tenant"], ctx["f1"])
-        decision = asyncio.create_task(decide)
-        await _until_waiting(decision)
-    answer = await asyncio.wait_for(decision, 20)
+        await _refused_for_now(_transition(route, ctx, execution_id, target))
+    assert (await _row(ctx, execution_id))["state"] == before["state"]
     if target == "started":
+        answer = await _start_result(route, ctx, execution_id)
         assert answer == (409, "AQUIFER_MANUAL_RESERVATION_REQUIRED")
     else:
+        answer = await _transition(route, ctx, execution_id, "approved")
         assert answer["water_reservation"]["reservation_ids"]
         assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"reserved"}
+
+
+async def _done_or_waiting(tasks) -> None:
+    """Each task has ended, or one of them waits for a lock: what it holds, it holds now."""
+    watch = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    try:
+        async with asyncio.timeout(10):
+            while not all(task.done() for task in tasks) and not await watch.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()"
+                " AND wait_event_type = 'Lock')"
+            ):
+                await asyncio.sleep(0.01)
+    finally:
+        await watch.close()
+
+
+async def _own_farm(ctx, monkeypatch) -> None:
+    """Farm scope on; the operator, a manager and not the owner, was given the fields' farm."""
+    farm, admin = f"farm-{uuid4().hex[:8]}", ctx["admin"]
+    await admin.execute(
+        "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, $1, $2)", farm, ctx["tenant"]
+    )
+    await admin.execute(
+        "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+        " VALUES ($1, 'u-operator', $2, 'cert')",
+        ctx["tenant"],
+        farm,
+    )
+    for key in ("f1", "f2"):
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id, farm_id, lat, lon, crop, area_ha)"
+            " VALUES ($1, $1, $2, $3, 15.3, 44.2, 'wheat', 2)",
+            ctx[key],
+            ctx["tenant"],
+            farm,
+        )
+        await admin.execute(
+            "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id)"
+            " VALUES ($1, $2, 'valve', $3)",
+            f"valve-{ctx[key]}",
+            ctx["tenant"],
+            ctx[key],
+        )
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+
+async def _edit_of_sources(ctx, field_key) -> None:
+    from api.irrigation_source_binding import ReplaceSourceMix, change_field_sources
+    from api.platform_runtime import tenant_connection
+
+    user = _user(ctx)
+    async with tenant_connection(user) as conn:
+        await change_field_sources(
+            conn,
+            user,
+            ctx[field_key],
+            ReplaceSourceMix(
+                source_action="replace_mix",
+                expected_revision="0" * 64,
+                sources=[{"source_id": str(ctx["source"]), "mixing_ratio": 1}],
+            ),
+            str(uuid4()),
+        )
+
+
+@pytest.mark.parametrize("beside", ["an_edit", "two_edits", "its_own_approval", "its_own_start"])
+async def test_a_stop_never_waits_behind_somebody_who_wants_the_fields_lock(
+    manual_live, monkeypatch, beside
+):
+    """Farm scope on, and somebody holds the lock. A stop by a manager needs the ``fields`` row
+    and a cancel needs its execution's: neither may be held by a request that is waiting."""
+    from api import idempotency
+    from api.irrigation_source_binding import lock_field_water_sources
+    from api.routers import irrigation
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _own_farm(ctx, monkeypatch)
+    await _budget(ctx, "2500")
+    running, waiting = await _execution(ctx, "f1"), await _execution(ctx, "f2")
+    await _transition(route, ctx, running, "approved")
+    await _transition(route, ctx, running, "started")
+    wanted = "approved" if beside == "its_own_approval" else "started"
+    if wanted == "started":
+        await _transition(route, ctx, waiting, "approved")
+    monkeypatch.setattr(idempotency, "LOCK_WAIT_S", 20)  # a wait is then no matter of timing
+    valve = f"valve-{ctx['f1']}"
+    closed = irrigation.ValveStateRequest(status="closed")
+    others = {"an_edit": 1, "two_edits": 2}.get(beside)
+    async with ctx["peer"].transaction():
+        for field in sorted((ctx["f1"], ctx["f2"])):
+            await lock_field_water_sources(ctx["peer"], ctx["tenant"], field)
+        for field_key, act in (
+            ("f1", lambda: irrigation.set_valve_state(valve, closed, idem=None, user=_user(ctx))),
+            ("f1", lambda: _transition(route, ctx, running, "stopped")),
+            ("f1", lambda: _confirm(route, ctx, running, meter="450")),
+            ("f2", lambda: _transition(route, ctx, waiting, "cancelled")),
+        ):
+            if others:
+                calls = [_edit_of_sources(ctx, field_key) for _ in range(others)]
+            else:
+                calls = [_transition(route, ctx, waiting, wanted)]
+            blocked = [asyncio.create_task(_refused_for_now(call)) for call in calls]
+            try:
+                await _done_or_waiting(blocked)
+                await asyncio.wait_for(act(), 5)
+                await asyncio.gather(*blocked)
+            finally:
+                for task in blocked:
+                    task.cancel()
+    assert (await _row(ctx, running))["state"] == "confirmed"
+    assert (await _row(ctx, waiting))["state"] == "cancelled"
+    left = {r["state"] for r in await _reservations(ctx, waiting)}
+    assert left == ({"cancelled"} if wanted == "started" else set())
+
+
+def _gate_that_looks(monkeypatch, ctx, field) -> list[bool]:
+    """The gate's answer is yes; the list says whether the field's lock was free at each call."""
+    from api import irrigation_activation_gate as gate
+
+    free = []
+
+    async def enforce(**_):
+        free.append(
+            await ctx["peer"].fetchval(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+                f"field-water-source:{ctx['tenant']}:{field}",
+            )
+        )
+
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    return free
+
+
+async def test_an_approval_asks_the_gate_once_and_before_the_fields_lock(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    free = _gate_that_looks(monkeypatch, ctx, ctx["f1"])
+    await _transition(route, ctx, execution_id, "approved")
+    assert free == [True]
+
+
+async def test_a_well_that_appears_after_the_gate_was_not_asked_reserves_nothing(
+    manual_live, monkeypatch
+):
+    from api import irrigation_source_binding as binding
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    await ctx["admin"].execute(
+        _WELL_AGAIN.replace("'active'", "'suspended'"), ctx["tenant"], ctx["f1"]
+    )
+    execution_id = await _execution(ctx, "f1")
+    free = _gate_that_looks(monkeypatch, ctx, ctx["f1"])
+    original, reads = binding.aquifer_allocation_blocker, []
+
+    async def then_a_well(*args, **kw):
+        answer = await original(*args, **kw)
+        if not reads:
+            await ctx["admin"].execute(_WELL_AGAIN, ctx["tenant"], ctx["f1"])
+        reads.append(answer)
+        return answer
+
+    monkeypatch.setattr(binding, "aquifer_allocation_blocker", then_a_well)
+    await _refused_for_now(_transition(route, ctx, execution_id, "approved"))
+    assert len(reads) == 2 and free == []
+    assert (await _row(ctx, execution_id))["state"] == "recommended"
+    assert await _reservations(ctx, execution_id) == []
+    await _transition(route, ctx, execution_id, "approved")
+    assert free == [True] and len(await _reservations(ctx, execution_id)) == 2
+
+
+async def test_a_deadlock_with_a_script_is_answered_as_try_again(manual_live, monkeypatch):
+    """A script that does not take the field's lock first: PostgreSQL ends one of the two."""
+    from api import irrigation_source_binding as binding
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    before = await _snapshot(ctx, execution_id)
+    script = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    await script.execute("SET deadlock_timeout = '60s'")  # so the approval is the one ended
+    change, inserted = script.transaction(), []
+    original = binding.lock_field_water_sources
+
+    async def then_the_script(conn, *args, **kw):
+        await original(conn, *args, **kw)
+        if inserted:
+            return
+        await change.start()
+        await script.execute(
+            "UPDATE irrigation_water_sources SET name='renamed' WHERE tenant_id=$1 AND id=$2",
+            ctx["tenant"],
+            ctx["source"],
+        )
+        inserted.append(
+            asyncio.create_task(
+                script.execute(
+                    "INSERT INTO field_irrigation_source_assignments"
+                    " (tenant_id, field_id, water_source_id, valid_from, status)"
+                    " VALUES ($1, $2, $3, now(), 'retired')",
+                    ctx["tenant"],
+                    ctx["f1"],
+                    ctx["source"],
+                )
+            )
+        )
+        await _until_waiting(inserted[0])
+
+    monkeypatch.setattr(binding, "lock_field_water_sources", then_the_script)
+    try:
+        await _refused_for_now(_transition(route, ctx, execution_id, "approved"))
+        assert await asyncio.wait_for(inserted[0], 10) == "INSERT 0 1"
+        await change.rollback()
+    finally:
+        await script.close()
+    assert await _snapshot(ctx, execution_id) == before
 
 
 async def test_a_stop_a_confirmation_and_a_cancel_never_wait_for_the_source(

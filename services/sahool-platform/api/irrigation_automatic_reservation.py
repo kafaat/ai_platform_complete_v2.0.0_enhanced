@@ -930,7 +930,7 @@ async def _hold_water(
     """Reserve, or reuse, the authorization's water; else the flags of an opening without one."""
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
     from api.idempotency import WriteInProgress
-    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled, ask_before_locking
     from api.irrigation_source_binding import (
         aquifer_allocation_blocker,
         lock_field_water_sources,
@@ -948,25 +948,32 @@ async def _hold_water(
     start = max(now, planned_start) if planned_start is not None else now
     # A closed or open-ended window still has to be classified: is this a well field at all?
     until = planned_end if planned_end is not None and planned_end > start else start + timedelta(1)
-    on_well = False
+
+    async def any_on_well() -> bool:
+        found = False
+        for field_id in fields:
+            blocker = await aquifer_allocation_blocker(
+                conn,
+                field_id,
+                tenant_id=tenant_id,
+                season_id=plan.get("season_id"),
+                start=start,
+                end=until,
+            )
+            if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
+                found = True
+            elif blocker is not None:
+                raise AutomaticReservationRefused(blocker)
+        return found
+
+    # Asked before the locks; its answer counts only if water is reserved below.
+    gate = await ask_before_locking() if await any_on_well() else None
     try:
         for field_id in fields:  # sorted, and before the authorization, dose and aquifer locks
             await lock_field_water_sources(conn, tenant_id, field_id)
     except WriteInProgress as exc:
         raise AutomaticReservationRefused("AQUIFER_FIELD_SOURCE_BEING_CHANGED", 503) from exc
-    for field_id in fields:
-        blocker = await aquifer_allocation_blocker(
-            conn,
-            field_id,
-            tenant_id=tenant_id,
-            season_id=plan.get("season_id"),
-            start=start,
-            end=until,
-        )
-        if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
-            on_well = True
-        elif blocker is not None:
-            raise AutomaticReservationRefused(blocker)
+    on_well = await any_on_well()
     schema_ready = await conn.fetchval(_SCHEMA_READY_SQL)
     current = None
     if schema_ready:
@@ -1075,6 +1082,8 @@ async def _hold_water(
             opening_flow = _signed_amount(plan["constraints"], "proven_flow_m3_h").quantize(
                 RESERVATION_FLOW_PLACES, rounding=ROUND_CEILING
             )
+        if gate is None:  # it became a well field between the two reads: the gate was not asked
+            raise AutomaticReservationRefused("AQUIFER_FIELD_SOURCE_BEING_CHANGED", 503)
         try:
             evidence = await reserve_field_volume(
                 conn,
@@ -1091,6 +1100,7 @@ async def _hold_water(
                 execution_port=ExecutionReservationPort("dispatch-authorization"),
                 refusal=AutomaticReservationRefused,
                 reason_prefix="AQUIFER_AUTOMATIC",
+                activation_guard=gate,
                 opening_flow=opening_flow,
                 # A released reservation keeps its key forever (v195): number the next one.
                 idempotency_key=(

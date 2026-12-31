@@ -409,8 +409,8 @@ def test_d02_a_sample_is_taken_only_from_a_source_the_field_uses():
 
 
 def test_the_platforms_own_edit_takes_the_fields_lock_before_any_source_row():
-    """v353: held elsewhere (a reservation), the edit answers 503 within the short wait. Its own
-    lock does that, not the trigger's: the trigger waits without a limit."""
+    """v353: held elsewhere (a reservation), the edit answers 503. Its own lock does that, not the
+    trigger's: the trigger waits without a limit."""
 
     async def case(client, db, fields, actor):
         f = fields[0]
@@ -432,5 +432,63 @@ def test_the_platforms_own_edit_takes_the_fields_lock_before_any_source_row():
         assert held.json()["detail"]["reason_code"] == "write_in_progress"
         assert (await view(client, f))["assignments"] == before["assignments"]
         assert (await post(client, f, mix(before["revision"], (b, 1)))).status_code == 200
+
+    _run(case)
+
+
+@pytest.mark.parametrize("held", ["field_lock", "source_row", "assignment_row"])
+def test_the_platforms_own_edit_never_waits_once_it_holds_the_field(monkeypatch, held):
+    """With farm scope on a stop needs the ``fields`` row, which the edit holds until it ends."""
+    from api import idempotency
+
+    monkeypatch.setattr(idempotency, "LOCK_WAIT_S", 20)
+
+    async def case(client, db, fields, actor):
+        f = fields[0]
+        a = await create(client, f, "a")
+        first = await post(client, f, mix((await view(client, f))["revision"], (a, 1)))
+        change = mix(first.json()["revision"], (a, 1))
+        async with db.transaction():
+            if held == "field_lock":
+                tenant = await db.fetchval(
+                    "SELECT tenant_id::text FROM fields WHERE field_id=$1", f
+                )
+                await db.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                    f"field-water-source:{tenant}:{f}",
+                )
+            elif held == "source_row":
+                await db.execute("UPDATE irrigation_water_sources SET name='b' WHERE id=$1", a)
+            else:
+                await db.execute(
+                    "SELECT 1 FROM field_irrigation_source_assignments WHERE field_id=$1 FOR SHARE",
+                    f,
+                )
+            answer = await asyncio.wait_for(post(client, f, change), 5)
+        assert answer.status_code == 503
+        assert answer.json()["detail"]["reason_code"] == "write_in_progress"
+        assert (await post(client, f, change)).status_code == 200
+
+    _run(case)
+
+
+def test_a_deadlock_ended_in_the_platforms_own_edit_is_try_again(monkeypatch):
+    import asyncpg
+    from api import irrigation_source_binding as binding
+
+    async def case(client, db, fields, actor):
+        f = fields[0]
+        a = await create(client, f, "a")
+        change = mix((await view(client, f))["revision"], (a, 1))
+        with monkeypatch.context() as patch:
+
+            def ended(_row):
+                raise asyncpg.DeadlockDetectedError("deadlock detected")
+
+            patch.setattr(binding, "_selectable", ended)
+            answer = await post(client, f, change)
+        assert answer.status_code == 503
+        assert answer.json()["detail"]["reason_code"] == "write_in_progress"
+        assert not (await view(client, f))["assignments"]
 
     _run(case)

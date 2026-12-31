@@ -155,7 +155,10 @@ async def reserve_authoritative_intent(
         conn, field_id, tenant_id=str(tenant_id), start=requested_start, end=requested_end
     )
     # DECISION-02: no water is reserved, for a manual or an automatic execution, from a source
-    # that the planning gate blocks for quality now.
+    # that the planning gate blocks for quality now. This reads the field's sources before the
+    # lock below. Safe today: both production callers took that lock before calling, so the sources
+    # cannot change in between, and a manual start or the machine's check before OPEN reads the
+    # quality again.
     from api.irrigation_runtime_orchestrator import water_quality_action_blocker
 
     if hazard := await water_quality_action_blocker(
@@ -200,7 +203,9 @@ async def reserve_authoritative_intent(
         )
 
     async def activated_then_locked() -> None:
-        # The gate comes before every lock. The binding is read again after this one.
+        # The gate is a network call: before the lock, never under it. Production callers took
+        # the lock already and pass the answer they had first (``ask_before_locking``). The
+        # binding is read again after this.
         await (activation_guard or build_activation_guard())()
         await lock_field_water_sources(conn, tenant_id, field_id)
 

@@ -49,6 +49,7 @@ class FakeConn:
         self.water_gate_error = False
         # The field's water-source lock (ADR-0067) writes nothing, so it is kept apart.
         self.source_locks: list[str] = []
+        self.source_lock_free = True
 
     @contextlib.asynccontextmanager
     async def transaction(self):
@@ -58,6 +59,10 @@ class FakeConn:
         return self.row
 
     async def fetchval(self, sql, *args):
+        if sql.startswith("SELECT pg_try_advisory_xact_lock("):
+            assert args[0].startswith("field-water-source:"), args
+            self.source_locks.append(args[0])
+            return self.source_lock_free
         if sql == "SELECT clock_timestamp()":
             return datetime.now(UTC)
         if "field_irrigation_source_assignments" in sql:
@@ -81,11 +86,6 @@ class FakeConn:
         return rows[-1] if rows else None
 
     async def execute(self, sql, *args):
-        if sql.startswith("SET LOCAL lock_timeout"):
-            return
-        if sql.startswith("SELECT pg_advisory_xact_lock(") and "field-water-source:" in args[0]:
-            self.source_locks.append(args[0])
-            return
         self.executed.append((" ".join(sql.split()), args))
 
     async def fetch(self, sql, *args):
@@ -864,7 +864,7 @@ def test_approving_a_non_well_field_reserves_nothing(monkeypatch):
         route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
     )
     assert out == {"execution_id": conn.row["execution_id"], "state": "approved"}
-    assert conn.reservation_reads == [] and len(conn.source_reads) == 2
+    assert conn.reservation_reads == [] and len(conn.source_reads) == 4
     assert "water_reservation" not in conn.events()[0]
 
 
@@ -957,6 +957,38 @@ def test_an_unactivated_reservation_gate_refuses_a_well_approval_with_403(monkey
         )
     assert (exc.value.status_code, exc.value.detail) == (403, "IRR_F01_RESERVATION_NOT_ACTIVATED")
     assert conn.executed == []
+
+
+@pytest.mark.parametrize(
+    ("state", "target", "locks"),
+    [
+        ("recommended", "approved", 1),
+        ("approved", "started", 1),
+        ("started", "stopped", 0),
+        ("approved", "cancelled", 0),
+    ],
+)
+def test_only_an_approval_and_a_start_take_the_fields_water_source_lock(
+    monkeypatch, state, target, locks
+):
+    """And both are refused at once when it is held; a stop and a cancel do not even look."""
+    for free in (True, False):
+        conn = FakeConn(_row(state))
+        conn.source_lock_free = free
+        _install(monkeypatch, conn)
+        req = route.ManualExecutionTransitionRequest(target_state=target)
+        call = route.transition_manual_execution_endpoint(
+            conn.row["execution_id"], req, user=OPERATOR
+        )
+        if free or not locks:
+            assert asyncio.run(call)["state"] == target
+        else:
+            with pytest.raises(HTTPException) as exc:
+                asyncio.run(call)
+            assert exc.value.status_code == 503
+            assert exc.value.detail["reason_code"] == "write_in_progress"
+            assert conn.executed == []
+        assert conn.source_locks == [f"field-water-source:{TENANT}:fld-1"] * locks
 
 
 def test_an_emergency_start_cannot_be_cancelled_after_stopping(monkeypatch):

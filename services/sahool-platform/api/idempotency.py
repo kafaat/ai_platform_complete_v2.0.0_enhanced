@@ -97,6 +97,18 @@ async def short_lock_waits(conn) -> AsyncIterator[None]:
     await conn.execute("SET LOCAL lock_timeout TO DEFAULT")
 
 
+@asynccontextmanager
+async def conflict_means_try_again() -> AsyncIterator[None]:
+    """Around a whole transaction: a lock refused at once (55P03) or a deadlock that PostgreSQL ended
+    here (40P01) is :class:`WriteInProgress`, not a fault. Either way nothing was written."""
+    try:
+        yield
+    except Exception as exc:
+        if getattr(exc, "sqlstate", None) not in ("55P03", "40P01"):
+            raise
+        raise WriteInProgress() from exc
+
+
 async def take_lock(conn, sql: str, *args) -> None:
     """Run the locking statement ``sql`` under :func:`short_lock_waits`. Other statements keep
     their own limit."""

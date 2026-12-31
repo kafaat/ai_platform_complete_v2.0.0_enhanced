@@ -19,7 +19,7 @@ from api.farm_scope import (
     locked_manual_execution,
     refuse_ungranted_field,
 )
-from api.idempotency import _idem_key, _idempotent, model_digest
+from api.idempotency import _idem_key, _idempotent, conflict_means_try_again, model_digest
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
@@ -425,7 +425,7 @@ async def transition_manual_execution_endpoint(
     req: ManualExecutionTransitionRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ) -> dict:
-    async with tenant_connection(user) as conn:
+    async with conflict_means_try_again(), tenant_connection(user) as conn:
         async with conn.transaction():
             row = await locked_manual_execution(conn, user, execution_id)
             current = ManualExecutionState(row["state"])

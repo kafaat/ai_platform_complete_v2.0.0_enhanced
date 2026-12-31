@@ -36,10 +36,25 @@ One advisory transaction lock per tenant and field:
   and every change of a source's type or identity, for each field with an active assignment to it.
   Deleting a source cascades to its assignments, so the first of these covers it. A script or
   another login is therefore ordered as well.
-- **A wait is short.** The platform waits `LOCK_WAIT_S` (2 s), then answers 503 and writes nothing:
-  `write_in_progress`, or `AQUIFER_FIELD_SOURCE_BEING_CHANGED` for an automatic opening, because that
-  route reports any other 503 as decision-service being down.
-- **A stop, a close, a cancellation, a confirmation and a settlement never take it.**
+- **A stop, a close, a cancellation, a confirmation and a settlement never take it, and never wait
+  behind somebody who does.** With farm scope enforced a stop by anyone but the owner takes the
+  `fields` row `FOR SHARE`, and a cancellation needs its execution's row. So whoever holds one of
+  those never waits: `change_field_sources` (which holds `fields`) and the approval and the start of
+  a manual run (which hold the execution) try the lock once and answer 503 `write_in_progress`. The
+  edit takes its source and assignment rows `NOWAIT` for the same reason.
+  Registering a new source takes no field lock; as before, it may wait up to 2 s for another
+  registration on the same farm.
+- **Only an automatic opening waits**, holding nothing a stop needs: up to `LOCK_WAIT_S` (2 s) for
+  each field, then 503 `AQUIFER_FIELD_SOURCE_BEING_CHANGED`, because that route reports any other
+  503 as decision-service being down.
+- **The activation gate is asked before the lock.** It is a network call of up to 5 s. The approval
+  and the opening first read, without the lock, whether the field is on a well; if so they ask the
+  gate (`ask_before_locking`), take the lock and read again. The answer is applied where the
+  reservation asks for it, in the same transaction. If the field became a well field between the two
+  reads, the gate was not asked, and nothing is reserved: 503, try again.
+- **A deadlock is "try again".** SQLSTATE 40P01 and 55P03 answer 503 `write_in_progress` in the
+  manual transition and in the edit; an automatic opening answers 503
+  `AQUIFER_RESERVATION_UNAVAILABLE`.
 
 ### Lock order
 
@@ -56,8 +71,18 @@ on INSERT. On UPDATE and DELETE they try once and refuse with SQLSTATE 55P03
 (`field_water_source_in_use`); nothing changes and the statement is run again. An insert also holds
 the source row `FOR SHARE`, because a change of type cannot see an assignment that is not committed.
 
+A script written by hand can still deadlock: it updates a source row (step 5) and then inserts an
+assignment (step 2), or it inserts for several fields in another order than somebody else. **A
+script takes the locks of all its fields first, in the order of the key**; the statement is in the
+header of v353.
+
+Battery locks (PR 2273) come **before** this lock: a battery hold later locks `fields`, which an edit
+of sources holds when it asks for this one.
+
 ## Alternatives
 
+- **Take the lock before `fields` in the edit.** A limited user's approval holds `fields` first, so
+  the two would deadlock.
 - **Lock the `fields` row.** It has many unrelated writers, and assignments have no foreign key to it.
 - **A trigger that always waits.** Simpler to explain, but the reservation or the edit could be the
   one PostgreSQL ends as a deadlock victim.
@@ -77,5 +102,11 @@ the source row `FOR SHARE`, because a change of type cannot see an assignment th
 - A bulk change of assignments or source types may be refused while a field is being reserved, or in
   the instant after the transaction it waited for commits (PostgreSQL wakes a row waiter just before
   it frees the advisory lock). It is safe to repeat.
+- An approval or a start that meets an edit of the same field's sources, or another approval or start
+  on that field, is refused at once instead of queued. The person repeats it.
+- A change of a source's type is refused outside READ COMMITTED (SQLSTATE 25000,
+  `water_source_change_requires_read_committed`): an older snapshot would miss a newer assignment.
+- Each field is one lock in PostgreSQL's shared lock table until the commit. A very large erase or
+  change of type runs in batches.
 - Not covered: a field with no assignment whose well is found through its season's capability graph;
   the graph's writer takes no lock. The machine's pre-open check stays a read that locks nothing.
