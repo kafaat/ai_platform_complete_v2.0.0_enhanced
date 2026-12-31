@@ -500,6 +500,19 @@ def test_emergency_response_does_not_depend_on_a_field_snapshot(monkeypatch):
         ),
         ("The worker fed the cow that has lost consciousness.", "livestock_health_unverified"),
         ("The worker in the cow barn has lost consciousness.", "medical_help_required"),
+        ("The worker inside a barn with cows has lost consciousness.", "medical_help_required"),
+        (
+            "The helper in the pen among the goats suddenly lost consciousness.",
+            "medical_help_required",
+        ),
+        ("The worker with the cows has lost consciousness.", "medical_help_required"),
+        ("Our cow was being fed, then lost consciousness.", "livestock_health_unverified"),
+        ("The calf was being tended, and then lost consciousness.", "livestock_health_unverified"),
+        (
+            "The worker with cows reports that the calf lost consciousness.",
+            "livestock_health_unverified",
+        ),
+        ("Our cow was being fed, then the worker lost consciousness.", "medical_help_required"),
         (
             "The calf which the farmhand had been tending has suddenly lost consciousness.",
             "livestock_health_unverified",

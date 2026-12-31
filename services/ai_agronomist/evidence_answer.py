@@ -1101,7 +1101,7 @@ _LIVESTOCK_CARE_EN = (
 _ENGLISH_ANIMAL_LOST_CONSCIOUSNESS = re.compile(
     rf"(?:{_ANIMAL})(?: (?:that|which|who))?"
     rf"(?: (?:the )?{_CARER_EN} {_LIVESTOCK_CARE_EN})?"
-    r"(?: (?:was|were) being (?:fed|milked|tended|herded|handled) and)?"
+    r"(?: (?:was|were) being (?:fed|milked|tended|herded|handled),? (?:and(?: then)?|then))?"
     rf"(?: (?:has|had|just|suddenly))* lost consciousness\b"
 )
 _UNCONSCIOUS_STATE_AR = r"فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها))"
@@ -1162,10 +1162,14 @@ _LIVESTOCK_CONTEXT_AR = (
     r"(?:(?:زوج|عدد|بعض|مجموع[هة]) من )?"
     rf"(?:{_ANIMAL})"
 )
+_ENCLOSURE_EN = r"(?:barn|pen|stable|shed)"
 _LIVESTOCK_CONTEXT_EN = (
-    rf"(?:(?:near|beside|by|next to|{_LIVESTOCK_CARE_EN}) "
+    # Keep the named person as subject across both "in the cow barn" and
+    # "inside a barn with cows". A report about a different subject must not match.
+    rf"(?:(?:(?:in|inside) (?:(?:the|our|my|an?) )?{_ENCLOSURE_EN} )?"
+    rf"(?:with|among|near|beside|by|next to|{_LIVESTOCK_CARE_EN}) "
     rf"(?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
-    rf"|(?:in|inside) (?:(?:the|our|my|an?) )?(?:{_ANIMAL}) (?:barn|pen|stable|shed))"
+    rf"|(?:in|inside) (?:(?:the|our|my|an?) )?(?:{_ANIMAL}) {_ENCLOSURE_EN})"
 )
 # The person doing the work can remain the subject of the following verb.
 # Require a care verb and a direct object, without consuming a new subject.
