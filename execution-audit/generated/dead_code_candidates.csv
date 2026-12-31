@@ -13,8 +13,8 @@ high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spati
 low,agriai-engine,function,_request_validation_error,services/agriai-engine/main.py,125,0,review_before_delete,False,True,False
 low,ai-agronomist,function,observe_advisor_request,services/ai_agronomist/main.py,130,0,review_before_delete,False,True,False
 low,auth,function,tenant_header_middleware,services/auth/main.py,436,0,review_before_delete,False,True,False
-low,decision-service,function,_service_token_guard,services/decision-service/main.py,200,0,review_before_delete,False,True,False
-low,decision-service,function,_advice_receipt_refused,services/decision-service/main.py,840,0,review_before_delete,False,True,False
+low,decision-service,function,_service_token_guard,services/decision-service/main.py,201,0,review_before_delete,False,True,False
+low,decision-service,function,_advice_receipt_refused,services/decision-service/main.py,841,0,review_before_delete,False,True,False
 low,decision-service,function,_require_live_when_certifying,services/decision-service/tests/test_eligibility_assessment_live_pg.py,119,0,review_before_delete,False,False,True
 low,decision-service,function,mirror_runtime,services/decision-service/tests/test_p4_decision_service_runtime.py,12,0,review_before_delete,False,False,True
 low,decision-service,function,owner_manifest,services/decision-service/tests/test_registry_replay_contract_pg.py,83,0,review_before_delete,False,False,True

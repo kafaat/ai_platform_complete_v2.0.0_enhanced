@@ -23165,7 +23165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6af93cafab33d7b0f214ffac1de6064649549afb290f71a187e9659d06c75c7"
+          "content": "c9aab903727fc9afa9ae2d4ca438b7292861041a1385417af50aada28bfe7cd9"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -23985,7 +23985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9fa9328be0438930049492b4a1ca9cfa491c10e437a179c059b2a7e3ca066b52"
+          "content": "ec4634c2b8e0d12c49dc1b9969f300e6dfa76b6cbcf118e85352255aa43e9899"
         }
       ],
       "name": "services/decision-service/main.py",
@@ -24815,7 +24815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4c5952a70466b771aa32c765b8de703a65d3ae536f32a87e93b968674a97c8f2"
+          "content": "d8f3a8640deb73b52c0b454c1dbba6ed53e214f0e574396fdb5a20d4f1980852"
         }
       ],
       "name": "services/decision-service/tests/test_decision_provenance_integrity.py",
@@ -39065,7 +39065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5629002ae728f4e063b57e684cd74a3bc7c8856fb461e37957f0c0eb0906ae1c"
+          "content": "efef644e9516fb44c6637c047a2985b10dc6971e9dbadcf0a48de39241a840d9"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1acd1c629bb4e046f8e74e029352b8d33c42d59bcf6a9174e89182a01b2802c4"
+          "content": "dfeec6d658494aa237413c23135f5ca3931bcb7479e38c68d2878385f5de88b0"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
@@ -48255,7 +48255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e46861659fe589e7f501c439d0c8a4573a32c9580e69ca5a67802572043f2ce"
+          "content": "3954f5e5075f01616af5d73a3bb57bc07ed9bd9f807382757a51433a01b3cdac"
         }
       ],
       "name": "services/vegetation-analysis-service/decision_bridge.py",
@@ -48515,7 +48515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "92891becf296fc10a3d279bc82033efa35bce41b7bf59e1f3e8e2bc2118a5bbc"
+          "content": "5dc720322fe14470143a643dbc23137fb3ffe069f49267f940d9c16930283e35"
         }
       ],
       "name": "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
@@ -48525,7 +48525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "752068b633586c03cd3fc0992007b5b7cf5bffddabdedde5053d71d23d8149d9"
+          "content": "33738073a1a8897aef26219ccc2be0ce194f2c18a84be74e173cffc8f41e55e3"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",
@@ -50059,6 +50059,16 @@
         }
       ],
       "name": "shared/continuous_learning_phase10.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d66ffc413f07b2dd9b1cfc2460cfab552c61a72d47e7eca5652bafeacc69b1d5"
+        }
+      ],
+      "name": "shared/contracts/decision_identity.py",
       "type": "file"
     },
     {
