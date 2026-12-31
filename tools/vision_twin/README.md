@@ -54,8 +54,14 @@ for item in result["nodes"] + result["edges"] + catalog["data_assets"]:
 
 R18 keeps project metadata during normalization. The catalog there mirrors
 the validated top-level declarations for compatibility. Regenerate older
-R18 snapshots before verification. The external import test requires the
-original Light SDK on PYTHONPATH. A skipped test gives no SDK evidence.
+R18 snapshots before verification. The unit suite always checks reference
+resolution using only the fields R18 retains. Run the separate import
+regression from the repository root with pytest and the external Light SDK
+available. Missing SDK or disabled assertions fail this command.
+
+```sh
+PYTHONPATH=".:${R18_SDK_ROOT:?set the Light SDK root}" python tests_v9/test_vision_g27_r18_bridge.py
+```
 
 ## Provenance and scope
 
