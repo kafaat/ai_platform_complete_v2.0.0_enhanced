@@ -1,0 +1,95 @@
+name: GEO R14 exact-head M4 remaining database witness
+on:
+  push:
+    branches:
+      - codex/geo-r14-m4-ci-20261231
+permissions:
+  contents: read
+  packages: read
+jobs:
+  m4-raster-restricted-pg16:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QUALIFIED_HEAD: d273b0c4b1883dbee29d062637bc4daaf6e22aad
+      COVERAGE_FILE: ${{ runner.temp }}/m4-coverage
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.QUALIFIED_HEAD }}
+          persist-credentials: false
+      - name: Bind exact source and evidence directory
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFIED_HEAD"
+          mkdir -p "$RUNNER_TEMP/m4-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/m4-evidence/checkout.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/m4-evidence/checkout.txt"
+          sha256sum services/raster-service/test_bootstrap_admission.py >> "$RUNNER_TEMP/m4-evidence/checkout.txt"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      # Copied from m4-bootstrap-pg16.yml; the test creates its own role/schema and executes
+      # the existing migrations using a disposable loopback database, not production.
+      - name: Start disposable PG16
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_image=public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          bash scripts/ci/pull_verified_ci_image.sh "$postgres_image" "$RUNNER_TEMP/m4bootstrap-pg-id"
+          postgres_image="$(cat "$RUNNER_TEMP/m4bootstrap-pg-id")"
+          docker run -d --name m4bootstrap-pg16 --pull=never \
+            -e POSTGRES_DB=m4bootstrap_test -e POSTGRES_USER=m4bootstrap_admin \
+            -e POSTGRES_PASSWORD=disposable_test_only -p 127.0.0.1:5437:5432 "$postgres_image"
+          for _ in $(seq 1 30); do
+            if docker exec m4bootstrap-pg16 pg_isready -U m4bootstrap_admin -d m4bootstrap_test; then break; fi
+            sleep 2
+          done
+          docker exec m4bootstrap-pg16 pg_isready -U m4bootstrap_admin -d m4bootstrap_test
+          docker exec m4bootstrap-pg16 psql -Aqt -U m4bootstrap_admin -d m4bootstrap_test -c 'SHOW server_version' > "$RUNNER_TEMP/m4-evidence/postgres-version.txt"
+          docker inspect m4bootstrap-pg16 --format='{{.Image}}' > "$RUNNER_TEMP/m4-evidence/container-image.txt"
+      - name: Prove the existing raster M4 witness, no skips permitted
+        env:
+          M4_TEST_DATABASE_URL: postgresql://m4bootstrap_admin:disposable_test_only@127.0.0.1:5437/m4bootstrap_test
+          M4_REQUIRE_PG16: '1'
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/raster-venv"
+          "$RUNNER_TEMP/raster-venv/bin/pip" install -r services/raster-service/requirements.txt pytest pytest-asyncio "pytest-cov>=5.0.0" Pillow
+          "$RUNNER_TEMP/raster-venv/bin/pip" freeze > "$RUNNER_TEMP/m4-evidence/installed.txt"
+          cd services/raster-service
+          "$RUNNER_TEMP/raster-venv/bin/python" -m pytest -v -rs -p no:cacheprovider test_bootstrap_admission.py \
+            --cov="$GITHUB_WORKSPACE/services/raster-service" \
+            --cov-config="$GITHUB_WORKSPACE/config/coverage-live-integration.rc" \
+            --cov-report="xml:$RUNNER_TEMP/m4-evidence/coverage.xml" \
+            --junitxml="$RUNNER_TEMP/m4-evidence/junit.xml"
+          python - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "m4-evidence"
+          cases = ET.parse(p / "junit.xml").findall(".//testcase")
+          if not cases or any(c.find(kind) is not None for c in cases for kind in ("failure", "error", "skipped")):
+              raise SystemExit("test absent, failed or skipped")
+          required = "test_pg_scoped_backfill_replay_coverage_and_quota"
+          assert sum(c.get("name") == required for c in cases) == 1, required
+          info = (p / "checkout.txt").read_text().splitlines()
+          assert info[0] == os.environ["QUALIFIED_HEAD"]
+          version = (p / "postgres-version.txt").read_text().strip()
+          assert version.startswith("16."), version
+          print("A9 scope: executable existing M4 witness only; not production certification")
+          (p / "summary.json").write_text(json.dumps({
+              "result": "PASS_SCOPED", "checkout_sha": info[0], "checkout_tree": info[1],
+              "postgres_version": version, "required_test": required, "count": len(cases),
+              "failed": 0, "skipped": 0, "scope": "disposable PG16 bootstrap test, no deployment"
+          }, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r14-m4-exact-head
+          path: ${{ runner.temp }}/m4-evidence
+          if-no-files-found: error
+          retention-days: 3
+      - name: Remove disposable database
+        if: always()
+        run: docker rm -f m4bootstrap-pg16
