@@ -15448,6 +15448,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_owner_energy_pending_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_ownership_extraction_alignment_guard.py",
     "kind": "tests"
   },
@@ -16449,6 +16453,10 @@
   },
   {
     "path": "tests_v9/test_shared_battery_reservation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_shared_battery_settlement_simulation.py",
     "kind": "tests"
   },
   {
