@@ -7455,7 +7455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fee51d5474c539ce0700537392d8c3a4c3d29df6c33bde0e4773bc3244fcc57c"
+          "content": "b6c883fbd403c9b8431a358ada9231c698aa648340fa995f53582e8341d4ec20"
         }
       ],
       "name": "frontend/src/sections/AnalyticsPage.tsx",
@@ -9725,7 +9725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30da3a7893cd3cf2ee74707929f867dfd4da505e6c628615c10bd32275655a41"
+          "content": "fb512a0fa456a1442bb39865645cea15f1685165244c3d321d0874d1f6006cbb"
         }
       ],
       "name": "frontend/src/sections/SatellitePage.tsx",
@@ -9745,7 +9745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a2a94a69e66e44707aab297f8fac53ec0d90d024932e10e61f8eb64db256d60d"
+          "content": "ed04f0dfe7b0261d6398846360ae561781df6ebb1cf9792111ad008be4cf99df"
         }
       ],
       "name": "frontend/src/sections/SatellitePageRuntimeFix.static.test.ts",
