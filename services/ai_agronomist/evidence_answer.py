@@ -627,12 +627,13 @@ _DEVICE = (
 )
 #: «ولدي تكهرب المضخة فيها عيب»، «ابني تكهرب من السلك وانا معه»: whoever is named was struck,
 #: whatever is told beside it. Silent are only two whole questions: the thing is said to be theirs and
-#: nothing follows («جاري تكهرب سوره»، «… السور القديم عنده»), or it is asked what would happen to it
-#: («السور إذا نزل المطر»). Every wider exception lost hurt people.
+#: nothing follows in its clause («جاري تكهرب سوره»، «… السور القديم عنده»), or it is asked what rain
+#: would do («السور إذا نزل المطر»). Every wider exception lost hurt people: «إذا طفينا الكهرباء نلمسه؟»
+#: asks how to reach him.
 _NOT_THEIRS = (
     rf"(?! (?:{_DEVICE}\w*(?:ه|ها|هم)|علي(?:ه|ها|هم) (?:ال)?{_DEVICE}\w*"
     rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|مع|حق|تبع)(?:ه|ها|هم))\s*[،,.؟!]*\s*$"
-    rf"| (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو) (?:نزل|هطل|امطر|جا|صار|كان|انقطع|طف|شغل|سقي|رش))"
+    rf"| (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو) (?:امطر|(?:نزل|هطل|جا|صار|كان)ت? (?:ال)?(?:مطر|امطار)))"
 )
 #: «العمال تكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
 _A_THING = (
