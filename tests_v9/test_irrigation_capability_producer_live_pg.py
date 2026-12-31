@@ -13,7 +13,7 @@ import httpx
 import pytest
 from api import persisted_canonical_repositories as repo
 from api import platform_runtime
-from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
+from api.canonical_energy_microgrid_capability import STANDARD_PRODUCT_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_to_mpc_constraints
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
@@ -409,7 +409,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
 
             assert await current(graph["capability_digest"])
 
-            assert persisted["evidence"]["energy_product_version"] == ENERGY_VERSION
+            assert persisted["evidence"]["energy_product_version"] == STANDARD_PRODUCT_VERSION
             # A matching load ID does not authorize an old or edited energy snapshot.
             for modified in (
                 {**energy_payload, "product_version": "energy-microgrid-capability/1.0.0"},

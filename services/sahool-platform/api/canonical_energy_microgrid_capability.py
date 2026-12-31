@@ -17,7 +17,9 @@ from functools import cache
 from typing import Any
 
 SCHEMA_VERSION = "canonical_energy_microgrid_capability.v1"
+STANDARD_PRODUCT_VERSION = "energy-microgrid-capability/1.2.0"
 PRODUCT_VERSION = "energy-microgrid-capability/1.3.0"
+SUPPORTED_PRODUCT_VERSIONS = (STANDARD_PRODUCT_VERSION, PRODUCT_VERSION)
 BATTERY_OBSERVATION_EXPIRED = "battery_energy_observation_requalification_required"
 BATTERY_SHARED_ALLOCATION_REQUIRED = "battery_shared_allocation_required"
 ENERGY_REQUALIFICATION_REQUIRED = "canonical_energy_capability_requalification_required"
@@ -178,15 +180,18 @@ def battery_energy_evidence_current(
     project_id: Any,
     energy_system_id: Any,
     now: datetime | None = None,
+    product_version: str = PRODUCT_VERSION,
 ) -> bool:
-    """Revalidate positive battery energy at consumption, even after reloading."""
+    """Require explicit zero for standard energy and revalidate any shared evidence."""
     if not isinstance(evidence, dict):
         return False
     budget = _num(evidence.get("battery_horizon_ac_budget_kwh"))
-    if budget is None or budget < 0:
+    if budget is None or budget < 0 or product_version not in SUPPORTED_PRODUCT_VERSIONS:
         return False
     if budget == 0:
         return True
+    if product_version != PRODUCT_VERSION:
+        return False
     obs = evidence.get("battery_observation")
     if not isinstance(obs, dict):
         return False
@@ -331,18 +336,27 @@ def _governed_load_profiles(
     return governed_loads, profiles, blockers
 
 
+def _standard_load_profiles(profiles: dict[str, Any]) -> dict[str, Any]:
+    return {
+        load_id: {"load_type": profile["load_type"], "continuous_kw": profile["continuous_kw"]}
+        for load_id, profile in profiles.items()
+    }
+
+
 def energy_matches_loads(
     payload: dict[str, Any], loads: list[dict[str, Any]], *, now: datetime | None = None
 ) -> bool:
     """Reject obsolete envelopes, changed profiles and edits to saved windows."""
     evidence = payload.get("evidence")
+    version = payload.get("product_version")
     try:
         _, current_profiles, load_blockers = _governed_load_profiles(loads)
     except (AttributeError, ArithmeticError, TypeError, ValueError):
         return False
+    if version == STANDARD_PRODUCT_VERSION:
+        current_profiles = _standard_load_profiles(current_profiles)
     return (
         not load_blockers
-        and payload.get("product_version") == PRODUCT_VERSION
         and isinstance(evidence, dict)
         and battery_energy_evidence_current(
             evidence,
@@ -350,6 +364,7 @@ def energy_matches_loads(
             project_id=payload.get("project_id"),
             energy_system_id=payload.get("energy_system_id"),
             now=now,
+            product_version=version,
         )
         and battery_envelopes_within_budget(payload)
         and evidence.get("load_set_digest") == energy_load_set_digest(loads)
@@ -659,16 +674,26 @@ def build_canonical_energy_microgrid_capability(
     if not envelopes:
         blockers.append("NO_VALID_HOURLY_ENERGY_ENVELOPES")
 
+    # Standard sources retain their 1.2 product and its published profile shape.
+    version = PRODUCT_VERSION if battery_budget_units > 0 else STANDARD_PRODUCT_VERSION
     evidence = {
         "energy_system_digest": system.get("evidence_digest"),
         "battery_digest": battery_evidence_digest,
         "battery_horizon_ac_budget_kwh": battery_budget_units / 1_000_000,
-        "battery_observation": battery_observation,
-        "battery_observation_digest": _digest(battery_observation) if battery_observation else None,
+        **(
+            {
+                "battery_observation": battery_observation,
+                "battery_observation_digest": _digest(battery_observation),
+            }
+            if version == PRODUCT_VERSION
+            else {}
+        ),
         "generator_digest": generator_digest,
         "grid_digest": grid_digest,
         "load_set_digest": energy_load_set_digest(loads),
-        "load_profiles": profiles,
+        "load_profiles": profiles
+        if version == PRODUCT_VERSION
+        else _standard_load_profiles(profiles),
         "load_profile_digests": sorted(
             digest for digest in (item.get("evidence_digest") for item in governed_loads) if digest
         ),
@@ -680,7 +705,7 @@ def build_canonical_energy_microgrid_capability(
     }
     base = {
         "schema_version": SCHEMA_VERSION,
-        "product_version": PRODUCT_VERSION,
+        "product_version": version,
         "tenant_id": tenant_id,
         "project_id": project_id,
         "energy_system_id": system_id,
@@ -721,7 +746,8 @@ def energy_capability_to_mpc_constraints(
                 data.get("blocking_reasons") or [data.get("reason") or "unknown"]
             ),
         }
-    if data.get("product_version") != PRODUCT_VERSION:
+    version = data.get("product_version")
+    if version not in SUPPORTED_PRODUCT_VERSIONS:
         return {"status": "blocked", "reason": ENERGY_REQUALIFICATION_REQUIRED}
     if not battery_energy_evidence_current(
         data.get("evidence"),
@@ -729,6 +755,7 @@ def energy_capability_to_mpc_constraints(
         project_id=data.get("project_id"),
         energy_system_id=data.get("energy_system_id"),
         now=now,
+        product_version=version,
     ):
         return {"status": "blocked", "reason": BATTERY_OBSERVATION_EXPIRED}
     if not battery_envelopes_within_budget(data):
@@ -771,6 +798,8 @@ def plan_shared_battery_recommendation(
         return {"status": "blocked", "reason": reason, "recommendation_only": True}
 
     data = capability.to_dict()
+    if data.get("product_version") != PRODUCT_VERSION:
+        return blocked("shared_battery_product_version_required")
     if data.get("capability_digest") != _digest(
         {key: value for key, value in data.items() if key != "capability_digest"}
     ):

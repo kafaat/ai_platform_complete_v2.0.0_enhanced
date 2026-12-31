@@ -611,7 +611,7 @@ async def _shared_battery_current_owner(
     now: datetime | None = None,
 ) -> tuple[dict[str, str], dict[str, Any], dict[str, Any], dict[str, Any], datetime]:
     """Resolve source under its owner row lock; never choose an older snapshot."""
-    from api.canonical_energy_microgrid_capability import energy_matches_loads
+    from api.canonical_energy_microgrid_capability import PRODUCT_VERSION, energy_matches_loads
     from api.persisted_canonical_repositories import (
         CapabilityInputsUnavailable,
         load_certified_battery_observation,
@@ -682,6 +682,7 @@ async def _shared_battery_current_owner(
     evidence = payload.get("evidence")
     if (
         str(cap_row["capability_digest"]) != energy_capability_digest
+        or payload.get("product_version") != PRODUCT_VERSION
         or payload.get("capability_digest") != energy_capability_digest
         or payload.get("tenant_id") != str(tenant_id)
         or payload.get("project_id") != str(project_id)

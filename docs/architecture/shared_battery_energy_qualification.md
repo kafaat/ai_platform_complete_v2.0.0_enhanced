@@ -8,8 +8,11 @@ read connection or independent source receipt). No physical device commands are 
 ## Contract and architecture
 
 The 1.2.0 product from #2260 / #2241 (incorporated via #2268) is the comparison baseline.
-The proposed product version is 1.3.0 because the meaning and provenance of the
-contract change: a 1.2.0 payload must be requalified, not silently reinterpreted.
+Version 1.2.0 remains valid for standard sources with explicit zero battery energy
+and zero discharge in every envelope. Shared positive battery energy requires
+version 1.3.0 with current owner evidence and cannot be authorized by a 1.2.0
+payload. Historical graphs without a battery evidence block must be republished
+from a qualified owner energy product before they can be consumed.
 `available_discharge_energy_kwh` is a finite owner-certified *AC delivered-energy*
 budget at a specific observation, not kW, a per-hour quantity, nameplate capacity,
 or an authorization. Floor the available budget and ceil the demand to micro-kWh.

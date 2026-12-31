@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_energy_microgrid_capability import (
+    STANDARD_PRODUCT_VERSION,
     build_canonical_energy_microgrid_capability,
 )
 from api.canonical_hydraulic_capability import (
@@ -213,6 +214,26 @@ def test_energy_needs_joint_load_requalification(version):
     assert not old.operational_eligible
     assert "ENERGY::energy_capability_product_version_mismatch" in old.blocking_reasons
     assert not old.hourly_operating_windows
+
+
+@pytest.mark.unit
+def test_standard_energy_republishes_without_battery_and_does_not_infer_missing_graph_proof():
+    product = _energy(product_version=STANDARD_PRODUCT_VERSION)
+    for window in product["hourly_envelopes"]:
+        window["battery_discharge_limit_kw"] = 0
+    graph = _build(energy_capability=product)
+    assert graph.operational_eligible
+    assert graph.evidence["energy_product_version"] == STANDARD_PRODUCT_VERSION
+    assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "available"
+
+    saved = graph.to_dict()
+    del saved["evidence"]["battery_energy_evidence"]
+    assert irrigation_capability_graph_to_mpc_constraints(saved)["status"] == "blocked"
+
+    product["hourly_envelopes"][0]["battery_discharge_limit_kw"] = 1
+    blocked = _build(energy_capability=product)
+    assert not blocked.operational_eligible
+    assert "ENERGY::battery_envelopes_exceed_budget" in blocked.blocking_reasons
 
 
 @pytest.mark.parametrize("short", [None, "", "e" * 63])

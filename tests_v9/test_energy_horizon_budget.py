@@ -2,11 +2,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from api.canonical_energy_microgrid_capability import (
+    STANDARD_PRODUCT_VERSION,
     _digest,
     build_canonical_energy_microgrid_capability,
     energy_capability_to_mpc_constraints,
     energy_matches_loads,
     plan_shared_battery_recommendation,
+    reproduce_shared_battery_recommendation,
 )
 
 
@@ -134,7 +136,7 @@ def test_uncertified_or_unavailable_battery_budget_never_adds_power(changes):
 
 
 def test_grid_remains_available_without_battery_energy_proof():
-    result, _, _ = _horizon_product(
+    result, loads, _ = _horizon_product(
         battery_changes={"available_discharge_energy_kwh": None},
         grid={
             "available": True,
@@ -147,6 +149,33 @@ def test_grid_remains_available_without_battery_energy_proof():
     assert result.operational_eligible
     assert all(w["permitted_load_ids"] == ["pump", "pivot-a"] for w in result.hourly_envelopes)
     assert all(w["maximum_continuous_load_kw"] == 53 for w in result.hourly_envelopes)
+    assert result.product_version == STANDARD_PRODUCT_VERSION
+    assert result.evidence["battery_horizon_ac_budget_kwh"] == 0
+    assert set(result.evidence["load_profiles"]["pump"]) == {"load_type", "continuous_kw"}
+    assert energy_matches_loads(result.to_dict(), loads)
+    assert energy_capability_to_mpc_constraints(result)["status"] == "available"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("discharge_kw", [None, 1, -1, True])
+def test_standard_product_requires_explicit_zero_discharge_in_each_envelope(discharge_kw):
+    result, loads, _ = _horizon_product(
+        battery_changes={"available_discharge_energy_kwh": 0},
+        grid={
+            "available": True,
+            "contracted_kw": 53,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+    )
+    payload = result.to_dict()
+    payload["hourly_envelopes"][0]["battery_discharge_limit_kw"] = discharge_kw
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    assert not energy_matches_loads(payload, loads)
+    assert energy_capability_to_mpc_constraints(payload)["status"] == "blocked"
 
 
 def test_overlapping_forecast_hours_do_not_publish_operational_energy():
@@ -363,10 +392,10 @@ def test_freshness_is_revalidated_on_consumption_and_binds_the_product():
     assert energy_capability_to_mpc_constraints(first, now=expired)["status"] == "blocked"
 
 
-def test_old_1_2_0_product_requires_requalification():
+def test_positive_old_1_2_0_product_requires_battery_requalification():
     result, loads, _ = _horizon_product()
     payload = result.to_dict()
-    payload["product_version"] = "energy-microgrid-capability/1.2.0"
+    payload["product_version"] = STANDARD_PRODUCT_VERSION
     payload["capability_digest"] = _digest(
         {k: v for k, v in payload.items() if k != "capability_digest"}
     )
@@ -401,6 +430,20 @@ def _long_reference_product(*, now, battery_changes=None, **kwargs):
         system_changes={"maximum_battery_reading_age_seconds": 18001},
         **kwargs,
     )
+
+
+@pytest.mark.unit
+def test_standard_version_cannot_produce_a_shared_battery_plan():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    payload = result.to_dict()
+    payload["product_version"] = STANDARD_PRODUCT_VERSION
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    plan = reproduce_shared_battery_recommendation(payload, _shared_requests(weather), now=now)
+    assert plan["status"] == "blocked"
+    assert plan["reason"] == "shared_battery_product_version_required"
 
 
 def test_exact_reference_serves_both_pivots_without_reusing_the_budget():

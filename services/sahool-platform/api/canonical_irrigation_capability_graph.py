@@ -24,9 +24,16 @@ from api.canonical_energy_microgrid_capability import (
     ENERGY_REQUALIFICATION_REQUIRED,
     ENERGY_VERSION_MISMATCH,
     battery_energy_evidence_current,
+    battery_envelopes_within_budget,
 )
 from api.canonical_energy_microgrid_capability import (
     PRODUCT_VERSION as ENERGY_PRODUCT_VERSION,
+)
+from api.canonical_energy_microgrid_capability import (
+    STANDARD_PRODUCT_VERSION as STANDARD_ENERGY_VERSION,
+)
+from api.canonical_energy_microgrid_capability import (
+    SUPPORTED_PRODUCT_VERSIONS as SUPPORTED_ENERGY_VERSIONS,
 )
 from api.canonical_hydraulic_capability import (
     HYDRAULIC_REQUALIFICATION_REQUIRED,
@@ -391,7 +398,8 @@ def build_canonical_irrigation_capability_graph(
     machine = scoped("machine", machine_capability)
     sprinkler = scoped("sprinkler", sprinkler_capability)
     energy = scoped("energy", energy_capability)
-    if energy and energy.get("product_version") != ENERGY_PRODUCT_VERSION:
+    energy_version = energy.get("product_version")
+    if energy and energy_version not in SUPPORTED_ENERGY_VERSIONS:
         source_errors["energy"] = [ENERGY_VERSION_MISMATCH]
         energy = {}
     if energy and not battery_energy_evidence_current(
@@ -400,8 +408,16 @@ def build_canonical_irrigation_capability_graph(
         project_id=project_id,
         energy_system_id=energy.get("energy_system_id"),
         now=now,
+        product_version=energy_version,
     ):
         source_errors["energy"] = [BATTERY_OBSERVATION_EXPIRED]
+        energy = {}
+    if (
+        energy
+        and energy_version == STANDARD_ENERGY_VERSION
+        and not battery_envelopes_within_budget(energy)
+    ):
+        source_errors["energy"] = ["battery_envelopes_exceed_budget"]
         energy = {}
 
     machine_id = str(machine.get("machine_id") or "")
@@ -606,8 +622,9 @@ def irrigation_capability_graph_blocker(
     ):
         return HYDRAULIC_REQUALIFICATION_REQUIRED
     energy_digest = evidence.get("energy_capability_digest")
+    energy_version = evidence.get("energy_product_version")
     if (
-        evidence.get("energy_product_version") != ENERGY_PRODUCT_VERSION
+        energy_version not in SUPPORTED_ENERGY_VERSIONS
         or not isinstance(energy_digest, str)
         or len(energy_digest) != 64
     ):
@@ -618,6 +635,7 @@ def irrigation_capability_graph_blocker(
         project_id=graph.get("project_id"),
         energy_system_id=graph.get("energy_system_id"),
         now=now,
+        product_version=energy_version,
     ):
         return BATTERY_OBSERVATION_EXPIRED
     # Until an owner-controlled joint plan is wired, the field graph cannot
