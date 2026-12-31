@@ -17,6 +17,7 @@ _GENERATION_STATES = frozenset(
         "not_attempted",
         "blocked_by_policy",
         "insufficient_dated_evidence",
+        "answered_by_measurement",
         "request_deadline_exceeded",
         "attempted_failed",
         "suppressed_unvalidated_output",

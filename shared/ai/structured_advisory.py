@@ -258,7 +258,8 @@ def publishable_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str,
     that says so. This publication carries neither, so it leaves that image to the typed answer.
     """
     facts = fact_catalog(state, field_id=field_id)
-    if water_stress_unconfirmed(state.get("spectral") or {}):
+    image = state.get("spectral")
+    if isinstance(image, Mapping) and water_stress_unconfirmed(image):
         return {path: fact for path, fact in facts.items() if not path.startswith("/spectral/")}
     return facts
 

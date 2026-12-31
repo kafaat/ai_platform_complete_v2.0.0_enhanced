@@ -2676,6 +2676,9 @@ async def build_evidence_response(
             gen = None
             if not dated_measured:
                 generation_status = "insufficient_dated_evidence"
+            elif focused:
+                # The owners' own reading, told with its day: the model was not asked, not switched off.
+                generation_status = "answered_by_measurement"
         elif loop.time() >= work_deadline:
             gen = None
             generation_status = "request_deadline_exceeded"

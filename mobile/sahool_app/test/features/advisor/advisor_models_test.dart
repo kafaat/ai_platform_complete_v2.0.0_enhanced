@@ -120,6 +120,16 @@ void main() {
     );
   });
 
+  test('a measured image reading is not called a switched-off model', () {
+    final label = generationStatusLabel('answered_by_measurement');
+    expect(label, contains('قياس الصورة بتاريخه'));
+    expect(label, isNot(contains('غير مُفعَّل')));
+    expect(
+      kLimitationLabels['answered_by_measurement_evidence_only'],
+      contains('قياس الصورة بتاريخه'),
+    );
+  });
+
   test('missing dated measurements explain why generation was withheld', () {
     final r = AdvisorReply.fromJson(
       chatReply(generationStatus: 'insufficient_dated_evidence'),

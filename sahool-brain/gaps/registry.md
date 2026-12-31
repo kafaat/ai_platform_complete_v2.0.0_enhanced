@@ -13021,6 +13021,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الدليل:** `tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer` يشغّل شيفرةَ المالكين نفسها. و`tests_v9/test_v25_advisory_publication.py::test_matching_scene_abstains_with_owner_temporal_limitation` يثبّت السلوكَ الحاليّ عمدًا، فلا يُغيَّر بلا قرار.
 - **تصحيح (2026-12-29):** المحجوبُ دائمًا هو Q15 وحده. أمّا Q22 فيكفيه جوابٌ مولَّد واحد مُتحقَّق منه، وقد يأتي من الطقس في السؤال الأوّل.
 - **تتمّة (2026-12-31، قرار المالك «نعم أوافق مع رفع السقف»):** القيدُ يخصّ تأكيد الإجهاد وحده (ADR-0069). مُعالَجة في فرعٍ لم يُدمج بعد، والاختبارُ الذي كان يثبّت الحجب صار `test_matching_scene_is_told_while_its_owner_withholds_water_stress`.
+- **سببٌ ثانٍ (2026-12-31):** خدمةُ الصور لا ترسل `quality_status` أصلًا، فكان كلّ مؤشّرٍ مجهولَ الجودة. الجودةُ الآن من بوّابة الخدمة نفسها (`indicator_product.quality_gate_passed`).
 
 ## PROCESS-SECRETS-IN-ERROR-TEXT-01 — كلمة مرور القاعدة أو الوسيط كانت تُكتب في السجلّ والتتبّع بنصّ الخطأ
 - **الحالة:** open — مُصلَح في الفرع، ينتظر المراجعة والدمج.

@@ -282,7 +282,7 @@ async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
         assert result["advisory_validation"]["claims"][0]["path"] == "/spectral/indices/ndvi"
 
 
-def raster_reply(day, mean):
+def raster_reply(day, mean, *, gate=True):
     """raster-service's own reply, recorded and compared with the live one in its test_clip_grid."""
     recorded = json.loads(
         (ROOT / "tests_v9/fixtures/raster_indicator_grid_reply.json").read_text(encoding="utf-8")
@@ -292,28 +292,29 @@ def raster_reply(day, mean):
         body = json.loads(json.dumps(recorded))
         body |= {"field_id": field_id, "index": index, "date": f"{day}T08:30:00Z"}
         body["stats"]["mean"] = mean
+        body["indicator_product"]["quality_gate_passed"] = gate
         return body
 
     return reply
 
 
-async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(monkeypatch):
+async def scene_state(monkeypatch, day, mean, *, gate=True):
     monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
     from api import raster_service_client
     from api.canonical_spectral_state import resolve_canonical_spectral_state
     from core.canonical_field_state import compose_canonical_field_state
 
-    day = "2026-09-14"
-    monkeypatch.setattr(raster_service_client, "get_indicator_grid", raster_reply(day, 0.73))
+    monkeypatch.setattr(
+        raster_service_client, "get_indicator_grid", raster_reply(day, mean, gate=gate)
+    )
     spectral = await resolve_canonical_spectral_state(tenant_id=TENANT, field_id=FIELD)
-    current = compose_canonical_field_state(
+    return compose_canonical_field_state(
         field_id=FIELD, season_id=None, as_of_time=f"{day}T08:00:00Z", spectral=spectral
     ).to_dict()
-    assert current["spectral"]["indices"]["ndvi"] == 0.73
-    assert "ndmi_msi_temporal_compatibility_not_verified" in current["spectral"]["limitations"]
-    facts = fact_catalog(current, field_id=FIELD)
-    assert facts["/spectral/indices/ndvi"]["value"] == 0.73
-    assert not [path for path in facts if "water_stress" in path]
+
+
+async def ask_about_scene(monkeypatch, current, day):
+    """The whole answer with generation allowed, and the model that may have been called."""
     current["ai_context_pack"] = {
         "field_id": FIELD,
         "tenant_id": TENANT,
@@ -348,12 +349,48 @@ async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(mon
         save_pending_approval=lambda _: None,
     )
     assert result["selected_imagery_scene_verified"] is True
+    return result, generated
+
+
+async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(monkeypatch):
+    day = "2026-09-14"
+    current = await scene_state(monkeypatch, day, 0.73)
+    assert current["spectral"]["indices"]["ndvi"] == 0.73
+    assert "ndmi_msi_temporal_compatibility_not_verified" in current["spectral"]["limitations"]
+    facts = fact_catalog(current, field_id=FIELD)
+    assert facts["/spectral/indices/ndvi"]["value"] == 0.73
+    assert not [path for path in facts if "water_stress" in path]
+    result, generated = await ask_about_scene(monkeypatch, current, day)
     assert result["selected_imagery_measurements_available"] is True
     assert "imagery_date_measurements_unavailable" not in result["advisory"]["evidence_missing"]
     assert "0.73" in result["answer_ar"] and "لتأكيد إجهاد مائي أو نفيه" in result["answer_ar"]
     # The model writes a number without its day or that sentence, so it is not asked for one.
     generated.assert_not_awaited()
-    assert result["generation_status"] == "not_attempted"
+    assert result["generation_status"] == "answered_by_measurement"
+    limits = result["advisory"]["limitations"]
+    assert "answered_by_measurement_evidence_only" in limits
+    assert "generation_disabled_evidence_only" not in limits
+
+
+async def test_a_scene_whose_quality_gate_failed_says_its_measurements_are_missing(monkeypatch):
+    day = "2026-09-14"
+    current = await scene_state(monkeypatch, day, 0.73, gate=False)
+    result, generated = await ask_about_scene(monkeypatch, current, day)
+    generated.assert_not_awaited()
+    assert result["selected_imagery_measurements_available"] is False
+    assert result["generation_status"] == "insufficient_dated_evidence"
+    assert "imagery_date_measurements_unavailable" in result["advisory"]["limitations"]
+    assert "0.73" not in result["answer_ar"]
+
+
+@pytest.mark.parametrize("image", [["x"], "x", 7, None])
+def test_an_image_product_that_is_no_record_publishes_nothing(monkeypatch, image):
+    from shared.ai import structured_advisory
+
+    monkeypatch.setattr(structured_advisory, "fact_catalog", lambda *a, **k: {"/water/x": {}})
+    assert structured_advisory.publishable_catalog({"spectral": image}, field_id=FIELD) == {
+        "/water/x": {}
+    }
 
 
 async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monkeypatch):
