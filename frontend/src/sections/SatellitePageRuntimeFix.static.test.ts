@@ -35,9 +35,13 @@ describe('SatellitePage unreadable images', () => {
     expect(analytics).toContain('<UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />');
   });
 
-  it('names gaps only from successful raster and NDVI vegetation responses, excluding drawn dates', () => {
-    expect(satellitePage).toContain('isError: tsError } = useVegetationTimeseries');
-    expect(satellitePage).toContain('isError: rasterTsError } =');
-    expect(satellitePage).toMatch(/<UnreadableImages\s+dates=\{\[\s*rasterTsError \? undefined : rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && !tsError && tsData\?\.unreadable_dates,\s*\]\}\s+drawn=\{approvedPoints\}/);
+  it('names gaps from successful queries, including vegetation for NDVI alone, and excludes drawn days', () => {
+    expect(satellitePage).toMatch(/isError: vegetationTsError } = useVegetationTimeseries/);
+    expect(satellitePage).toContain('const rasterTs = rasterTsError ? undefined : cachedRaster;');
+    expect(satellitePage).toContain('const tsData = vegetationTsError ? undefined : cachedVegetation;');
+    expect(satellitePage).toMatch(
+      /const unreadableDates = \[\s*rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && tsData\?\.unreadable_dates,/,
+    );
+    expect(satellitePage).toContain('<UnreadableImages dates={unreadableDates} drawn={approvedPoints} />');
   });
 });

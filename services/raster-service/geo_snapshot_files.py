@@ -85,14 +85,15 @@ class Files:
                     tmp.flush()
                     os.fsync(tmp.fileno())
                 os.replace(name, target, src_dir_fd=fd, dst_dir_fd=fd)
-                try:
-                    os.fsync(fd)
-                except OSError as exc:
-                    # Readers see the new one already: "failed" would promise the previous one.
-                    raise SnapshotDurabilityUncertain("replaced; not confirmed on disk") from exc
-            finally:
-                with suppress(FileNotFoundError):
+            except BaseException:
+                with suppress(OSError):
                     os.unlink(name, dir_fd=fd)
+                raise
+            # replace consumed the temporary name. Only directory sync remains.
+            try:
+                os.fsync(fd)
+            except OSError as exc:
+                raise SnapshotDurabilityUncertain("replaced; not confirmed on disk") from exc
 
     async def prepare(self, tenant, field_ids):
         """Trusted job in tenant context. Resolve ownership again for every refresh."""
