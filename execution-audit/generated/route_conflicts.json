@@ -86,7 +86,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 20,
+          "line": 46,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/health",
@@ -245,7 +245,7 @@
       "registrations": [
         {
           "function": "health",
-          "line": 20,
+          "line": 46,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/healthz",
@@ -635,7 +635,7 @@
       "registrations": [
         {
           "function": "readyz",
-          "line": 33,
+          "line": 59,
           "method": "GET",
           "module": "services/actuator-service/routers/health.py",
           "path": "/readyz",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1202,
-  "route_inventory_sha256": "f601d5d7f5e39fa47331e1039c5a609d14321384f95b1f2e3c762fefd556f5ba",
+  "route_count": 1203,
+  "route_inventory_sha256": "e015dd764e5a6638fb965540c549ad9498fc01f47525101e6af2d6fc450959c3",
   "runtime_verified": false,
   "schema_version": 1
 }

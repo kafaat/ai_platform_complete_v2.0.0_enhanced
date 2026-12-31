@@ -5664,6 +5664,10 @@
     "kind": "tests"
   },
   {
+    "path": "prometheus/tests/redis-state-memory.test.yml",
+    "kind": "tests"
+  },
+  {
     "path": "prometheus/tests/valves.test.yml",
     "kind": "tests"
   },
@@ -12016,10 +12020,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/supervisor-agent/routers/agent.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/supervisor-agent/routers/agriai.py",
     "kind": "backend"
   },
@@ -12061,6 +12061,10 @@
   },
   {
     "path": "services/supervisor-agent/test_graceful_degradation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/supervisor-agent/test_optimization_readiness.py",
     "kind": "tests"
   },
   {
@@ -16061,6 +16065,10 @@
   },
   {
     "path": "tests_v9/test_redis_password_wiring.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_redis_state_memory_monitoring.py",
     "kind": "tests"
   },
   {

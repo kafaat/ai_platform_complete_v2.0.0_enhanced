@@ -14,11 +14,11 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '0ace1c8db9109a3b323fe9fe01681430fce0f7cd5d21dc9e5d8b2fd8e9f61b17';
+export const PLATFORM_CATALOG_FINGERPRINT = '01b4689f0126f1e4cc05e1b2d5b0c5bff49c0f0e9d756209fc41ea1ac1b1b5e5';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 861,
+  "capabilities": 862,
   "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 102,
   "capabilities_idempotent": 85,
@@ -29,14 +29,14 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1214,
+  "route_rows": 1215,
   "ui_waivers": 24,
-  "unique_method_path": 1090
+  "unique_method_path": 1091
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
   {
-    "capabilityCount": 5,
+    "capabilityCount": 6,
     "domain": "execution",
     "id": "actuator-service",
     "tested": true,

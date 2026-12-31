@@ -3,9 +3,10 @@ actuator-service,services/actuator-service/routers/commands.py,60,POST,/v1/comma
 actuator-service,services/actuator-service/routers/commands.py,193,GET,/v1/commands,list_commands,versioned
 actuator-service,services/actuator-service/routers/commands.py,219,GET,/v1/commands/{command_id},get_command,versioned
 actuator-service,services/actuator-service/routers/commands.py,244,GET,/v1/openings/unconfirmed-closes,list_unconfirmed_closes,versioned
-actuator-service,services/actuator-service/routers/health.py,20,GET,/healthz,health,infra
-actuator-service,services/actuator-service/routers/health.py,20,GET,/health,health,infra
-actuator-service,services/actuator-service/routers/health.py,33,GET,/readyz,readyz,infra
+actuator-service,services/actuator-service/routers/health.py,33,GET,/safety-status,safety_status,infra
+actuator-service,services/actuator-service/routers/health.py,46,GET,/healthz,health,infra
+actuator-service,services/actuator-service/routers/health.py,46,GET,/health,health,infra
+actuator-service,services/actuator-service/routers/health.py,59,GET,/readyz,readyz,infra
 actuator-service,services/actuator-service/routers/metrics.py,19,GET,/v1/idempotency/metrics,idempotency_metrics,versioned
 actuator-service,services/actuator-service/routers/metrics.py,35,GET,/metrics,prometheus_metrics,infra
 agriai-engine,services/agriai-engine/main.py,143,GET,/healthz,healthz,infra
@@ -1122,9 +1123,9 @@ soil-service,services/soil-service/routers/soil_profile.py,67,POST,/v1/soil/suit
 soil-service,services/soil-service/routers/soil_profile.py,78,GET,/v1/soil/soilgrids,soil_from_soilgrids,versioned
 supervisor-agent,services/supervisor-agent/routers/agent.py,46,POST,/v1/agent/query,process_query,versioned
 supervisor-agent,services/supervisor-agent/routers/agent.py,154,POST,/v1/agent/optimize,optimize_farm,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,297,GET,/v1/agent/tools,list_tools,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,326,GET,/v1/agent/journal/{invocation_id},get_journal_replay,versioned
-supervisor-agent,services/supervisor-agent/routers/agent.py,353,GET,/v1/agent/actuator-audit,get_actuator_audit,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,363,GET,/v1/agent/tools,list_tools,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,392,GET,/v1/agent/journal/{invocation_id},get_journal_replay,versioned
+supervisor-agent,services/supervisor-agent/routers/agent.py,419,GET,/v1/agent/actuator-audit,get_actuator_audit,versioned
 supervisor-agent,services/supervisor-agent/routers/agriai.py,99,POST,/v1/agriai/{operation},evaluate_agriai_scenario,versioned
 supervisor-agent,services/supervisor-agent/routers/health.py,22,GET,/healthz,healthz,infra
 supervisor-agent,services/supervisor-agent/routers/health.py,22,GET,/health,healthz,infra
