@@ -1233,7 +1233,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 739,
+      "evidence_count": 740,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1934,6 +1934,7 @@
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/main.py",
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
+        "services/vegetation-analysis-service/test_diagnosis_engine.py",
         "services/vegetation-analysis-service/test_timeseries_honesty.py",
         "services/vegetation-analysis-service/test_vegetation_logic.py",
         "services/vegetation-analysis-service/test_water_stress_availability.py",
@@ -4583,7 +4584,7 @@
         "services/raster-service/ndvi_revision_inventory.py"
       ],
       "source_evidence_count": 1183,
-      "target_evidence_count": 739,
+      "target_evidence_count": 740,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4694,7 +4695,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/agro_intelligence.py"
       ],
-      "source_evidence_count": 739,
+      "source_evidence_count": 740,
       "target_evidence_count": 280,
       "static_supported": true,
       "runtime_verified": false
@@ -5199,5 +5200,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "1105d85e0ab7b0e16ce8d4df2edaef3d6a45148f154a8cddff95ea2fc71aa74c"
+  "content_sha256": "dc328f80a466f182b348fdda0c8b75f30fc5548c9ec53df6e53d720bb7b96116"
 }
