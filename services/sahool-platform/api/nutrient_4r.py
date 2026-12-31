@@ -557,7 +557,7 @@ class NutrientLine(BaseModel):
         extra="forbid", strict=True, allow_inf_nan=False, str_strip_whitespace=True
     )
     nutrient_basis: Literal["N", "P2O5", "K2O"]
-    supply_reference: str = Field(min_length=1, max_length=160)
+    supply_reference: str = Field(min_length=1, max_length=160, pattern=r"^[^\p{Cc}]+$")
     uptake_kg_per_t: float = Field(gt=0, le=1000)
     soil_supply_kg_ha: float = Field(ge=0, le=100000)
     fertilizer_grade_pct: float = Field(ge=1, le=100)
@@ -568,7 +568,7 @@ class SeasonalBudget(BaseModel):
     model_config = ConfigDict(
         extra="forbid", strict=True, allow_inf_nan=False, str_strip_whitespace=True
     )
-    crop: str = Field(min_length=1, max_length=100)
+    crop: str = Field(min_length=1, max_length=100, pattern=r"^[^\p{Cc}]+$")
     target_yield_t_ha: float = Field(gt=0, le=1000)
     lines: list[NutrientLine] = Field(min_length=1, max_length=3)
 

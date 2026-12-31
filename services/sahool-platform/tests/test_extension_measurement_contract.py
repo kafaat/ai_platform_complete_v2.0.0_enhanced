@@ -217,7 +217,13 @@ def test_owner_pump_registry(monkeypatch, case):
             _pump_evidence(
                 [row],
                 "farm-a",
-                windows={("f1", "s1"): {"sowing_date": _NOW.date(), "season_end": _NOW.date()}},
+                windows={
+                    ("f1", "s1"): {
+                        "timezone": "Asia/Aden",
+                        "sowing_date": _NOW.date(),
+                        "season_end": _NOW.date(),
+                    }
+                },
             )
         assert _pump_evidence([row], "farm-a") == {
             "revision": "v1",
@@ -268,12 +274,24 @@ async def test_owner_task_bookings_scope_currencies_and_reversals():
         await conn.execute(
             "INSERT INTO task_expense_links VALUES($1,'cost','f1',$2)", _TENANT, task
         )
-        result = await owner_economics(conn, study, "farm-a", task, _NOW, windows=[{}] * 4)
+        result = await owner_economics(
+            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
+        )
         usd, yer = result["task_bookings"]
         assert usd["currency"] == "USD" and usd["booked_margin"] == "75.00"
         assert yer["cost"] == "30.00" and yer["booked_margin"] is None
         assert not result["causal_attribution"]
+        # UTC 23:00 is already the next farm day. A subsequent reversal cannot
+        # retroactively cancel a cost at the observation cutoff.
+        await conn.execute("""UPDATE farm_ledger_entries SET occurred_on='2026-09-16' WHERE entry_id='sale';
+            UPDATE farm_ledger_entries SET occurred_on='2026-09-17' WHERE entry_id='undo'""")
+        revised = await owner_economics(
+            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
+        )
+        assert revised["task_bookings"][0]["booked_margin"] == "65.00"
         with pytest.raises(ValueError, match="owner_evidence_required"):
-            await owner_economics(conn, study, "farm-b", task, _NOW, windows=[{}] * 4)
+            await owner_economics(
+                conn, study, "farm-b", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
+            )
     finally:
         await conn.close()
