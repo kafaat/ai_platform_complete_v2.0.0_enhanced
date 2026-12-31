@@ -32,9 +32,7 @@ def _fixture_context(env):
     # S3_ENDPOINT or bucket from a service environment.
     endpoint = f"http://127.0.0.1:{env.get('S3_TEST_HOST_PORT', '')}"
     validate_test_target(endpoint, env.get("SAHOOL_S3_ACCEPTANCE_DISPOSABLE") == "1")
-    if not re.fullmatch(
-        r"sahool-s3-acceptance-[0-9a-f]{8}", env.get("S3_TEST_PROJECT", "")
-    ):
+    if not re.fullmatch(r"sahool-s3-acceptance-[0-9a-f]{8}", env.get("S3_TEST_PROJECT", "")):
         raise ValueError("disposable_project_required")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", env.get("S3_TEST_IMAGE_ID", "")):
         raise ValueError("disposable_image_identity_required")
@@ -90,17 +88,14 @@ def _remote_receipt(client, bucket, prefix, anchor):
     if "manifest.json" not in entries:
         raise ValueError("remote_manifest_missing")
     expected = {"manifest.json": anchor} | {
-        "data.zarr/" + key: value
-        for key, value in manifest["chunk_files_sha256"].items()
+        "data.zarr/" + key: value for key, value in manifest["chunk_files_sha256"].items()
     }
     if {name: digest for name, (_, digest) in entries.items()} != expected:
         raise ValueError("remote_zarr_inventory_mismatch")
     return entries
 
 
-@pytest.mark.parametrize(
-    "mutation", ["missing", "extra", "chunk", "manifest", "absent_manifest"]
-)
+@pytest.mark.parametrize("mutation", ["missing", "extra", "chunk", "manifest", "absent_manifest"])
 def test_remote_receipt_rejects_nonidentical_inventory(mutation):
     class FixtureClient:
         def __init__(self, values):
@@ -113,9 +108,7 @@ def test_remote_receipt_rejects_nonidentical_inventory(mutation):
         def paginate(self, *, Bucket, Prefix):
             assert Bucket == "synthetic" and Prefix == "bundle/"
             yield {
-                "Contents": [
-                    {"Key": k, "ETag": _sha(v)} for k, v in sorted(self.values.items())
-                ]
+                "Contents": [{"Key": k, "ETag": _sha(v)} for k, v in sorted(self.values.items())]
             }
 
         def get_object(self, *, Bucket, Key, IfMatch):
@@ -123,15 +116,10 @@ def test_remote_receipt_rejects_nonidentical_inventory(mutation):
             return {"Body": io.BytesIO(self.values[Key])}
 
     contents = {"bundle/data.zarr/indicator/0.0": b"exact compressed synthetic bytes"}
-    manifest = {
-        "chunk_files_sha256": {"indicator/0.0": _sha(next(iter(contents.values())))}
-    }
+    manifest = {"chunk_files_sha256": {"indicator/0.0": _sha(next(iter(contents.values())))}}
     contents["bundle/manifest.json"] = json.dumps(manifest).encode()
     anchor = _sha(contents["bundle/manifest.json"])
-    assert (
-        len(_remote_receipt(FixtureClient(contents), "synthetic", "bundle", anchor))
-        == 2
-    )
+    assert len(_remote_receipt(FixtureClient(contents), "synthetic", "bundle", anchor)) == 2
     if mutation == "missing":
         del contents["bundle/data.zarr/indicator/0.0"]
     elif mutation == "extra":
@@ -257,15 +245,13 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
     # Generic object writes stay in the single shared blob owner. This is a
     # unique lab prefix, not an atomic production multi-key publication API.
     prefix = "synthetic/qualified"
-    assert not client.list_objects_v2(Bucket=bucket, Prefix=prefix + "/").get(
-        "Contents"
-    )
+    assert not client.list_objects_v2(Bucket=bucket, Prefix=prefix + "/").get("Contents")
     paths = [p for p in sorted((output / "data.zarr").rglob("*")) if p.is_file()]
     for path in paths + [output / "manifest.json"]:  # manifest last
         name = prefix + "/" + path.relative_to(output).as_posix()
-        assert blob.upload_bytes(
-            name, path.read_bytes(), "application/octet-stream"
-        ) == (f"s3://{bucket}/{name}")
+        assert blob.upload_bytes(name, path.read_bytes(), "application/octet-stream") == (
+            f"s3://{bucket}/{name}"
+        )
     before = _remote_receipt(client, bucket, prefix, anchor)
 
     # Direct S3-backed, lazy Zarr reads using the standard Xarray/FsspecStore
@@ -298,9 +284,7 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
                 for x in range(0, 73, 64):
                     h, w = min(64, 70 - y), min(64, 73 - x)
                     remote = (
-                        ds.indicator.isel(row=slice(y, y + h), col=slice(x, x + w))
-                        .compute()
-                        .values
+                        ds.indicator.isel(row=slice(y, y + h), col=slice(x, x + w)).compute().values
                     )
                     expected = bridge._read_window(ref, version, raster, y, x, h, w)
                     assert np.array_equal(remote, expected, equal_nan=True)
@@ -308,9 +292,7 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
     assert _remote_receipt(client, bucket, prefix, anchor) == before
 
     # Corrupt only a fresh synthetic Zarr chunk: a verified reader must refuse.
-    chunk = next(
-        name for name in before if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name)
-    )
+    chunk = next(name for name in before if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name))
     assert blob.upload_bytes(
         prefix + "/" + chunk, b"changed synthetic chunk", "application/octet-stream"
     )
@@ -331,7 +313,5 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
         "atomic_multi_object_publication": False,
     }
     if os.getenv("GEO_R14_S3_REPORT"):
-        Path(os.environ["GEO_R14_S3_REPORT"]).write_text(
-            json.dumps(report, indent=2) + "\n"
-        )
+        Path(os.environ["GEO_R14_S3_REPORT"]).write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, sort_keys=True))

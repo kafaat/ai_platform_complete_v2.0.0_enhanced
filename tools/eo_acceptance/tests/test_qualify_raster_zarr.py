@@ -119,9 +119,7 @@ def test_existing_output_is_never_replaced(fixture):
     destination.mkdir()
     with pytest.raises(ValueError, match="output_exists"):
         asyncio.run(bridge.qualify_ready_asset(**fixture.args))
-    assert (
-        destination.is_dir() and not list(destination.iterdir()) and not fixture.calls
-    )
+    assert destination.is_dir() and not list(destination.iterdir()) and not fixture.calls
 
 
 def test_cloud_store_not_qualified(fixture):
@@ -164,9 +162,7 @@ def _manifest_for_fake_zarr(root):
     return hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
 
 
-@pytest.mark.parametrize(
-    "mutation", ["changed", "missing", "extra", "manifest", "symlink"]
-)
+@pytest.mark.parametrize("mutation", ["changed", "missing", "extra", "manifest", "symlink"])
 def test_bundle_rejects_physical_or_manifest_tampering(tmp_path, mutation):
     digest = _manifest_for_fake_zarr(tmp_path)
     assert bridge.verify_bundle(tmp_path, digest)
@@ -237,9 +233,9 @@ def test_live_cog_dask_zarr_exact_roundtrip(fixture, monkeypatch):
     assert fixture.calls[-2:] == [("confirm", (1, "3"), "2026-01-01"), ("owner", FIELD)]
     result = fixture.args["output"]
     digest = evidence["manifest_sha256"]
-    assert bridge.verify_bundle(result, digest)[
-        "source_cog_sha256"
-    ] == bridge._file_hash(fixture.file)
+    assert bridge.verify_bundle(result, digest)["source_cog_sha256"] == bridge._file_hash(
+        fixture.file
+    )
     # Mutate a real compressed chunk, not a simulated array: rejection before use.
     chunk = next((result / "data.zarr" / "indicator").glob("[0-9]*"))
     chunk.unlink()
@@ -330,9 +326,7 @@ def test_live_restricted_postgis_owner_cog_dask_zarr(tmp_path, monkeypatch):
             assert await conn.fetchval("SELECT row_security_active('raster_assets')")
             assert await conn.fetchval("SELECT row_security_active('fields')")
             assert await conn.fetchval("SELECT PostGIS_version()")
-            await conn.execute(
-                "SELECT set_config('app.current_tenant',$1,false)", tenant
-            )
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
             await conn.execute(
                 "INSERT INTO fields(field_id,tenant_id,name) VALUES($1::text,$2::uuid,$1::text)",
                 field,
@@ -366,10 +360,7 @@ def test_live_restricted_postgis_owner_cog_dask_zarr(tmp_path, monkeypatch):
                 await bridge.qualify_ready_asset(**dict(args, tenant_id=alien))
             assert not output.exists()
             evidence = await bridge.qualify_ready_asset(**args)
-            assert (
-                evidence["valid_pixels"] == valid
-                and evidence["nodata_pixels"] == nodata
-            )
+            assert evidence["valid_pixels"] == valid and evidence["nodata_pixels"] == nodata
             assert evidence["identity"]["tenant_id"] == tenant
             assert evidence["dask_tasks"] > 0
             assert bridge.verify_bundle(output, evidence["manifest_sha256"])
@@ -377,13 +368,9 @@ def test_live_restricted_postgis_owner_cog_dask_zarr(tmp_path, monkeypatch):
                 "UPDATE raster_assets SET asset_status='stale' WHERE field_id=$1", field
             )
             with pytest.raises(ValueError, match="ready_asset_required"):
-                await bridge.qualify_ready_asset(
-                    **dict(args, output=tmp_path / "stale")
-                )
+                await bridge.qualify_ready_asset(**dict(args, output=tmp_path / "stale"))
         finally:
-            await conn.execute(
-                "SELECT set_config('app.current_tenant',$1,false)", tenant
-            )
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
             await conn.execute("DELETE FROM raster_assets WHERE field_id=$1", field)
             await conn.execute("DELETE FROM fields WHERE field_id=$1", field)
             await conn.close()

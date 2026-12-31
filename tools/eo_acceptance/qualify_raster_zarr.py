@@ -58,17 +58,13 @@ def verify_bundle(root: Path, expected_manifest_sha256: str) -> dict[str, Any]:
     """Verify a digest anchored in the receipt, not a self-trusted manifest."""
     _need(root.is_dir() and not root.is_symlink(), "unsafe_bundle_root")
     manifest_path = root / _MANIFEST
-    _need(
-        manifest_path.is_file() and not manifest_path.is_symlink(), "missing_manifest"
-    )
+    _need(manifest_path.is_file() and not manifest_path.is_symlink(), "missing_manifest")
     _need(
         _file_hash(manifest_path) == expected_manifest_sha256,
         "manifest_digest_mismatch",
     )
     manifest = json.loads(manifest_path.read_text())
-    _need(
-        manifest["schema"] == "sahool.eo.ready_cog_zarr_qualification/1", "wrong_schema"
-    )
+    _need(manifest["schema"] == "sahool.eo.ready_cog_zarr_qualification/1", "wrong_schema")
     _need(
         {path.name for path in root.iterdir()} == {_MANIFEST, "data.zarr"},
         "extra_bundle_entries",
@@ -111,9 +107,7 @@ def _read_window(uri, version, store, row, col, height, width):
         values = src.read(1, window=Window(col, row, width, height), masked=True)
         values = np.ma.asarray(values, dtype="float32")
         _need(
-            not np.any(
-                ~np.ma.getmaskarray(values) & ~np.isfinite(np.ma.getdata(values))
-            ),
+            not np.any(~np.ma.getmaskarray(values) & ~np.isfinite(np.ma.getdata(values))),
             "unmasked_nonfinite_pixel",
         )
         values = values.filled(np.nan)
@@ -205,20 +199,15 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
             "metadata_drift",
         )
         _need(
-            np.array_equal(actual.row, array.row)
-            and np.array_equal(actual.col, array.col),
+            np.array_equal(actual.row, array.row) and np.array_equal(actual.col, array.col),
             "grid_drift",
         )
         # Compare every block to the same immutable COG, including its mask.
         # Never materialize the entire result just to qualify a window.
         for y, x, h, w in windows:
             expected = _read_window(uri, seen, store, y, x, h, w)
-            found = (
-                actual.isel(row=slice(y, y + h), col=slice(x, x + w)).compute().values
-            )
-            _need(
-                np.array_equal(found, expected, equal_nan=True), "pixel_or_mask_drift"
-            )
+            found = actual.isel(row=slice(y, y + h), col=slice(x, x + w)).compute().values
+            _need(np.array_equal(found, expected, equal_nan=True), "pixel_or_mask_drift")
             valid += int(np.isfinite(found).sum())
     _need(valid > 0, "empty_result")
     # The canonical producer uses the clipped field (or thermal-field)
@@ -250,9 +239,7 @@ def _materialize(uri, root, store, *, identity, expected_valid_ratio):
         "dask_tasks": len(tasks),
         "chunk_files_sha256": _inventory(root / "data.zarr"),
     }
-    (root / _MANIFEST).write_text(
-        json.dumps(manifest, sort_keys=True, allow_nan=False) + "\n"
-    )
+    (root / _MANIFEST).write_text(json.dumps(manifest, sort_keys=True, allow_nan=False) + "\n")
     digest = _file_hash(root / _MANIFEST)
     verify_bundle(root, digest)
     return digest, manifest, seen
@@ -300,9 +287,7 @@ async def qualify_ready_asset(
     )
     version = layer.get("_catalogue_version")
     _need(
-        isinstance(version, tuple)
-        and len(version) == 2
-        and all(v is not None for v in version),
+        isinstance(version, tuple) and len(version) == 2 and all(v is not None for v in version),
         "catalogue_version_required",
     )
     _need(
@@ -330,9 +315,7 @@ async def qualify_ready_asset(
     uri = _source_path(layer["cog_url"], fixture_root, store)
     # Temp bundle disappears on mismatch/error; readers never see a completed
     # qualification bundle for a row that changed during conversion.
-    with tempfile.TemporaryDirectory(
-        prefix=".eo-zarr-", dir=output.parent
-    ) as temporary:
+    with tempfile.TemporaryDirectory(prefix=".eo-zarr-", dir=output.parent) as temporary:
         root = Path(temporary) / "bundle"
         root.mkdir(mode=0o700)
         digest, manifest, seen = await asyncio.to_thread(
