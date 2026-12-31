@@ -1412,6 +1412,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/hooks/useManagerConsole.costs.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/hooks/useRecommendationsLifecycle.ts",
     "kind": "web"
   },
@@ -1866,6 +1870,10 @@
   {
     "path": "frontend/src/lib/fields.ts",
     "kind": "web"
+  },
+  {
+    "path": "frontend/src/lib/financialQueryData.test.ts",
+    "kind": "tests"
   },
   {
     "path": "frontend/src/lib/geo.test.ts",
@@ -2784,6 +2792,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/ManagerConsolePage.costs.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/ManagerConsolePage.tsx",
     "kind": "web"
   },
@@ -2793,6 +2805,10 @@
   },
   {
     "path": "frontend/src/sections/MapHubBackfillMonthButtons.static.test.ts",
+    "kind": "tests"
+  },
+  {
+    "path": "frontend/src/sections/MapHubFinancialRead.static.test.ts",
     "kind": "tests"
   },
   {
@@ -7208,10 +7224,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_object_store_reads.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_observation_feed.py",
     "kind": "tests"
   },
@@ -9909,10 +9921,6 @@
   },
   {
     "path": "services/sahool-platform/tests/test_canonical_soil_state.py",
-    "kind": "tests"
-  },
-  {
-    "path": "services/sahool-platform/tests/test_canonical_spectral_state_resolver.py",
     "kind": "tests"
   },
   {
@@ -13001,10 +13009,6 @@
   },
   {
     "path": "tests_v9/test_advisor_safety_356.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_advisor_shows_measurements.py",
     "kind": "tests"
   },
   {

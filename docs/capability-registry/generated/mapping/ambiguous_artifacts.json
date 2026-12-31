@@ -1998,6 +1998,28 @@
     ]
   },
   {
+    "path": "frontend/src/components/fieldview/SeasonProfitabilityCard.tsx",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "FM-006",
+        "score": 14,
+        "signals": [
+          "path:profitability",
+          "content:profitability"
+        ]
+      },
+      {
+        "capability_id": "FM-004",
+        "score": 14,
+        "signals": [
+          "path:season",
+          "content:season"
+        ]
+      }
+    ]
+  },
+  {
     "path": "frontend/src/config/backendCoverageRegistry.ts",
     "kind": "web",
     "candidates": [
@@ -5187,6 +5209,28 @@
           "content:cdse",
           "content:sentinel",
           "content:stac"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/raster-service/test_object_store_reads.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-001",
+        "score": 10,
+        "signals": [
+          "content:cdse",
+          "content:sentinel"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
         ]
       }
     ]
@@ -8384,36 +8428,6 @@
         "signals": [
           "path:tenant isolation",
           "content:tenant isolation"
-        ]
-      }
-    ]
-  },
-  {
-    "path": "tests_v9/test_odoo_bridge_tenant_honesty.py",
-    "kind": "tests",
-    "candidates": [
-      {
-        "capability_id": "FM-008",
-        "score": 14,
-        "signals": [
-          "path:odoo bridge",
-          "content:odoo bridge"
-        ]
-      },
-      {
-        "capability_id": "FM-001",
-        "score": 14,
-        "signals": [
-          "path:tenant",
-          "content:tenant"
-        ]
-      },
-      {
-        "capability_id": "FM-007",
-        "score": 12,
-        "signals": [
-          "content:inventory",
-          "content:procurement"
         ]
       }
     ]
