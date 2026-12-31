@@ -12,7 +12,7 @@ import io
 import json
 import os
 import re
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -32,7 +32,9 @@ def _fixture_context(env):
     # S3_ENDPOINT or bucket from a service environment.
     endpoint = f"http://127.0.0.1:{env.get('S3_TEST_HOST_PORT', '')}"
     validate_test_target(endpoint, env.get("SAHOOL_S3_ACCEPTANCE_DISPOSABLE") == "1")
-    if not re.fullmatch(r"sahool-s3-acceptance-[0-9a-f]{8}", env.get("S3_TEST_PROJECT", "")):
+    if not re.fullmatch(
+        r"sahool-s3-acceptance-[0-9a-f]{8}", env.get("S3_TEST_PROJECT", "")
+    ):
         raise ValueError("disposable_project_required")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", env.get("S3_TEST_IMAGE_ID", "")):
         raise ValueError("disposable_image_identity_required")
@@ -88,14 +90,17 @@ def _remote_receipt(client, bucket, prefix, anchor):
     if "manifest.json" not in entries:
         raise ValueError("remote_manifest_missing")
     expected = {"manifest.json": anchor} | {
-        "data.zarr/" + key: value for key, value in manifest["chunk_files_sha256"].items()
+        "data.zarr/" + key: value
+        for key, value in manifest["chunk_files_sha256"].items()
     }
     if {name: digest for name, (_, digest) in entries.items()} != expected:
         raise ValueError("remote_zarr_inventory_mismatch")
     return entries
 
 
-@pytest.mark.parametrize("mutation", ["missing", "extra", "chunk", "manifest", "absent_manifest"])
+@pytest.mark.parametrize(
+    "mutation", ["missing", "extra", "chunk", "manifest", "absent_manifest"]
+)
 def test_remote_receipt_rejects_nonidentical_inventory(mutation):
     class FixtureClient:
         def __init__(self, values):
@@ -108,7 +113,9 @@ def test_remote_receipt_rejects_nonidentical_inventory(mutation):
         def paginate(self, *, Bucket, Prefix):
             assert Bucket == "synthetic" and Prefix == "bundle/"
             yield {
-                "Contents": [{"Key": k, "ETag": _sha(v)} for k, v in sorted(self.values.items())]
+                "Contents": [
+                    {"Key": k, "ETag": _sha(v)} for k, v in sorted(self.values.items())
+                ]
             }
 
         def get_object(self, *, Bucket, Key, IfMatch):
@@ -116,10 +123,15 @@ def test_remote_receipt_rejects_nonidentical_inventory(mutation):
             return {"Body": io.BytesIO(self.values[Key])}
 
     contents = {"bundle/data.zarr/indicator/0.0": b"exact compressed synthetic bytes"}
-    manifest = {"chunk_files_sha256": {"indicator/0.0": _sha(next(iter(contents.values())))}}
+    manifest = {
+        "chunk_files_sha256": {"indicator/0.0": _sha(next(iter(contents.values())))}
+    }
     contents["bundle/manifest.json"] = json.dumps(manifest).encode()
     anchor = _sha(contents["bundle/manifest.json"])
-    assert len(_remote_receipt(FixtureClient(contents), "synthetic", "bundle", anchor)) == 2
+    assert (
+        len(_remote_receipt(FixtureClient(contents), "synthetic", "bundle", anchor))
+        == 2
+    )
     if mutation == "missing":
         del contents["bundle/data.zarr/indicator/0.0"]
     elif mutation == "extra":
@@ -134,11 +146,55 @@ def test_remote_receipt_rejects_nonidentical_inventory(mutation):
         _remote_receipt(FixtureClient(contents), "synthetic", "bundle", anchor)
 
 
+@contextmanager
+def _mock_catalogue(source, _values, _monkeypatch):
+    tenant = str(uuid4())
+    field = "fld_" + uuid4().hex
+
+    async def owner(fid):
+        assert fid == field
+        return tenant
+
+    async def fetch(fid, index, **kwargs):
+        assert fid == field and index == "ndmi"
+        assert kwargs == {"date": "2026-01-01", "tenant_id": tenant, "required": True}
+        return {
+            "index": index,
+            "acquisition_date": "2026-01-01",
+            "asset_status": "ready",
+            "_catalogue_version": (1, "1"),
+            "valid_pixel_ratio": 1.0,
+            "cog_url": source.as_uri(),
+        }
+
+    async def confirm(reads):
+        assert reads[0][0]["_catalogue_version"] == (1, "1")
+
+    yield SimpleNamespace(
+        db=SimpleNamespace(
+            field_owner_tenant=owner,
+            fetch_latest_asset=fetch,
+            confirm_asset_versions=confirm,
+        ),
+        tenant=tenant,
+        field=field,
+        foreign=None,
+        verify=lambda _identity: None,
+        revoke=lambda _args, _identity, _anchor: None,
+        label="mocked in this lane; restricted PG16 local bridge already separate",
+        report=dict,
+    )
+
+
 @pytest.mark.integration
 def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
     required = os.getenv("GEO_R14_S3_LIVE_REQUIRED") == "1"
     if not required:
         pytest.skip("must be invoked by the disposable MinIO runner")
+    _run_minio_roundtrip(tmp_path, monkeypatch, _mock_catalogue)
+
+
+def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
     endpoint = _fixture_context(os.environ)  # must precede network/dependencies
     import dask
     import dask.array as da
@@ -178,8 +234,8 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
     assert client.meta.endpoint_url == endpoint
     client.create_bucket(Bucket=bucket)  # never attach to a pre-existing bucket
 
-    # Qualify the actual canonical scalar COG locally using the previously
-    # measured owner contract. DB is mocked in this lane; PG fixture is separate.
+    # The existing qualification bridge remains file-only. Both lab lanes
+    # consume the same locally created canonical COG, with separate catalogue fixtures.
     source_dir = tmp_path / "source"
     source_dir.mkdir()
     source = source_dir / "synthetic.tif"
@@ -194,124 +250,152 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
         band_unit="unitless",
     )
     assert result["written"] and result["validation"]["valid"] is True
-    tenant = str(uuid4())
-    field = "fld_" + uuid4().hex
-
-    async def owner(fid):
-        assert fid == field
-        return tenant
-
-    async def fetch(fid, index, **kwargs):
-        assert fid == field and index == "ndmi"
-        assert kwargs == {"date": "2026-01-01", "tenant_id": tenant, "required": True}
-        return {
-            "index": index,
-            "acquisition_date": "2026-01-01",
-            "asset_status": "ready",
-            "_catalogue_version": (1, "1"),
-            "valid_pixel_ratio": 1.0,
-            "cog_url": source.as_uri(),
+    with catalogue_fixture(source, values, monkeypatch) as catalogue:
+        output = tmp_path / "bundle"
+        args = {
+            "db": catalogue.db,
+            "store": raster,
+            "tenant_id": catalogue.tenant,
+            "field_id": catalogue.field,
+            "indicator": "ndmi",
+            "date": "2026-01-01",
+            "fixture_root": source_dir,
+            "output": output,
         }
-
-    async def confirm(reads):
-        assert reads[0][0]["_catalogue_version"] == (1, "1")
-
-    output = tmp_path / "bundle"
-    proof = asyncio.run(
-        bridge.qualify_ready_asset(
-            db=SimpleNamespace(
-                field_owner_tenant=owner,
-                fetch_latest_asset=fetch,
-                confirm_asset_versions=confirm,
-            ),
-            store=raster,
-            tenant_id=tenant,
-            field_id=field,
-            indicator="ndmi",
-            date="2026-01-01",
-            fixture_root=source_dir,
-            output=output,
-        )
-    )
-    anchor = proof["manifest_sha256"]
-    manifest = bridge.verify_bundle(output, anchor)
-
-    # Canonical COG upload and per-window ETag-pinned owner reads on real MinIO.
-    ref = raster.upload_cog(str(source), "synthetic/indicator.tif")
-    assert ref == f"s3://{bucket}/synthetic/indicator.tif"
-    version = raster.version(ref)
-    assert raster.sha256(ref, version) == manifest["source_cog_sha256"]
-
-    # Generic object writes stay in the single shared blob owner. This is a
-    # unique lab prefix, not an atomic production multi-key publication API.
-    prefix = "synthetic/qualified"
-    assert not client.list_objects_v2(Bucket=bucket, Prefix=prefix + "/").get("Contents")
-    paths = [p for p in sorted((output / "data.zarr").rglob("*")) if p.is_file()]
-    for path in paths + [output / "manifest.json"]:  # manifest last
-        name = prefix + "/" + path.relative_to(output).as_posix()
-        assert blob.upload_bytes(name, path.read_bytes(), "application/octet-stream") == (
-            f"s3://{bucket}/{name}"
-        )
-    before = _remote_receipt(client, bucket, prefix, anchor)
-
-    # Direct S3-backed, lazy Zarr reads using the standard Xarray/FsspecStore
-    # path, not a downloaded array. All windows compare against the owner's
-    # remote COG. S3FS here is scoped to the synthetic read only.
-    assert s3fs.__version__
-    tasks = []
-    with (
-        dask.config.set(scheduler="threads", num_workers=4),
-        xr.open_zarr(
-            f"s3://{bucket}/{prefix}/data.zarr",
-            consolidated=True,
-            chunks={},
-            storage_options={
-                "key": key,
-                "secret": secret,
-                "use_ssl": False,
-                "client_kwargs": {"endpoint_url": endpoint, "region_name": "us-east-1"},
-                "config_kwargs": {"s3": {"addressing_style": "path"}},
-            },
-        ) as ds,
-    ):
-        assert isinstance(ds.indicator.data, da.Array)
-        assert ds.indicator.shape == values.shape
-        assert ds.indicator.attrs["affine"] == manifest["affine"]
-        assert ds.indicator.attrs["crs_wkt"] == manifest["crs_wkt"]
-        assert ds.indicator.attrs["units"] == "unitless"
-        with Callback(pretask=lambda task, *_: tasks.append(task)):
-            for y in range(0, 70, 64):
-                for x in range(0, 73, 64):
-                    h, w = min(64, 70 - y), min(64, 73 - x)
-                    remote = (
-                        ds.indicator.isel(row=slice(y, y + h), col=slice(x, x + w)).compute().values
+        if catalogue.foreign is not None:
+            with pytest.raises(ValueError, match="field_owner_mismatch"):
+                asyncio.run(
+                    bridge.qualify_ready_asset(
+                        **dict(args, tenant_id=catalogue.foreign)
                     )
-                    expected = bridge._read_window(ref, version, raster, y, x, h, w)
-                    assert np.array_equal(remote, expected, equal_nan=True)
-    assert tasks and raster.version(ref) == version
-    assert _remote_receipt(client, bucket, prefix, anchor) == before
+                )
+            assert not output.exists()
+        proof = asyncio.run(bridge.qualify_ready_asset(**args))
+        anchor = proof["manifest_sha256"]
+        manifest = bridge.verify_bundle(output, anchor)
+        assert manifest["identity"] == proof["identity"]
+        catalogue.verify(proof["identity"])
+        # Canonical COG upload and per-window ETag-pinned owner reads on real MinIO.
+        ref = raster.upload_cog(str(source), "synthetic/indicator.tif")
+        assert ref == f"s3://{bucket}/synthetic/indicator.tif"
+        version = raster.version(ref)
+        assert raster.sha256(ref, version) == manifest["source_cog_sha256"]
 
-    # Corrupt only a fresh synthetic Zarr chunk: a verified reader must refuse.
-    chunk = next(name for name in before if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name))
-    assert blob.upload_bytes(
-        prefix + "/" + chunk, b"changed synthetic chunk", "application/octet-stream"
-    )
-    with pytest.raises(ValueError, match="remote_zarr_inventory_mismatch"):
-        _remote_receipt(client, bucket, prefix, anchor)
-    # No credentials, URLs or customer data in evidence.
-    report = {
-        "result": "PASS_SCOPED",
-        "scope": "synthetic loopback MinIO COG and direct Zarr read",
-        "catalogue_owner": "mocked in this lane; restricted PG16 local bridge already separate",
-        "source_cog_sha256": manifest["source_cog_sha256"],
-        "local_manifest_sha256": anchor,
-        "zarr_object_count": len(before),
-        "dask_executed_tasks": len(tasks),
-        "source_etag_checked": True,
-        "tampered_chunk_rejected": True,
-        "production_activation": False,
-        "atomic_multi_object_publication": False,
-    }
-    if os.getenv("GEO_R14_S3_REPORT"):
-        Path(os.environ["GEO_R14_S3_REPORT"]).write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report, sort_keys=True))
+        # Generic object writes stay in the single shared blob owner. This is a
+        # unique lab prefix, not an atomic production multi-key publication API.
+        prefix = "synthetic/qualified"
+        assert not client.list_objects_v2(Bucket=bucket, Prefix=prefix + "/").get(
+            "Contents"
+        )
+        paths = [p for p in sorted((output / "data.zarr").rglob("*")) if p.is_file()]
+        for path in paths + [output / "manifest.json"]:  # manifest last
+            name = prefix + "/" + path.relative_to(output).as_posix()
+            assert blob.upload_bytes(
+                name, path.read_bytes(), "application/octet-stream"
+            ) == (f"s3://{bucket}/{name}")
+        before = _remote_receipt(client, bucket, prefix, anchor)
+
+        # Direct S3-backed, lazy Zarr reads using the standard Xarray/FsspecStore
+        # path, not a downloaded array. All windows compare against the owner's
+        # remote COG. S3FS here is scoped to the synthetic read only.
+        assert s3fs.__version__
+
+        def read_remote():
+            tasks = []
+            with (
+                dask.config.set(scheduler="threads", num_workers=4),
+                xr.open_zarr(
+                    f"s3://{bucket}/{prefix}/data.zarr",
+                    consolidated=True,
+                    chunks={},
+                    storage_options={
+                        "key": key,
+                        "secret": secret,
+                        "use_ssl": False,
+                        "skip_instance_cache": True,
+                        "client_kwargs": {
+                            "endpoint_url": endpoint,
+                            "region_name": "us-east-1",
+                        },
+                        "config_kwargs": {"s3": {"addressing_style": "path"}},
+                    },
+                ) as ds,
+            ):
+                assert isinstance(ds.indicator.data, da.Array)
+                assert ds.indicator.shape == values.shape
+                assert ds.indicator.attrs["affine"] == manifest["affine"]
+                assert ds.indicator.attrs["crs_wkt"] == manifest["crs_wkt"]
+                assert ds.indicator.attrs["units"] == "unitless"
+                with Callback(pretask=lambda task, *_: tasks.append(task)):
+                    for y in range(0, 70, 64):
+                        for x in range(0, 73, 64):
+                            h, w = min(64, 70 - y), min(64, 73 - x)
+                            remote = (
+                                ds.indicator.isel(
+                                    row=slice(y, y + h), col=slice(x, x + w)
+                                )
+                                .compute()
+                                .values
+                            )
+                            expected = bridge._read_window(
+                                ref, version, raster, y, x, h, w
+                            )
+                            assert np.array_equal(remote, expected, equal_nan=True)
+            assert tasks and raster.version(ref) == version
+            return len(tasks)
+
+        tasks_count = read_remote()
+        assert _remote_receipt(client, bucket, prefix, anchor) == before
+        catalogue.verify(proof["identity"])
+
+        # Corrupt only a fresh synthetic Zarr chunk: a verified reader must refuse.
+        chunk = next(
+            name
+            for name in before
+            if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name)
+        )
+        assert blob.upload_bytes(
+            prefix + "/" + chunk, b"changed synthetic chunk", "application/octet-stream"
+        )
+        with pytest.raises(ValueError, match="remote_zarr_inventory_mismatch"):
+            _remote_receipt(client, bucket, prefix, anchor)
+        # A fresh synthetic generation may be recovered from its intact local
+        # receipt. This is a lab-only repair of bytes, not a production publisher.
+        assert (
+            blob.upload_bytes(
+                prefix + "/" + chunk,
+                (output / chunk).read_bytes(),
+                "application/octet-stream",
+            )
+            == f"s3://{bucket}/{prefix}/{chunk}"
+        )
+        recovered = _remote_receipt(client, bucket, prefix, anchor)
+        assert {k: v[1] for k, v in recovered.items()} == {
+            k: v[1] for k, v in before.items()
+        }
+        recovery_tasks = read_remote()
+        assert _remote_receipt(client, bucket, prefix, anchor) == recovered
+        catalogue.verify(proof["identity"])
+        catalogue.revoke(args, proof["identity"], anchor)
+        # No credentials, URLs or customer data in evidence.
+        report = {
+            "result": "PASS_SCOPED",
+            "scope": "synthetic loopback MinIO COG and direct Zarr read",
+            "catalogue_owner": catalogue.label,
+            "source_cog_sha256": manifest["source_cog_sha256"],
+            "local_manifest_sha256": anchor,
+            "zarr_object_count": len(before),
+            "dask_executed_tasks": tasks_count,
+            "recovery_dask_executed_tasks": recovery_tasks,
+            "tampered_chunk_recovered_and_reread": True,
+            "source_etag_checked": True,
+            "tampered_chunk_rejected": True,
+            "production_activation": False,
+            "atomic_multi_object_publication": False,
+            **catalogue.report(),
+        }
+        if os.getenv("GEO_R14_S3_REPORT"):
+            Path(os.environ["GEO_R14_S3_REPORT"]).write_text(
+                json.dumps(report, indent=2) + "\n"
+            )
+        print(json.dumps(report, sort_keys=True))

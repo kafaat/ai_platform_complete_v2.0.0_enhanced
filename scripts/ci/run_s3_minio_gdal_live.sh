@@ -64,3 +64,13 @@ if [[ "${SAHOOL_GEO_R14_ZARR_S3_LIVE:-0}" == 1 ]]; then
       tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py \
       --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-zarr-${S3_TEST_PROJECT}.xml}"
 fi
+# The unified R16 fixture is independently opt-in and never runs against the
+# mocked catalogue lane. PG16 canonical schema and restricted role must already
+# have been provisioned by the isolated CI workflow.
+if [[ "${SAHOOL_GEO_R16_UNIFIED_LIVE:-0}" == 1 ]]; then
+  cd "$ROOT"
+  GEO_R16_UNIFIED_LIVE_REQUIRED=1 GEO_R16_PG_LIVE_REQUIRED=1 PYTHONPATH="$ROOT:$ROOT/services/raster-service" \
+    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= \
+      tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py \
+      --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-pg-zarr-${S3_TEST_PROJECT}.xml}"
+fi
