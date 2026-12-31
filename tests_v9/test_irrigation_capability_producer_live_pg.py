@@ -1,5 +1,6 @@
 """Owner-bound graph publication through real v168–v176/v214 PostgreSQL policies."""
 
+import copy
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import pytest
+from api import persisted_canonical_repositories as repo
 from api import platform_runtime
 from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
@@ -592,6 +594,80 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 await publish_irrigation_capability_graph(
                     db, tenant_id=str(tenant), project_id=project, **assets
                 )
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+            await _assert_shared_recommendation_revalidation(db, monkeypatch, blocked, newer)
     finally:
         await db.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}")
         await db.close()
+
+
+async def _assert_shared_recommendation_revalidation(db, monkeypatch, blocked, newer):
+    """Use migrated graph rows and the restricted connection for newest/stale readback."""
+    blocker = "GRAPH_ENERGY::battery_shared_allocation_required"
+    payload = {**blocked.to_dict(), "blocking_reasons": [blocker]}
+    digest = payload["capability_digest"]
+    current = copy.deepcopy(payload)
+    calls = []
+
+    async def resolve(conn, **kwargs):
+        assert conn is db
+        calls.append(kwargs)
+        return SimpleNamespace(
+            status=current["status"],
+            operational_eligible=current["operational_eligible"],
+            blocking_reasons=current["blocking_reasons"],
+            evidence=current["evidence"],
+            to_dict=lambda: current,
+        ), current_well
+
+    current_well = await db.fetchval(
+        "SELECT well_id FROM canonical_irrigation_capability_graphs WHERE capability_digest=$1",
+        digest,
+    )
+    monkeypatch.setattr(repo, "_resolve_irrigation_capability_graph", resolve)
+
+    async def store_snapshot(snapshot_digest, facts):
+        assert (
+            await db.execute(
+                """UPDATE canonical_irrigation_capability_graphs
+               SET status='blocked', operational_eligible=false, payload=$2::jsonb,
+                   created_at=clock_timestamp()
+               WHERE capability_digest=$1""",
+                snapshot_digest,
+                json.dumps({**facts, "capability_digest": snapshot_digest}),
+            )
+            == "UPDATE 1"
+        )
+
+    async def validate(snapshot_digest=digest, recommend=True):
+        return await revalidate_persisted_irrigation_graph(
+            db,
+            tenant_id=payload["tenant_id"],
+            field_id=payload["field_id"],
+            season_id=payload["season_id"],
+            capability_digest=snapshot_digest,
+            recommendation_only_shared_battery=recommend,
+        )
+
+    await store_snapshot(digest, payload)
+    assert not await validate(recommend=False)
+    assert not calls
+    assert await validate()
+    current["generated_at"] = "new-generated"
+    current["capability_digest"] = "f" * 64
+    assert await validate()  # Publication-time fields intentionally ignored.
+    current["blocking_reasons"].append("SECOND_BLOCKER")
+    assert not await validate()
+    current["blocking_reasons"] = [blocker]
+    current["maximum_flow_lps"] += 1
+    assert not await validate()  # Stable fact drift.
+    current["maximum_flow_lps"] = payload["maximum_flow_lps"]
+    await store_snapshot(digest, {**payload, "blocking_reasons": [blocker, "SECOND_BLOCKER"]})
+    assert not await validate()
+    await store_snapshot(digest, payload)
+    assert await validate()
+    await store_snapshot(newer.capability_digest, payload)
+    assert await validate(newer.capability_digest)
+    before = len(calls)
+    assert not await validate()
+    assert len(calls) == before  # The newer snapshot does not fall back to an older digest.

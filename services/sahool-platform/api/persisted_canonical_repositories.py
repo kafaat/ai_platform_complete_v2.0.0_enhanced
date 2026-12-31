@@ -13,6 +13,7 @@ import logging
 import os
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from decimal import ROUND_DOWN, Decimal, DecimalException
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -20,7 +21,9 @@ from core.season_phenology import resolve_crop_id
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.canonical_energy_microgrid_capability import energy_matches_loads
-from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
+from api.canonical_irrigation_capability_graph import (
+    build_canonical_irrigation_capability_graph,
+)
 from api.canonical_nutrient_ledger import (
     CanonicalNutrientLedger,
     NutrientBalance,
@@ -1072,6 +1075,300 @@ class CapabilityInputsUnavailable(ValueError):
     """The requested chain or its canonical inputs cannot be verified."""
 
 
+# The existing, platform-owned v174 battery row remains the source of truth.
+# Nothing in this contract contacts a device or treats a client-supplied digest
+# as live telemetry. The owning writer must certify the complete observation.
+BMS_OBSERVATION_SCHEMA = "owner_bms_observation.v1"
+
+
+def _bms_digest(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def _bms_is_digest(value: Any) -> bool:
+    return (
+        isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+    )
+
+
+def _bms_time(value: Any) -> datetime:
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        raise CapabilityInputsUnavailable("BMS timestamp requires explicit timezone")
+    return value.astimezone(UTC)
+
+
+def _bms_number(value: Any) -> Decimal:
+    # SQL numeric values are Decimal; evidence JSON must carry an actual number.
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise CapabilityInputsUnavailable("invalid BMS numeric input")
+    number = Decimal(str(value))
+    if not number.is_finite():
+        raise CapabilityInputsUnavailable("nonfinite BMS numeric input")
+    return number
+
+
+def _validated_certified_battery_observation(
+    row: Any, *, tenant_id: UUID, project_id: UUID, energy_system_id: UUID, now: datetime
+) -> dict[str, Any]:
+    """Decode and bind the owner's certified, current BMS observation to v174 truth.
+
+    The evidence envelope is stored on the owner row, not provided by a requester.
+    The hash ties the full envelope to its certification; a source reference and
+    source digest identify provenance. They do not prove an external device has
+    actually been connected, and no energy is inferred from nameplate capacity.
+    """
+    try:
+        scope = {
+            "tenant_id": str(tenant_id),
+            "project_id": str(project_id),
+            "energy_system_id": str(energy_system_id),
+            "battery_id": str(row["battery_id"]),
+        }
+        if row["certification_status"] != "certified" or any(
+            str(row[key]) != value for key, value in scope.items()
+        ):
+            raise CapabilityInputsUnavailable("BMS owner scope or certification mismatch")
+        evidence = decode_jsonb(row["evidence"], {})
+        if not isinstance(evidence, dict):
+            raise CapabilityInputsUnavailable("owner BMS evidence required")
+        observation = evidence.get("bms_observation")
+        if not isinstance(observation, dict):
+            raise CapabilityInputsUnavailable("owner BMS observation required")
+        digest = row["evidence_digest"]
+        if (
+            observation.get("schema_version") != BMS_OBSERVATION_SCHEMA
+            or not _bms_is_digest(digest)
+            or _bms_digest(observation) != digest
+            or any(observation.get(key) != value for key, value in scope.items())
+            or observation.get("exclusive_project_id") != str(project_id)
+            or not _bms_is_digest(observation.get("physical_identity_digest"))
+            or not _bms_is_digest(observation.get("source_digest"))
+            or not isinstance(observation.get("source_ref"), str)
+            or not observation["source_ref"].strip()
+            or len(observation["source_ref"]) > 1024
+        ):
+            raise CapabilityInputsUnavailable("BMS evidence digest, provenance or scope mismatch")
+
+        now = _bms_time(now)
+        observed = _bms_time(observation["observed_at"])
+        until = _bms_time(observation["valid_until"])
+        age = _bms_number(observation["maximum_age_seconds"])
+        if (
+            observed != _bms_time(row["measured_at"])
+            or not observed <= now < until
+            or not 0 < _bms_number((until - observed).total_seconds()) <= age
+        ):
+            raise CapabilityInputsUnavailable(
+                "BMS observation stale, future or outside owner age limit"
+            )
+
+        # Every datum used for the canonical proof is bound to the owner row
+        # and complete observation. Dynamic power limits may only lower the
+        # engineering bounds. The BMS must state effective DC capacity and AC
+        # deliverable energy independently; neither is estimated here.
+        column_map = {
+            "soc_percent": "live_soc_percent",
+            "state_of_health_percent": "state_of_health_percent",
+            "temperature_c": "temperature_c",
+            "usable_energy_kwh": "usable_energy_kwh",
+            "minimum_soc_percent": "minimum_soc_percent",
+            "emergency_reserve_percent": "emergency_reserve_percent",
+        }
+        values = {key: _bms_number(observation[key]) for key in column_map}
+        if any(values[key] != _bms_number(row[column]) for key, column in column_map.items()):
+            raise CapabilityInputsUnavailable("BMS observation disagrees with certified row")
+        if (
+            row["chemistry"] != observation["chemistry"]
+            or row["bms_status"] != observation["bms_status"]
+            or observation["bms_status"] not in {"normal", "ready"}
+        ):
+            raise CapabilityInputsUnavailable("BMS chemistry or readiness mismatch")
+        nominal = _bms_number(row["nominal_energy_kwh"])
+        capacity = _bms_number(observation["effective_dc_capacity_kwh"])
+        efficiency = _bms_number(observation["dc_to_ac_discharge_efficiency"])
+        budget = _bms_number(observation["available_discharge_energy_kwh"])
+        charge = _bms_number(observation["maximum_charge_kw"])
+        discharge = _bms_number(observation["maximum_discharge_kw"])
+        reserve = max(values["minimum_soc_percent"], values["emergency_reserve_percent"])
+        available_above_reserve = (
+            capacity * efficiency * max(Decimal(0), values["soc_percent"] - reserve) / 100
+        )
+        if (
+            not 0 <= values["soc_percent"] <= 100
+            or not 70 <= values["state_of_health_percent"] <= 100
+            or not 0 <= values["temperature_c"] <= 45
+            or not 0 <= values["minimum_soc_percent"] <= 100
+            or not 0 <= values["emergency_reserve_percent"] <= 100
+            or not 0 < values["usable_energy_kwh"] <= nominal
+            or not 0 < capacity <= nominal
+            or not 0 < efficiency <= 1
+            or not 0 <= budget <= min(values["usable_energy_kwh"], available_above_reserve)
+            or not 0
+            <= charge
+            <= min(_bms_number(row["maximum_charge_kw"]), _bms_number(row["continuous_power_kw"]))
+            or not 0
+            <= discharge
+            <= min(
+                _bms_number(row["maximum_discharge_kw"]), _bms_number(row["continuous_power_kw"])
+            )
+            or (budget > 0 and discharge <= 0)
+        ):
+            raise CapabilityInputsUnavailable("BMS observation exceeds certified physical bounds")
+
+        # Match the canonical product's six-decimal AC budget and reserve
+        # semantics exactly. Round energy and dynamic power down, never up.
+        precision = Decimal("0.000001")
+        budget = budget.quantize(precision, rounding=ROUND_DOWN)
+        charge = charge.quantize(precision, rounding=ROUND_DOWN)
+        discharge = discharge.quantize(precision, rounding=ROUND_DOWN)
+        if budget > 0 and discharge <= 0:
+            raise CapabilityInputsUnavailable("positive BMS budget requires deliverable power")
+        battery = {
+            **scope,
+            **{key: float(value) for key, value in values.items()},
+            "certification_status": "certified",
+            "chemistry": observation["chemistry"],
+            "bms_status": observation["bms_status"],
+            "evidence_digest": digest,
+            "observed_at": observed.isoformat(),
+            "valid_until": until.isoformat(),
+            "available_discharge_energy_kwh": float(budget),
+            "effective_dc_capacity_kwh": float(capacity),
+            "dc_to_ac_discharge_efficiency": float(efficiency),
+            "maximum_charge_kw": float(charge),
+            "maximum_discharge_kw": float(discharge),
+        }
+        system_binding = {
+            "energy_system_id": str(energy_system_id),
+            "battery_id": scope["battery_id"],
+            "maximum_battery_reading_age_seconds": float(age),
+        }
+        canonical = {
+            **scope,
+            "observed_at": battery["observed_at"],
+            "valid_until": battery["valid_until"],
+            "maximum_age_seconds": float(age),
+            "evidence_digest": digest,
+            "effective_dc_capacity_kwh": battery["effective_dc_capacity_kwh"],
+            "usable_energy_kwh": battery["usable_energy_kwh"],
+            "dc_to_ac_discharge_efficiency": battery["dc_to_ac_discharge_efficiency"],
+            "soc_percent": battery["soc_percent"],
+            "reserve_soc_percent": float(reserve),
+            "state_of_health_percent": battery["state_of_health_percent"],
+            "available_discharge_energy_kwh": battery["available_discharge_energy_kwh"],
+            "maximum_discharge_kw": battery["maximum_discharge_kw"],
+        }
+        # Avoid serializing infinite values after converting a PostgreSQL NUMERIC.
+        canonical_digest = _bms_digest(canonical)
+        _bms_digest(battery)
+        return {
+            "battery": battery,
+            "system_binding": system_binding,
+            "canonical_observation": canonical,
+            "battery_observation_digest": canonical_digest,
+            "physical_identity_digest": observation["physical_identity_digest"],
+            "source_observation_digest": digest,
+            "exclusive_project_id": observation["exclusive_project_id"],
+        }
+    except (KeyError, TypeError, ValueError, OverflowError, DecimalException) as exc:
+        if isinstance(exc, CapabilityInputsUnavailable):
+            raise
+        raise CapabilityInputsUnavailable("malformed owner BMS observation") from exc
+
+
+async def load_certified_battery_observation(
+    conn,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    energy_system_id: UUID,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Read one existing owner-bound BMS row; no fallback to older certified data.
+
+    Use the caller's tenant transaction and hold the battery and energy-system
+    rows until the caller finishes. A reservation writer can hold FOR UPDATE on
+    that same owner row in its transaction before invoking this read.
+    """
+    if not conn.is_in_transaction():
+        raise CapabilityInputsUnavailable("BMS read requires existing tenant transaction")
+    rows = await owner_db(conn).fetch(
+        """
+        SELECT b.id AS battery_id, b.tenant_id, e.project_id, b.energy_system_id,
+               b.chemistry, b.nominal_energy_kwh, b.usable_energy_kwh,
+               b.continuous_power_kw, b.maximum_charge_kw, b.maximum_discharge_kw,
+               b.minimum_soc_percent, b.emergency_reserve_percent, b.live_soc_percent,
+               b.state_of_health_percent, b.temperature_c, b.bms_status, b.measured_at,
+               b.certification_status, b.evidence_digest, b.evidence
+          FROM irrigation_battery_systems b
+          JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id
+         WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3
+           AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text
+         ORDER BY b.id LIMIT 2 FOR SHARE OF b, e
+        """,
+        tenant_id,
+        project_id,
+        energy_system_id,
+    )
+    # Do NOT filter certification/status in SQL: a rejected or superseding row
+    # must not cause an older eligible reading to be substituted. Multi-battery
+    # topology is not established by this single-battery physical contract.
+    if len(rows) != 1:
+        raise CapabilityInputsUnavailable("exactly one owner battery row required")
+    # Do not let a caller timestamp captured before a lock wait revive an
+    # expired observation. A supplied evaluation clock may only move forward.
+    evaluation_clock = datetime.now(UTC)
+    if now is not None:
+        evaluation_clock = max(evaluation_clock, _bms_time(now))
+    return _validated_certified_battery_observation(
+        rows[0],
+        tenant_id=tenant_id,
+        project_id=project_id,
+        energy_system_id=energy_system_id,
+        now=evaluation_clock,
+    )
+
+
+async def _revalidate_energy_bms_source(
+    conn,
+    payload: dict[str, Any],
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    energy_system_id: UUID,
+    now: datetime,
+) -> None:
+    evidence = payload.get("evidence")
+    if not isinstance(evidence, dict):
+        raise CapabilityInputsUnavailable("energy evidence required")
+    budget = _bms_number(evidence.get("battery_horizon_ac_budget_kwh"))
+    if budget < 0:
+        raise CapabilityInputsUnavailable("invalid battery budget")
+    if budget == 0:
+        # Independently qualified grid/PV capability needs no positive battery
+        # energy proof, but cannot obtain battery power from this branch.
+        return
+    source = await load_certified_battery_observation(
+        conn,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        energy_system_id=energy_system_id,
+        now=now,
+    )
+    if (
+        evidence.get("battery_observation") != source["canonical_observation"]
+        or evidence.get("battery_observation_digest") != source["battery_observation_digest"]
+        or evidence.get("battery_digest") != source["source_observation_digest"]
+    ):
+        raise CapabilityInputsUnavailable(
+            "current owner BMS observation differs from energy product"
+        )
+
+
 async def load_certified_energy_loads(
     conn, *, tenant_id: UUID, project_id: UUID, energy_system_id: UUID
 ) -> list[dict[str, Any]]:
@@ -1193,8 +1490,18 @@ async def _resolve_irrigation_capability_graph(
             or payload.get("operational_eligible") is not row["operational_eligible"]
         ):
             raise CapabilityInputsUnavailable
-        if name == "energy" and not energy_matches_loads(payload, loads):
-            raise CapabilityInputsUnavailable
+        if name == "energy":
+            current_time = datetime.now(UTC)
+            if not energy_matches_loads(payload, loads, now=current_time):
+                raise CapabilityInputsUnavailable
+            await _revalidate_energy_bms_source(
+                conn,
+                payload,
+                tenant_id=UUID(tenant_id),
+                project_id=project_id,
+                energy_system_id=energy_system_id,
+                now=current_time,
+            )
         products[name] = payload
 
     controller = products["controller"]
@@ -1292,8 +1599,32 @@ async def publish_irrigation_capability_graph(
     return graph
 
 
+def _graph_revalidation_eligible(
+    *,
+    status: Any,
+    operational_eligible: Any,
+    blocking_reasons: Any,
+    recommendation_only_shared_battery: bool,
+) -> bool:
+    if recommendation_only_shared_battery is True:
+        # Internal recommendation path only. This flag cannot qualify execution
+        # and never bypasses a second blocker or a changed canonical source.
+        return (
+            status == "blocked"
+            and operational_eligible is False
+            and blocking_reasons == ["GRAPH_ENERGY::battery_shared_allocation_required"]
+        )
+    return status == "verified" and operational_eligible is True
+
+
 async def revalidate_persisted_irrigation_graph(
-    conn, *, tenant_id: str, field_id: str, season_id: str, capability_digest: str
+    conn,
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    capability_digest: str,
+    recommendation_only_shared_battery: bool = False,
 ) -> bool:
     """Rebuild from the exact relational owner and current source versions, without writes.
 
@@ -1301,6 +1632,8 @@ async def revalidate_persisted_irrigation_graph(
     substitute another package or fall back to an older eligible source version.
     Compare all stable graph facts, not just the six digests; timestamps of the
     fresh evaluation and its newly generated digest are intentionally excluded.
+    The internal recommendation-only variant accepts only the single shared-battery
+    allocation blocker; it never certifies execution or changes the default path.
     """
     try:
         row = await conn.fetchrow(
@@ -1318,15 +1651,21 @@ async def revalidate_persisted_irrigation_graph(
         )
         # A newer publication supersedes this snapshot, even if its sources
         # are still valid. Never select an older graph by the requested digest.
-        if (
-            row is None
-            or row["capability_digest"] != capability_digest
-            or row["status"] != "verified"
-            or row["operational_eligible"] is not True
-        ):
+        if row is None or row["capability_digest"] != capability_digest:
             return False
         payload = decode_jsonb(row["payload"], {})
-        if not isinstance(payload, dict) or payload.get("capability_digest") != capability_digest:
+        if (
+            not isinstance(payload, dict)
+            or payload.get("capability_digest") != capability_digest
+            or payload.get("status") != row["status"]
+            or payload.get("operational_eligible") is not row["operational_eligible"]
+            or not _graph_revalidation_eligible(
+                status=row["status"],
+                operational_eligible=row["operational_eligible"],
+                blocking_reasons=payload.get("blocking_reasons"),
+                recommendation_only_shared_battery=recommendation_only_shared_battery,
+            )
+        ):
             return False
         identity_keys = (
             "tenant_id",
@@ -1358,7 +1697,12 @@ async def revalidate_persisted_irrigation_graph(
         )
     except (CapabilityInputsUnavailable, KeyError, TypeError, ValueError, AttributeError):
         return False
-    if well_id != row["well_id"] or not current.operational_eligible:
+    if well_id != row["well_id"] or not _graph_revalidation_eligible(
+        status=current.status,
+        operational_eligible=current.operational_eligible,
+        blocking_reasons=current.blocking_reasons,
+        recommendation_only_shared_battery=recommendation_only_shared_battery,
+    ):
         return False
     if current.evidence.get("well_water_source_id") != str(water_source_id):
         return False

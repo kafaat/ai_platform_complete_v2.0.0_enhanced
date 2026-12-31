@@ -1,15 +1,36 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from api.canonical_energy_microgrid_capability import (
     _digest,
     build_canonical_energy_microgrid_capability,
     energy_capability_to_mpc_constraints,
     energy_matches_loads,
+    plan_shared_battery_recommendation,
 )
 
 
-def _horizon_product(*, battery_changes=None, weather_hours=None, grid=None, pv_capacity_kwp=0):
+def _horizon_product(
+    *,
+    battery_changes=None,
+    weather_hours=None,
+    grid=None,
+    pv_capacity_kwp=0,
+    now=None,
+    system_changes=None,
+    load_changes=None,
+):
     """Synthetic Farm180 shared source: no actual equipment rating is inferred."""
+    now = now or datetime.now(UTC)
     battery = {
+        "tenant_id": "synthetic-tenant",
+        "project_id": "synthetic-farm180",
+        "energy_system_id": "shared-source",
+        "battery_id": "synthetic-battery",
+        "observed_at": (now - timedelta(seconds=1)).isoformat(),
+        "valid_until": (now + timedelta(seconds=299)).isoformat(),
+        "effective_dc_capacity_kwh": 360.0,
+        "dc_to_ac_discharge_efficiency": 0.9,
         "chemistry": "lifepo4",
         "soc_percent": 70.0,
         "state_of_health_percent": 95.0,
@@ -31,12 +52,20 @@ def _horizon_product(*, battery_changes=None, weather_hours=None, grid=None, pv_
             "load_type": "main_pump" if name == "pump" else "pivot_drive",
             "rated_kw": kw,
             "starting_kva": kw,
+            "minimum_runtime_minutes": 30,
+            "minimum_off_minutes": 60,
             "priority": priority,
             "certification_status": "certified",
             "evidence_digest": "c" * 64,
         }
-        for name, kw, priority in [("pump", 45, 1), ("pivot-a", 8, 2), ("pivot-b", 8, 3)]
+        for name, kw, priority in [
+            ("pump", 45, 1),
+            ("pivot-a", 8, 2),
+            ("pivot-b", 8, 3),
+        ]
     ]
+    for load in loads:
+        load.update((load_changes or {}).get(load["load_id"], {}))
     weather = [
         {
             "hour": f"2026-07-13T{hour:02d}:00:00Z",
@@ -52,18 +81,22 @@ def _horizon_product(*, battery_changes=None, weather_hours=None, grid=None, pv_
         project_id="synthetic-farm180",
         system={
             "energy_system_id": "shared-source",
+            "battery_id": "synthetic-battery",
+            "maximum_battery_reading_age_seconds": 300,
             "certification_status": "certified",
             "quality": "field_validated",
             "pv_capacity_kwp": pv_capacity_kwp,
             "inverter_continuous_kw": 80,
             "inverter_peak_kva": 120,
             "evidence_digest": "a" * 64,
+            **(system_changes or {}),
         },
         battery=battery,
         generator=None,
         grid=grid,
         loads=loads,
         weather_hours=weather if weather_hours is None else weather_hours,
+        now=now,
     )
     return result, loads, weather
 
@@ -126,7 +159,10 @@ def test_overlapping_forecast_hours_do_not_publish_operational_energy():
 
 def test_previous_product_needs_requalification():
     result, loads, _ = _horizon_product()
-    payload = {**result.to_dict(), "product_version": "energy-microgrid-capability/1.1.0"}
+    payload = {
+        **result.to_dict(),
+        "product_version": "energy-microgrid-capability/1.1.0",
+    }
     payload["capability_digest"] = _digest(
         {k: v for k, v in payload.items() if k != "capability_digest"}
     )
@@ -148,7 +184,11 @@ def test_pv_forecast_does_not_recharge_budget():
         pv_capacity_kwp=100,
     )
     assert result.hourly_envelopes[1]["pv_available_kw"] > 0
-    assert [w["battery_discharge_limit_kw"] for w in result.hourly_envelopes] == [60, 0, 0]
+    assert [w["battery_discharge_limit_kw"] for w in result.hourly_envelopes] == [
+        60,
+        0,
+        0,
+    ]
 
 
 pytestmark = pytest.mark.unit
@@ -185,7 +225,11 @@ def test_sun_leaves_the_battery_only_the_free_inverter_power():
     )
     result, _, _ = _horizon_product(weather_hours=weather, pv_capacity_kwp=50)
     assert _offered(result) == [42.28, 42.28, 15.44]
-    assert [w["maximum_continuous_load_kw"] for w in result.hourly_envelopes] == [80, 80, 53.16]
+    assert [w["maximum_continuous_load_kw"] for w in result.hourly_envelopes] == [
+        80,
+        80,
+        53.16,
+    ]
 
 
 def test_sun_above_the_inverter_neither_adds_power_nor_refills_the_budget():
@@ -225,7 +269,10 @@ def test_a_missing_reading_is_said_and_a_certified_zero_is_not_called_missing():
     empty, _, _ = _horizon_product(battery_changes={"available_discharge_energy_kwh": 0})
     assert empty.limitations == []
     idle, _, _ = _horizon_product(
-        battery_changes={"available_discharge_energy_kwh": None, "maximum_discharge_kw": 0}
+        battery_changes={
+            "available_discharge_energy_kwh": None,
+            "maximum_discharge_kw": 0,
+        }
     )
     assert idle.limitations == []
 
@@ -276,3 +323,300 @@ def test_a_gap_or_a_new_day_does_not_refill_the_budget():
     )
     assert result.operational_eligible
     assert _offered(result) == [60, 40, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"observed_at": None},
+        {"valid_until": None},
+        {"observed_at": "2000-01-01T00:00:00Z", "valid_until": "2000-01-01T00:05:00Z"},
+        {"observed_at": "2999-01-01T00:00:00Z", "valid_until": "2999-01-01T00:05:00Z"},
+        {"observed_at": "2026-07-13T20:00:00"},
+        {"valid_until": "2999-01-01T00:00:00Z"},
+        {"tenant_id": "other"},
+        {"project_id": "other"},
+        {"energy_system_id": "other"},
+        {"battery_id": "other"},
+        {"soc_percent": 20.1, "available_discharge_energy_kwh": 160},
+        {"state_of_health_percent": None},
+        {"state_of_health_percent": 101},
+        {"effective_dc_capacity_kwh": None},
+        {"dc_to_ac_discharge_efficiency": 1.01},
+    ],
+)
+def test_unqualified_owner_snapshot_provides_no_battery_energy(changes):
+    result, _, _ = _horizon_product(battery_changes=changes)
+    assert _budget(result) == 0
+    assert _offered(result) == [0, 0, 0]
+
+
+def test_freshness_is_revalidated_on_consumption_and_binds_the_product():
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    first, loads, _ = _horizon_product(now=now)
+    second, _, _ = _horizon_product(now=now + timedelta(seconds=1))
+    assert first.capability_digest != second.capability_digest
+    assert energy_matches_loads(first.to_dict(), loads, now=now)
+    assert energy_capability_to_mpc_constraints(first, now=now)["status"] == "available"
+    expired = now + timedelta(seconds=299)
+    assert not energy_matches_loads(first.to_dict(), loads, now=expired)
+    assert energy_capability_to_mpc_constraints(first, now=expired)["status"] == "blocked"
+
+
+def test_old_1_2_0_product_requires_requalification():
+    result, loads, _ = _horizon_product()
+    payload = result.to_dict()
+    payload["product_version"] = "energy-microgrid-capability/1.2.0"
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    assert not energy_matches_loads(payload, loads)
+    assert energy_capability_to_mpc_constraints(payload)["status"] == "blocked"
+
+
+def _shared_requests(weather, *, minutes=50):
+    return [
+        {
+            "request_id": name,
+            "tenant_id": "synthetic-tenant",
+            "project_id": "synthetic-farm180",
+            "energy_system_id": "shared-source",
+            "required_load_ids": ["pump", "pivot-" + name],
+            "runtime_minutes": minutes,
+            "priority": priority,
+            "eligible_hours": [h["hour"] for h in weather],
+        }
+        for name, priority in [("a", 1), ("b", 2)]
+    ]
+
+
+def _long_reference_product(*, now, battery_changes=None, **kwargs):
+    # Explicit synthetic owner TTL; never a recommended field TTL.
+    return _horizon_product(
+        now=now,
+        battery_changes={
+            "valid_until": (now + timedelta(hours=5)).isoformat(),
+            **(battery_changes or {}),
+        },
+        system_changes={"maximum_battery_reading_age_seconds": 18001},
+        **kwargs,
+    )
+
+
+def test_exact_reference_serves_both_pivots_without_reusing_the_budget():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    plan = plan_shared_battery_recommendation(result, _shared_requests(weather), now=now)
+    assert plan["status"] == "available"
+    assert plan["recommendation_only"] and not plan["execution_allowed"]
+    assert [a["hour"] for a in plan["actions"]] == [
+        weather[0]["hour"],
+        weather[2]["hour"],
+    ]
+    assert {a["request_id"] for a in plan["actions"]} == {"a", "b"}
+    assert plan["battery_energy_kwh"] == 88.333334
+    assert plan["remaining_energy_kwh"] == 11.666666
+    assert plan["unscheduled_request_ids"] == []
+    assert plan == plan_shared_battery_recommendation(
+        result, list(reversed(_shared_requests(weather))), now=now
+    )
+
+
+def test_two_full_hour_events_cannot_fit_and_priority_wins():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    plan = plan_shared_battery_recommendation(
+        result, _shared_requests(weather, minutes=60), now=now
+    )
+    assert plan["status"] == "available"
+    assert [a["request_id"] for a in plan["actions"]] == ["a"]
+    assert plan["battery_energy_kwh"] == 53
+    assert plan["unscheduled_request_ids"] == ["b"]
+
+
+def test_reference_rejects_cross_project_and_duplicate_requests():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _horizon_product(now=now)
+    requests = _shared_requests(weather)
+    assert (
+        plan_shared_battery_recommendation(result, [requests[0], requests[0]], now=now)["status"]
+        == "blocked"
+    )
+    requests[1]["project_id"] = "foreign-project"
+    assert plan_shared_battery_recommendation(result, requests, now=now)["status"] == "blocked"
+
+
+def test_reference_rejects_simultaneous_61kw_bundle_and_stale_product():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _horizon_product(now=now)
+    requests = _shared_requests(weather)
+    requests[0]["required_load_ids"].append("pivot-b")
+    assert (
+        plan_shared_battery_recommendation(result, requests, now=now)["reason"]
+        == "request_exceeds_source_power"
+    )
+    assert (
+        plan_shared_battery_recommendation(
+            result, _shared_requests(weather), now=now + timedelta(seconds=299)
+        )["status"]
+        == "blocked"
+    )
+
+
+def test_saved_budget_cannot_be_bypassed_by_rehashing_envelopes():
+    result, loads, _ = _horizon_product()
+    payload = result.to_dict()
+    payload["hourly_envelopes"][1]["battery_discharge_limit_kw"] = 60
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    assert not energy_matches_loads(payload, loads)
+    assert energy_capability_to_mpc_constraints(payload)["status"] == "blocked"
+
+
+def test_owner_age_policy_is_required_and_independent_grid_remains_available():
+    result, _, _ = _horizon_product(
+        system_changes={"maximum_battery_reading_age_seconds": None},
+        grid={
+            "available": True,
+            "contracted_kw": 53,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+    )
+    assert _budget(result) == 0
+    assert all(w["maximum_continuous_load_kw"] == 53 for w in result.hourly_envelopes)
+    assert energy_capability_to_mpc_constraints(result)["status"] == "available"
+
+
+def test_combined_starting_kva_cannot_exceed_source_limit():
+    result, _, _ = _horizon_product(
+        load_changes={
+            "pump": {"starting_kva": 100},
+            "pivot-a": {"starting_kva": 30},
+        }
+    )
+    first = result.hourly_envelopes[0]
+    assert first["permitted_load_ids"] == ["pump", "pivot-b"]
+    assert {"load_id": "pivot-a", "reason": "STARTING_KVA_LIMIT_EXCEEDED"} in first["blocked_loads"]
+
+
+def test_rehashed_observation_with_impossible_soc_is_refused():
+    result, loads, _ = _horizon_product()
+    payload = result.to_dict()
+    proof = payload["evidence"]
+    proof["battery_observation"]["soc_percent"] = 20.1
+    proof["battery_observation_digest"] = _digest(proof["battery_observation"])
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    assert not energy_matches_loads(payload, loads)
+    assert energy_capability_to_mpc_constraints(payload)["status"] == "blocked"
+
+
+def test_two_80_kwh_requests_cannot_reuse_100_kwh():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(
+        now=now,
+        battery_changes={"maximum_discharge_kw": 80},
+        load_changes={"pump": {"rated_kw": 72, "starting_kva": 72}},
+    )
+    plan = plan_shared_battery_recommendation(
+        result, _shared_requests(weather, minutes=60), now=now
+    )
+    assert plan["status"] == "available"
+    assert plan["battery_energy_kwh"] == 80
+    assert len(plan["actions"]) == 1
+    assert plan["unscheduled_request_ids"] == ["b"]
+
+
+@pytest.mark.parametrize("budget", [0.1, 44.166666, 44.166667, 88.333333, 88.333334, 100, 160])
+def test_reference_matches_integer_energy_oracle(budget):
+    from decimal import Decimal
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(
+        now=now, battery_changes={"available_discharge_energy_kwh": budget}
+    )
+    plan = plan_shared_battery_recommendation(result, _shared_requests(weather), now=now)
+    expected = min(2, int(Decimal(str(budget)) / Decimal("44.166667")))
+    assert plan["status"] == "available"
+    assert len(plan["actions"]) == expected
+    assert Decimal(str(plan["battery_energy_kwh"])) <= Decimal(str(budget))
+
+
+def test_plan_binds_all_owner_requests_including_the_unscheduled_one():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    requests = _shared_requests(weather, minutes=60)
+    original = plan_shared_battery_recommendation(result, requests, now=now)
+    assert original["unscheduled_request_ids"] == ["b"]
+    assert original["tenant_id"] == "synthetic-tenant"
+    assert original["battery_id"] == "synthetic-battery"
+    assert original["load_set_digest"] == result.evidence["load_set_digest"]
+    requests[1]["eligible_hours"] = [weather[2]["hour"]]
+    changed = plan_shared_battery_recommendation(result, requests, now=now)
+    assert changed["actions"] == original["actions"]
+    assert changed["request_set_digest"] != original["request_set_digest"]
+    assert changed["plan_digest"] != original["plan_digest"]
+
+
+def test_server_side_reproduction_refuses_tampered_capability_digest():
+    from api.canonical_energy_microgrid_capability import (
+        reproduce_shared_battery_recommendation,
+    )
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    requests = _shared_requests(weather)
+    canonical = reproduce_shared_battery_recommendation(result.to_dict(), requests, now=now)
+    assert canonical == plan_shared_battery_recommendation(result, requests, now=now)
+    payload = result.to_dict()
+    payload["hourly_envelopes"][0]["maximum_continuous_load_kw"] += 1
+    assert (
+        reproduce_shared_battery_recommendation(payload, requests, now=now)["status"] == "blocked"
+    )
+
+
+def test_reference_does_not_schedule_past_owner_observation_validity():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _horizon_product(now=now)
+    plan = plan_shared_battery_recommendation(result, _shared_requests(weather), now=now)
+    assert plan["status"] == "available"
+    assert plan["actions"] == []
+    assert plan["battery_energy_kwh"] == 0
+    assert plan["unscheduled_request_ids"] == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("continuous_kw", 1.0),
+        ("starting_kva", 1.0),
+        ("minimum_runtime_minutes", 1.0),
+        ("minimum_off_minutes", 0.0),
+        ("load_type", "other"),
+    ],
+)
+def test_owner_load_profiles_cannot_be_understated_by_rehashing(key, value):
+    result, loads, _ = _horizon_product()
+    payload = result.to_dict()
+    payload["evidence"]["load_profiles"]["pump"][key] = value
+    payload["capability_digest"] = _digest(
+        {k: v for k, v in payload.items() if k != "capability_digest"}
+    )
+    assert not energy_matches_loads(payload, loads)
+
+
+@pytest.mark.parametrize("limit", ["inverter_continuous_kw", "inverter_peak_kva"])
+def test_reference_does_not_round_certified_source_limit_up(limit):
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _horizon_product(
+        now=now,
+        battery_changes={"valid_until": (now + timedelta(hours=5)).isoformat()},
+        system_changes={"maximum_battery_reading_age_seconds": 18001, limit: 52.9999998},
+    )
+    plan = plan_shared_battery_recommendation(result, _shared_requests(weather), now=now)
+    assert plan["status"] == "blocked"
+    assert plan["reason"] == "request_exceeds_source_power"

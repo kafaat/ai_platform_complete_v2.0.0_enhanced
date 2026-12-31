@@ -12,6 +12,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
+from enum import Enum
 from uuid import UUID
 
 from nats.js.api import AckPolicy, DiscardPolicy, RetentionPolicy, StorageType
@@ -31,7 +32,8 @@ from task_relay import subject
 _SOURCE = """
 SELECT r.dispatch_authorization_id, r.decision_id, d.field_id,
        d.decision_value->'task_source'->>'season_id' AS season_id,
-       EXTRACT(EPOCH FROM clock_timestamp() - r.requested_at)::float8 AS request_age_s
+       EXTRACT(EPOCH FROM clock_timestamp() - r.requested_at)::float8 AS request_age_s,
+       e.status='published' AND e.published_at IS NOT NULL AS published
 FROM decision_execution_requests r
 JOIN decision_record d ON d.tenant_id=r.tenant_id AND d.decision_id=r.decision_id
 JOIN decision_outbox_events e ON e.tenant_id=r.tenant_id AND e.aggregate_id=r.execution_request_id
@@ -39,11 +41,16 @@ WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2 AND r.target_id=$3
   AND r.target_type='task' AND r.operation_type='irrigation'
   AND d.decision_value->'task_source'->>'target_id'=r.target_id
   AND e.event_id=$4 AND e.event_type='EXECUTION_REQUEST_CREATED'
-  AND e.aggregate_type='decision_execution_requests' AND e.status='published'
-  AND e.published_at IS NOT NULL AND e.payload->>'target_type'='task'
+  AND e.aggregate_type='decision_execution_requests' AND e.payload->>'target_type'='task'
   AND e.payload->>'target_id'=r.target_id
   AND e.payload->>'dispatch_authorization_id'=r.dispatch_authorization_id
 """
+
+
+class DeliveryOutcome(Enum):
+    ACCEPTED = "accepted"
+    DEFERRED = "deferred"
+    REJECTED = "rejected"
 
 
 @dataclass(frozen=True)
@@ -103,34 +110,40 @@ class Recipient:
             raise RuntimeError("expected immutable recipient-owned task inbox")
         return await js.pull_subscribe_bind(consumer=self.durable, stream=self.stream)
 
-    async def deliver(self, js, msg) -> bool:
-        """Return True only after durable provider readback and the authoritative receipt."""
+    async def deliver(self, js, msg) -> DeliveryOutcome:
+        """Accept only after durable provider readback and the authoritative receipt."""
         if msg.subject != subject(self.tenant) or len(msg.data) > 1024:
-            return False
+            return DeliveryOutcome.REJECTED
         try:
             pointer = json.loads(msg.data)
         except (ValueError, RecursionError):
-            return False
+            return DeliveryOutcome.REJECTED
         if (
             not isinstance(pointer, dict)
             or set(pointer) != {"tenant_id", "execution_request_id"}
             or pointer["tenant_id"] != self.tenant
         ):
-            return False
+            return DeliveryOutcome.REJECTED
         rid = pointer["execution_request_id"]
         event = (msg.headers or {}).get("Nats-Msg-Id")
         if not event or not isinstance(rid, str) or not re.fullmatch(r"exec_[0-9a-f]{20}", rid):
-            return False
+            return DeliveryOutcome.REJECTED
         started = asyncio.get_running_loop().time()
         conn = await acquire_connection()
         try:
             async with conn.transaction(readonly=True):
                 await conn.execute("SELECT set_config('app.current_tenant',$1,true)", self.tenant)
+                # A standby can lag the relay, so absence there is inconclusive.
+                standby = await conn.fetchval("SELECT pg_is_in_recovery()")
                 row = await conn.fetchrow(_SOURCE, self.tenant, rid, self.target, event)
         finally:
             await conn.close()
-        if not row or not row["field_id"] or not row["season_id"]:
-            return False
+        if not row:
+            # The relay only publishes a pointer for a committed outbox identity.
+            return DeliveryOutcome.DEFERRED if standby else DeliveryOutcome.REJECTED
+        if not row["published"] or not row["field_id"] or not row["season_id"]:
+            # Broker publish can succeed before the outbox status update commits.
+            return DeliveryOutcome.DEFERRED
         destination = self.prefix + rid
         token = hmac.digest(self.key, destination.encode(), "sha256").hex()
         identity = dict(
@@ -169,11 +182,11 @@ class Recipient:
                 or type(window) not in (float, int)
                 or not math.isfinite(window)
             ):
-                return False
+                return DeliveryOutcome.DEFERRED
             remaining = min(window, _execution_request_max_age_s() - row["request_age_s"])
             remaining -= asyncio.get_running_loop().time() - started
             if remaining <= 0:
-                return False
+                return DeliveryOutcome.DEFERRED
             # A competing worker or a lost PubAck cannot replace the first notice.
             # A failed publish is ambiguous: leave the pointer unacked for readback.
             async with asyncio.timeout(min(remaining, 3)):
@@ -185,12 +198,12 @@ class Recipient:
                     timeout=2,
                 )
             if ack.stream != self.inbox or not ack.seq:
-                return False
+                return DeliveryOutcome.DEFERRED
             saved = await js.get_last_msg(self.inbox, destination)
             if saved.seq != ack.seq:
-                return False
+                return DeliveryOutcome.DEFERRED
         if not saved.seq or saved.subject != destination or saved.data != notice:
-            return False
+            return DeliveryOutcome.DEFERRED
         receipt = "task_" + hashlib.sha256(destination.encode()).hexdigest()[:32]
         result = await record_execution_receipt(
             **identity,
@@ -202,14 +215,16 @@ class Recipient:
                 "sequence": saved.seq,
             },
         )
-        return (
+        if (
             result.get("status") == "ok"
             and result.get("persisted") is True
             and result.get("authoritative") is True
             and result.get("execution_state") == "accepted"
             and result.get("receipt_id") == receipt
             and result.get("execution_request_id") == rid
-        )
+        ):
+            return DeliveryOutcome.ACCEPTED
+        return DeliveryOutcome.DEFERRED
 
 
 async def run_batch():
@@ -240,9 +255,9 @@ async def run_batch():
     try:
         js = client.jetstream()
         sub = await recipient.bind(js)
-        accepted = deferred = 0
-        # Refusals must not consume the successful-delivery quota. Read ahead
-        # within a separate bounded scan; never ACK an undelivered pointer.
+        accepted = deferred = rejected = 0
+        # Read ahead within a separate scan budget. Delayed NAKs still occupy
+        # MaxAckPending, so give terminally invalid pointers a distinct disposition.
         for _ in range(100):
             if accepted >= 25:
                 break
@@ -251,13 +266,19 @@ async def run_batch():
             except nats.errors.TimeoutError:
                 break
             async with asyncio.timeout(12):
-                if await recipient.deliver(js, msg):
+                outcome = await recipient.deliver(js, msg)
+                if outcome is DeliveryOutcome.ACCEPTED:
                     await msg.ack_sync(timeout=2)
                     accepted += 1
+                elif outcome is DeliveryOutcome.REJECTED:
+                    await msg.term()
+                    rejected += 1
                 else:
                     await msg.nak(delay=30)
                     deferred += 1
-        return {"accepted": accepted, "deferred": deferred}
+        if rejected:
+            await client.flush(timeout=2)
+        return {"accepted": accepted, "deferred": deferred, "rejected": rejected}
     finally:
         await client.close()
 

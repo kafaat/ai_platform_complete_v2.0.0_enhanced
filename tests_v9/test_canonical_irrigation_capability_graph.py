@@ -1,9 +1,14 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
-from api.canonical_energy_microgrid_capability import build_canonical_energy_microgrid_capability
-from api.canonical_hydraulic_capability import PRODUCT_VERSION, build_canonical_hydraulic_capability
+from api.canonical_energy_microgrid_capability import (
+    build_canonical_energy_microgrid_capability,
+)
+from api.canonical_hydraulic_capability import (
+    PRODUCT_VERSION,
+    build_canonical_hydraulic_capability,
+)
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
     irrigation_capability_graph_to_mpc_constraints,
@@ -92,10 +97,11 @@ def _energy(**overrides):
         "energy_system_id": "energy-1",
         "product_version": ENERGY_VERSION,
         "evidence": {
+            "battery_horizon_ac_budget_kwh": 0,
             "load_profiles": {
                 "main-pump": {"load_type": "main_pump", "continuous_kw": 50.0},
                 "pivot-1": {"load_type": "pivot_drive", "continuous_kw": 8.0},
-            }
+            },
         },
         "hourly_envelopes": [
             {
@@ -170,7 +176,10 @@ def test_builds_verified_weakest_link_graph():
     assert graph.maximum_safe_depth_mm_event == 12.0
     assert graph.weakest_link == "energy"
     assert len(graph.capability_digest) == 64
-    assert [item["operational"] for item in graph.hourly_operating_windows] == [True, False]
+    assert [item["operational"] for item in graph.hourly_operating_windows] == [
+        True,
+        False,
+    ]
     assert graph.required_energy_load_ids == ["main-pump", "pivot-1"]
     assert [item["permitted_load_ids"] for item in graph.hourly_operating_windows] == [
         ["main-pump", "pivot-1"],
@@ -238,7 +247,8 @@ def test_a_window_holds_every_load_and_the_pump_within_its_certificate(
     energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = supply
     energy["evidence"]["load_profiles"]["main-pump"]["continuous_kw"] = certified
     graph = _build(
-        energy_capability=energy, hydraulic_capability=_hydraulic(electrical_power_kw=pump_kw)
+        energy_capability=energy,
+        hydraulic_capability=_hydraulic(electrical_power_kw=pump_kw),
     )
     window = graph.hourly_operating_windows[0]
     assert graph.operational_eligible is window["operational"] is (reason is None)
@@ -314,7 +324,8 @@ def test_two_fields_opened_in_one_hour_never_overdraw_their_source(demand, suppl
             energy_capability=energy,
             required_energy_load_ids=[f"main_pump-{field}", f"pivot_drive-{field}"],
             hydraulic_capability=_hydraulic(
-                electrical_power_kw=demand, specific_energy_kwh_m3=demand / 42 / 3.6 - 1e-6
+                electrical_power_kw=demand,
+                specific_energy_kwh_m3=demand / 42 / 3.6 - 1e-6,
             ),
         ).hourly_operating_windows[0]
         for field in (1, 2)
@@ -326,11 +337,15 @@ def test_two_fields_opened_in_one_hour_never_overdraw_their_source(demand, suppl
 
 def test_two_certified_records_of_one_pump_open_nothing():
     energy = _energy()
-    energy["evidence"]["load_profiles"]["again"] = {"load_type": "main_pump", "continuous_kw": 60.0}
+    energy["evidence"]["load_profiles"]["again"] = {
+        "load_type": "main_pump",
+        "continuous_kw": 60.0,
+    }
     energy["hourly_envelopes"][0]["permitted_load_ids"].append("again")
     energy["hourly_envelopes"][0]["maximum_continuous_load_kw"] = 900.0
     graph = _build(
-        energy_capability=energy, required_energy_load_ids=["main-pump", "again", "pivot-1"]
+        energy_capability=energy,
+        required_energy_load_ids=["main-pump", "again", "pivot-1"],
     )
     window = graph.hourly_operating_windows[0]
     assert not window["operational"]
@@ -716,3 +731,269 @@ def test_saved_graph_before_required_flow_limits_needs_requalification():
     constraints = irrigation_capability_graph_to_mpc_constraints(saved)
     assert constraints["status"] == "blocked"
     assert "maximum_flow_lps" not in constraints
+
+
+def test_fresh_shared_battery_graph_cannot_authorize_independent_field_mpc():
+    from api.canonical_irrigation_capability_graph import (
+        irrigation_capability_graph_blocker,
+    )
+    from test_energy_horizon_budget import _horizon_product
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, _ = _horizon_product(now=now)
+    energy = result.to_dict()
+    graph = _build(
+        tenant_id="synthetic-tenant",
+        project_id="synthetic-farm180",
+        energy_capability=energy,
+        now=now,
+    )
+    assert not graph.operational_eligible
+    assert "GRAPH_ENERGY::battery_shared_allocation_required" in graph.blocking_reasons
+    saved = graph.to_dict()
+    saved["status"] = "verified"
+    saved["operational_eligible"] = True
+    saved["evidence"]["hydraulic_product_version"] = PRODUCT_VERSION
+    saved["evidence"]["hydraulic_capability_digest"] = "b" * 64
+    assert (
+        irrigation_capability_graph_blocker(saved, now=now) == "battery_shared_allocation_required"
+    )
+    assert (
+        irrigation_capability_graph_blocker(saved, now=now + timedelta(seconds=299))
+        == "battery_energy_observation_requalification_required"
+    )
+
+
+def _shared_battery_graph_and_receipt():
+    from test_energy_horizon_budget import _horizon_product
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    expiry = (now + timedelta(hours=4)).isoformat()
+    result, _, _ = _horizon_product(
+        now=now,
+        battery_changes={"valid_until": expiry},
+        system_changes={"maximum_battery_reading_age_seconds": 20000},
+    )
+    owner = {"tenant_id": "synthetic-tenant", "project_id": "synthetic-farm180"}
+    graph = _build(
+        **owner,
+        now=now,
+        energy_capability=result.to_dict(),
+        well_capability=_well(**owner, minimum_rest_hours=1.0),
+        hydraulic_capability=_hydraulic(
+            **owner, electrical_power_kw=45, specific_energy_kwh_m3=0.25
+        ),
+        machine_capability=_machine(**owner),
+        sprinkler_capability=_sprinkler(**owner),
+        controller=_controller(tenant_id=owner["tenant_id"]),
+        required_energy_load_ids=["pump", "pivot-a"],
+    ).to_dict()
+    receipt = {
+        **owner,
+        "field_id": graph["field_id"],
+        "season_id": graph["season_id"],
+        "energy_system_id": graph["energy_system_id"],
+        "battery_id": "synthetic-battery",
+        "battery_observation_digest": graph["evidence"]["battery_energy_evidence"][
+            "battery_observation_digest"
+        ],
+        "energy_capability_digest": result.capability_digest,
+        "plan_digest": "1" * 64,
+        "reservation_digest": "2" * 64,
+        "status": "held",
+        "execution_allowed": False,
+        "valid_until": expiry,
+        "reserved_kwh": 44.166667,
+        "actions": [
+            {
+                "request_id": "request-22",
+                "field_id": graph["field_id"],
+                "season_id": graph["season_id"],
+                "hour": "2026-07-13T22:00:00Z",
+                "required_load_ids": ["pump", "pivot-a"],
+                "runtime_minutes": 50,
+                "expected_total_power_kw": 53,
+                "battery_energy_kwh": 44.166667,
+            }
+        ],
+    }
+    return now, graph, receipt
+
+
+def test_held_shared_battery_uses_later_hour_actual_runtime_and_all_loads():
+    from api.canonical_irrigation_capability_graph import (
+        irrigation_capability_graph_blocker,
+        shared_battery_graph_candidate,
+        shared_battery_mpc_constraints,
+    )
+    from test_hourly_energy_aware_irrigation_mpc import solve
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    assert graph["status"] == "blocked"
+    assert irrigation_capability_graph_blocker(graph, now=now) is not None
+    assert shared_battery_graph_candidate(graph, now=now)
+    assert graph["hourly_operating_windows"][-1]["operational"] is False
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    assert view is not None
+    assert view["operational_eligible"] is view["execution_allowed"] is False
+    assert [w["operational"] for w in view["hourly_operating_windows"]] == [
+        False,
+        False,
+        True,
+    ]
+    weather = [
+        {**w, "etc_mm": 1.0, "effective_rain_mm": 0.0} for w in view["hourly_operating_windows"]
+    ]
+    result = solve(
+        tenant_id=graph["tenant_id"],
+        field_id=graph["field_id"],
+        season_id=graph["season_id"],
+        irrigation_capability=view,
+        hourly_forecast=weather,
+        area_ha=12.6,
+        now=now,
+    )
+    assert result.actions
+    assert len(result.actions) == 1
+    action = result.actions[0]
+    assert action["hour"] == receipt["actions"][0]["hour"]
+    assert action["runtime_minutes"] == pytest.approx(50)
+    assert action["expected_energy_kwh"] == pytest.approx(31.5)
+    assert action["expected_total_load_energy_kwh"] == pytest.approx(44.166667)
+    assert action["battery_energy_kwh"] <= receipt["reserved_kwh"]
+    assert (
+        result.source_digests["shared_battery_reservation_digest"] == receipt["reservation_digest"]
+    )
+    assert result.objectives["j2_total_energy_kwh"] == pytest.approx(action["battery_energy_kwh"])
+    assert result.execution_allowed is False and result.recommendation_only is True
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"tenant_id": "foreign"},
+        {"project_id": "foreign"},
+        {"field_id": "foreign"},
+        {"season_id": "foreign"},
+        {"energy_system_id": "foreign"},
+        {"battery_id": "foreign"},
+        {"battery_observation_digest": "3" * 64},
+        {"energy_capability_digest": "3" * 64},
+        {"execution_allowed": True},
+        {"status": "expired"},
+        {"reserved_kwh": 1000},
+        {"valid_until": "2026-07-13T22:30:00Z"},
+        {"valid_until": "2026-07-13T19:58:00Z"},
+    ],
+)
+def test_shared_receipt_requires_same_fresh_owner_and_valid_interval(changes):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    assert shared_battery_mpc_constraints(graph, {**receipt, **changes}, now=now) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"runtime_minutes": 60},
+        {"runtime_minutes": 1},
+        {"battery_energy_kwh": 31.5},
+        {"expected_total_power_kw": 45},
+        {"required_load_ids": ["pump"]},
+        {"field_id": "foreign"},
+        {"hour": "2026-07-13T23:00:00Z"},
+        {"hour": "2026-07-13T22:15:00Z"},
+    ],
+)
+def test_shared_receipt_rejects_bad_action(changes):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    receipt["actions"][0].update(changes)
+    assert shared_battery_mpc_constraints(graph, receipt, now=now) is None
+
+
+def test_shared_solver_refuses_missing_or_changed_allocation_and_uncommissioned_gate():
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from test_hourly_energy_aware_irrigation_mpc import gate, solve
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    assert view is not None
+    weather = [
+        {**w, "etc_mm": 1.0, "effective_rain_mm": 0.0} for w in view["hourly_operating_windows"]
+    ]
+    args = {
+        "tenant_id": graph["tenant_id"],
+        "field_id": graph["field_id"],
+        "season_id": graph["season_id"],
+        "hourly_forecast": weather,
+        "now": now,
+    }
+    bad = {k: v for k, v in view.items() if k != "shared_battery_allocation"}
+    assert (
+        "SHARED_BATTERY_ALLOCATION_REQUIRED"
+        in solve(irrigation_capability=bad, **args).blocking_reasons
+    )
+    assert (
+        "COMMISSIONING_EXECUTABILITY_GATE_REQUIRED"
+        in solve(
+            irrigation_capability=view,
+            commissioning_gate=gate(False),
+            **args,
+        ).blocking_reasons
+    )
+    view["shared_battery_allocation"]["reserved_kwh"] = 100
+    assert (
+        "INVALID_SHARED_BATTERY_ALLOCATION"
+        in solve(irrigation_capability=view, **args).blocking_reasons
+    )
+
+
+def test_shared_plan_grants_only_this_pivot_and_charges_the_full_owner_plan():
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from test_hourly_energy_aware_irrigation_mpc import solve
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    receipt["actions"].insert(
+        0,
+        {
+            **receipt["actions"][0],
+            "request_id": "pivot-b-20",
+            "hour": "2026-07-13T20:00:00Z",
+            "required_load_ids": ["pump", "pivot-b"],
+        },
+    )
+    receipt["reserved_kwh"] = 88.333334
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    assert view is not None
+    allocation = view["shared_battery_allocation"]
+    assert allocation["plan_reserved_kwh"] == 88.333334
+    assert allocation["reserved_kwh"] == 44.166667
+    assert [g["request_id"] for g in allocation["actions"]] == ["request-22"]
+    # Even if the caller's forecast supplies power in the other pivot's hour,
+    # this solver only sees its own allocation.
+    rows = [
+        {
+            **w,
+            "etc_mm": 1.0,
+            "effective_rain_mm": 0.0,
+            "maximum_available_power_kw": 100.0,
+            "maximum_starting_kva": 100.0,
+            "permitted_load_ids": ["pump", "pivot-a"],
+        }
+        for w in view["hourly_operating_windows"]
+    ]
+    result = solve(
+        tenant_id=graph["tenant_id"],
+        field_id=graph["field_id"],
+        season_id=graph["season_id"],
+        irrigation_capability=view,
+        hourly_forecast=rows,
+        area_ha=12.6,
+        now=now,
+    )
+    assert [a["hour"] for a in result.actions] == ["2026-07-13T22:00:00Z"]
+    assert result.actions[0]["shared_request_id"] == "request-22"
+    assert result.actions[0]["battery_energy_kwh"] <= allocation["reserved_kwh"]
