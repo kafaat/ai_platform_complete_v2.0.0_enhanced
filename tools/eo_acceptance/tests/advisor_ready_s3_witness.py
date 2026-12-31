@@ -246,7 +246,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
     from botocore.config import Config
 
     from tools.eo_acceptance import qualify_raster_zarr as bridge
-    from tools.eo_acceptance.tests.test_qualify_raster_zarr_s3 import _remote_receipt
+    from tools.eo_acceptance.tests.test_qualify_raster_zarr_s3 import _open_remote, _remote_receipt
 
     repo = Path(__file__).resolve().parents[3]
     platform_python = Path(os.environ["GEO_R17_ADVISOR_PYTHON"])
@@ -289,18 +289,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
         raster.require_zarr_generation(s3, identity, anchor)
         before = _remote_receipt(s3, bucket, prefix, anchor)
         # Resolve the committed generation again using only the reader role.
-        with xr.open_zarr(
-            f"s3://{bucket}/{prefix}/data.zarr",
-            consolidated=True,
-            chunks={},
-            storage_options={
-                "key": user,
-                "secret": password,
-                "use_ssl": False,
-                "client_kwargs": {"endpoint_url": endpoint, "region_name": "us-east-1"},
-                "config_kwargs": {"s3": {"addressing_style": "path"}},
-            },
-        ) as remote:
+        with _open_remote(bucket, prefix, endpoint, user, password) as remote:
             data = remote.indicator.compute(scheduler="threads", num_workers=2).values
             _need(np.array_equal(data, values, equal_nan=True), "remote_generation_mismatch")
             mean = float(np.nanmean(data, dtype="float64"))
@@ -472,18 +461,27 @@ async def _platform_consumer(mean, uri, identity, mode):
     lineage = ("scene_id", "geometry_revision", "algorithm_version", "qa_mask_version")
     if mode in ("stale", "corrupt"):
         try:
-            rejected = await client.get_indicator_grid(
+            await client.get_indicator_grid(
                 field, tenant_id=tenant, index="ndvi", date="latest", grid=16, timeout_s=20
             )
         except HTTPException as exc:
-            _need(exc.status_code in (404, 409, 422, 503), f"unexpected_http_{exc.status_code}")
+            _need(exc.status_code == 424, f"unexpected_http_{exc.status_code}")
             status = exc.status_code
-        else:
-            _need(
-                client.raster_refused(rejected) or rejected.get("real_data") is False,
-                "grid_not_refused",
+            detail = exc.detail.get("detail", exc.detail)
+            code = detail.get("code")
+            expected = (
+                "RASTER_INDICATOR_PRODUCT_UNAVAILABLE"
+                if mode == "stale"
+                else "RASTER_GRID_READ_FAILED"
             )
-            status = 200
+            _need(
+                code == expected
+                and detail.get("field_id") == field
+                and detail.get("index") == "ndvi",
+                f"unexpected_refusal_{code}",
+            )
+        else:
+            raise RuntimeError("grid_not_refused")
         state = await resolve_canonical_spectral_state(tenant_id=tenant, field_id=field)
         _need(state is None, "refused_scene_in_canonical_state")
         now = datetime.now(UTC)
@@ -502,6 +500,7 @@ async def _platform_consumer(mean, uri, identity, mode):
         _need("NDVI" not in (shown or ""), "refused_measurement_rendered")
         return {
             "grid_http": status,
+            "code": code,
             "canonical_absent": True,
             "fact_absent": True,
             "measurement_withheld": True,

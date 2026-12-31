@@ -63,6 +63,31 @@ def test_disposable_context_rejects_unsafe_or_unbound_lab():
             _fixture_context(dict(env, **{key: value}))
 
 
+@contextmanager
+def _open_remote(bucket, prefix, endpoint, key, secret):
+    import s3fs
+    import xarray as xr
+    from zarr.core.sync import sync
+    from zarr.storage import FsspecStore
+
+    fs = s3fs.S3FileSystem(
+        asynchronous=True,
+        key=key,
+        secret=secret,
+        use_ssl=False,
+        skip_instance_cache=True,
+        client_kwargs={"endpoint_url": endpoint, "region_name": "us-east-1"},
+        config_kwargs={"s3": {"addressing_style": "path"}},
+    )
+    session = sync(fs.set_session())
+    try:
+        store = FsspecStore(fs=fs, path=f"{bucket}/{prefix}/data.zarr", read_only=True)
+        with xr.open_zarr(store, consolidated=True, chunks={}) as ds:
+            yield ds
+    finally:
+        sync(session.close())
+
+
 def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -338,22 +363,7 @@ def _run_minio_roundtrip(
             tasks = []
             with (
                 dask.config.set(scheduler="threads", num_workers=4),
-                xr.open_zarr(
-                    f"s3://{bucket}/{prefix}/data.zarr",
-                    consolidated=True,
-                    chunks={},
-                    storage_options={
-                        "key": key,
-                        "secret": secret,
-                        "use_ssl": False,
-                        "skip_instance_cache": True,
-                        "client_kwargs": {
-                            "endpoint_url": endpoint,
-                            "region_name": "us-east-1",
-                        },
-                        "config_kwargs": {"s3": {"addressing_style": "path"}},
-                    },
-                ) as ds,
+                _open_remote(bucket, prefix, endpoint, key, secret) as ds,
             ):
                 assert isinstance(ds.indicator.data, da.Array)
                 assert ds.indicator.shape == values.shape
