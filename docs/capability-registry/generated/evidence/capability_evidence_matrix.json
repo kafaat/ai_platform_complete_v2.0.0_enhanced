@@ -10499,7 +10499,6 @@
       },
       "integration_test_paths": [
         "services/raster-service/test_ndvi_publication_pg.py",
-        "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py"
       ],
       "learning_linked": false,
@@ -10647,6 +10646,11 @@
         {
           "evidence_type": "unit",
           "path": "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/raster-service/test_object_store.py",
           "signal": "filename:test_"
         },
         {
@@ -10915,11 +10919,6 @@
           "signal": "pytest.mark.unit"
         },
         {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_canonical_observations_live_pg.py",
-          "signal": "pytest.mark.integration"
-        },
-        {
           "evidence_type": "unit",
           "path": "tests_v9/test_eo07_mapped_ndvi.py",
           "signal": "pytest.mark.unit"
@@ -11019,6 +11018,7 @@
         "services/raster-service/test_ndvi_revision_resolution.py",
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
+        "services/raster-service/test_object_store.py",
         "services/raster-service/test_persisted_thumbnail_path.py",
         "services/raster-service/test_raster_indicator_product.py",
         "services/raster-service/test_raster_publication_gate.py",
