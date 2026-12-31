@@ -43905,7 +43905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc6fd9123fd676c8dd13670f8a5eba208757642362756df48acd5e500ea4e680"
+          "content": "f5def455aa81d711ede829a5f8f42bab360404ecbee4534baacb2b48382de847"
         }
       ],
       "name": "services/sahool-platform/tests/test_prescriptions_router.py",
