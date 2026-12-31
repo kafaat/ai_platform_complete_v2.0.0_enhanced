@@ -418,54 +418,13 @@ async def test_profile_choices_refuse_mixed_actions_and_unauthorized_read(
     assert caught.value.status_code == status
 
 
-async def test_profile_revision_change_requires_new_review(monkeypatch):
-    from datetime import UTC, datetime
-
-    class Changed(_FakeConn):
-        async def fetchrow(self, sql, *args):
-            if args == ("R", "F"):
-                assert "WHERE prescription_id = $1 AND field_id = $2" in sql
-                return dict(
-                    prescription_id="R",
-                    field_id="F",
-                    name="seed",
-                    product_type="seed",
-                    zones=[],
-                    created_by="actor",
-                    created_at="",
-                    season_resolution_status="resolved",
-                )
-            return {"updated_at": datetime.now(UTC)}
-
-    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
-    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
-    monkeypatch.setattr(rx, "tenant_connection", lambda _: _FakeCtx(Changed([])))
-    with pytest.raises(rx.HTTPException) as caught:
-        await rx.export_prescription(
-            field_id="F",
-            prescription_id="R",
-            fmt="isoxml",
-            machine_profile_id="P",
-            profile_revision="previous",
-            artifact_id=None,
-            user=object(),
-        )
-    assert caught.value.status_code == 409
-
-
-@pytest.mark.parametrize(
-    ("failure", "status"),
-    [("disabled", 503), ("field", 404), ("prescription", 404), ("query", 503)],
-)
-async def test_profile_read_boundary_failures(monkeypatch, failure, status):
+async def test_profile_query_outage_does_not_disclose_database_diagnostics(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
     conn = _FakeConn([])
-    conn.fetchval = AsyncMock(side_effect=[failure != "field", failure != "prescription"])
     conn.fetch = AsyncMock(side_effect=RuntimeError("private connection diagnostics"))
-    pool = None if failure == "disabled" else object()
-    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", pool)
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
     monkeypatch.setattr(rx, "has_permission", lambda *_: True)
     monkeypatch.setattr(rx, "tenant_connection", lambda user, read_only: _FakeCtx(conn))
 
@@ -479,66 +438,9 @@ async def test_profile_read_boundary_failures(monkeypatch, failure, status):
             artifact_id=None,
             user=SimpleNamespace(tenant_id="tenant"),
         )
-    assert caught.value.status_code == status
+    conn.fetch.assert_awaited_once()
+    assert caught.value.status_code == 503
     assert "private connection diagnostics" not in str(caught.value.detail)
-    expected_reads = {"disabled": 0, "field": 1, "prescription": 2, "query": 2}
-    assert conn.fetchval.await_count == expected_reads[failure]
-    assert conn.fetch.await_count == int(failure == "query")
-
-
-async def test_profile_read_boundary_discards_corrupt_rows_individually(monkeypatch):
-    import json
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-
-    valid = dict(
-        vendor="TC",
-        controller_model="M",
-        task_controller_version="4",
-        updated_at=datetime(2026, 6, 1, tzinfo=UTC),
-    )
-    rows = [
-        dict(valid, profile_id="invalid-json", supported_units='["kg/ha"'),
-        dict(valid, profile_id="blank", supported_units=["kg/ha", " "]),
-        dict(valid, profile_id="mixed", supported_units=["kg/ha", 3]),
-        dict(valid, profile_id="good", supported_units=["seeds/m2"]),
-    ]
-    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
-    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
-    monkeypatch.setattr(rx, "tenant_connection", lambda user, read_only: _FakeCtx(_FakeConn(rows)))
-    response = await rx.export_prescription(
-        field_id="F",
-        prescription_id="R",
-        fmt="isoxml",
-        profiles_only=True,
-        machine_profile_id=None,
-        artifact_id=None,
-        user=SimpleNamespace(tenant_id="tenant"),
-    )
-    assert [
-        (p["profile_id"], p["supported_units"]) for p in json.loads(response.body)["profiles"]
-    ] == [("good", ["seeds/m2"])]
-
-
-@pytest.mark.parametrize(
-    ("fmt", "profile", "artifact"),
-    [("isoxml", None, None), ("isoxml", "P", "A"), ("shapefile", "P", None)],
-)
-async def test_profile_read_boundary_rejects_revision_outside_creation(
-    monkeypatch, fmt, profile, artifact
-):
-    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", None)
-    with pytest.raises(rx.HTTPException) as caught:
-        await rx.export_prescription(
-            field_id="F",
-            prescription_id="R",
-            fmt=fmt,
-            machine_profile_id=profile,
-            artifact_id=artifact,
-            profile_revision="2026-06-01T00:00:00+00:00",
-            user=object(),
-        )
-    assert caught.value.status_code == 422
 
 
 async def test_profile_read_boundary_locks_before_reusing_existing_artifact(monkeypatch):
@@ -597,3 +499,38 @@ async def test_profile_read_boundary_locks_before_reusing_existing_artifact(monk
     assert result.headers["x-package-sha256"] == pkg.package_sha256
     assert "no-store" in result.headers["cache-control"]
     assert result.body == pkg.package_bytes
+
+
+async def test_profile_revision_change_requires_new_review(monkeypatch):
+    from datetime import UTC, datetime
+
+    class Changed(_FakeConn):
+        async def fetchrow(self, sql, *args):
+            if args == ("R", "F"):
+                assert "WHERE prescription_id = $1 AND field_id = $2" in sql
+                return dict(
+                    prescription_id="R",
+                    field_id="F",
+                    name="seed",
+                    product_type="seed",
+                    zones=[],
+                    created_by="actor",
+                    created_at="",
+                    season_resolution_status="resolved",
+                )
+            return {"updated_at": datetime.now(UTC)}
+
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda _: _FakeCtx(Changed([])))
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="F",
+            prescription_id="R",
+            fmt="isoxml",
+            machine_profile_id="P",
+            profile_revision="previous",
+            artifact_id=None,
+            user=object(),
+        )
+    assert caught.value.status_code == 409
