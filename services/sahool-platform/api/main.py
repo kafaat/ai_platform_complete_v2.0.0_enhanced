@@ -617,6 +617,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],  # PATCH: 7 مسارات (MW-01)
     allow_headers=PLATFORM_ALLOW_HEADERS,  # يشمل Idempotency-Key (Copilot على #1001)
+    expose_headers=["X-Artifact-Id", "X-Package-SHA256"],  # ISOXML receipt in the web client
 )
 
 # تتبّع موزّع: معرّف ربط (Correlation-Id) لكلّ طلب — يُضبَط في السياق ويُعاد في

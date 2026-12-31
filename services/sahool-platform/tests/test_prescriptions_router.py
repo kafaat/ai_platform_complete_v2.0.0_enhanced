@@ -418,6 +418,89 @@ async def test_profile_choices_refuse_mixed_actions_and_unauthorized_read(
     assert caught.value.status_code == status
 
 
+async def test_profile_query_outage_does_not_disclose_database_diagnostics(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    conn = _FakeConn([])
+    conn.fetch = AsyncMock(side_effect=RuntimeError("private connection diagnostics"))
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda user, read_only: _FakeCtx(conn))
+
+    with pytest.raises(rx.HTTPException) as caught:
+        await rx.export_prescription(
+            field_id="F",
+            prescription_id="R",
+            fmt="isoxml",
+            profiles_only=True,
+            machine_profile_id=None,
+            artifact_id=None,
+            user=SimpleNamespace(tenant_id="tenant"),
+        )
+    conn.fetch.assert_awaited_once()
+    assert caught.value.status_code == 503
+    assert "private connection diagnostics" not in str(caught.value.detail)
+
+
+async def test_profile_read_boundary_locks_before_reusing_existing_artifact(monkeypatch):
+    import json
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    stamp = datetime(2026, 6, 1, tzinfo=UTC)
+    profile = dict(
+        profile_id="P",
+        equipment_id=None,
+        vendor="TC",
+        controller_model="M",
+        task_controller_version="4",
+        firmware_version=None,
+        unit_system="metric",
+        supported_units=["seeds/m2"],
+        supports_isoxml=True,
+        active=True,
+        updated_at=stamp,
+    )
+    user = SimpleNamespace(tenant_id="tenant")
+    artifact = "fd9008f4-0d7b-4d31-bb99-34955f191637"
+    pkg = SimpleNamespace(
+        package_bytes=b"existing archive",
+        package_sha256="a" * 64,
+        prescription_digest="b" * 64,
+        zone_lineage_digest="c" * 64,
+    )
+    conn = _FakeConn([])
+    conn.fetchrow = AsyncMock(
+        side_effect=[_stored_row(season_resolution_status="resolved"), profile]
+    )
+    conn.fetchval = AsyncMock(side_effect=[1, None, artifact])
+    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
+    monkeypatch.setattr(rx, "tenant_connection", lambda user: _FakeCtx(conn))
+    monkeypatch.setattr(rx, "generate_export_package", lambda *a, **kw: pkg)
+    result = await rx.export_prescription(
+        field_id="fld_1",
+        prescription_id="rx_1",
+        fmt="isoxml",
+        machine_profile_id="P",
+        artifact_id=None,
+        profile_revision=stamp.isoformat(),
+        user=user,
+    )
+    field, lock, lookup = conn.fetchval.await_args_list
+    assert field.args[1:] == ("fld_1",)
+    assert "pg_advisory_xact_lock" in lock.args[0]
+    assert json.loads(lock.args[1]) == ["tenant", "rx_1", "P", pkg.package_sha256]
+    assert "artifact_id" in lookup.args[0] and lookup.args[0].startswith("SELECT")
+    assert lookup.args[1:] == ("rx_1", "P", pkg.package_sha256)
+    assert result.headers["x-artifact-id"] == artifact
+    assert result.headers["x-package-sha256"] == pkg.package_sha256
+    assert "no-store" in result.headers["cache-control"]
+    assert result.body == pkg.package_bytes
+
+
 async def test_profile_revision_change_requires_new_review(monkeypatch):
     from datetime import UTC, datetime
 
@@ -663,61 +746,3 @@ async def test_profile_read_boundary_rejects_revision_outside_creation(
             user=object(),
         )
     assert caught.value.status_code == 422
-
-
-async def test_profile_read_boundary_locks_before_reusing_existing_artifact(monkeypatch):
-    import json
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    stamp = datetime(2026, 6, 1, tzinfo=UTC)
-    profile = dict(
-        profile_id="P",
-        equipment_id=None,
-        vendor="TC",
-        controller_model="M",
-        task_controller_version="4",
-        firmware_version=None,
-        unit_system="metric",
-        supported_units=["seeds/m2"],
-        supports_isoxml=True,
-        active=True,
-        updated_at=stamp,
-    )
-    user = SimpleNamespace(tenant_id="tenant")
-    artifact = "fd9008f4-0d7b-4d31-bb99-34955f191637"
-    pkg = SimpleNamespace(
-        package_bytes=b"existing archive",
-        package_sha256="a" * 64,
-        prescription_digest="b" * 64,
-        zone_lineage_digest="c" * 64,
-    )
-    conn = _FakeConn([])
-    conn.fetchrow = AsyncMock(
-        side_effect=[_stored_row(season_resolution_status="resolved"), profile]
-    )
-    conn.fetchval = AsyncMock(side_effect=[1, None, artifact])
-    monkeypatch.setattr(rx.platform_runtime, "_DB_POOL", object())
-    monkeypatch.setattr(rx, "has_permission", lambda *_: True)
-    monkeypatch.setattr(rx, "tenant_connection", lambda user: _FakeCtx(conn))
-    monkeypatch.setattr(rx, "generate_export_package", lambda *a, **kw: pkg)
-    result = await rx.export_prescription(
-        field_id="fld_1",
-        prescription_id="rx_1",
-        fmt="isoxml",
-        machine_profile_id="P",
-        artifact_id=None,
-        profile_revision=stamp.isoformat(),
-        user=user,
-    )
-    field, lock, lookup = conn.fetchval.await_args_list
-    assert field.args[1:] == ("fld_1",)
-    assert "pg_advisory_xact_lock" in lock.args[0]
-    assert json.loads(lock.args[1]) == ["tenant", "rx_1", "P", pkg.package_sha256]
-    assert "artifact_id" in lookup.args[0] and lookup.args[0].startswith("SELECT")
-    assert lookup.args[1:] == ("rx_1", "P", pkg.package_sha256)
-    assert result.headers["x-artifact-id"] == artifact
-    assert result.headers["x-package-sha256"] == pkg.package_sha256
-    assert "no-store" in result.headers["cache-control"]
-    assert result.body == pkg.package_bytes
