@@ -1,0 +1,175 @@
+name: GEO R19 exact permanent CI witness
+on:
+  push:
+    branches:
+      - codex/geo-r19-marker-3b67e912
+permissions:
+  contents: read
+  packages: read
+jobs:
+  unified-qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      QUALIFIED_HEAD: 3b67e9125232e97868c7a956d8c63bb9573e3263
+      QUALIFIED_TREE: c064669309302c12e75789f77904a903e1346682
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.QUALIFIED_HEAD }}
+          persist-credentials: false
+      - name: Bind exact source and evidence directory
+        id: bind
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFIED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$QUALIFIED_TREE"
+          mkdir -p "$RUNNER_TEMP/geo-r17-remote-ready"
+          git rev-parse HEAD > "$RUNNER_TEMP/geo-r17-remote-ready/source.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r17-remote-ready/source.txt"
+          sha256sum scripts/ci/run_s3_minio_gdal_live.sh \
+            tools/eo_acceptance/qualify_raster_zarr.py \
+            tools/eo_acceptance/requirements-zarr-s3.txt \
+            tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py \
+            tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py \
+            services/raster-service/db_persist.py >> "$RUNNER_TEMP/geo-r17-remote-ready/source.txt"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install isolated dependencies, no production runtime change
+        id: dependencies
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/geo-r17-venv"
+          "$RUNNER_TEMP/geo-r17-venv/bin/python" -m pip install -r tools/eo_acceptance/requirements-zarr-s3.txt -r services/raster-service/requirements.txt
+          "$RUNNER_TEMP/geo-r17-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/geo-r17-venv/bin/python" -m pip freeze > "$RUNNER_TEMP/geo-r17-remote-ready/installed.txt"
+      # Exact existing PG16/PostGIS lab setup from ci.yml live-pg-fake-connection-proofs
+      # and previous R14 witness. No production DSN; loopback only.
+      - name: Start isolated PG16 + PostGIS, provision verified image client
+        id: postgres
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          postgis_image=sahool-postgis-16:ci
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 16 "$postgis_image"
+          docker run -d --name sahool-pg16 --pull=never \
+            -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user \
+            -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 "$postgis_image"
+          bash scripts/ci/provision_pg_client.sh sahool-pg16
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5435 -U sahool_user && break
+            sleep 2
+          done
+          pg_isready -h localhost -p 5435 -U sahool_user
+          docker inspect sahool-pg16 --format='{{.Image}}' > "$RUNNER_TEMP/geo-r17-remote-ready/container-image.txt"
+      - name: Apply canonical migration manifest
+        id: migrations
+        env:
+          PGPASSWORD: test_password
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apply_migration_manifest.sh --port 5435 --user sahool_user --db sahool | tee "$RUNNER_TEMP/geo-r17-remote-ready/migrations.log"
+      - name: Provision and prove restricted application role
+        id: role
+        env:
+          PGPASSWORD: test_password
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 -c "
+            create role sahool_app login password 'test_password'
+              nosuperuser nobypassrls nocreatedb nocreaterole;
+            grant usage on schema public to sahool_app;
+            grant select, insert, update, delete on all tables in schema public to sahool_app;
+            grant usage, select on all sequences in schema public to sahool_app;
+            grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
+          "
+          psql -h localhost -p 5435 -U sahool_app -d sahool -v ON_ERROR_STOP=1 -At -c "
+            SELECT current_setting('server_version_num')::integer / 10000 = 16,
+                   PostGIS_version(),
+                   NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole),
+                   row_security_active('fields'), row_security_active('raster_assets')
+            FROM pg_roles WHERE rolname = current_user
+          " > "$RUNNER_TEMP/geo-r17-remote-ready/pg-role.txt"
+          python - <<'PY'
+          import os, pathlib
+          line = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'geo-r17-remote-ready' / 'pg-role.txt').read_text().strip().split('|')
+          assert len(line) == 5 and line[0] == 't' and line[1] and line[2:] == ['t','t','t'], line
+          PY
+      - name: GEO READY COG, Zarr and distributed-storage identity — no skips
+        id: witness
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          GEO_ZARR_LIVE_REQUIRED: "1"
+          GEO_ZARR_LIVE_PG_REQUIRED: "1"
+          GEO_R14_S3_LIVE_REQUIRED: "1"
+          GEO_R16_PG_LIVE_REQUIRED: "1"
+          GEO_R16_UNIFIED_LIVE_REQUIRED: "1"
+          GEO_R17_REMOTE_READY_LIVE_REQUIRED: "1"
+          GEO_R17_ADVISOR_LIVE_REQUIRED: "1"
+          GEO_R17_ADVISOR_READ_DATABASE_URL: postgresql://sahool_app_reader@127.0.0.1:5435/sahool
+          SAHOOL_GEO_R14_ZARR_S3_LIVE: "1"
+          SAHOOL_GEO_R16_UNIFIED_LIVE: "1"
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/geo-live-venv"
+          export PATH="$RUNNER_TEMP/geo-live-venv/bin:$PATH"
+          export PYTHONPATH=.:services/raster-service
+          python -m pip install -r tools/eo_acceptance/requirements-zarr-s3.txt -r services/raster-service/requirements.txt
+          python -m pip check
+          python -m venv "$RUNNER_TEMP/geo-advisor-venv"
+          "$RUNNER_TEMP/geo-advisor-venv/bin/python" -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          "$RUNNER_TEMP/geo-advisor-venv/bin/python" -m pip check
+          psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 -c "
+            create role sahool_app_reader login password 'test_password' nosuperuser nobypassrls nocreatedb nocreaterole;
+            grant usage on schema public to sahool_app_reader;
+            grant select on all tables in schema public to sahool_app_reader;
+            grant execute on function public.sahool_field_owner_tenant(text) to sahool_app_reader;
+            alter role sahool_app_reader set default_transaction_read_only=on;
+          "
+          mkdir -p "$RUNNER_TEMP/geo-live-evidence"
+          python -m pytest tools/eo_acceptance/tests/test_qualify_raster_zarr.py -q -rs -p no:cacheprovider -o addopts= -p tests_v9.required_passes --required-passes 19 --junitxml="$RUNNER_TEMP/geo-live-evidence/ready.xml"
+          # The existing disposable MinIO wrapper runs exactly
+          # tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py and
+          # tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py.
+          export S3_TEST_REPORT="$RUNNER_TEMP/geo-live-evidence/minio.json"
+          export GEO_R14_S3_REPORT="$RUNNER_TEMP/geo-live-evidence/unified.json"
+          export GEO_R14_S3_JUNIT="$RUNNER_TEMP/geo-live-evidence/unified.xml"
+          export GEO_R17_ADVISOR_PYTHON="$RUNNER_TEMP/geo-advisor-venv/bin/python"
+          export GEO_R17_ADVISOR_REPORT="$RUNNER_TEMP/geo-live-evidence/advisor.json"
+          bash scripts/ci/run_s3_minio_gdal_live.sh
+          python - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'geo-live-evidence'
+          cases=ET.parse(p/'unified.xml').findall('.//testcase')
+          assert len(cases)==2 and all(c.find(k) is None for c in cases for k in ('failure','error','skipped'))
+          proof=json.loads((p/'unified.json').read_text())
+          assert proof['unified_pg16_minio_identity'] is True
+          assert proof['tampered_chunk_recovered_and_reread'] is True and proof['stale_generation_rejected'] is True
+          assert all(proof[k] is True for k in ('actual_remote_ready_asset','source_local_copy_removed','changed_source_version_rejected','foreign_tenant_rejected','synthetic_qa_mask_applied'))
+          advisor=json.loads((p/'advisor.json').read_text())
+          assert advisor['result']=='PASS_SCOPED' and all(advisor[k] is True for k in ('readonly_pg','readonly_s3','exact_row_before_after','actual_http','canonical_value_confirmed','typed_adviser_renderer_confirmed'))
+          assert advisor['same_cog_sha256']==proof['source_cog_sha256'] and advisor['manifest_sha256']==proof['local_manifest_sha256']
+          assert advisor['zarr_is_adviser_runtime_input'] is False and advisor['production_activation'] is False
+          PY
+      - name: Retain witness and failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: geo-r18-permanent-ci-witness
+          path: |
+            ${{ runner.temp }}/geo-r17-remote-ready/
+            ${{ runner.temp }}/geo-live-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove disposable PG container
+        if: always()
+        run: |
+          if docker inspect sahool-pg16 >/dev/null 2>&1; then
+            docker rm -f sahool-pg16
+          fi
+
