@@ -134,7 +134,7 @@ export default function AnalyticsPage() {
           onRetry={() => tsQ.refetch()}
           emptyHint="لا توجد مشاهد Sentinel-2 صافية لهذا الحقل بعد."
         />
-        <UnreadableImages dates={tsQ.data?.unreadable_dates} />
+        <UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />
         </div>
 
         {/* رطوبة المناطق (NDMI حقيقيّ) — تلوين فرديّ لكلّ منطقة حسب شدّتها */}

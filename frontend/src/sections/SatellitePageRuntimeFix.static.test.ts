@@ -29,14 +29,15 @@ describe('Satellite runtime fixes', () => {
 });
 
 describe('SatellitePage unreadable images', () => {
-  it('names those of the farm chart too', () => {
+  it('names farm chart gaps only from successful raster responses', () => {
     const analytics = readFileSync(resolve(__dirname, './AnalyticsPage.tsx'), 'utf8');
-    expect(analytics).toContain('<UnreadableImages dates={tsQ.data?.unreadable_dates} />');
+    expect(analytics).toContain('isError={tsQ.isError}');
+    expect(analytics).toContain('<UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />');
   });
 
-  it('names those of the drawn series, and of the vegetation series for NDVI alone', () => {
-    expect(satellitePage).toContain(
-      "<UnreadableImages dates={[rasterTs?.unreadable_dates, gridIndex === 'ndvi' && tsData?.unreadable_dates]} drawn={approvedPoints} />",
-    );
+  it('names gaps only from successful raster and NDVI vegetation responses, excluding drawn dates', () => {
+    expect(satellitePage).toContain('isError: tsError } = useVegetationTimeseries');
+    expect(satellitePage).toContain('isError: rasterTsError } =');
+    expect(satellitePage).toMatch(/<UnreadableImages\s+dates=\{\[\s*rasterTsError \? undefined : rasterTs\?\.unreadable_dates,\s*gridIndex === 'ndvi' && !tsError && tsData\?\.unreadable_dates,\s*\]\}\s+drawn=\{approvedPoints\}/);
   });
 });
