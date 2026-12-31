@@ -6,7 +6,12 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 
-from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
+from shared.ai.structured_advisory import (
+    AdvisoryRejected,
+    fact_catalog,
+    water_stress_unconfirmed,
+    withholding_limits,
+)
 from shared.contracts.soil.salinity_evidence import (
     _lab_ec_readings,
     is_surface_reading,
@@ -143,7 +148,7 @@ def dated_indices(question, state, indices, field_id, tenant_id):
         not isinstance(image, dict)
         or not scoped_tree(image, field_id, tenant_id, state.get("season_id"))
         or (state.get("availability") or {}).get("spectral") is not True
-        or _status(image)
+        or _status(image, "spectral")
     ):
         return set()
     now = datetime.now(UTC)
@@ -157,10 +162,10 @@ def dated_indices(question, state, indices, field_id, tenant_id):
         return set()
 
 
-def _status(product):
+def _status(product, name=None):
     if not product:
         return "missing"
-    limits = product.get("limitations") or []
+    limits = withholding_limits(name, product) or []
     if not isinstance(limits, list):
         return "missing"
     if product.get("conflict") or any("conflict" in str(item) for item in limits):
@@ -289,6 +294,8 @@ def _valid_index(product, ix, now):
         record.get("quality_status", product.get("quality_status")) in {"verified", "validated"}
         and type(record.get("value", value)) in (float, int)
         and record.get("value", value) == value
+        and record.get("real_data") is not False
+        and record.get("estimated") is not True
         and not _status(record)
     )
 
@@ -572,7 +579,7 @@ def field_answer(
         permitted = {
             key
             for key, product in products.items()
-            if not _status(product) and any(p.startswith(f"/{key}/") for p in facts)
+            if not _status(product, key) and any(p.startswith(f"/{key}/") for p in facts)
         }
         if day or topic == "inventory":
             # Dated requests already carry only the validated indices for that scene.
@@ -630,7 +637,7 @@ def field_answer(
             else ("spectral" if topic in readings._INDICES else "weather")
         )
         product = products.get(name)
-        if reason := _status(product):
+        if reason := _status(product, name):
             return _missing(topic, gap, reason)
         if name not in permitted:
             return _missing(topic, gap)
@@ -646,9 +653,10 @@ def field_answer(
         if not _valid_index(product, topic, now):
             return _missing(topic, gap, "conflict")
         at = readings.index_day(product, topic)
+        stress = " ولا يكفي لتأكيد إجهاد مائي أو نفيه" if water_stress_unconfirmed(product) else ""
         return FieldAnswer(
             f"متوسط الحقل {topic.upper()} {readings._number(fact['value'])} دون وحدة"
-            f" بحسب صورة الحقل بتاريخ {at}. لا يثبت المؤشر وحده سبب التغيّر.",
+            f" بحسب صورة الحقل بتاريخ {at}. لا يثبت المؤشر وحده سبب التغيّر{stress}.",
             None,
             ("spectral",),
         )

@@ -17,6 +17,13 @@ from fastapi.testclient import TestClient
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist import main
 from services.ai_agronomist.field_measurements import measurements_ar
+from shared.ai.structured_advisory import (
+    SCHEMA,
+    AdvisoryRejected,
+    fact_catalog,
+    model_selection_context,
+    preview_advisory,
+)
 from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, rehash, state
 
 pytestmark = pytest.mark.unit
@@ -221,7 +228,7 @@ def test_a_recommendation_lists_no_readings(monkeypatch):
 def test_a_product_its_owner_limits_is_named_without_its_numbers():
     shown = text(
         weather=weather(),
-        spectral=spectral(["ndmi_msi_temporal_compatibility_not_verified"], ndvi=0.61, ndmi=0.2),
+        spectral=spectral(["spectral_quality_not_eligible_for_confirmation"], ndvi=0.61, ndmi=0.2),
         water={
             "schema_version": "canonical_water_state.v1",
             "quality_status": "validated",
@@ -232,6 +239,134 @@ def test_a_product_its_owner_limits_is_named_without_its_numbers():
     assert "0.61" not in shown and "37.5" not in shown
     assert "مؤشرات الصور" in shown and "الميزان المائي" in shown
     assert "غير متوفر: التربة." in shown
+
+
+STRESS_ONLY = [
+    "ndmi_msi_temporal_compatibility_not_verified",
+    "spectral_water_confirmation_unavailable",
+]
+NO_PROOF = "لتأكيد إجهاد مائي أو نفيه"
+
+
+def _image(limitations):
+    """An image with a loud stress reading its owner does not confirm."""
+    stress = {"confirmation_available": False, "signal": "severe", "independent_evidence_count": 2}
+    image = spectral(ndvi=0.61, ndmi=-0.2, msi=1.9)
+    return {**image, "water_stress": stress, "limitations": limitations}
+
+
+@pytest.mark.parametrize("limits", [STRESS_ONLY, STRESS_ONLY[:1], STRESS_ONLY[1:]])
+def test_an_unconfirmed_water_stress_withholds_that_conclusion_alone(monkeypatch, limits):
+    """ADR-0069, the owner's decision of 2026-12-31."""
+    _at_fixture_time(monkeypatch)
+    current = owner_state(spectral=_image(limits))
+    paths = fact_catalog(current, field_id=FIELD)
+    assert {f"/spectral/indices/{ix}" for ix in ("ndvi", "ndmi", "msi")} <= set(paths)
+    assert not [path for path in paths if "water_stress" in path]
+    for question, value in {
+        "كم NDVI؟": "NDVI 0.61",
+        "هل مؤشر MSI يدل على إجهاد مائي؟": "MSI 1.9",
+        "ما قياسات الحقل؟": "NDMI -0.2 (تاريخ الالتقاط 2026-12-20)",
+    }.items():
+        with monkeypatch.context() as wire:
+            told = ask(wire, current, {"question": question})[0]["answer_ar"]
+        assert value in told and NO_PROOF in told and "severe" not in told
+
+
+@pytest.mark.parametrize("question", ["هل يحتاج الحقل ري اليوم؟", "هل الحقل يعاني من إجهاد مائي؟"])
+def test_an_unconfirmed_image_decides_no_question_about_water(monkeypatch, question):
+    _at_fixture_time(monkeypatch)
+    told = ask(monkeypatch, owner_state(spectral=_image(STRESS_ONLY)), {"question": question})[0]
+    assert "1.9" not in told["answer_ar"] and "-0.2" not in told["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        [*STRESS_ONLY, "spectral_quality_not_eligible_for_confirmation"],
+        [*STRESS_ONLY, "stale_product"],
+        [*STRESS_ONLY, "a limit this advisor has never heard of"],
+        [STRESS_ONLY],
+        STRESS_ONLY[0],
+        {STRESS_ONLY[0]: True},
+    ],
+)
+def test_any_other_limit_withholds_the_whole_image(monkeypatch, limits):
+    _at_fixture_time(monkeypatch)
+    current = owner_state(spectral=_image(limits))
+    assert not [p for p in fact_catalog(current, field_id=FIELD) if p.startswith("/spectral/")]
+    for question in ("كم NDVI؟", "ما قياسات الحقل؟"):
+        with monkeypatch.context() as wire:
+            assert "0.61" not in ask(wire, current, {"question": question})[0]["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"stale": True},
+        {"conflict": True},
+        {"operational_eligible": False},
+        {"limitations": ["a limit of this index alone"]},
+        {"real_data": False},
+        {"estimated": True},
+        {"quality_status": "unknown"},
+        {"acquisition_date": "2027-11-01"},
+        {"acquisition_date": None},
+    ],
+)
+def test_an_index_its_own_record_does_not_support_is_not_told(monkeypatch, record):
+    _at_fixture_time(monkeypatch)
+    image = _image(STRESS_ONLY)
+    image["index_provenance"]["msi"].update(record)
+    current = owner_state(spectral=image)
+    for question in ("كم MSI في الحقل؟", "هل مؤشر MSI يدل على إجهاد مائي؟", "ما قياسات الحقل؟"):
+        with monkeypatch.context() as wire:
+            assert "1.9" not in ask(wire, current, {"question": question})[0]["answer_ar"]
+
+
+async def test_no_generated_or_spoken_answer_publishes_an_image_that_confirms_no_stress():
+    """It would print a path and a number, without the day or the sentence (ADR-0069)."""
+    rain = {"schema_version": "canonical_weather_state.v1", "quality_status": "validated"}
+    current = owner_state(spectral=_image(STRESS_ONLY), weather={**rain, "rain_mm": 4.0})
+    offered = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=current, candidates=[]
+    )
+    assert [claim["path"] for claim in offered["available_claims"]] == ["/weather/rain_mm"]
+    claim = fact_catalog(current, field_id=FIELD)["/spectral/indices/msi"]
+    written = {
+        "schema_version": SCHEMA,
+        "field_id": FIELD,
+        "evidence_fingerprint": offered["evidence_fingerprint"],
+        "claims": [claim],
+        "candidate_ids": [],
+    }
+    with pytest.raises(AdvisoryRejected, match="unsupported_claim"):
+        await preview_advisory(
+            json.dumps(written), tenant_id=TENANT, field_id=FIELD, state=current, candidates=[]
+        )
+    confirmed = owner_state(spectral=_image([]))
+    offered = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=confirmed, candidates=[]
+    )
+    assert "/spectral/indices/msi" in [claim["path"] for claim in offered["available_claims"]]
+
+
+def test_the_two_names_free_no_other_product():
+    water = {"schema_version": "canonical_water_state.v1", "quality_status": "validated"}
+    current = owner_state(water={**water, "limitations": STRESS_ONLY, "depletion_mm": 37.5})
+    assert not fact_catalog(current, field_id=FIELD)
+
+
+def test_a_confirmed_image_is_told_without_the_sentence(monkeypatch):
+    _at_fixture_time(monkeypatch)
+    current = owner_state(spectral=_image([]))
+    assert "/spectral/water_stress/independent_evidence_count" in fact_catalog(
+        current, field_id=FIELD
+    )
+    for question in ("كم NDVI؟", "ما قياسات الحقل؟"):
+        with monkeypatch.context() as wire:
+            told = ask(wire, current, {"question": question})[0]["answer_ar"]
+        assert "0.61" in told and NO_PROOF not in told
 
 
 def test_the_voice_a_callers_own_state_and_no_field_get_no_readings(monkeypatch):
@@ -593,8 +728,10 @@ async def go():
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=snapshot)))
     soil = await canonical_soil_state.resolve_canonical_soil_state(tenant_id=tenant, field_id=field)
     async def grid(*a, **k):
-        return {"real_data": True, "field_id": field, "tenant_id": tenant, "scene_id": "s",
-                "date": "2026-12-20", "quality_status": "validated", "stats": {"mean": 0.61}}
+        with open(f"{root}/tests_v9/fixtures/raster_indicator_grid_reply.json", encoding="utf-8") as f:
+            reply = json.load(f)
+        return {**reply, "field_id": field, "index": k["index"], "date": "2026-12-20T08:30:00Z",
+                "stats": {"min": 0.61, "max": 0.61, "mean": 0.61}}
     raster_service_client.get_indicator_grid = grid
     spectral = await resolve_canonical_spectral_state(tenant_id=tenant, field_id=field)
     return compose_canonical_field_state(field_id=field, season_id=None, as_of_time=NOW.isoformat(),
@@ -631,9 +768,10 @@ def test_what_the_owners_really_publish_reaches_the_answer(monkeypatch):
         latest, _ = ask(wire, current, {"question": "ما ملوحة السطح؟"})
     assert "ECe 4.1 dS/m" in latest["answer_ar"] and "3.2" not in latest["answer_ar"]
     assert "الحموضة" in shown and "7.9" not in shown
-    # ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01: the owner limits every image product today, because
-    # it never declares NDMI and MSI comparable. The advisor names it and shows no value.
-    assert "0.61" not in shown and "مؤشرات الصور" in shown
+    # ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01: the owner never declares NDMI and MSI comparable.
+    # That withholds the conclusion about water stress, and not the index (ADR-0069).
+    assert set(current["spectral"]["limitations"]) <= set(STRESS_ONLY)
+    assert "0.61" in shown and NO_PROOF in shown
 
 
 def test_the_owners_surface_salinity_answers_the_question_about_it(monkeypatch):

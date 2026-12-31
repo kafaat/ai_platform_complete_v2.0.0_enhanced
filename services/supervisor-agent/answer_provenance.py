@@ -22,6 +22,7 @@ GENERATION_STATUSES = (
     # Withholding reasons the advisor (ai-agronomist) reports, carried as it reported them.
     "blocked_by_policy",
     "insufficient_dated_evidence",
+    "answered_by_measurement",
     "request_deadline_exceeded",
     "suppressed_ungrounded",
     # The supervisor could not obtain a usable advisor reply.
@@ -51,6 +52,7 @@ _GENERATION_AR = {
     "validated_structured_facts": "ناتج آليّ تُحقِّق من حقائقه",
     "blocked_by_policy": "حجبت سياسة المستأجر التوليد الآليّ",
     "insufficient_dated_evidence": "لا تكفي الأدلّة المؤرَّخة للتوليد الآليّ",
+    "answered_by_measurement": "قياس الصورة بتاريخه، بلا توليد آليّ",
     "request_deadline_exceeded": "انقضت مهلة الطلب قبل التوليد الآليّ",
     "suppressed_ungrounded": "حُجب نصّ مولَّد آليّاً غير مؤرَّض بالأدلّة",
     "advisor_unavailable": "تعذّر الوصول إلى المستشار الزراعيّ",
