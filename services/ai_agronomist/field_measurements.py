@@ -31,6 +31,8 @@ from shared.contracts.soil.moisture_policy import (
 )
 from shared.contracts.soil.salinity_evidence import MIN_CONFIDENCE, is_current_salinity_date
 
+from .evidence_contract import MAX_SCENE_AGE_DAYS, _scene_age_days
+
 _PRODUCTS = {
     "weather": "الطقس",
     "water": "الميزان المائي",
@@ -152,13 +154,21 @@ def _weather(product: Mapping[str, Any], facts: Mapping[str, dict]) -> tuple[str
     return text, f" لا قيمة صالحة من الطقس لـ: {'، '.join(gone)}." if gone else ""
 
 
+def scene_warning(day: str, now: datetime | None) -> str:
+    """Apply the existing scene-age policy only to the reading being displayed."""
+    age = _scene_age_days(day, now)
+    if age is None or age <= MAX_SCENE_AGE_DAYS:
+        return ""
+    return f" (الصورة قديمة، عمرها {age} يومًا. هذه قراءة تاريخية ولا تصف حالة الحقل اليوم)"
+
+
 def _spectral(
-    product: Mapping[str, Any], facts: Mapping[str, dict], days: Mapping
+    product: Mapping[str, Any], facts: Mapping[str, dict], days: Mapping, now: datetime | None
 ) -> tuple[str, str]:
     known = [ix for ix in _INDICES if f"/spectral/indices/{ix}" in facts]
     shown = [
         f"{ix.upper()} {_number(facts[f'/spectral/indices/{ix}']['value'])}"
-        f" (تاريخ الالتقاط {days[ix]})"
+        f" (تاريخ الالتقاط {days[ix]}){scene_warning(days[ix], now)}"
         for ix in known
         if days.get(ix)
     ]
@@ -338,7 +348,7 @@ def measurements_ar(
             for ix in _INDICES
             if ix in scene_indices and spectral and index_day(spectral, ix) == day
         }
-        return _spectral(spectral or {}, facts, days)[0] or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
+        return _spectral(spectral or {}, facts, days, now)[0] or " لا يتوفر مؤشر مؤهّل بهذا التاريخ."
     told: dict[str, tuple[str, str]] = {}
     for name in vouched & {"weather", "soil", "spectral"}:
         try:
@@ -352,7 +362,7 @@ def measurements_ar(
                 )
             else:
                 days = {index: index_day(spectral, index) for index in _INDICES}
-                told[name] = _spectral(spectral, facts, days)
+                told[name] = _spectral(spectral, facts, days, now)
         except _MISSHAPEN:
             continue  # not the shape its owner publishes: named below, without a value
     answer = "" if any(shown for shown, _ in told.values()) else " لا يتوفر للحقل قياس موثّق."

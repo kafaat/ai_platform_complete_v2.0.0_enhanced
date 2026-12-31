@@ -52,6 +52,10 @@ SERVER_BOUND_KEYS = frozenset(
         "crop_parameters",
         "crop_card",
         "costs",
+        "total_cost",
+        "price_yer_kg",
+        "price_per_kg",
+        "expected_profit",
     }
 )
 
@@ -101,7 +105,7 @@ def _finite(value: Any) -> float | None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -127,9 +131,10 @@ def _season_crops(raw: Any) -> list[str]:
             raw = json.loads(raw)
         except ValueError:
             raw = [raw]
-    if not isinstance(raw, list):
+    # Dropping a malformed entry would turn a mixed season into a single-crop one.
+    if not isinstance(raw, list) or any(_text(c) is None for c in raw):
         return []
-    return [c.strip().lower() for c in raw if isinstance(c, str) and c.strip()]
+    return [c.strip().lower() for c in raw]
 
 
 def season_facts(pack: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -139,7 +144,11 @@ def season_facts(pack: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     one crop's simulation or price is not the season's (mixed cropping needs areas per crop).
     """
     season = pack.get("active_season") if isinstance(pack, dict) else None
-    if not isinstance(season, dict) or not season:
+    if (
+        not isinstance(season, dict)
+        or not season
+        or season.get("status") not in (None, "active", "current", "in_progress")
+    ):
         return {}, {"status": "unavailable", "reason": "no_active_season", "source": SEASON_SOURCE}
     facts: dict[str, Any] = {}
     crops = _season_crops(season.get("crops"))
@@ -277,8 +286,19 @@ def weather_from_view(
         return None, {**provenance, "status": "unavailable", "reason": "weather_quality_rejected"}
     coverage = view.get("coverage") if isinstance(view.get("coverage"), dict) else {}
     expected = (end - start).days + 1
-    days = [d for d in view["days"] if isinstance(d, dict)]
-    if (_finite(coverage.get("missing_days")) or 0) > 0 or len(days) < expected:
+    # A repeated or out-of-window day must not replace a missing one. Double counting
+    # a rain day alters both the model's yield estimate and its water recommendation.
+    days = view["days"]
+    if (
+        not 1 <= expected <= WEATHER_WINDOW_MAX_DAYS
+        or _finite(coverage.get("missing_days", 0)) != 0
+        or len(days) != expected
+        or any(
+            not isinstance(day, dict)
+            or day.get("date") != (start + timedelta(days=offset)).isoformat()
+            for offset, day in enumerate(days)
+        )
+    ):
         return None, {
             **provenance,
             "status": "unavailable",
@@ -288,7 +308,7 @@ def weather_from_view(
     rain_total = 0.0
     for day in days:
         tmax, tmin = _finite(day.get("temp_max_c")), _finite(day.get("temp_min_c"))
-        if tmax is None or tmin is None:
+        if tmax is None or tmin is None or tmin > tmax:
             return None, {
                 **provenance,
                 "status": "unavailable",
@@ -307,6 +327,8 @@ def weather_from_view(
             }
         item["rain_mm"] = rain
         rain_total += rain
+        if not math.isfinite(rain_total):
+            return None, {**provenance, "status": "unavailable", "reason": "weather_view_invalid"}
         for src, dst in (
             ("et0_mm", "et0_mm"),
             ("solar_radiation_mj_m2", "solar_radiation_mj_m2"),
@@ -383,6 +405,14 @@ async def fetch_field_owner_state(
             body = body.get("ai_context_pack")
         if not isinstance(body, dict) or (require_scope and not body):
             raise FieldOwnerError()
+        # The response can omit redundant scope keys, but explicit identities in its
+        # nested season/profile must agree with the verified request before any use.
+        for block in (body, body.get("field_profile"), body.get("active_season")):
+            if not isinstance(block, dict):
+                continue
+            for key, expected in (("field_id", field_id), ("tenant_id", tenant_id)):
+                if key in block and str(block[key]) != str(expected):
+                    raise FieldOwnerError()
         return body
     except FieldOwnerError:
         if require_scope:

@@ -309,20 +309,46 @@ async def plan_economics(context: dict, price_per_kg: float) -> dict:
             "source": "agriai-engine /v1/plan",
         }
     resp.raise_for_status()
-    plan = _dict(resp.json())
-    ranked = [r for r in plan.get("ranked") or [] if isinstance(r, dict)]
-    best = next((r for r in ranked if r.get("name") == candidate["name"]), None)
-    if best is None or _finite(best.get("expected_profit")) is None:
+    rejected = {
+        "status": "unavailable",
+        "reason": "economics_inconsistent",
+        "source": "agriai-engine /v1/plan",
+    }
+    try:
+        plan = _dict(resp.json())
+    except ValueError:
+        return rejected
+    ranked = plan.get("ranked")
+    insufficient = plan.get("insufficient", [])
+    if not isinstance(ranked, list) or not isinstance(insufficient, list):
+        return rejected
+    # Only one crop was submitted. A ranking for a different crop, simultaneous
+    # rejection, or an uncosted candidate cannot supply the price or cost.
+    if not ranked:
         missing: list[str] = []
-        for item in plan.get("insufficient") or []:
-            if isinstance(item, dict):
-                missing.extend(str(m) for m in item.get("missing_inputs") or [])
+        for item in insufficient:
+            if isinstance(item, dict) and isinstance(item.get("missing_inputs"), list):
+                missing.extend(m for m in item["missing_inputs"] if isinstance(m, str))
         return {
             "status": "insufficient",
             "reason": "economics_inputs_insufficient",
             "missing_inputs": sorted(set(missing)),
             "source": "agriai-engine /v1/plan",
         }
+    best = _dict(ranked[0])
+    cost = _finite(best.get("total_cost"))
+    if (
+        len(ranked) != 1
+        or insufficient
+        or plan.get("best") != candidate["name"]
+        or best.get("name") != candidate["name"]
+        or best.get("status") != "costed"
+        or _finite(best.get("expected_profit")) is None
+        or _finite(best.get("price_per_kg")) != price_per_kg
+        or cost is None
+        or cost < 0
+    ):
+        return rejected
     return {
         "status": "costed",
         "best": best,
@@ -443,7 +469,10 @@ def _has_weather(weather: dict) -> bool:
 def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _detail(resp: httpx.Response) -> dict:

@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b46b8491676a41df0272a96ad3464ae28f712ebda49bc8e9e7e65a6cbc27aa95"
+          "content": "e976c5d03e3bb07f866ec5e58acd64fe0f3fdec6c3b6c52426c5accbec43ff39"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -785,7 +785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0be39467651db964ff1821c89dcb7ec60c5d2022d7cb14743f594bbc488e100b"
+          "content": "a14f9aafc5dfacd38253b5adf5d92ec5979cc5a3b101e72b3bda3ccabdb6d889"
         }
       ],
       "name": "frontend/src/App.tsx",
@@ -4065,7 +4065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0b67bb46e37260e878224da666820a44b12ccb8abdd3ae28bb7f028a7c13a2d6"
+          "content": "bb4489f8e0b0a18b5c4190f47d38270c055f2881c5963fd5ec5534c995ba6fa8"
         }
       ],
       "name": "frontend/src/components/settings/AgronomicSettingsPanel.tsx",
@@ -4285,7 +4285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "86bfa37cceb5bf5fcdf528f2c9905033889984a091bf2b16fec035f1bd38e7b7"
+          "content": "84e83429938e3794b7f6884886ef81eb226e4a2036fc8aceb0207fd5ad39d857"
         }
       ],
       "name": "frontend/src/hooks/useAgronomicSettings.ts",
@@ -4525,7 +4525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3efa7238b58e1edac06105bafb9d054b300a022ab6cdabe071af04b5fe987a68"
+          "content": "8917927dad42fde86f2b25f80c07322ee0356a6cbf44e5ae4c91acadb3dd347b"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.test.ts",
@@ -4535,7 +4535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dba4abb6135784f0c5b55de7509efdbf8692ade878feae9d4b5a35c160c5a55f"
+          "content": "8653e363f83a314864ea2c6886edd803b9b9926430ca9ab1fac11cfe8a143730"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.ts",
@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77e078f95b31bc9e42b1e76d1ef1362a7ac02dcbc656ae2c9f028a3642302516"
+          "content": "0321820556b1cdad9ba655e0636b3550a66f4fb19495dc87683bb0c6b3487818"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8235,6 +8235,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "2caaa3154d522a906d110325a44c98687c8e613078c757c8095d3f830918a103"
+        }
+      ],
+      "name": "frontend/src/sections/FieldServiceSettings.journey.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "9172e0b9816cf84a23f9b3bf1d4288fc31d692b6e7a0f0d7f00323bb405421a8"
         }
       ],
@@ -8255,7 +8265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aa520eadf2bdff44a098cc27b1fd81100835d529bc9f8184e892660f1c843766"
+          "content": "376c8ff4e967ea05df48460932bd538aba6ad16bce6c6a1c4f1d1a2fb7058f66"
         }
       ],
       "name": "frontend/src/sections/FieldServicesGate.test.tsx",
@@ -8265,7 +8275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "98100bcdce97a12cea126066c51fd8f0309776ee6b65a88b91b4889fafa5f8c1"
+          "content": "e277b8e992289d538b66600a2c2ef01d427f24d2d41ae7f76983c0a87f8c4df5"
         }
       ],
       "name": "frontend/src/sections/FieldServicesGate.tsx",
@@ -8365,7 +8375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c961bc8460d80182136a1ce5b911ef147f6660758f1ee9ce6f9aefda679175b3"
+          "content": "183340d7d0b97ab8d74e62d85f7358f7bf9b002936691af3ae37f30215d0d54d"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspaceOperationsPanel.tsx",
@@ -8385,7 +8395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5b4b68248ad099c81ca38f9bb0790756a4a6e729ac6ac4d57822977763445d2c"
+          "content": "a20629a55b5d00c9162bdaf0d870ee5341ccde6e83430459080424e356033ee6"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspacePriorityPanel.tsx",
@@ -9855,7 +9865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2427e287a1fc1104db6dcf81454b01d2b6fd45556a322e96949df75607dfd5f0"
+          "content": "50580d987dfbc98040f091b8a8949fec63dbc7f6034bbd46774d236af55e095a"
         }
       ],
       "name": "frontend/src/sections/SettingsPage.tsx",
@@ -10305,7 +10315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9abeabda336e15b1372bcb0aac0abc7bd7e2a28f82e9cbe0c051236d81d9a17a"
+          "content": "a7109c4959a16cb5f485b039fec6775bf0c08177864b55cc6bba44a5f02c9f02"
         }
       ],
       "name": "frontend/src/sections/maphub/PriorityQueuePanel.test.tsx",
@@ -22575,7 +22585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "653d09054d45d4029ae119774cf480898f36b74c871070c4c7ce6389f9decbbe"
+          "content": "3cf8d1238cdd9bbc337f26b5a12e3ea6e236c9cd12e22c2fe3ec3142cd9fcc05"
         }
       ],
       "name": "services/actuator-service/routers/health.py",
@@ -22615,7 +22625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f1bb96f69a57b96552520e886384af22a17ab1b116c41d4f66218f0465e472ae"
+          "content": "fccfc26542f7e0b751ac4e2c81d1ffd81ee85c4d297062d2b51e20fb1ad263e7"
         }
       ],
       "name": "services/actuator-service/test_actuator_safety.py",
@@ -23155,7 +23165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "70a79663df311a43ff4dc2192220e260295659ad74437f0b85bf98c8010f6c8b"
+          "content": "a5b3e44f1802ac131f012e06f31c0c593a1d32d58180b1098ad14fc17e7fca38"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -23195,7 +23205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "87f1019c0b60f6fe7150b6b16b84d921e9649250513c728e6cd6fc63e5373640"
+          "content": "0ef6a40c07b5707346c27552fd547c52d9df2d4d25916df085ef8cd0bd8a02ba"
         }
       ],
       "name": "services/ai_agronomist/field_answer.py",
@@ -23235,7 +23245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a20e7a970a19b26c481a126230516fc031b7d004cc3b31d929e2cc1dae8b12c7"
+          "content": "99e747c62bb3102549f7488e0fb6c47819b39105c7aef19d445e8d31729dc732"
         }
       ],
       "name": "services/ai_agronomist/field_measurements.py",
@@ -27095,7 +27105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ad37c7cd26df9a0a62b3c33f97f03acd1b0c41f6374dfebdb5dc462ee08c0bb"
+          "content": "0442ec80678e0c0b931e9abbfcb066106bab1ad6d15a07dcf2095a7dc9dda166"
         }
       ],
       "name": "services/model-registry-adapter/tests/test_claim_recovery.py",
@@ -27105,7 +27115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39aef079eb307b4f1d1cbdfb8d761406b391eaa23bd9365f84e181b2de0b71fd"
+          "content": "2161753fdaf3448b05428d1bf49e250e1e2863f77a3c1fa9d7225b084d826e2c"
         }
       ],
       "name": "services/model-registry-adapter/tests/test_runtime.py",
@@ -32965,7 +32975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a3ee99332544e16e10b8aed5460fa923b5fbdabaeac4754e10d43f92206270c6"
+          "content": "cc34718041014b02385b0c4495fed883469306689103c5e5eff477d30f59459d"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
@@ -47745,7 +47755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5ce91aa2054ebd3c8f2c56b87cbf1afcfea0d393318ad4ed8cada5896840870"
+          "content": "2a217796830457ff70f86711923fb63aa0e41acc8f4f9603507a4db2e0b05a77"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -47805,7 +47815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "49f545bd8999a6cb4e79b7b136144ac3c0ed6a78eb808eab13c44e3a79b6a0dc"
+          "content": "bea72ee50a848e2962a1306f013539da3ac94f6365c78293b9cfdb0d27142af0"
         }
       ],
       "name": "services/supervisor-agent/routers/agent.py",
@@ -47835,7 +47845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f013e073535dd982d7a277a4bf25edf2b5c8495d68254e02fb563eec72db1a1b"
+          "content": "d61b4a9f8bdcb557cd1125cefb26cfa379862c009765a345b0078bae00d58849"
         }
       ],
       "name": "services/supervisor-agent/server_facts.py",
@@ -47865,7 +47875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9316162b0690aa2fd443c6e25637284b9fc675e16f028eca839a49baa7c162b"
+          "content": "ab7f608546fcb06280a4e562d9955160bba97f2ea6b0cf82486862022e9d9e80"
         }
       ],
       "name": "services/supervisor-agent/skills/crop_model_skill.py",
@@ -47949,6 +47959,16 @@
         }
       ],
       "name": "services/supervisor-agent/test_ndvi_scientific_replay.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d674b2caca4acec6c45688082bedcb37329a3f9b7117c98b5fcaa0c7ffa83457"
+        }
+      ],
+      "name": "services/supervisor-agent/test_optimization_readiness.py",
       "type": "file"
     },
     {

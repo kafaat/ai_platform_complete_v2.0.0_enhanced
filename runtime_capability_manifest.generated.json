@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "capability_count": 5,
+      "capability_count": 6,
       "component_id": "actuator-service",
       "domain": "execution",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "49332e4fba467e928bad9e84a534933567c91bbd4d3782f8660ffdfdb41886f3",
+  "fingerprint": "70cbfffe72aa73541142cca481c522286af79054360e9a3efa6ce26a57810409",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

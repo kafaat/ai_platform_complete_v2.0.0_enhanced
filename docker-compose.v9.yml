@@ -486,14 +486,18 @@ services:
       --user sahool-ai-agronomist on ">${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +sadd +srem +smembers +rpush +lrange +ltrim +watch +multi +exec +unwatch +waitaof ~sahool:agent:approval:* ~sahool:agent:approvals:pending ~sahool:agent:audit ~sahool:agent:audit:* ~sahool:agent:request:* "(+expire ~sahool:agent:audit:*)"
     volumes:
     - redis-state-data:/data
+    - ./monitoring/redis-state-memory.sh:/opt/monitoring/redis-state-memory.sh:ro
     networks:
     - sahool-internal
     healthcheck:
       test:
       - CMD-SHELL
-      - redis-cli --user sahool-redis-admin -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG
+      # Keep Redis health independent of the optional collector. The telemetry step has its own budget.
+      - >-
+        REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --user sahool-redis-admin ping | grep -qx PONG || exit 1;
+        timeout 2 sh /opt/monitoring/redis-state-memory.sh >/dev/null 2>&1 || true
       interval: 10s
-      timeout: 5s
+      timeout: 7s
       retries: 10
       start_period: 30s
   sahool-nats-tls-init:
@@ -2339,6 +2343,9 @@ services:
       DECISION_SERVICE_URL: http://sahool-decision-service:8160
       # Same shared bearer the decision-service token guard validates (single source).
       DECISION_SERVICE_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
+      # Keep claim proofs stable across bearer rotation and across all replicas of this adapter.
+      # Before changing the effective secret (including the first override), drain pending claims.
+      REGISTRY_DELIVERY_TOKEN_SECRET: ${REGISTRY_DELIVERY_TOKEN_SECRET:-}
       REGISTRY_ADAPTER_ID: ${REGISTRY_ADAPTER_ID:-}
       # WORKER-IDENTITY-BINDING: when set, the adapter signs an X-Worker-Assertion binding its
       # REGISTRY_ADAPTER_ID (subject) to each worker-driven GET. Must MATCH the decision-service

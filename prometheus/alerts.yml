@@ -1,9 +1,47 @@
 # SAHOOL v9 — Prometheus alerting rules
 # Loaded via `rule_files: [alerts.yml]` in prometheus.yml.
 # Expressions are intentionally defensive: they only fire on metrics/jobs
-# that plausibly exist given the scrape config. Where a metric may be absent
-# the rule degrades to "no data => no alert" rather than erroring.
+# that plausibly exist given the scrape config. Required telemetry has explicit
+# alerts for missing data, including memory on the noeviction state server.
 groups:
+  - name: redis-state-memory
+    rules:
+      - record: sahool_redis_state_memory_ratio
+        expr: |
+          sahool_redis_state_used_bytes{job="otel-collector"}
+          / (sahool_redis_state_max_bytes{job="otel-collector"} > 0)
+      # The existing Alertmanager policy inhibits the warning while critical fires.
+      - alert: SahoolRedisStateMemoryPressure
+        expr: sahool_redis_state_memory_ratio >= 0.75
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis state memory has reached 75% of maxmemory"
+          description: "Inspect state growth and reserve capacity. See monitoring/README.alerting.md."
+      - alert: SahoolRedisStateMemoryPressure
+        expr: sahool_redis_state_memory_ratio >= 0.90
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis state memory has reached 90% of maxmemory"
+          description: "New revocations and advisor writes may fail soon. See monitoring/README.alerting.md."
+      - alert: SahoolRedisStateMemoryTelemetryMissing
+        expr: |
+          absent(
+            (sahool_redis_state_used_bytes{job="otel-collector"} >= 0)
+            and (sahool_redis_state_max_bytes{job="otel-collector"} > 0)
+            and (abs(time() - sahool_redis_state_observed_seconds{job="otel-collector"}) <= 120)
+          )
+        for: 1m
+        labels:
+          severity: critical
+          job: otel-collector
+        annotations:
+          summary: "Redis state memory budget or fresh telemetry is missing"
+          description: "Check Redis INFO memory, OTLP ingestion, clock skew and the collector scrape."
+
   # ── Availability: target down (up == 0) ──────────────────────────
   - name: availability
     rules:
