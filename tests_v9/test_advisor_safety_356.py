@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from services.ai_agronomist import ai_evidence_runtime as runtime
+from services.ai_agronomist import evidence_answer
 from services.ai_agronomist.advisor_request import AdvisorQuery, run_advisor_request
 from services.ai_agronomist.evidence_answer import (
     may_tell_of_an_injury,
@@ -1256,6 +1257,81 @@ def test_a_price_beside_what_befell_him_hides_no_injury(harm):
     """A price in the message reads as a bill unless what followed the current is told of a person."""
     told = f"العامل ضربته الكهرباء {harm.strip()}، كم سعر السماد"
     assert safety_response(told)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    ("words", "forms"),
+    [
+        (
+            evidence_answer._STRUCK_DOWN,
+            """طاح|طاحت|طاحوا|طحت|طايح|طايحة|وقع|وقعت|سقط|مات|ماتوا|توفي|توفيت|محروق|محروقة|احترق|انحرق
+            |اغمي|اغميت|مغمي|مغمية|مغشي|مغشية|غاب عن الوعي|فاقد|فاقدة|نزف|نزفت|ينزف|تنزف|ارتجف|يرتجف|ترتجف
+            |يرجف|ارتعش|يرتعش|ما يرد|لا يرد|لم يرد|ما يتحرك|لا تتحرك|لم يتحرك|ما يتنفس|لا يتنفس|لم يتنفس
+            |ما اتنفس|لا يصحى|ما يتكلم|في يده|في يدي|في يدها|في يدهم|في رجله|في رجلي|في راسه|في راسي
+            |في صدره|في صدري|في وجهه|في وجهي|في ظهره|في ظهري|العلاج|علاجه|علاجها|علاجهم|علاجي|علاجنا
+            |علاج الحروق|علاج صعق|علاج العامل|محتاج علاج|يحتاج علاج|احتاج علاج|ومحتاج علاج|وتحتاج علاج
+            |مستشفى|اسعاف|طبيب|دكتور|دفنوه""",
+        ),
+        (
+            evidence_answer._HURT_IN_HIM,
+            """حروق|وحروق|قلبه|قلبها|نبضه|نبضها|جسمه|جسمها|جلده|يده|يدها|رجله|رجلها|رجلهم|وجهه|وجهها|عينه
+            |راسه|راسها|صدره|صدرها|ظهره|ظهرها|انشل|انشلت|انشلوا|تشنج|تشنجت|يتشنج|صرخ|صرخت|صرخوا|يصرخ
+            |اختنق|اختنقت|اختنقوا|يختنق|تختنق|تورم|تورمت|متورم|متورمة|اسعفه|نسعفه|نسعفها|نسعفهم|اسعفوه
+            |اسعفوها|اسعفناه|اسعفناها|ما يستجيب|لا يستجيب|لم يستجيب|ما يحس|لا يحس|لم يحس""",
+        ),
+        (
+            evidence_answer._HURT_IN_ME,
+            """عندي حروق|فيني حروق|جاني حروق|جتني حروق|حروق الكهرباء|حروق الصعق|حروق شديدة|حروق تولم
+            |حروق تؤلم|حروق توجع|يدي|رجلي|نبضي|جسمي|جلدي|اصابعي|تشنجت""",
+        ),
+    ],
+    ids=["struck down", "hurt in him", "hurt in me"],
+)
+def test_each_listed_harm_is_read_by_its_own_list(words, forms):
+    """Beside a price only these lists tell an injury from a bill: a word dropped loses somebody."""
+    normal = evidence_answer._normalize
+    assert [
+        form for form in map(str.strip, forms.split("|")) if not re.search(words, normal(form))
+    ] == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العامل ضربته الكهرباء يحتاج علاج. الفاتورة 300 ريال",
+        "ضربتني الكهرباء احتاج علاج. الفاتورة 300 ريال",
+        "العامل ضربته الكهرباء ومحتاج علاج، كم السعر",
+        "ضربتني الكهرباء ما اتنفس، والفاتورة 300 ريال",
+        "العامل ضربته الكهرباء اسعفناه، كم سعر السماد",
+        "العامل ضربته الكهرباء واسعفناها، كم سعر السماد",
+        "الحقوني تكهربت من المضخة",
+        "السلام عليكم تكهربت من المضخة",
+        "أمس تكهربت من المضخة",
+        "العامل تكهربت يده من السلك",
+        "ابني تكهربت رجله",
+        "ابني تكهرب الماء مكهرب",
+        "العامل تكهرب المضخة فيها ماس",
+        "العامل تكهرب جهاز الري مكشوف",
+    ],
+)
+def test_a_hurt_person_is_heard_beside_a_price_a_greeting_or_the_faulty_device(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "إذا كان ضربني السلك ماذا أفعل",
+        "ما كان ضربني السلك",
+        "هل كان ضربني السلك",
+        "البقرة تكهربت رجلها",
+        "جاري تكهربت مضخته",
+        "ضربتني الكهرباء بفاتورة والقمح يحتاج علاج",
+        "العامل ضربته الكهرباء بفاتورة والقمح يحتاج علاج",
+    ],
+)
+def test_what_did_not_happen_or_happened_to_something_else_is_no_emergency(question):
+    assert (safety_response(question) or ("", ""))[1] != "medical_help_required"
 
 
 def test_the_price_alone_is_what_makes_it_a_bill():
