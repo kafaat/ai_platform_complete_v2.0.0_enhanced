@@ -6,7 +6,6 @@ cache and prune operation are platform-local. Automation routes live separately.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from collections import Counter
@@ -21,7 +20,7 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from api.alert_rules import SEVERITY_RANK, says_nothing_new
+from api.alert_rules import says_nothing_new
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.platform_runtime import require_permission
 from api.routers.tasks import create_weather_task, relay_after_owner_write, weather_task_key
@@ -34,7 +33,11 @@ from api.weather_advice import (  # noqa: E402 — moved out (router size ratche
     task_exists_under,
     weather_task_decision_id,
 )
-from api.weather_alerts import STORED_TYPE, derive_weather_alerts
+from api.weather_alerts import (
+    derive_weather_alerts,
+    weather_alert_rows_to_persist,
+    weather_review_digest,
+)
 from api.weather_service_client import (
     delegated_breaker_state,
     get_current_weather,
@@ -2449,27 +2452,6 @@ async def weather_alerts(
     }
 
 
-def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warning") -> list[dict]:
-    """منطق نقيّ (لا DB): يُرشّح التنبيهات المشتقّة حسب أدنى شدّة ويُحوّلها إلى صفوف
-    جدول ``alerts`` (alert_type/severity/title_ar/message_ar). النوع من الأنواع التي يقبلها
-    الجدول، وما لا نوع له هناك ``other`` ويميّزه عنوانه. قابل للاختبار offline.
-    """
-    min_rank = SEVERITY_RANK.get(min_severity, 1)
-    rows: list[dict] = []
-    for a in derived:
-        if SEVERITY_RANK.get(a.get("severity"), 0) < min_rank:
-            continue
-        rows.append(
-            {
-                "alert_type": STORED_TYPE.get(a.get("type"), "other"),
-                "severity": a.get("severity", "warning"),
-                "title_ar": a.get("title_ar", "تنبيه طقس"),
-                "message_ar": a.get("detail_ar") or a.get("title_ar", "تنبيه طقس"),
-            }
-        )
-    return rows
-
-
 class WeatherAlertsNotifyRequest(BaseModel):
     field_id: str
     lat: float = Field(..., ge=-90, le=90)
@@ -2509,15 +2491,12 @@ async def weather_alerts_notify(
 
     # The digest detects stale reviews. Tenant authorization is always checked separately.
     if req.dry_run or req.expected_preview_digest is not None:
-        preview = {
-            "tenant": str(user.tenant_id),
-            "actor": str(user.user_id),
-            "request": req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
-            "rows": rows,
-        }
-        digest = hashlib.sha256(
-            json.dumps(preview, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        digest = weather_review_digest(
+            user.tenant_id,
+            user.user_id,
+            req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
+            rows,
+        )
         if req.dry_run:
             _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
             return {
