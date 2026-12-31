@@ -17,7 +17,11 @@ from decimal import Decimal
 from math import isfinite
 from typing import Any
 
-from shared.ai.structured_advisory import AdvisoryRejected, fact_catalog
+from shared.ai.structured_advisory import (
+    AdvisoryRejected,
+    fact_catalog,
+    water_stress_unconfirmed,
+)
 from shared.contracts.soil.moisture_policy import (
     DYNAMIC_PROPERTY_TTL_S,
     FRESH,
@@ -162,7 +166,10 @@ def _spectral(
         return "", ""
     undated = "، ".join(ix.upper() for ix in known if not days.get(ix))
     note = f" مؤشرات بلا تاريخ التقاط لم تُعرض: {undated}." if undated else ""
-    return f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}.", note
+    text = f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}."
+    if water_stress_unconfirmed(product):
+        text += " لا تكفي هذه المؤشرات لتأكيد إجهاد مائي أو نفيه."
+    return text, note
 
 
 def _highest_laboratory(item: Mapping[str, Any], now: datetime) -> str:

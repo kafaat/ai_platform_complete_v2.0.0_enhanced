@@ -282,7 +282,7 @@ async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
         assert result["advisory_validation"]["claims"][0]["path"] == "/spectral/indices/ndvi"
 
 
-async def test_matching_scene_abstains_with_owner_temporal_limitation(monkeypatch):
+async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
     from api import raster_service_client
     from api.canonical_spectral_state import resolve_canonical_spectral_state
@@ -307,7 +307,9 @@ async def test_matching_scene_abstains_with_owner_temporal_limitation(monkeypatc
     ).to_dict()
     assert current["spectral"]["indices"]["ndvi"] == 0.73
     assert "ndmi_msi_temporal_compatibility_not_verified" in current["spectral"]["limitations"]
-    assert "/spectral/indices/ndvi" not in fact_catalog(current, field_id=FIELD)
+    facts = fact_catalog(current, field_id=FIELD)
+    assert facts["/spectral/indices/ndvi"]["value"] == 0.73
+    assert not [path for path in facts if "water_stress" in path]
     current["ai_context_pack"] = {
         "field_id": FIELD,
         "tenant_id": TENANT,
@@ -322,14 +324,18 @@ async def test_matching_scene_abstains_with_owner_temporal_limitation(monkeypatc
     monkeypatch.setattr(
         runtime.policy_envelope, "gate_generation", lambda *a, **k: {"decision": "allowed"}
     )
-    generated = AsyncMock()
+    generated = AsyncMock(return_value=None)
     monkeypatch.setattr(runtime.ai_generation, "generate", generated)
     client = httpx.AsyncClient
     transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"annotations": []}))
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
-    monkeypatch.setattr(
-        runtime, "_record_ai_advice_event", AsyncMock(return_value={"persisted": True})
-    )
+    receipt = {
+        "status": "recorded",
+        "persisted": True,
+        "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
+        "entity_id": FIELD,
+    }
+    monkeypatch.setattr(runtime, "_record_ai_advice_event", AsyncMock(return_value=receipt))
     result = await runtime.build_evidence_response(
         AdvisorQuery(field_id=FIELD, question="ماذا تظهر الصورة؟", selected_imagery_date=day),
         endpoint_mode="chat",
@@ -338,11 +344,11 @@ async def test_matching_scene_abstains_with_owner_temporal_limitation(monkeypatc
         save_pending_approval=lambda _: None,
     )
     assert result["selected_imagery_scene_verified"] is True
-    assert result["selected_imagery_measurements_available"] is False
-    assert "imagery_date_measurements_unavailable" in result["advisory"]["evidence_missing"]
-    assert result["advisory"]["requires_human_review"] is True
-    assert result["generation_surfaced"] is False
-    generated.assert_not_awaited()
+    assert result["selected_imagery_measurements_available"] is True
+    assert "imagery_date_measurements_unavailable" not in result["advisory"]["evidence_missing"]
+    assert "0.73" in result["answer_ar"] and "لتأكيد إجهاد مائي أو نفيه" in result["answer_ar"]
+    prompt = generated.await_args.args[1]
+    assert "/spectral/indices/ndvi" in prompt and "water_stress" not in prompt
 
 
 async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monkeypatch):

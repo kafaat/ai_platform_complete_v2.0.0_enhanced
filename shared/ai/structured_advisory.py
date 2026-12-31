@@ -41,6 +41,32 @@ SKIP = frozenset(
         "availability",
     }
 )
+# ADR-0069: what the image owner says when NDMI and MSI cannot confirm water stress together. It
+# withholds that conclusion alone. An index stands on its own quality and acquisition date.
+WATER_STRESS_ONLY = frozenset(
+    {
+        "spectral_water_confirmation_unavailable",
+        "ndmi_msi_temporal_compatibility_not_verified",
+    }
+)
+
+
+def withholding_limits(product_name: str, product: Mapping[str, Any]) -> Any:
+    """The product's limitations that withhold its measurements; all but the two above."""
+    limits = product.get("limitations")
+    if product_name != "spectral" or not isinstance(limits, list):
+        return limits
+    return [item for item in limits if not (isinstance(item, str) and item in WATER_STRESS_ONLY)]
+
+
+def water_stress_unconfirmed(image: Mapping[str, Any]) -> bool:
+    """The image owner says that its indices do not confirm water stress."""
+    limits = image.get("limitations")
+    return isinstance(limits, list) and any(
+        isinstance(item, str) and item in WATER_STRESS_ONLY for item in limits
+    )
+
+
 LABELS = {
     "irrigation": "مقترح ري",
     "fertilization": "مقترح تسميد",
@@ -189,7 +215,7 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
             not isinstance(product.get("quality_status"), str)
             or product.get("quality_status") not in HEALTHY
             or product.get("operational_eligible") is False
-            or product.get("limitations")
+            or withholding_limits(product_name, product)
         ):
             continue
         declared = (state.get("evidence_digests") or {}).get(product_name)
@@ -197,7 +223,10 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
         if declared != actual:
             raise AdvisoryRejected("canonical_product_digest_mismatch")
 
-        def walk(node: dict, path: str, depth: int = 0, actual=actual) -> None:
+        # What the two limits do withhold: the image's own reading of water stress.
+        withheld = "/spectral/water_stress" if product.get("limitations") else None
+
+        def walk(node: dict, path: str, depth: int = 0, actual=actual, withheld=withheld) -> None:
             if depth > 5 or len(catalog) >= 128:
                 return
             for key in sorted(key for key in node if isinstance(key, str)):
@@ -209,6 +238,7 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                     or not SEGMENT.fullmatch(key)
                     or key in SKIP
                     or key.endswith(("_id", "_digest", "_hash"))
+                    or path + "/" + key == withheld
                 ):
                     continue
                 pointer = path + "/" + key
