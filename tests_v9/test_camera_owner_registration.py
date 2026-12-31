@@ -88,7 +88,7 @@ def test_camera_preview_and_persistence_boundaries(camera_app, monkeypatch):
 
 @pytest.mark.integration
 @pytest.mark.skipif(
-    not os.getenv("TEST_CAMERA_PLATFORM_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
+    not os.getenv("TEST_DATABASE_URL") or not os.getenv("TEST_DATABASE_ADMIN_URL"),
     reason="disposable PostgreSQL with v346, a restricted platform role and a fixture owner",
 )
 def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_app, monkeypatch):
@@ -118,9 +118,7 @@ def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_
 
         async with (
             client,
-            asyncpg.create_pool(
-                os.environ["TEST_CAMERA_PLATFORM_URL"], min_size=1, max_size=3
-            ) as pool,
+            asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3) as pool,
         ):
             monkeypatch.setattr(runtime, "_DB_POOL", pool)
             assert (await client.post(REGISTER, json=body)).status_code == 404

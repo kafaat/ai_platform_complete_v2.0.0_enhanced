@@ -110,9 +110,7 @@ def test_cli_refuses_unmatched_confirmations_and_never_prints_credentials(
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(
-    not os.getenv("TEST_NOTIFICATION_RECEIPT_PG_URL"), reason="disposable platform PG with v83"
-)
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="disposable platform PG with v83")
 def test_signed_receipt_under_platform_auth_and_real_rls(monkeypatch, evidence):
     import asyncpg
     from fastapi import FastAPI
@@ -141,7 +139,7 @@ def test_signed_receipt_under_platform_auth_and_real_rls(monkeypatch, evidence):
 
     async def scenario():
         async with asyncpg.create_pool(
-            os.environ["TEST_NOTIFICATION_RECEIPT_PG_URL"], min_size=1, max_size=3
+            os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3
         ) as pool:
             monkeypatch.setattr(runtime, "_DB_POOL", pool)
             with pytest.raises(operator.Refused, match="401"):
