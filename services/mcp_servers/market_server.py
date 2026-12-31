@@ -553,7 +553,7 @@ async def tool_search_sales(args: dict) -> dict:
     max_price = args.get("max_price_usd")
     available = args.get("available_now", True)
     limit = min(args.get("limit", 20), 100)
-    conditions = ["status = 'active'"]
+    conditions = [market_db_authz.SALE_VISIBLE_SQL]
     params = []
     if crop:
         params.append(f"%{crop}%")
@@ -569,7 +569,7 @@ async def tool_search_sales(args: dict) -> dict:
         conditions.append("(available_from IS NULL OR available_from <= CURRENT_DATE)")
     where_clause = " AND ".join(conditions)
     sql = f"""
-        SELECT * FROM market_sales_listings
+        SELECT sale.* FROM market_sales_listings sale
         WHERE {where_clause}
         ORDER BY created_at DESC
         LIMIT ${len(params) + 1}
@@ -630,10 +630,10 @@ async def tool_analytics_dashboard(args: dict) -> dict:
             tenant_id,
         )
         listings = await conn.fetchrow(
-            """SELECT COUNT(*) as active_listings, SUM(quantity_kg) as total_kg_listed,
+            f"""SELECT COUNT(*) as active_listings, SUM(quantity_kg) as total_kg_listed,
                 SUM(total_value_usd) as total_listed_value
-                FROM market_sales_listings
-                WHERE tenant_id=$1::uuid AND status='active'""",
+                FROM market_sales_listings sale
+                WHERE sale.tenant_id=$1::uuid AND ({market_db_authz.SALE_VISIBLE_SQL})""",
             tenant_id,
         )
         inventory = await conn.fetchrow(

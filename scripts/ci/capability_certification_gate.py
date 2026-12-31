@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = [evaluate(c, preconditions) for c in capabilities]
     out.mkdir(parents=True, exist_ok=True)
     with (out / "capability_certification_matrix.csv").open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     summary = {
