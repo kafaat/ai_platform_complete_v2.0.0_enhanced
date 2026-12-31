@@ -291,7 +291,13 @@ def test_invalid_referral_never_opens_http_client(monkeypatch, key):
 
 
 def _referral_race(
-    monkeypatch, tmp_path, *, fail_second=False, first_receipts=None, request_keys=None
+    monkeypatch,
+    tmp_path,
+    *,
+    fail_second=False,
+    first_receipts=None,
+    request_keys=None,
+    pause_post=1,
 ):
     import asyncio
     import json
@@ -328,7 +334,7 @@ def _referral_race(
             request_keys.append((path, request.headers["Idempotency-Key"]))
         if fail_second and len(posts) == 2:
             return httpx.Response(503)
-        if len(posts) == 1:
+        if len(posts) == pause_post:
             entered.set()
             await asyncio.wait_for(release.wait(), 5)
         body = json.loads(request.content)
@@ -495,3 +501,91 @@ def test_bad_referral_receipt_releases_claim_without_advancing(
             assert (request_path, key) in keys[len(expected_posts) :]
 
     asyncio.run(retry())
+
+
+@pytest.mark.parametrize("pause_post", [1, 2], ids=["snapshot", "decision"])
+def test_cancelled_referral_releases_claim_with_same_retry_identity(
+    monkeypatch, tmp_path, pause_post
+):
+    import asyncio
+
+    from routers import diagnoses
+
+    async def cancel_and_retry():
+        keys = []
+        call, _, entered, _ = _referral_race(
+            monkeypatch, tmp_path, request_keys=keys, pause_post=pause_post
+        )
+        referral = asyncio.create_task(call(4))
+        await asyncio.wait_for(entered.wait(), 5)
+        referral.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(referral, 5)
+
+        fixture = confirmed_record()
+        record = await diagnoses._store.get(fixture["anomaly_ref"], tenant_id=fixture["tenant_id"])
+        assert record["aggregate_version"] == 6
+        assert record["status"] == "diagnosis_proposed"
+        assert "referral_pending" not in record["payload"]
+        assert (
+            record["payload"]["referral_retry_context"]["field_state_ref"]
+            == "urn:sahool:field-state:1"
+        )
+        assert len(keys) == pause_post
+        result = await call(6)
+        assert result["anomaly"]["status"] == "decision_referred"
+        assert result["anomaly"]["aggregate_version"] == 8
+        assert keys[:pause_post] == keys[pause_post : 2 * pause_post]
+
+    asyncio.run(cancel_and_retry())
+
+
+@pytest.mark.parametrize("operation", ["reserve_referral", "finish_referral"])
+def test_cancelled_referral_settles_versioned_store_write(monkeypatch, tmp_path, operation):
+    import asyncio
+
+    from routers import diagnoses
+
+    async def cancel_at_store_boundary():
+        call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+        release.set()
+        entered, reply = asyncio.Event(), asyncio.Event()
+        write = getattr(diagnoses._store, operation)
+
+        async def pause_write(*args, **kwargs):
+            if operation == "reserve_referral":
+                # A database commit can succeed before the waiting request sees the result.
+                outcome = await write(*args, **kwargs)
+            entered.set()
+            await asyncio.wait_for(reply.wait(), 5)
+            if operation == "finish_referral":
+                outcome = await write(*args, **kwargs)
+            return outcome
+
+        monkeypatch.setattr(diagnoses._store, operation, pause_write)
+        referral = asyncio.create_task(call(4))
+        await asyncio.wait_for(entered.wait(), 5)
+        referral.cancel()
+        await asyncio.sleep(0)
+        referral.cancel()
+        reply.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(referral, 5)
+
+        fixture = confirmed_record()
+        record = await diagnoses._store.get(fixture["anomaly_ref"], tenant_id=fixture["tenant_id"])
+        assert record["aggregate_version"] == 6
+        assert "referral_pending" not in record["payload"]
+        if operation == "reserve_referral":
+            assert posts == []
+            assert record["status"] == "diagnosis_proposed"
+            assert (
+                record["payload"]["referral_retry_context"]["field_state_ref"]
+                == "urn:sahool:field-state:1"
+            )
+        else:
+            assert len(posts) == 2
+            assert record["status"] == "decision_referred"
+            assert record["payload"]["decision_service"]["persisted"] is True
+
+    asyncio.run(cancel_at_store_boundary())

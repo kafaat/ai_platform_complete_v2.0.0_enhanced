@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import logging
+from collections.abc import Coroutine
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -19,6 +23,28 @@ from shared.contracts.remote_sensing.identifiers import (
 
 router = APIRouter()
 _bridge = DecisionBridge()
+logger = logging.getLogger(__name__)
+
+
+async def _wait_for_referral_write(
+    write: Coroutine[Any, Any, dict[str, Any]],
+    cancellation: asyncio.CancelledError | None = None,
+) -> tuple[dict[str, Any], asyncio.CancelledError | None]:
+    """Settle a database write and carry any request cancellation back to the route."""
+    task = asyncio.create_task(write)
+    while True:
+        try:
+            return await asyncio.shield(task), cancellation
+        except asyncio.CancelledError as exc:
+            if task.cancelled():
+                raise (cancellation or exc) from None
+            if cancellation is None:
+                cancellation = exc
+        except Exception as exc:
+            if cancellation is None:
+                raise
+            logger.warning("Referral write failed during cancellation (%s)", type(exc).__name__)
+            raise cancellation from exc
 
 
 class DiagnosisRequest(BaseModel):
@@ -72,33 +98,41 @@ async def refer_to_decision(
             raise AnomalyNotFound(anomaly_ref)
         diagnosis = load_stored_diagnosis(record["payload"].get("diagnosis"))
         context = request.model_dump(exclude={"expected_version"})
-        reserved = await _store.reserve_referral(
-            anomaly_ref,
-            expected_version=request.expected_version,
-            tenant_id=tenant,
-            diagnosis=record["payload"]["diagnosis"],
-            context=context,
-        )
-        version = reserved["aggregate_version"]
-        try:
-            result = await _bridge.refer(
-                diagnosis=diagnosis, authorization=authorization, **context
-            )
-        except (RuntimeError, httpx.HTTPError, ValueError, KeyError) as exc:
-            # Same diagnosis and context on retry: the bridge retains both idempotency keys.
-            await _store.finish_referral(
+        reserved, cancellation = await _wait_for_referral_write(
+            _store.reserve_referral(
                 anomaly_ref,
-                reserved_version=version,
+                expected_version=request.expected_version,
                 tenant_id=tenant,
-                result=None,
+                diagnosis=record["payload"]["diagnosis"],
+                context=context,
             )
-            raise HTTPException(424, "decision_referral_failed") from exc
-        updated = await _store.finish_referral(
-            anomaly_ref,
-            reserved_version=version,
-            tenant_id=tenant,
-            result=result,
         )
+        result = None
+        bridge_error = None
+        if cancellation is None:
+            try:
+                result = await _bridge.refer(
+                    diagnosis=diagnosis, authorization=authorization, **context
+                )
+            except asyncio.CancelledError as exc:
+                cancellation = exc
+            except (RuntimeError, httpx.HTTPError, ValueError, KeyError) as exc:
+                bridge_error = exc
+        # An unconfirmed attempt keeps the original context and both idempotency keys.
+        # A verified receipt is settled even when the caller disconnects during the write.
+        updated, cancellation = await _wait_for_referral_write(
+            _store.finish_referral(
+                anomaly_ref,
+                reserved_version=reserved["aggregate_version"],
+                tenant_id=tenant,
+                result=result,
+            ),
+            cancellation,
+        )
+        if cancellation is not None:
+            raise cancellation
+        if result is None:
+            raise HTTPException(424, "decision_referral_failed") from bridge_error
         return {**result, "anomaly": updated}
     except AnomalyNotFound as exc:
         raise HTTPException(404, "anomaly not found") from exc
