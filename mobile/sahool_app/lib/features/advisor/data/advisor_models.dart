@@ -190,6 +190,7 @@ abstract final class GenerationStatus {
   static const suppressedUngrounded = 'suppressed_ungrounded';
   static const validatedFacts = 'validated_structured_facts';
   static const insufficientDatedEvidence = 'insufficient_dated_evidence';
+  static const answeredByMeasurement = 'answered_by_measurement';
 }
 
 /// تسمية عربيّة صادقة لحالة التوليد. المجهول يُعرَض كما أرسله الخادم.
@@ -206,6 +207,8 @@ String? generationStatusLabel(String? status) {
       return 'تعذّر التوليد لدى مزوّد النموذج — المعروض ملخّص الأدلّة فقط.';
     case GenerationStatus.insufficientDatedEvidence:
       return 'لا تتوفر قياسات موثّقة للتاريخ المختار؛ المعروض معلومات الأدلّة المتاحة فقط.';
+    case GenerationStatus.answeredByMeasurement:
+      return 'المعروض قياس الصورة بتاريخه من بيانات الحقل، بلا نموذج.';
     case GenerationStatus.suppressedUnvalidated:
     case GenerationStatus.suppressedUngrounded:
       return 'لم تُعرض إجابة النموذج لأنّ الأدلّة والتحقّق المتاحين لا يكفيان لاعتمادها.';
@@ -219,6 +222,8 @@ String? generationStatusLabel(String? status) {
 const Map<String, String> kLimitationLabels = {
   'imagery_date_measurements_unavailable':
       'لا تتوفر قياسات موثّقة للتاريخ المختار',
+  'answered_by_measurement_evidence_only':
+      'قياس الصورة بتاريخه، بلا نموذج — أدلّة فقط',
   'generation_failed_evidence_only': 'فشل التوليد — أدلّة فقط',
   'generation_blocked_by_policy_evidence_only': 'محجوب بالسياسة — أدلّة فقط',
   'generation_suppressed_evidence_only': 'أُخمِد خرج النموذج — أدلّة فقط',

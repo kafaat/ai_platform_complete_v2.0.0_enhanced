@@ -276,6 +276,14 @@
       "impact": "merge",
       "$impact_ar": "يحجب الدمج عبر بوّابة Integration Tests عند تقريرٍ بمسارات غير صحيحة. لا يضيف حدّاً لنسبة التغطية، والرفع fail_ci_if_error: false فانقطاع Codecov لا يحمّر فحصاً."
     },
+    "scripts/ci/codecov_coverage_guard.py::ci.yml::raster-service-tests": {
+      "counterexample": "PR 2285 showed codecov/patch 82.97% (target 87.44%) with eight missing lines in services/raster-service (object_store.py, routers/analysis.py, raster_cdse_processing.py, raster_security_context.py): the service's own tests run only in this job and it uploaded no coverage. In this job the guard refuses a report whose paths are missing, untracked, duplicated, outside services/raster-service, or that omits object_store.py or raster_cdse_processing.py.",
+      "mutation": "test_unmatched_and_duplicate_paths_fail_closed",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت codecov_coverage_guard.py: تعطيل رفض المسار خارج نطاق الخدمة (`if False:`) يُسقط test_unmatched_and_duplicate_paths_fail_closed، وتعطيل رفض مسارات الاختبارات (`pass`) يُسقط test_forbidden_decision_test_source_is_refused.",
+      "positive_witness": "test_root_export_preserves_same_basenames_in_two_packages: a root re-export holding services/sahool-platform/api/__init__.py and services/sahool-platform/core/__init__.py side by side is accepted with both files counted, so the legitimate report passes.",
+      "impact": "merge",
+      "$impact_ar": "يحجب الدمج داخل وظيفة Raster Service Tests عند تقريرٍ بمسارات غير صحيحة. لا يضيف حدّاً لنسبة التغطية، والرفع fail_ci_if_error: false فانقطاع Codecov لا يحمّر فحصاً."
+    },
     "scripts/ci/codecov_coverage_guard.py::m4-bootstrap-pg16.yml::restricted-pg16": {
       "counterexample": "M4-BOOTSTRAP-PG16-COVERAGE-NOT-UPLOADED: PR 2226 at 26ad3f130 showed codecov/patch 71.48%, because the field bootstrap, its admission in raster-service and the weather history run only in this job against PostgreSQL 16 and the job uploaded no coverage. Counted from local runs of the same tests, 457 of the 505 new lines in the seven main files of that change are run. Rehearsed as written in the workflow: 42 + 9 passed, then the export and this guard exit 0. In this job the guard refuses a report whose paths are missing, untracked, duplicated, outside the services it measures, or that covers nothing.",
       "mutation": "test_forbidden_decision_test_source_is_refused",

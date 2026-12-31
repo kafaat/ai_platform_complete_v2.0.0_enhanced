@@ -7,6 +7,7 @@ import io
 import json
 import re
 import tarfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import cdse_client
@@ -534,3 +535,29 @@ def test_native_no_observation_in_field_is_not_rescued_by_other_pixels(tmp_path)
     }
     with pytest.raises(ValueError, match="cdse_native_single_contributor_required"):
         process_precomputed_pixels(req, "layer", upload_dir=str(tmp_path))
+
+
+def test_two_backfilled_images_of_one_scene_never_share_a_file(monkeypatch, tmp_path):
+    """The file is written before the job reads it: a shared name gives one job the other's image."""
+    import cdse_client
+    from raster_backfill_scene_processing import process_backfill_scene_cdse
+
+    images = [b"first image", b"second image"]
+    client = SimpleNamespace(process_index=lambda **_: images[len(seen)])
+    monkeypatch.setattr(cdse_client, "backfill_request_bbox", lambda *_: [44.0, 15.0, 44.1, 15.1])
+    monkeypatch.setattr(cdse_client, "get_client", lambda: client)
+    seen = []
+    ctx = SimpleNamespace(
+        UPLOAD_DIR=str(tmp_path),
+        ProcessRequest=SimpleNamespace,
+        IndicatorKind=str,
+        SourceFormat=SimpleNamespace(sentinel2_l2a="sentinel2_l2a"),
+        BandMapping=dict,
+        _run_processing=lambda jid, request: seen.append(request.raster_url),
+    )
+    scene = {"item_id": "S2A", "datetime": "2026-12-01T07:00:00Z"}
+    for jid in ("one", "two"):
+        process_backfill_scene_cdse(ctx, scene, "ndvi", "f1", "t1", None, None, jid)
+
+    assert [Path(p).read_bytes() for p in seen] == images
+    assert all(re.fullmatch(r"cdse_bf_ndvi_[0-9a-f]{32}\.tif", Path(p).name) for p in seen)

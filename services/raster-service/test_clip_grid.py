@@ -12,9 +12,11 @@ test_clip_grid.py — تحقّق ذاتيّ (synthetic) لمسار القصّ + 
   (د) عقد شبكة المؤشّر يطابق العقد المطلوب (شكلاً).
 """
 
+import json
 import math
 import os
 import tempfile
+from pathlib import Path
 
 import main
 import numpy as np
@@ -30,6 +32,9 @@ ORIGIN_X = 393000.0  # easting
 ORIGIN_Y = 1773000.0  # northing (أعلى يسار)
 RES = 10.0  # 10 م/بكسل (Sentinel-2)
 W = H = 100
+RECORDED_REPLY = (
+    Path(__file__).resolve().parents[2] / "tests_v9/fixtures/raster_indicator_grid_reply.json"
+)
 
 
 def _decode_png_rgba(png_bytes: bytes) -> np.ndarray:
@@ -232,6 +237,14 @@ def test_clip_index_bounds_and_grid():
     }
     assert required.issubset(body.keys()), f"حقول ناقصة: {required - set(body.keys())}"
     assert body["real_data"] is True, "متوقّع real_data=True (COG حقيقي موجود)"
+
+    # What the platform's and the advisor's tests take for this service's reply is its real shape.
+    # A field sent here by nobody (``quality_status``) once kept every index from the farmer.
+    recorded = json.loads(RECORDED_REPLY.read_text(encoding="utf-8"))
+    assert recorded.keys() == body.keys()
+    assert recorded["indicator_product"].keys() == body["indicator_product"].keys()
+    for key in ("quality_gate_passed", "estimated", "real_data", "source"):
+        assert recorded["indicator_product"][key] == body["indicator_product"][key], key
 
     # ── ValidatedIndicatorProduct على المسار الحقيقي (raster-service, غير تقديريّ) ──
     ip = body["indicator_product"]

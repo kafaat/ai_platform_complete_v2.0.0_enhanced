@@ -2306,7 +2306,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 637,
+      "evidence_count": 638,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2857,6 +2857,7 @@
         "services/sahool-platform/tests/test_weather_alerts_notify.py",
         "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
         "services/sahool-platform/tests/test_wheat_thermal_parameters_contract.py",
+        "services/sahool-platform/tests/test_work_order_from_recommendation.py",
         "services/scout-ingest-service/credential_status.py",
         "services/scout-ingest-service/detection_link_api.py",
         "services/scout-ingest-service/evidence_retention_api.py",
@@ -3087,7 +3088,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 388,
+      "evidence_count": 389,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -3215,6 +3216,7 @@
         "services/model-registry-adapter/tests/test_runtime_contract.py",
         "services/model-registry-adapter/worker.py",
         "services/odoo-bridge/erp_provider.py",
+        "services/odoo-bridge/erp_runtime.py",
         "services/odoo-bridge/main.py",
         "services/rag-retrieval/main.py",
         "services/raster-service/cdse_client.py",
@@ -4791,7 +4793,7 @@
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json"
       ],
       "source_evidence_count": 280,
-      "target_evidence_count": 637,
+      "target_evidence_count": 638,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4865,7 +4867,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 637,
+      "source_evidence_count": 638,
       "target_evidence_count": 87,
       "static_supported": true,
       "runtime_verified": false
@@ -4942,7 +4944,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 87,
-      "target_evidence_count": 388,
+      "target_evidence_count": 389,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -5009,7 +5011,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 388,
+      "source_evidence_count": 389,
       "target_evidence_count": 83,
       "static_supported": true,
       "runtime_verified": false
@@ -5183,5 +5185,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "eae53395dd98480a401d764ba45b78721a9bb0a87c5ad832862ee758f5c6b6d5"
+  "content_sha256": "e718b94f83ba44c8112c996b9afdc5edc983c1b722f2f94091e220388031b1e9"
 }

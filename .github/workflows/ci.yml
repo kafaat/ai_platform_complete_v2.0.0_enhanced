@@ -4234,12 +4234,39 @@ jobs:
       # تفكّ ترميز PNG الناتج للتحقّق منه، ولا يستوردها أيّ ملفّ إنتاجيّ في الخدمة —
       # فموضعها هنا لا في requirements.txt كي لا تُثقَل صورة الإنتاج بما لا تستعمله.
       - name: Install raster test dependencies
-        run: pip install -r services/raster-service/requirements.txt pytest pytest-asyncio Pillow
+        run: pip install -r services/raster-service/requirements.txt pytest pytest-asyncio "pytest-cov>=5.0.0" Pillow
       - name: Raster service unit/runtime contracts
         working-directory: services/raster-service
         env:
           PYTHONPATH: .
-        run: pytest -q -p no:cacheprovider test_*.py
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage.raster-service
+        run: >-
+          pytest -q -p no:cacheprovider test_*.py
+          --cov="$GITHUB_WORKSPACE/services/raster-service"
+          --cov-config="$GITHUB_WORKSPACE/config/coverage-live-integration.rc"
+          --cov-report=
+      # These tests run in this job only: without a report Codecov reads the lines they reach as unhit.
+      - name: Export raster-service coverage with Git-relative paths
+        run: >-
+          python -m coverage xml
+          --rcfile=config/coverage-live-integration.rc
+          --data-file=.coverage.raster-service
+          --include=services/raster-service/*
+          --omit=*/tests/*,*/test_*.py
+          -o coverage-raster-service.xml
+      - name: Verify raster-service Codecov report paths
+        run: >-
+          python scripts/ci/codecov_coverage_guard.py
+          --report coverage-raster-service.xml
+          --prefix services/raster-service
+          --require-file services/raster-service/object_store.py
+          --require-file services/raster-service/raster_cdse_processing.py
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
+        with:
+          files: coverage-raster-service.xml
+          flags: raster-service-tests
+          disable_search: true
+          fail_ci_if_error: false
       # S3 endpoint policy (#1244) against a real store: disposable digest-pinned MinIO
       # on loopback (tmpfs, no volumes), real boto3 SigV4 path-style + GDAL /vsis3/ COG
       # read. Same deps as the step above. No Docker ⇒ the runner exits 3 ⇒ red, never

@@ -151,15 +151,19 @@ INSERT INTO automation_rules (
 INSERT INTO suppliers (tenant_id, name, categories, rating)
 VALUES ('default', 'مورد الأسمدة اليمني', ARRAY['fertilizer'], 4.5);
 
--- إنشاء طلب شراء
-INSERT INTO procurement_orders (tenant_id, status, notes)
-VALUES ('default', 'draft', 'طلب يوريا لموسم الصيف');
-
--- إضافة بنود
-INSERT INTO procurement_order_items (order_id, item_name, category, quantity, unit_cost_usd)
-SELECT order_id, 'يوريا 46%', 'fertilizer', 2000, 0.45
-FROM procurement_orders WHERE status = 'draft' LIMIT 1;
+-- إنشاء مسودة وإضافة بنود إلى الطلب الناتج نفسه، لا إلى مسودة عشوائية
+WITH new_order AS (
+  INSERT INTO procurement_orders (tenant_id, status, notes)
+  VALUES ('default', 'draft', 'طلب يوريا لموسم الصيف')
+  RETURNING order_id
+)
+INSERT INTO procurement_order_items
+  (order_id, item_name, category, quantity, unit_cost_usd, supplier)
+SELECT order_id, 'يوريا 46%', 'fertilizer', 2000, 0.45, 'مورد الأسمدة اليمني'
+FROM new_order;
 ```
+
+يجب أن يحمل كل بند اسم المورد نفسه صراحةً، وكمية موجبة وتكلفة وحدة صريحة غير سالبة؛ لا تُفسَّر التكلفة الغائبة على أنها صفر. تبقى المسودة غير قابلة للتصدير إلى Odoo حتى اعتماد الطلب (`approved`) عبر دورة الموافقة المعتمدة. لا تكفي حالة المزامنة `pending` أو `failed` وحدها لاعتبار الطلب معتمداً.
 
 ---
 

@@ -183,6 +183,12 @@ it('separates retained reference count from usable evidence and explains date-li
   expect(notices.limitations[0]).toContain('قياسات');
 });
 
+it('names an image reading told as measured, not a switched-off model', () => {
+  const [label] = advisoryNotices({ limitations: ['answered_by_measurement_evidence_only'] }).limitations;
+  expect(label).toContain('قياس الصورة بتاريخه');
+  expect(label).not.toContain('مُفعَّل');
+});
+
 it('explains unavailable dated measurements when generation is disabled and only missing evidence is supplied', () => {
   const notices = advisoryNotices({ evidence_missing: ['imagery_date_measurements_unavailable'] });
   expect(notices.evidenceMissing).toEqual(['لا تتوفر قياسات موثّقة لتاريخ الصورة المطلوب']);

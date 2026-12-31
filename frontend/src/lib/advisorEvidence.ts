@@ -26,6 +26,7 @@ interface EvidenceSourceLike { key: string; label_ar?: string; available?: boole
 
 const LIMITATION_LABELS: Record<string, string> = {
   imagery_date_measurements_unavailable: 'لا تتوفر قياسات موثّقة لتاريخ الصورة المطلوب',
+  answered_by_measurement_evidence_only: 'قياس الصورة بتاريخه، بلا نموذج — أدلّة فقط',
   generation_failed_evidence_only: 'فشل التوليد — أدلّة فقط',
   generation_blocked_by_policy_evidence_only: 'محجوب بالسياسة — أدلّة فقط',
   generation_suppressed_evidence_only: 'أُخمِد خرج النموذج — أدلّة فقط',

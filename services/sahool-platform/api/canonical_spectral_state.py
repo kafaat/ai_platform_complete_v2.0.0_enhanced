@@ -29,6 +29,7 @@ from core.crop_intelligence import build_canonical_spectral_state
 
 # المؤشّرات القانونيّة المُشتقّة خادميّاً (NDVI سيّد؛ إن غاب ⇒ لا سلطة خادميّة).
 SERVER_SPECTRAL_INDICES = ("ndvi", "ndre", "ndmi", "msi")
+RASTER_QUALITY_GATE = "raster_quality_gate"
 
 
 def _finite_mean(value: object, index: str) -> float | None:
@@ -52,14 +53,22 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and 0 < len(value) <= 4096 else None
 
 
-def _index_record(data: dict, index: str) -> dict:
+def _index_record(data: dict, index: str, field_id: str) -> dict:
     """Preserve per-index lineage without forwarding arbitrary URLs or payloads.
 
     Values are provider-supplied metadata, not independently authenticated here.
     Missing metadata remains missing; in particular no master scene is borrowed.
+
+    raster-service sends no ``quality_status``. Its verdict on the image is the product's quality
+    gate: cloud accounted for, and 60 % of the field's pixels valid. ``quality_basis`` says that the
+    verdict rests on that gate, which judges one image and never a pair of them (ADR-0069).
     """
+    from api.raster_service_client import observed_indicator_product
+
     stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
-    quality = _text(data.get("quality_status")) or "unknown"
+    quality = _text(data.get("quality_status"))
+    gated = quality is None and observed_indicator_product(data, field_id=field_id, index=index)
+    quality = "validated" if gated else quality or "unknown"
     mean = _finite_mean(stats.get("mean"), index)
     if quality in {"invalid", "insufficient", "unavailable"}:
         mean = None
@@ -74,6 +83,8 @@ def _index_record(data: dict, index: str) -> dict:
         "real_data": True,
         "metadata_independently_authenticated": False,
     }
+    if gated:
+        record["quality_basis"] = RASTER_QUALITY_GATE
     for name in ("input_checksum", "processing_version", "qa_mask_version"):
         record[name] = _text(data.get(name))
     revision = data.get("geometry_revision")
@@ -118,7 +129,7 @@ async def _resolve_server_spectral(field_id: str, tenant_id: str | None) -> dict
             return None
         if data.get("tenant_id") is not None and data["tenant_id"] != tenant_id:
             return None
-        return _index_record(data, index)
+        return _index_record(data, index, field_id)
 
     results = await asyncio.gather(*[_one(ix) for ix in SERVER_SPECTRAL_INDICES])
     records = {

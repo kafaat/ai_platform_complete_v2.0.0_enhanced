@@ -169,7 +169,26 @@ export function whoCanTone(res: WhoCanResult | null | undefined): Tone {
 
 // ─── تجميعات نقيّة ─────────────────────────────────────────────────────────────
 
-/** إجماليّ تكلفة كلّ الحقول (مجموع total_usd) — تجميع نقيّ للعرض في الترويسة. */
+/** Validate the grouped, numeric API response before showing a cost or a count. */
+export function parseCostsByField(payload: unknown): FieldCostRow[] {
+  const invalid = () => new Error('invalid_costs_by_field_response');
+  if (!Array.isArray(payload)) throw invalid();
+  const seen = new Set<string>();
+  let total = 0;
+  for (const row of payload) {
+    if (!row || typeof row !== 'object' || typeof row.field_id !== 'string'
+      || !row.field_id.trim() || seen.has(row.field_id)
+      || typeof row.total_usd !== 'number' || !Number.isFinite(row.total_usd)) {
+      throw invalid();
+    }
+    seen.add(row.field_id);
+    total += row.total_usd;
+    if (!Number.isFinite(total)) throw invalid();
+  }
+  return payload as FieldCostRow[];
+}
+
+/** مجموع تكاليف المهامّ المسجّلة (total_usd)، لا كلفة الموسم أو الدفتر الكاملة. */
 export function costsByFieldTotal(rows: FieldCostRow[] | null | undefined): number {
   return (rows ?? []).reduce((sum, r) => sum + (Number(r.total_usd) || 0), 0);
 }
