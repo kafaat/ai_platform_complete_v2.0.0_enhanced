@@ -115,3 +115,16 @@ def test_catalog_counters_not_present_do_not_become_fabricated_zeroes():
     assert rows[1][-3:-1] == [1, 0]
     assert rows[2][-3:-1] == ["", ""]
     assert len(set(map(len, rows))) == 1
+
+
+def test_market_visibility_is_a_single_reviewed_read_without_a_writer_grant():
+    doc, data, measured = contract()
+    for table in ("harvest_lots", "custody_chain_events"):
+        assert data[table]["writers"] == ["sahool-platform"]
+        key = table + "::mcp_servers"
+        assert len(measured[0][key]) == 1
+        assert measured[0][key][0][:2] == ["services/mcp_servers/market_db_authz.py", "<module>"]
+        measured[0][key].append(["services/mcp_servers/other.py", "other", "changed"])
+        with pytest.raises(ValueError, match=key):
+            review.verify(doc, data, measured)
+        measured[0][key].pop()

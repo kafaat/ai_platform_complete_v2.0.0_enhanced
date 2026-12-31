@@ -240,6 +240,9 @@ class World(Live):
                 "irrigation_runs",
                 "irrigation_valves",
                 "irrigation_manual_ledger_reconciliations",
+                # Fixture teardown bypasses cascades. Remove this test tenant's
+                # events first or the next pg_restore cannot validate either FK.
+                "irrigation_manual_execution_events",
                 "irrigation_manual_executions",
                 "canonical_irrigation_capability_graphs",
             ):
