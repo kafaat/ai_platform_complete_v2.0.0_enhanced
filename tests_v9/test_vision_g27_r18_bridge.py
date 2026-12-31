@@ -1,0 +1,109 @@
+"""Offline Vision bridge contracts. No services or installed SDK required."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tools.vision_twin import vision_g27_r18_bridge as bridge
+
+REV = "a" * 40
+FILES = {path: (anchor + "\n").encode() for path, anchor in bridge.SOURCES.values()}
+
+
+def sample():
+    return bridge.build_model(REV, lambda rev, path: FILES[path])
+
+
+def test_vision_graph_preserves_declarations_and_evidence():
+    model = sample()
+    graph = bridge.convert_g27_to_r18(model)
+    assert len(graph["nodes"]) == 13
+    assert len(graph["edges"]) == 17
+    assert len(graph["data_assets"]) == 4
+    assert len(graph["evidence"]) == 9
+    assert graph["project"]["revision"] == REV
+    assert graph["project"]["production_verified"] is False
+    assert all(n["owner"] == "UNKNOWN" for n in graph["nodes"])
+    assert all(e["authority"] == "G27_DECLARED_UNVERIFIED" for e in graph["edges"])
+    assert all(a["sor_id"] is a["owner_id"] is None for a in graph["data_assets"])
+    for ev in graph["evidence"]:
+        path = bridge.SOURCES[ev["id"].removeprefix("ev:")][0]
+        assert ev["pointer"].endswith(f"/{REV}/{path}#L1")
+        assert ev["source_sha256"] == hashlib.sha256(FILES[path]).hexdigest()
+    edges = {(e["source"], e["target"], e["kind"]) for e in graph["edges"]}
+    assert ("indicators", "spectral_observation", "PRODUCES_DECLARED") in edges
+    assert ("spectral_observation", "vegetation", "CONSUMES_DECLARED") in edges
+
+
+@pytest.mark.parametrize(
+    "collection,key,bad,reason",
+    [
+        ("relationships", "target", "phantom", "DANGLING_RELATION"),
+        ("relationships", "id", "rel:2", "RELATION_ID"),
+        ("entities", "id", "indicators", "ENTITY_ID"),
+        ("evidence", "id", "ev:edge", "EVIDENCE_ID"),
+        ("evidence", "verification", "PASS", "UNEXPECTED_VERIFICATION"),
+        ("data_assets", "sor_id", "decision", "AUTHORITY_REFERENCE"),
+        ("data_assets", "owner_id", "phantom", "AUTHORITY_REFERENCE"),
+        ("data_assets", "producer_ids", "scout", "ROLE_INVALID"),
+        ("data_assets", "consumer_ids", ["phantom"], "ASSET_RELATION"),
+        *[
+            (k, "evidence_ids", v, "DANGLING_EVIDENCE")
+            for k in ("entities", "relationships", "data_assets")
+            for v in ([], ["missing"])
+        ],
+    ],
+)
+def test_rejects_corrupt_declarations(collection, key, bad, reason):
+    m = sample()
+    m[collection][0][key] = bad
+    with pytest.raises(ValueError, match=reason):
+        bridge.convert_g27_to_r18(m)
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_source_drift_fails_closed(count):
+    with pytest.raises(ValueError, match="anchor"):
+        bridge.build_model(REV, lambda rev, path: FILES[path] * count)
+
+
+def test_cli_reads_commit_not_dirty_files(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
+
+    git("init", "-q")
+    for path, raw in FILES.items():
+        p = tmp_path / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(raw)
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "fixture",
+    )
+    rev = git("rev-parse", "HEAD")
+    p.write_bytes(b"dirty")
+    cmd = [sys.executable, str(Path(bridge.__file__).resolve())]
+    for fmt in ("r18", "g27"):
+        out = json.loads(subprocess.check_output([*cmd, "--format", fmt], cwd=tmp_path))
+        assert out["project"]["revision"] == rev
+        assert ("nodes" if fmt == "r18" else "entities") in out
+    bad = subprocess.run(
+        [*cmd, "--revision", "main"], check=False, cwd=tmp_path, capture_output=True
+    )
+    assert bad.returncode and not bad.stdout
+
+
+def test_source_anchors_match_checked_out_vision_files():
+    root = Path(__file__).resolve().parents[1]
+    model = bridge.build_model(REV, lambda rev, path: (root / path).read_bytes())
+    assert len(bridge.convert_g27_to_r18(model)["evidence"]) == 9
