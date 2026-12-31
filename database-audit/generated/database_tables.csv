@@ -97,7 +97,7 @@ farm_indirect_cost_pools,v101_farm_budget_costing.sql,106,True,True,True,True,Tr
 farm_input_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_labor_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_ledger_economic_snapshots,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
-farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,3,2
+farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,3,3
 farm_ledger_erp_projection_outbox,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_ledger_inventory_projections,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_ledger_parties,v211_simple_farm_book.sql,215,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -212,7 +212,7 @@ irrigation_well_measurements,v170_water_source_well_digital_twin.sql,175,True,Tr
 irrigation_well_pumping_tests,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,4,1
 lab_sample_custody_events,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
-lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,4
+lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,5
 learning_drift_reports,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 lifecycle_temporal_rejections,v9_lifecycle_occurred_at.sql,13,True,True,True,True,True,,1,1,1,False,False,0,1
 lineage_link,v82_lineage_link.sql,87,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -323,7 +323,7 @@ soil_drainage_assessments,v163_soil_p3_assessment_products.sql,168,True,True,Fal
 soil_execution_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,5
 soil_field_validations,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,1,1
 soil_hydraulic_profiles,v161_soil_p1_products.sql,166,True,True,False,False,True,,0,0,0,False,True,1,1
-soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,3
+soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,4
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
