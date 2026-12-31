@@ -62,6 +62,36 @@ def test_exact_receipt_accounting_includes_expired_charges_and_rejects_mutation(
         authority._energy_hold_units(0.0000009)
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_shared_battery_does_not_access_db_without_fixed_owner_routines(monkeypatch):
+    monkeypatch.setenv("SAHOOL_OWNER_CALLS", "required")
+    row = _owner_row(datetime.now(UTC))
+    scope = {
+        **_scope(row),
+        "battery_id": row["battery_id"],
+        "field_id": "field",
+        "season_id": "season",
+        "energy_capability_digest": "a" * 64,
+        "battery_observation_digest": "b" * 64,
+    }
+    with pytest.raises(
+        authority.SharedBatteryReservationUnavailable,
+        match="energy_hold_fixed_owner_routines_required",
+    ):
+        await authority.reserve_shared_battery_energy(
+            None,
+            **scope,
+            idempotency_key="hold-1",
+            plan_digest="c" * 64,
+            requested_kwh=1,
+            valid_until=datetime.now(UTC),
+            plan={},
+            owner_requests=[],
+        )
+    assert await authority.read_shared_battery_reservation(None, **scope) is None
+
+
 _DSN = os.getenv("IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN")
 _REQUIRED = os.getenv("IRRIGATION_SHARED_BATTERY_CERTIFICATION_REQUIRED") == "1"
 

@@ -51,6 +51,7 @@ from api.field_season_projection import first_season_crop
 from api.lab_store import _advisor_soil_rows
 from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 from shared.owner_calls import owner_db
+from shared.owner_calls import required as owner_calls_required
 
 logger = logging.getLogger(__name__)
 
@@ -1294,9 +1295,11 @@ async def load_certified_battery_observation(
     rows until the caller finishes. A reservation writer can hold FOR UPDATE on
     that same owner row in its transaction before invoking this read.
     """
+    if owner_calls_required():
+        raise CapabilityInputsUnavailable("BMS requires a reviewed fixed owner routine")
     if not conn.is_in_transaction():
         raise CapabilityInputsUnavailable("BMS read requires existing tenant transaction")
-    rows = await owner_db(conn).fetch(
+    rows = await conn.fetch(
         """
         SELECT b.id AS battery_id, b.tenant_id, e.project_id, b.energy_system_id,
                b.chemistry, b.nominal_energy_kwh, b.usable_energy_kwh,

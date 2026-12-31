@@ -617,14 +617,16 @@ async def _shared_battery_current_owner(
         load_certified_battery_observation,
         load_certified_energy_loads,
     )
-    from shared.owner_calls import owner_db
+    from shared.owner_calls import required as owner_calls_required
 
+    if owner_calls_required():
+        raise SharedBatteryReservationUnavailable("energy_hold_fixed_owner_routines_required")
     if not conn.is_in_transaction():
         raise SharedBatteryReservationUnavailable("energy_hold_tenant_transaction_required")
     tenant_id, project_id, energy_system_id, battery_id = (
         UUID(str(value)) for value in (tenant_id, project_id, energy_system_id, battery_id)
     )
-    db = owner_db(conn)
+    db = conn
     # The system lock prevents a new row/parent-key reference from slipping past
     # the single-battery ownership check during an append. Lock the owner, not
     # the observation digest or per-project request key. Use a constant query.

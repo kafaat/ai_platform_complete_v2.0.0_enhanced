@@ -916,8 +916,8 @@ def shared_battery_mpc_constraints(
         )
     if sorted(_strict_hour(w["hour"]) for w in windows) != sorted(allowed_hours):
         return None
-    # Do NOT modify the persisted graph or its digest. Only this in-memory solver
-    # view becomes available; every returned schedule remains recommendation-only.
+    # Give the solver a derived view while preserving the persisted graph and its digest.
+    # Every returned schedule remains recommendation-only.
     return {
         **graph,
         "status": "available",

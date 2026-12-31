@@ -75,6 +75,7 @@ def _scope(row):
     return {k: row[k] for k in ("tenant_id", "project_id", "energy_system_id")}
 
 
+@pytest.mark.unit
 def test_owner_bms_exact_snapshot_and_conservative_floor():
     now = datetime.now(UTC)
     row = _owner_row(now)
@@ -95,6 +96,7 @@ def test_owner_bms_exact_snapshot_and_conservative_floor():
     assert result["system_binding"]["battery_id"] == str(row["battery_id"])
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "mutate",
     [
@@ -140,6 +142,7 @@ def test_owner_bms_malformed_or_unsafe_signed_readings(mutate):
         repo._validated_certified_battery_observation(row, now=now, **_scope(row))
 
 
+@pytest.mark.unit
 def test_owner_bms_rejects_digest_mismatch():
     now = datetime.now(UTC)
     row = _owner_row(now)
@@ -148,6 +151,7 @@ def test_owner_bms_rejects_digest_mismatch():
         repo._validated_certified_battery_observation(row, now=now, **_scope(row))
 
 
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_independently_qualified_grid_or_pv_needs_no_bms_connection():
     now = datetime.now(UTC)
@@ -157,6 +161,15 @@ async def test_independently_qualified_grid_or_pv_needs_no_bms_connection():
         now=now,
         **_scope(_owner_row(now)),
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_bms_requires_fixed_owner_routine_before_db_access(monkeypatch):
+    monkeypatch.setenv("SAHOOL_OWNER_CALLS", "required")
+    now = datetime.now(UTC)
+    with pytest.raises(repo.CapabilityInputsUnavailable, match="reviewed fixed owner routine"):
+        await repo.load_certified_battery_observation(None, now=now, **_scope(_owner_row(now)))
 
 
 async def _insert_battery(db, row):

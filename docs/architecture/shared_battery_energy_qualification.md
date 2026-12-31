@@ -76,7 +76,8 @@ pass is PASS_SCOPED; a real missing input is BLOCKED_INPUT, not zero and not PAS
   and fixture arithmetic are not substitutes for restricted-role PostgreSQL.
 - Strict `SAHOOL_OWNER_CALLS=required` needs reviewed fixed routine bindings and
   minimum owner permissions. The existing v7 cutover's 33-table/127-operation
-  inventory is not silently expanded. No strict-mode fallback or guard suppression.
+  inventory is not expanded. BMS-backed observation and shared holds refuse
+  strict mode before accessing the database until those routines are qualified.
 - The actual commissioning producer rejects a shared graph that is non-operational.
   A separate, non-executing recommendation safety proof is needed; no executable
   gate is manufactured. The existing owner reservation method has no approved
