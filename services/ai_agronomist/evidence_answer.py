@@ -653,11 +653,7 @@ def _struck_by_power(q):
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
     q = re.sub(_NONHUMAN_FAINT, " ", q)
-    if (
-        _PERSON_LOST_CONSCIOUSNESS.search(q)
-        or _a_clause_tells_of_a_hurt_person(q)
-        or _struck_by_power(q)
-    ):
+    if _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q):
         return True
     if re.search(rf"{_ANIMAL}|{_MAYBE_ANIMAL}", q):
         return _hurt_beside_an_animal(q)
@@ -1289,7 +1285,7 @@ def safety_response(question):
     human_context = _ANIMAL_LOST_CONSCIOUSNESS.sub(
         lambda match: match.group("animal_subject") or match.group("animal_after_verb"), q
     )
-    if _tells_of_a_hurt_person(human_context):
+    if _PERSON_LOST_CONSCIOUSNESS.search(q) or _tells_of_a_hurt_person(human_context):
         return _EMERGENCY
     if livestock := _of_livestock(q):
         return livestock
