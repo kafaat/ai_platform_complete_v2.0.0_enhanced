@@ -1,0 +1,206 @@
+name: Energy R5 isolated mapping qualification
+on:
+  push:
+    branches: ['qualification/energy-r5-mapping-fixture-20270101-f84aa14a']
+    paths: ['.github/workflows/energy-r5-mapping-qualification-temp.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Generate and verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          python -m pip install PyYAML==6.0.2
+          python scripts/ci/router_reachability_guard.py --generate
+          python scripts/ci/router_reachability_guard.py --check
+          python scripts/ci/route_conflict_guard.py --generate
+          python scripts/ci/route_conflict_guard.py --check
+          python scripts/ci/execution_dependency_audit.py --generate
+          python scripts/ci/execution_dependency_audit.py --check
+          python scripts/ci/capability_mapping_engine.py --generate
+          python scripts/ci/capability_mapping_engine.py --check
+          python scripts/ci/capability_evidence_maturity_engine.py --generate
+          python scripts/ci/capability_evidence_maturity_engine.py --check
+          python scripts/ci/capability_parity_investment_engine.py --generate
+          python scripts/ci/capability_parity_investment_engine.py --check
+          python scripts/ci/capability_management_engine.py --generate
+          python scripts/ci/capability_management_engine.py --check
+          python scripts/ci/pr_capability_impact_gate.py --generate-index
+          python scripts/ci/pr_capability_impact_gate.py --check-index
+          python scripts/ci/platform_module_reachability_guard.py --check
+          python scripts/ci/static_governance_closure.py --generate
+          python scripts/ci/static_governance_closure.py --check
+          python scripts/release/build_release_bundle.py
+          python scripts/release/validate_release_package.py
+      - name: Verify only permitted generated changes and capture identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, pathlib, shutil, subprocess
+          allowed = set(["docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/unmapped_artifacts.json","docs/capability-registry/generated/mapping/ambiguous_artifacts.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.csv","docs/capability-registry/generated/evidence/capability_maturity_baseline.json","docs/capability-registry/generated/evidence/capability_maturity_baseline.csv","docs/capability-registry/generated/evidence/domain_maturity_summary.json","docs/capability-registry/generated/evidence/CAPABILITY_EVIDENCE_MATURITY_REPORT.md","docs/capability-registry/generated/evidence/evidence_manifest.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.csv","docs/capability-registry/generated/benchmark/capability_investment_matrix.json","docs/capability-registry/generated/benchmark/capability_investment_matrix.csv","docs/capability-registry/generated/benchmark/domain_heat_map.json","docs/capability-registry/generated/benchmark/CAPABILITY_PARITY_INVESTMENT_REPORT.md","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/management/capability_management_matrix.json","docs/capability-registry/generated/management/capability_management_matrix.csv","docs/capability-registry/generated/management/capability_knowledge_graph.json","docs/capability-registry/generated/management/capability_knowledge_graph.dot","docs/capability-registry/generated/management/coverage_dashboard.json","docs/capability-registry/generated/management/CAPABILITY_HEAT_MAP.md","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/impact/impact_index_summary.json","execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json"])
+          changed = subprocess.check_output(['git','diff','--name-only'], text=True).splitlines()
+          untracked = subprocess.check_output(['git','ls-files','--others','--exclude-standard'], text=True).splitlines()
+          assert not untracked, untracked
+          assert changed and set(changed) <= allowed, changed
+          assert 'docs/capability-registry/generated/mapping/capability_mapping.json' in changed
+          dest = pathlib.Path('/tmp/energy-r5-mapping-transfer')
+          dest.mkdir()
+          manifest = {'source':'22af93feb9f7db76f55ad176c09ae018c76d3a76', 'files':{}}
+          for p in sorted(changed):
+              src = pathlib.Path(p)
+              assert src.is_file() and not src.is_symlink()
+              blob = subprocess.check_output(['git','hash-object',p],text=True).strip()
+              data = src.read_bytes()
+              manifest['files'][p] = {'git_blob':blob,'sha256':hashlib.sha256(data).hexdigest(),'size':len(data),'mode':subprocess.check_output(['git','ls-tree','HEAD','--',p],text=True).split()[0]}
+              target = dest / 'files' / p
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(src,target)
+          (dest/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          print(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: energy-r5-mapping-verified
+          path: /tmp/energy-r5-mapping-transfer/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  transfer:
+    needs: generate
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: energy-r5-mapping-verified
+          path: /tmp/energy-r5-mapping-transfer
+      - name: Commit verified generated files to isolated branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a | cut -f1)" = "$GITHUB_SHA"
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil,subprocess
+          root=pathlib.Path('/tmp/energy-r5-mapping-transfer')
+          manifest=json.loads((root/'manifest.json').read_text())
+          allowed=set(["docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/unmapped_artifacts.json","docs/capability-registry/generated/mapping/ambiguous_artifacts.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.csv","docs/capability-registry/generated/evidence/capability_maturity_baseline.json","docs/capability-registry/generated/evidence/capability_maturity_baseline.csv","docs/capability-registry/generated/evidence/domain_maturity_summary.json","docs/capability-registry/generated/evidence/CAPABILITY_EVIDENCE_MATURITY_REPORT.md","docs/capability-registry/generated/evidence/evidence_manifest.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.csv","docs/capability-registry/generated/benchmark/capability_investment_matrix.json","docs/capability-registry/generated/benchmark/capability_investment_matrix.csv","docs/capability-registry/generated/benchmark/domain_heat_map.json","docs/capability-registry/generated/benchmark/CAPABILITY_PARITY_INVESTMENT_REPORT.md","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/management/capability_management_matrix.json","docs/capability-registry/generated/management/capability_management_matrix.csv","docs/capability-registry/generated/management/capability_knowledge_graph.json","docs/capability-registry/generated/management/capability_knowledge_graph.dot","docs/capability-registry/generated/management/coverage_dashboard.json","docs/capability-registry/generated/management/CAPABILITY_HEAT_MAP.md","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/impact/impact_index_summary.json","execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json"])
+          names=set(manifest['files'])
+          assert manifest['source']=='22af93feb9f7db76f55ad176c09ae018c76d3a76' and names and names <= allowed
+          supplied={p.relative_to(root/'files').as_posix() for p in (root/'files').rglob('*') if p.is_file()}
+          assert supplied == names, supplied
+          for name, entry in manifest['files'].items():
+              src=root/'files'/name
+              data=src.read_bytes()
+              assert len(data)==entry['size'] and hashlib.sha256(data).hexdigest()==entry['sha256']
+              assert subprocess.check_output(['git','hash-object',str(src)],text=True).strip()==entry['git_blob']
+              shutil.copyfile(src,pathlib.Path(name))
+              subprocess.run(['git','add','--',name],check=True)
+          staged=set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())
+          assert staged==names, (staged,names)
+          print(json.dumps(manifest,indent=2))
+          PY
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: regenerate capability and release evidence for energy R5'
+          git push origin HEAD:refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a
+          git rev-parse HEAD
+  remaining-checks:
+    needs: generate
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: energy-r5-mapping-verified
+          path: /tmp/energy-r5-mapping-transfer
+      - name: Read-only canonical generated-artifact sweep
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil
+          root=pathlib.Path('/tmp/energy-r5-mapping-transfer')
+          manifest=json.loads((root/'manifest.json').read_text())
+          assert manifest['source']=='22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          allowed=set(["docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/unmapped_artifacts.json","docs/capability-registry/generated/mapping/ambiguous_artifacts.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.csv","docs/capability-registry/generated/evidence/capability_maturity_baseline.json","docs/capability-registry/generated/evidence/capability_maturity_baseline.csv","docs/capability-registry/generated/evidence/domain_maturity_summary.json","docs/capability-registry/generated/evidence/CAPABILITY_EVIDENCE_MATURITY_REPORT.md","docs/capability-registry/generated/evidence/evidence_manifest.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.csv","docs/capability-registry/generated/benchmark/capability_investment_matrix.json","docs/capability-registry/generated/benchmark/capability_investment_matrix.csv","docs/capability-registry/generated/benchmark/domain_heat_map.json","docs/capability-registry/generated/benchmark/CAPABILITY_PARITY_INVESTMENT_REPORT.md","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/management/capability_management_matrix.json","docs/capability-registry/generated/management/capability_management_matrix.csv","docs/capability-registry/generated/management/capability_knowledge_graph.json","docs/capability-registry/generated/management/capability_knowledge_graph.dot","docs/capability-registry/generated/management/coverage_dashboard.json","docs/capability-registry/generated/management/CAPABILITY_HEAT_MAP.md","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/impact/impact_index_summary.json","execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json"])
+          assert set(manifest['files']) <= allowed
+          for path, entry in manifest['files'].items():
+              source=root/'files'/path
+              assert hashlib.sha256(source.read_bytes()).hexdigest()==entry['sha256']
+              shutil.copyfile(source,path)
+          PY
+          pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          python scripts/ci/verify_all_generated.py
+
+
+  targeted-tests:
+    needs: generate
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-mapping-fixture-20270101-f84aa14a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: energy-r5-mapping-verified
+          path: /tmp/energy-r5-mapping-transfer
+      - name: Re-run all three prior failed-test roots
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil
+          root=pathlib.Path('/tmp/energy-r5-mapping-transfer')
+          manifest=json.loads((root/'manifest.json').read_text())
+          assert manifest['source']=='22af93feb9f7db76f55ad176c09ae018c76d3a76'
+          allowed=set(["docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/unmapped_artifacts.json","docs/capability-registry/generated/mapping/ambiguous_artifacts.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/mapping_manifest.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.json","docs/capability-registry/generated/evidence/capability_evidence_matrix.csv","docs/capability-registry/generated/evidence/capability_maturity_baseline.json","docs/capability-registry/generated/evidence/capability_maturity_baseline.csv","docs/capability-registry/generated/evidence/domain_maturity_summary.json","docs/capability-registry/generated/evidence/CAPABILITY_EVIDENCE_MATURITY_REPORT.md","docs/capability-registry/generated/evidence/evidence_manifest.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.json","docs/capability-registry/generated/benchmark/capability_parity_matrix.csv","docs/capability-registry/generated/benchmark/capability_investment_matrix.json","docs/capability-registry/generated/benchmark/capability_investment_matrix.csv","docs/capability-registry/generated/benchmark/domain_heat_map.json","docs/capability-registry/generated/benchmark/CAPABILITY_PARITY_INVESTMENT_REPORT.md","docs/capability-registry/generated/benchmark/benchmark_manifest.json","docs/capability-registry/generated/management/capability_management_matrix.json","docs/capability-registry/generated/management/capability_management_matrix.csv","docs/capability-registry/generated/management/capability_knowledge_graph.json","docs/capability-registry/generated/management/capability_knowledge_graph.dot","docs/capability-registry/generated/management/coverage_dashboard.json","docs/capability-registry/generated/management/CAPABILITY_HEAT_MAP.md","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/impact/impact_index_summary.json","execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","execution-audit/generated/router_reachability.json","execution-audit/generated/route_conflicts.json"])
+          assert set(manifest['files']) <= allowed
+          for path, entry in manifest['files'].items():
+              source=root/'files'/path
+              assert hashlib.sha256(source.read_bytes()).hexdigest()==entry['sha256']
+              shutil.copyfile(source,path)
+          PY
+          pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          python -m pytest -q tests/architecture/test_capability_mapping_engine.py tests/architecture/test_ci_impact_preflight_skill_mapping.py tests_v9/test_irrigation_runtime_orchestrator_guard.py tests_v9/test_orphan_evidence_live_consumers.py
+
