@@ -81,10 +81,13 @@ pinned connection. `WAITAOF` runs after `EXEC` on that same connection, outside
 before it is served. An authorization-only owner read checks current field access
 before returning a saved field response.
 
-The 64 admission shards hold up to 128 new records each. Each response is capped at
-256 KiB and each shard can retain up to 512 KiB of response payloads, for 32 MiB
-across the shards. This payload bound excludes ledger metadata and old records.
-A full shard refuses new claims with `503 advisor_idempotency_capacity_exhausted`.
+The 32 admission shards hold up to 512 new records each, and one tenant at most 128 of
+them (ADR-0066). Each response is capped at 256 KiB. Each shard can retain up to 1 MiB of
+response payloads, and one tenant up to 256 KiB of it, for 32 MiB across the shards. This
+payload bound excludes ledger metadata and old records. A slot is free again after 31 days,
+when its response has expired. The marker of its request stays.
+A full shard, or a tenant's full share of it, refuses new claims with
+`503 advisor_idempotency_capacity_exhausted` and logs which of the two was full.
 The request, response, and admission keys all use `sahool:agent:request:*`.
 
 The pre-effect lease lasts 600 seconds. An effects or settled completion marker

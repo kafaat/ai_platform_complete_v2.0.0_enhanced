@@ -393,7 +393,7 @@ async def test_cached_scene_cannot_override_refusal(monkeypatch, question, expec
         assert expected == 200 and response == cached
     auth.assert_awaited_once()
     execute.assert_not_awaited()
-    store.claim.assert_called_once_with("key", "digest")
+    store.claim.assert_called_once_with("key", "digest", TENANT)
 
 
 @pytest.mark.parametrize(
