@@ -155,7 +155,8 @@ def _readonly_s3(repo, bucket, marker):
     ).strip()
     _need(image == os.environ["S3_TEST_IMAGE_ID"], "lab_container_image_changed")
     name = "geo-reader-" + secrets.token_hex(8)
-    password = secrets.token_urlsafe(28)
+    # Keep the disposable mc argument unambiguous even if the random token starts with "-".
+    password = "g" + secrets.token_urlsafe(28)
     env = dict(
         os.environ,
         GEO_LAB_RO_USER=name,
@@ -619,6 +620,25 @@ async def _platform_consumer(mean, uri, identity, mode):
         measurements_ar(comparison, field_id=field, permitted={"spectral"}, now=now) == rendered,
         "shadow_render_mismatch",
     )
+    # A matching render alone would also pass if the renderer ignored the input.
+    # Change only this in-memory lab copy, never the validated owner observation.
+    control_value = 0.52 if mean < 0.47 else 0.42
+    shadow["indices"]["ndvi"] = control_value
+    shadow["index_provenance"]["ndvi"]["value"] = control_value
+    control = compose_canonical_field_state(
+        tenant_id=tenant,
+        field_id=field,
+        season_id=None,
+        as_of_time=now.isoformat(),
+        spectral=shadow,
+    ).to_dict()
+    _need(control.get("operational_eligible") is False, "control_decision")
+    control_fact = fact_catalog(control, field_id=field)["/spectral/indices/ndvi"]
+    _measure(control_fact["value"], control_value)
+    changed = measurements_ar(control, field_id=field, permitted={"spectral"}, now=now)
+    _need(
+        f"NDVI {control_value}" in (changed or "") and changed != rendered, "ignored_shadow_value"
+    )
     points = await client.latest_index_points(field, tenant_id=tenant, index="ndvi", count=1)
     _need(isinstance(points, list) and len(points) == 1, "latest_point_missing")
     point = points[0]
@@ -635,6 +655,7 @@ async def _platform_consumer(mean, uri, identity, mode):
     )
     return {
         "zarr_shadow_render_equal": True,
+        "shadow_control_changed_render": True,
         "actual_http": True,
         "canonical_value_confirmed": True,
         "typed_adviser_renderer_confirmed": True,
