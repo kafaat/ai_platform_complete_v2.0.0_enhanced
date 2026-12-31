@@ -82,6 +82,8 @@ export interface PriorityQueueResponse {
   farm_id?: string;
   field_id?: string;
   items: PriorityQueueItem[];
+  snapshot?: string;
+  next_offset?: number | null;
   degraded?: boolean;
   warning_ar?: string;
 }
@@ -96,7 +98,7 @@ export const getFarmPriorityQueue = (farmId: string): Promise<PriorityQueueRespo
   kongApi.get<PriorityQueueResponse>(`/api/v1/farms/${farmId}/priority-queue`).then(r => r.data);
 
 export const getFieldPriorityQueue = (
-  fieldId: string, options?: { signal: AbortSignal; expectedAuthScope: string },
+  fieldId: string, options?: { signal: AbortSignal; expectedAuthScope: string; params?: { offset: number } },
 ): Promise<PriorityQueueResponse> =>
   kongApi.get<PriorityQueueResponse>(`/api/v1/fields/${encodeURIComponent(fieldId)}/priority-queue`, options).then(r => r.data);
 
