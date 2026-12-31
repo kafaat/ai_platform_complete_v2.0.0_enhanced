@@ -168,8 +168,9 @@ def test_governed_solver_argument_is_still_required(checkout):
     ("before", "after", "diagnostic"),
     [
         pytest.param(
-            "capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)",
-            "capability = request_graph",
+            "capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)\n"
+            "        if capability is None:",
+            "capability = request_graph\n        if capability is None:",
             "current owner graph for this field and season",
             id="unowned-graph",
         ),
