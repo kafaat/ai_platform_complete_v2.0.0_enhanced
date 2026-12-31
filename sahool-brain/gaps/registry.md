@@ -8678,7 +8678,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 | ACTUATOR-RULES-IGNORE-FIELD-AND-KILLSWITCH-USES-TOPIC-FIELD-01 | (A2) القواعد تتجاهل `field_id`، ومفتاح الإيقاف يُفحص بحقل موضوع MQTT لا بحقل الصمّام، فيُفتح صمّامٌ في حقلٍ موقَف | عالية | actuation · safety · GATE-01 | `services/actuator-service/actuator_runtime.py:824-838,939-941` | **fixed** (2026-11-03، فتح GATE-01 بقرار المالك «ارفع القيود وافتح الآن»، `GATE01-ADJ-2026-11-03-001`، الفرع `claude/gate01-open-20261103`) — في الشيفرة؛ يسري بنشر actuator-service (واجهة البرنامج الثابت تحتاج إعادة تفليش). الأصل: مسوّدة GATE-01 (`d0414862f`، ونسختُها على `main` في الفرع `claude/audit-draft-actuator-safety-on-main-20261101` @ `690eeeb6f`، بلا PR). · **canonical على `main` (2026-12-20):** `690eeeb6f` في #1338 ⇒ squash `968726c1b6cd2b11d04047d9028362487fa5e9b5` — ربطُ provenance لا تغييرُ حالة. |
 | ACTUATOR-TELEMETRY-TENANT-FROM-TOPIC-MISSING-VALUE-IS-ZERO-01 | (A3) المستأجر يُؤخذ من موضوع MQTT، والقيمة المفقودة تُقرأ 0. فأيّ عميلٍ على الوسيط يُطلق ريّاً لمستأجرٍ آخر، و`trigger_duration_sec` لا يُطبَّق | عالية | actuation · tenant-isolation · GATE-01 | `services/actuator-service/actuator_runtime.py:1081-1097` | **fixed** (2026-11-03، فتح GATE-01 بقرار المالك «ارفع القيود وافتح الآن»، `GATE01-ADJ-2026-11-03-001`، الفرع `claude/gate01-open-20261103`) — في الشيفرة؛ يسري بنشر actuator-service (واجهة البرنامج الثابت تحتاج إعادة تفليش). الأصل: مسوّدة GATE-01 (`d0414862f`، ونسختُها على `main` في الفرع `claude/audit-draft-actuator-safety-on-main-20261101` @ `690eeeb6f`، بلا PR). · **canonical على `main` (2026-12-20):** `690eeeb6f` في #1338 ⇒ squash `968726c1b6cd2b11d04047d9028362487fa5e9b5` — ربطُ provenance لا تغييرُ حالة. |
 | ACTUATOR-RULES-AND-DEVICE-AUTH-QUERY-WITHOUT-TENANT-CONTEXT-01 | (متابعة A1–A3) جلب `automation_rules` في `evaluate_rules` بلا `app.current_tenant`، فيعيد صفراً تحت FORCE RLS. و`_authorize_device_control` يستعلم `iot_devices` بلا سياق، فيعيد 404 | متوسّطة | actuation · rls · GATE-01 | `services/actuator-service/actuator_runtime.py` (`evaluate_rules` · `_authorize_device_control`) | **open** — لم يعالجه أيّ فريق (مسارٌ مجمَّد). |
-| ACTUATOR-SAFETY-STATUS-ROUTE-DROPPED-IN-MERGE-01 | (متابعة A1) المسار `/safety-status` سقط في الدمج `e48c1332b` ولم يُستعَد | منخفضة | actuation · observability | `services/actuator-service/actuator_runtime.py` · الدمج `e48c1332b` | **open** — لم يعالجه أيّ فريق (المسوّدة لم تُضف مساراً). |
+| ACTUATOR-SAFETY-STATUS-ROUTE-DROPPED-IN-MERGE-01 | (متابعة A1) المسار `/safety-status` سقط في الدمج `e48c1332b` | منخفضة | actuation · observability | `services/actuator-service/actuator_runtime.py` · الدمج `e48c1332b` | **fixed** — استُعيد مسار القراءة وجرّبناه عبر التطبيق مع رفض الكتابة وحصر بيانات الاستجابة. يصف الإعدادات فقط ولا يشهد على حالة الجهاز. الدليل في `services/actuator-service/test_actuator_safety.py` في هذه الدفعة. |
 | PLATFORM-FIRMWARE-COMMAND-VOCABULARY-MISMATCH-01 | (A4) البرنامج الثابت يفهم `OPEN`/`CLOSE` وحدهما، والمنصّة ترسل `open_valve`/`close`/`irrigate`. فلا يتحرّك الصمّام أو لا يُغلق، ويُسجَّل الأمر «accepted» | عالية | actuation · firmware · GATE-01 | `firmware/esp32_mesh_gateway/esp32_mesh_gateway.ino:194-198` · `services/sahool-platform/core/actuator_command.py:23` · `services/sahool-platform/api/water_decision_bridge.py:278` | **fixed** (2026-11-03، فتح GATE-01 بقرار المالك «ارفع القيود وافتح الآن»، `GATE01-ADJ-2026-11-03-001`، الفرع `claude/gate01-open-20261103`) — في الشيفرة؛ يسري بنشر actuator-service (واجهة البرنامج الثابت تحتاج إعادة تفليش). الأصل: مسوّدة GATE-01 (`d0414862f`، ونسختُها على `main` في الفرع `claude/audit-draft-actuator-safety-on-main-20261101` @ `690eeeb6f`، بلا PR): مفرداتٌ قانونيّة عند حدّ MQTT، ورفع مخزن البرنامج الثابت إلى 1024. تحتاج إعادة تفليش. · **canonical على `main` (2026-12-20):** `690eeeb6f` في #1338 ⇒ squash `968726c1b6cd2b11d04047d9028362487fa5e9b5` — ربطُ provenance لا تغييرُ حالة. |
 | WATER-DECISION-BRIDGE-IRRIGATE-WITHOUT-DURATION-01 | (متابعة A4) جسر قرار الماء يرسل `irrigate` بـ`amount_mm` بلا `duration_sec`. بعد A4 يأخذ الإرسال الآليّ إيصالاً فاشلاً `dose_command_requires_duration_sec`، وقبله كان «accepted» والصمّام لا يتحرّك | عالية | water · actuation | `services/sahool-platform/api/water_decision_bridge.py:278` | **open** — يحتاج نموذج تحويلٍ من الكمّيّة إلى المدّة (معدّل التدفّق). لم يعالجه أيّ فريق. |
 | ACTUATOR-RECOVERY-REPUBLISH-NEW-TS-DEFEATS-FIRMWARE-DEDUP-01 | (A5) الاسترداد يعيد نشر أوامر فيزيائيّة بـ`ts` جديد، فلا يكشفها البرنامج الثابت مكرّرة | متوسّطة | actuation · GATE-01 | `services/actuator-service/actuator_runtime.py:311,368` | **fixed** (2026-11-03، فتح GATE-01 بقرار المالك «ارفع القيود وافتح الآن»، `GATE01-ADJ-2026-11-03-001`، الفرع `claude/gate01-open-20261103`) — في الشيفرة؛ يسري بنشر actuator-service (واجهة البرنامج الثابت تحتاج إعادة تفليش). الأصل: مسوّدة GATE-01 (`d0414862f`، ونسختُها على `main` في الفرع `claude/audit-draft-actuator-safety-on-main-20261101` @ `690eeeb6f`، بلا PR): هويّة نشرٍ ثابتة. · **canonical على `main` (2026-12-20):** `690eeeb6f` في #1338 ⇒ squash `968726c1b6cd2b11d04047d9028362487fa5e9b5` — ربطُ provenance لا تغييرُ حالة. |
@@ -11385,7 +11385,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## ADVISOR-AUDIT-SHARED-REDIS-LIST-CROSS-TENANT-TRIM-01 — قائمة تدقيق واحدة لكلّ المستأجرين يقصّها حجم مستأجر واحد (EVD-03)
 
-- **الحالة:** open — الإصلاح على الفرع `claude/advisor-hardening-20261223` (`bde48e6c6`)، غير مدفوع ولا مدموج. القرار في `docs/adr/ADR-0054-agent-audit-per-tenant-redis-lists.md` (مقترح).
+- **الحالة:** fixed — دُمج في #2027 وأعيد فحص تخزين سجل كل مستأجر على حدة في Redis وحماية صلاحيات الإبطال. تبقى حدود الحفظ الإجمالية ومهلة الانتهاء وفق ADR-0054، ونشر الصلاحيات يحتاج قبول التشغيل. الدليل في `tests_v9/test_agent_audit_tenant_partition_evd03.py`.
 - **المصدر:** على `main` عند `c7701008`: `services/ai_agronomist/agent_stores.py:36` (`_AUDIT_LIST = "sahool:agent:audit"`) و`:338-348` (`RPUSH` ثمّ `LTRIM -N -1` على القائمة نفسها لكلّ المستأجرين)، والمخزن في الذاكرة طابور واحد.
 - **الأثر:** مستأجر يكتب N سجلّ يُخرج من النافذة سجلّات تدقيق كلّ المستأجرين الآخرين.
 - **الإصلاح (على الفرع):** قائمة لكلّ مستأجر `sahool:agent:audit:<tenant مرمَّز>` بحدّها، و`%none` لما لا مستأجر له؛ القراءة `recent(tenant_id=...)` لمستأجر واحد؛ القائمة القديمة تبقى مقروءة مرشَّحة. المراجعة المستقلّة لـ`542367a4` وجدت أنّ الحدّ لكلّ مستأجر وحده يملأ `sahool-redis-state` بنحو 29 مستأجراً فيُرفض إبطال رموز JWT؛ صار لكلّ القوائم حدّ كلّيّ 16 MiB بدفتر واحد (أكبر قائمة تفقد أقدمها)، وحدّ المستأجر 1,000، وانتهاء 90 يوماً، وعدّاد وسطر سجلّ لكلّ فقد. ACL يكسب `~sahool:agent:audit:*` و`(+expire ~sahool:agent:audit:*)` في المصفوفة وcompose، ويُنشر قبل المستشار. وفشل تدقيق قرار مثبَّت في approve/deny صار 503 صريحاً تُكمله إعادة المقرِّر نفسه.
@@ -13016,7 +13016,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## ADVISOR-IMAGE-INDEX-NEVER-QUALIFIES-01 — لا مؤشّرَ صورةٍ يتأهّل للمستشار أبدًا، ولو كان NDVI صالحًا مؤرّخًا
 
-- **الحالة:** open — يحتاج قرارًا: هل قيدُ المقارنة بين NDMI وMSI يخصّ تأكيدَ الإجهاد المائيّ وحده أم المنتجَ كلّه.
+- **الحالة:** fixed — دُمج في #2290 وأعيد اختبار وصول القراءة المؤهلة إلى الجواب مع بقاء تأكيد الإجهاد المائي مقيّدًا. لا يمنح ذلك اعتمادًا ميدانيًا. الدليل في `tests_v9/test_advisor_shows_measurements.py`.
 - **المصدر:** `services/sahool-platform/api/canonical_spectral_state.py` يمرّر `temporal_compatible=None` دائمًا، فيضيف `services/sahool-platform/core/crop_intelligence/spectral.py` القيدَ `spectral_water_confirmation_unavailable` إلى كلّ منتج، ولو لم يُقرأ فيه NDMI ولا MSI. و`fact_catalog` يستبعد كلّ منتجٍ له قيد.
 - **الأثر:** سؤالُ «ما NDVI في هذا اليوم؟» لا يُجاب برقمٍ أبدًا، والتوليدُ لا يستطيع نشرَ حقيقةٍ طيفيّة. ويظهر السؤالان Q15 وQ22 من دليل القبول محجوبَيْن دائمًا.
 - **الدليل:** `tests_v9/test_advisor_shows_measurements.py::test_what_the_owners_really_publish_reaches_the_answer` يشغّل شيفرةَ المالكين نفسها. و`tests_v9/test_v25_advisory_publication.py::test_matching_scene_abstains_with_owner_temporal_limitation` يثبّت السلوكَ الحاليّ عمدًا، فلا يُغيَّر بلا قرار.
@@ -13219,29 +13219,29 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 
 ## REDIS-STATE-MEMORY-HAS-NO-ALERT-01 — لا إنذار على ذاكرة خادم Redis الذي يحمل علامات المستشار وإبطال الرموز
 
-- **الحالة:** open — متوسّطة. علامات طلبات المستشار لا تنتهي، وحدُّها صار بالمعدّل لا بالمجموع (ADR-0066): نحو 56 MB في السنة لسجلٍّ ممتلئٍ دائمًا، على خادمٍ حدُّه 256mb و`noeviction`.
+- **الحالة:** fixed — قياس ذاكرة Redis وتنبيهات بلوغ الحدود وغياب القياس. جُرّبت قواعد Prometheus في المختبر. ما زال يلزم التحقق من وجهة التنبيه لدى المشغّل. الدليل في `tests_v9/test_redis_state_memory_monitoring.py` في هذه الدفعة.
 - **المصدر:** المراجعة المستقلّة لحصّة المستأجر في 2026-12-31؛ `services/ai_agronomist/agent_stores.py`. لا يوجد `used_memory` ولا `redis_exporter` في `monitoring/` ولا `infra/`. تكمّل `ADVISOR-REPLAY-LEDGER-UNBOUNDED-01`.
 - **الإصلاح المطلوب:** قياسُ ذاكرة الخادم وإنذارٌ قبل بلوغ حدّها.
 
 ## ADVISOR-IMAGE-INDEX-HAS-NO-AGE-LIMIT-01 — مؤشر الصورة يُعرض مهما قدُم التقاطه
 
-- **الحالة:** open — P2 · وُجدت في المراجعة المستقلّة لفرع ADR-0069 في 2026-12-31.
+- **الحالة:** fixed — يُوسم كل مؤشر أقدم من حدّ سياسة الصور المعتمدة في الشيفرة (14 يومًا) بأنه تاريخي. بقي التاريخ ظاهرًا وتحتاج صلاحية الحدّ الزراعية مراجعة ميدانية. الدليل في `tests_v9/test_advisor_shows_measurements.py` في هذه الدفعة.
 - **القياس:** `_valid_index` في `services/ai_agronomist/field_answer.py` يرفض التاريخَ الغائب والمستقبليّ ولا يرفض القديم. صورةٌ من 2021 تُعرض برقمها وتاريخها.
 - **التخفيف القائم:** التاريخُ يظهر مع كلّ رقم.
 - **الإغلاق:** حدُّ عمرٍ يحدّده المهندسُ الزراعيّ، ومعه جملةٌ تقول إنّ الصورة قديمة.
 
 ## ADVISOR-SPRAY-SHORT-WORDINGS-NOT-UNDERSTOOD-01 — صيغٌ قصيرة عن الرشّ لا يفهمها المستشار
 
-- **الحالة:** open — P2.
+- **الحالة:** fixed — اختُبرت الصيغ الخمس وحالات الإصابة المصاحبة. يطلب الرد توضيحًا ويبقى الفصل الطبي مقدّمًا ولا يوصي بجرعات. الدليل في `tests_v9/test_advisor_safety_356.py` في هذه الدفعة.
 - **المصدر:** مراجعة المستشفى المستقلّة لـ[#2281](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2281) عند `4ba9c9ec6` في 2026-12-31.
 - **الأمثلة:** «الرش لاحقا» · «ما في داعي للرش» · «الرش خطر اليوم» · «بعد الرش» · «ترش؟».
 - **الإصلاح المطلوب:** اختبارٌ لكلّ صيغة يحمرّ أوّلًا، ثمّ توسيعُ الفهم دون إضعاف قوائم الطوارئ.
 
 ## DOK-CONSENT-OWNER-UI-STALE-01 — سحب إذن المراجعة من الواجهة وحدّ مراجعة السجل
-- **الحالة:** open — مرشح الإصلاح المحلي فقط، دون اعتماد أو دمج.
+- **الحالة:** fixed — دُمج في #2293 وأعيد اختبار سحب إذن المراجعة من المالك وعدم قبول قراءة أقدم من إيصال السحب. تأهيل الحقل الفعلي منفصل. الدليل في `frontend/src/sections/ExtensionImpactPanel.test.tsx`.
 - الدليل: كان السحب متاحًا للمالك عبر المسار فقط. كشفت المراجعة المستقلة أيضًا أن إعادة القراءة القديمة بعد إيصال السحب قد تعيد إظهار الإذن. المرشح يقصر السحب على المالك والمراجع المسمى، ويحفظ حد المراجعة المقبول داخل نطاق الهوية والحقل والموسم، ويرفض إعادة القراءة الأقدم، دون إعادة إرسال تلقائية عند فقد الإيصال. 80 اختبار واجهة ناجحة في النطاق المحلي؛ التأهيل الرسمي والقبول الميداني لم يثبتا.
 - المسارات: `frontend/src/sections/ExtensionImpactPanel.tsx`، `frontend/src/services/api/extensionImpact.ts`، اختبار اللوحة، `docs/DOK_EXTENSION.md`.
 
 ## DOK08-SOIL-SAMPLE-FARM-DAY-01 — يوم المزرعة في صلاحية عينة 4R للإرشاد
-- **الحالة:** open — مرشح محدود، غير مؤهل رسميًا.
+- **الحالة:** fixed — دُمج في #2293 وأعيد اختبار حساب صلاحية العيّنة بحسب تاريخ المزرعة على PostgreSQL. ما زال تأهيل الحقل الفعلي منفصلًا. الدليل في `services/sahool-platform/tests/test_extension_rules.py`.
 - العيب: فحص يوم العينة في الإرشاد استخدم UTC وتاريخ قاعدة البيانات، خلاف اليوم المحلي للحقل. المرشح يمرر يوم المزرعة نفسه للقراءة وسياسة 730 يومًا؛ أربع حالات حدودية فشلت قبل الإصلاح ونجحت بعده. مسار 4R المباشر للحقل ذي المنطقة الزمنية الصالحة يستخدم اليوم المحلي نفسه؛ يبقى المسار القديم دون منطقة صالحة على سلوكه السابق. 110 اختبارات محلية للمغذيات والمعايرة والمستهلك، دون ادعاء قبول ميداني. لا وصف جرعة جديد ولا ترحيل تشغيلي.
