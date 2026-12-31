@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 7c9170bdce27794292f28df08b0b4f708c398a57
+          ref: bd65084d7f6e97d6ce04bef0a895ea8ea39c5c57
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "7c9170bdce27794292f28df08b0b4f708c398a57"
+          test "$(git rev-parse HEAD)" = "bd65084d7f6e97d6ce04bef0a895ea8ea39c5c57"
           python scripts/ci/verify_all_generated.py --fix
           mkdir -p "$RUNNER_TEMP/audit-result"
           cp "execution-audit/generated/execution_dependency_audit.json" "$RUNNER_TEMP/audit-result/audit.json"
