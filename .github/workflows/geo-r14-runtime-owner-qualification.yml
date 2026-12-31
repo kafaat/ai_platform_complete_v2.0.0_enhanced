@@ -1,0 +1,182 @@
+name: GEO R14 exact-head synthetic COG Dask Zarr and restricted PG16
+on:
+  push:
+    branches:
+      - codex/geo-r14-runtime-ci-20261231
+permissions:
+  contents: read
+  packages: read
+jobs:
+  qualification:
+    name: GEO R14 ${{ matrix.lane }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [local-window, restricted-pg16]
+    env:
+      QUALIFIED_HEAD: 2f964a7d12fd91e2db319fc07c71362fe7b3be71
+      QUALIFIED_TREE: 12c98beeb3319fcefb3d3c9e233923d197ee11bd
+      QUALIFICATION_LANE: ${{ matrix.lane }}
+      PYTHONPATH: .:services/raster-service
+      GEO_ZARR_LIVE_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.QUALIFIED_HEAD }}
+          persist-credentials: false
+      - name: Bind exact source and evidence directory
+        id: bind
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFIED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$QUALIFIED_TREE"
+          mkdir -p "$RUNNER_TEMP/geo-r14-runtime"
+          git rev-parse HEAD > "$RUNNER_TEMP/geo-r14-runtime/checkout.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/geo-r14-runtime/checkout.txt"
+          sha256sum tools/eo_acceptance/{qualify_raster_zarr.py,requirements-zarr.txt,tests/test_qualify_raster_zarr.py} >> "$RUNNER_TEMP/geo-r14-runtime/checkout.txt"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install isolated runtime qualification dependencies
+        id: dependencies
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/geo-r14-venv"
+          "$RUNNER_TEMP/geo-r14-venv/bin/python" -m pip install -r tools/eo_acceptance/requirements-zarr.txt -r services/raster-service/requirements.txt
+          "$RUNNER_TEMP/geo-r14-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/geo-r14-venv/bin/python" -m pip freeze > "$RUNNER_TEMP/geo-r14-runtime/installed.txt"
+      # Restricted fixture from ci.yml live-pg-fake-connection-proofs: exact
+      # canonical manifest, pinned base and restricted role. No production DSN.
+      - name: Start isolated PG16 + PostGIS, provision verified image client
+        if: matrix.lane == 'restricted-pg16'
+        id: postgres
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+          postgis_image=sahool-postgis-16:ci
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 16 "$postgis_image"
+          docker run -d --name sahool-pg16 --pull=never \
+            -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user \
+            -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 "$postgis_image"
+          bash scripts/ci/provision_pg_client.sh sahool-pg16
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5435 -U sahool_user && break
+            sleep 2
+          done
+          pg_isready -h localhost -p 5435 -U sahool_user
+          docker inspect sahool-pg16 --format='{{.Image}}' > "$RUNNER_TEMP/geo-r14-runtime/container-image.txt"
+      - name: Apply canonical migration manifest
+        if: matrix.lane == 'restricted-pg16'
+        id: migrations
+        env:
+          PGPASSWORD: test_password
+        run: |
+          set -euo pipefail
+          bash scripts/ci/apply_migration_manifest.sh --port 5435 --user sahool_user --db sahool | tee "$RUNNER_TEMP/geo-r14-runtime/migrations.log"
+      - name: Provision and prove restricted application role
+        if: matrix.lane == 'restricted-pg16'
+        id: role
+        env:
+          PGPASSWORD: test_password
+        run: |
+          set -euo pipefail
+          psql -h localhost -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 -c "
+            create role sahool_app login password 'test_password'
+              nosuperuser nobypassrls nocreatedb nocreaterole;
+            grant usage on schema public to sahool_app;
+            grant select, insert, update, delete on all tables in schema public to sahool_app;
+            grant usage, select on all sequences in schema public to sahool_app;
+            grant execute on function public.sahool_field_owner_tenant(text) to sahool_app;
+          "
+          psql -h localhost -p 5435 -U sahool_app -d sahool -v ON_ERROR_STOP=1 -At -c "
+            SELECT current_setting('server_version_num')::integer / 10000 = 16,
+                   PostGIS_version(),
+                   NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole),
+                   row_security_active('fields'), row_security_active('raster_assets')
+            FROM pg_roles WHERE rolname = current_user
+          " > "$RUNNER_TEMP/geo-r14-runtime/pg-role.txt"
+          python - <<'PY'
+          import os, pathlib
+          line = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'geo-r14-runtime' / 'pg-role.txt').read_text().strip().split('|')
+          assert len(line) == 5 and line[0] == 't' and line[1] and line[2:] == ['t','t','t'], line
+          PY
+      - name: Execute focused owner safety tests and physical roundtrip
+        if: matrix.lane == 'local-window'
+        id: local_witness
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/geo-r14-venv/bin/python" -m pytest tools/eo_acceptance/tests/test_qualify_raster_zarr.py \
+            -k 'not live_restricted_postgis_owner_cog_dask_zarr' -v -rs -p no:cacheprovider -o addopts= \
+            --junitxml="$RUNNER_TEMP/geo-r14-runtime/junit.xml" | tee "$RUNNER_TEMP/geo-r14-runtime/pytest.log"
+      - name: Execute actual restricted owner read and physical roundtrip
+        if: matrix.lane == 'restricted-pg16'
+        id: pg_witness
+        env:
+          PGPASSWORD: test_password
+          RASTER_TEST_DATABASE_URL: postgresql://sahool_app@localhost:5435/sahool
+          GEO_ZARR_LIVE_PG_REQUIRED: '1'
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/geo-r14-venv/bin/python" -m pytest \
+            tools/eo_acceptance/tests/test_qualify_raster_zarr.py::test_live_restricted_postgis_owner_cog_dask_zarr \
+            -v -rs -p no:cacheprovider -o addopts= --junitxml="$RUNNER_TEMP/geo-r14-runtime/junit.xml" | tee "$RUNNER_TEMP/geo-r14-runtime/pytest.log"
+      - name: Write scoped receipt without false green
+        id: receipt
+        if: always()
+        env:
+          BIND_RESULT: ${{ steps.bind.outcome }}
+          DEPS_RESULT: ${{ steps.dependencies.outcome }}
+          PG_RESULT: ${{ steps.postgres.outcome }}
+          MIGRATION_RESULT: ${{ steps.migrations.outcome }}
+          ROLE_RESULT: ${{ steps.role.outcome }}
+          LOCAL_WITNESS_RESULT: ${{ steps.local_witness.outcome }}
+          PG_WITNESS_RESULT: ${{ steps.pg_witness.outcome }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          p = pathlib.Path(os.environ['RUNNER_TEMP']) / 'geo-r14-runtime'
+          p.mkdir(exist_ok=True)
+          lane = os.environ['QUALIFICATION_LANE']
+          local = lane == 'local-window'
+          keys = ['BIND', 'DEPS', 'LOCAL_WITNESS'] if local else ['BIND', 'DEPS', 'PG', 'MIGRATION', 'ROLE', 'PG_WITNESS']
+          stages = {k: os.environ.get(k + '_RESULT') for k in keys}
+          checkout = (p / 'checkout.txt').read_text().splitlines() if (p / 'checkout.txt').exists() else []
+          xml_error = None
+          cases = []
+          try:
+              cases = ET.parse(p / 'junit.xml').findall('.//testcase')
+          except (OSError, ET.ParseError) as exc:
+              xml_error = type(exc).__name__
+          failed = sum(c.find('failure') is not None or c.find('error') is not None for c in cases)
+          skipped = sum(c.find('skipped') is not None for c in cases)
+          required = 'test_live_cog_dask_zarr_exact_roundtrip' if local else 'test_live_restricted_postgis_owner_cog_dask_zarr'
+          exact = bool(checkout and len(checkout) == 5 and checkout[0] == os.environ['QUALIFIED_HEAD'] and checkout[1] == os.environ['QUALIFIED_TREE'])
+          passed = all(v == 'success' for v in stages.values()) and exact and xml_error is None and len(cases) == (18 if local else 1) and not failed and not skipped and sum(c.get('name') == required for c in cases) == 1
+          info = dict(result='PASS_SCOPED' if passed else 'FAIL_OR_NOT_EXECUTED', lane=lane, checkout_sha=checkout[0] if checkout else None, checkout_tree=checkout[1] if len(checkout)>1 else None, expected_sha=os.environ['QUALIFIED_HEAD'], stages=stages, required_test=required, tests=len(cases), failed=failed, skipped=skipped, xml_error=xml_error, scope='synthetic fixture, local COG to Zarr; no production integration/deployment')
+          if not local and (p / 'pg-role.txt').exists():
+              info['pg_role_attestation'] = (p / 'pg-role.txt').read_text().strip()
+          (p / 'summary.json').write_text(json.dumps(info, indent=2) + '\n')
+          print(json.dumps(info, indent=2))
+          if not passed:
+              raise SystemExit(1)
+          PY
+      - name: Retain per-lane witness evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: geo-r14-runtime-${{ matrix.lane }}
+          path: ${{ runner.temp }}/geo-r14-runtime/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove disposable database container
+        if: always() && matrix.lane == 'restricted-pg16'
+        run: |
+          if docker inspect sahool-pg16 >/dev/null 2>&1; then
+            docker rm -f sahool-pg16
+          fi
