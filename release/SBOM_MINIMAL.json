@@ -48215,7 +48215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d681f812a9bac24ed415d951d30dba081632315fd5fb5c2fd8f53e585d8c52c9"
+          "content": "e600b67b2fb71d127f1c0c35e738c8215104db10d311a2358217882f020d8086"
         }
       ],
       "name": "services/vegetation-analysis-service/anomaly_runtime.py",
@@ -48225,7 +48225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c027c3d1280cb8afb6982df1b22208cf87fa717ea83ac81210a338df39546541"
+          "content": "dcd20c3486490d9ad7e103a1221ee87f4b2ab9e69dd9457beaf46c99dd99755e"
         }
       ],
       "name": "services/vegetation-analysis-service/anomaly_store.py",
@@ -48385,7 +48385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4ca3b31275adb8f636dfac9e5583e5668eaecce04851ccbcb2769784d54c4737"
+          "content": "677fef3af8b51c6ea14d19dcf3ee192c1978365d5694919683faa1b900f32319"
         }
       ],
       "name": "services/vegetation-analysis-service/routers/diagnoses.py",
@@ -48525,7 +48525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6695efe65c7cba97a39ced42222a51984d7da3eaa8f8224f92ff9e9172cad4ae"
+          "content": "4d4368261d06c11e88b7398a831815f4971b537218301c1a3b6acf06a0361f94"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",

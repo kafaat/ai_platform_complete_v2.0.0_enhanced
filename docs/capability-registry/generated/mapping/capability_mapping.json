@@ -32,7 +32,7 @@
       "raw": 4087
     },
     "test_dependency_files": 2640,
-    "test_dependency_edges": 9833,
+    "test_dependency_edges": 9835,
     "test_dependency_bounded_files": 1463,
     "test_dependency_unresolved_relations": 48
   },
@@ -93393,6 +93393,11 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/vegetation-analysis-service/anomaly_runtime.py",
+          "kind": "import",
+          "line": 299
+        },
+        {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
           "line": 111
@@ -93400,7 +93405,7 @@
         {
           "source": "services/vegetation-analysis-service/decision_bridge.py",
           "kind": "import",
-          "line": 275
+          "line": 280
         },
         {
           "source": "services/vegetation-analysis-service/diagnosis_engine.py",
@@ -129958,6 +129963,11 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "services/vegetation-analysis-service/anomaly_runtime.py",
+          "kind": "import",
+          "line": 319
+        },
         {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
