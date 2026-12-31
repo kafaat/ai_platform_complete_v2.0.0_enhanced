@@ -730,8 +730,18 @@ async def go():
     async def grid(*a, **k):
         with open(f"{root}/tests_v9/fixtures/raster_indicator_grid_reply.json", encoding="utf-8") as f:
             reply = json.load(f)
-        return {**reply, "field_id": field, "index": k["index"], "date": "2026-12-20T08:30:00Z",
-                "stats": {"min": 0.61, "max": 0.61, "mean": 0.61}}
+        # Keep the owner's nested product and provenance aligned with this synthetic scene.
+        when = "2026-12-20T08:30:00Z"
+        stats = {"min": 0.61, "max": 0.61, "mean": 0.61}
+        product = reply["indicator_product"]
+        for layer in (reply, product):
+            layer.update(field_id=field, index=k["index"], date=when, stats=stats, valid_pixel_ratio=0.75)
+        product["provenance"].update(capture_datetime=when, acquisition_datetime=when,
+                                     valid_pixel_pct=75.0, source_uri=f"file:///data/{k['index']}.tif")
+        reply["grid"] = [[0.61, None], [0.61, 0.61]]
+        reply["grid_stats"] = stats
+        reply["zones"][0]["mean"] = 0.61
+        return reply
     raster_service_client.get_indicator_grid = grid
     spectral = await resolve_canonical_spectral_state(tenant_id=tenant, field_id=field)
     return compose_canonical_field_state(field_id=field, season_id=None, as_of_time=NOW.isoformat(),

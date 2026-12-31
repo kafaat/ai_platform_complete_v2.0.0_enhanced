@@ -86,18 +86,24 @@ def test_orchestrator_records_docker_unavailable_as_not_run():
 def test_ci_runs_the_live_gate_on_a_docker_runner():
     """Un-wiring the gate from CI would turn it back into an unrun promise."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
-    hosts = [
-        job
-        for job in jobs.values()
-        if any(
-            "scripts/ci/run_s3_minio_gdal_live.sh" in str(step.get("run", ""))
-            for step in job.get("steps", [])
-        )
+    gates = [
+        (name, step)
+        for name, job in jobs.items()
+        for step in job.get("steps", [])
+        if "bash scripts/ci/run_s3_minio_gdal_live.sh" in str(step.get("run", "")).splitlines()
     ]
-    assert len(hosts) == 1
-    assert str(hosts[0]["runs-on"]).startswith("ubuntu-")
-    assert "continue-on-error" not in hosts[0]
-    step = next(
-        s for s in hosts[0]["steps"] if "run_s3_minio_gdal_live.sh" in str(s.get("run", ""))
-    )
-    assert "continue-on-error" not in step
+    assert sorted(name for name, _ in gates) == [
+        "live-pg-fake-connection-proofs",
+        "raster-service-tests",
+    ]
+    for name, step in gates:
+        job = jobs[name]
+        assert str(job["runs-on"]).startswith("ubuntu-")
+        assert "continue-on-error" not in job and "continue-on-error" not in step
+        if name == "live-pg-fake-connection-proofs":
+            for switch in (
+                "GEO_R17_REMOTE_READY_LIVE_REQUIRED",
+                "GEO_R17_ADVISOR_LIVE_REQUIRED",
+                "SAHOOL_GEO_R16_UNIFIED_LIVE",
+            ):
+                assert step["env"][switch] == "1"
