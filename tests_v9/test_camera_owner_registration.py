@@ -54,6 +54,7 @@ CAMERA = {
 }
 
 
+@pytest.mark.unit
 def test_camera_preview_and_persistence_boundaries(camera_app, monkeypatch):
     runtime, user, client = camera_app
     monkeypatch.setattr(runtime, "_DB_POOL", None)

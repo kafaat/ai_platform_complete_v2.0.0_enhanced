@@ -762,12 +762,6 @@ async def irrigation_mpc_hourly_recommendation(
     return {**result, **await _applied_water(user, field_id)}
 
 
-# ═══════════ المسار الراجع القابل للقياس (Closed-loop reconciliation) ═══════════
-# يشتقّ الحقيقة المُطبَّقة فعليّاً (as-applied) من إيصالات المتحكّم والقياسات الخادميّة،
-# ثمّ يوفّق الماء المقيس المُتحقَّق منه **فقط** في دفتر الماء اليوميّ بشكل idempotent
-# (v184 + irrigation_closed_loop_runtime). `tenant_id` من JWT؛ لا أمر تنفيذ — قياس بحت.
-
-
 @router.post("/api/v1/irrigation/executions/reconcile")
 async def reconcile_irrigation_execution(
     req: ReconcileIrrigationRunRequest,

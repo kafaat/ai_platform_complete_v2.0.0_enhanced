@@ -17,7 +17,7 @@ export default function FieldWorkspaceOperationsPanel({ fieldId, seasonId }: Fie
           <div>
             <h2 className="text-base font-bold text-slate-100">تشغيل الحقل</h2>
             <p className="mt-1 text-sm leading-relaxed text-slate-400">
-              راجع الأولويات والمهام، ثم اختر أدوات الرصد أو التخطيط المفعّلة للمزرعة. معاينة الخطة لا تُشغّل معدّة.
+              راجع الأولويات والمهام، ثم اختر أدوات الرصد أو التخطيط المفعّلة للمزرعة. معاينة الخطة لا تُشغّل معدّة. انتظر تأكيد الخادم عند الحفظ.
             </p>
             <p className="mt-2 text-xs text-slate-500">
               الحقل <code>{fieldId}</code>{seasonId ? <> · الموسم <code>{seasonId}</code></> : ' · لا موسم نشط'}
@@ -29,6 +29,7 @@ export default function FieldWorkspaceOperationsPanel({ fieldId, seasonId }: Fie
         <FieldWorkspacePriorityPanel fieldId={fieldId} />
         <FieldWorkspaceTasksPanel fieldId={fieldId} />
       </div>
+      {/* FieldServiceTools checks server evidence before reporting a persisted change. */}
       <FieldServicesGate key={JSON.stringify([fieldId, seasonId])} fieldId={fieldId} />
     </section>
   );
