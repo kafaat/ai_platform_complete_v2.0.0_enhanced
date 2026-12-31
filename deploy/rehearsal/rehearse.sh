@@ -18,11 +18,12 @@ if [ "$(id -u)" = 0 ]; then  # everything below runs as postgres
   exec setpriv --reuid=postgres --regid=postgres --clear-groups bash "$0"
 fi
 for v in $(compgen -e PG || true); do unset "$v"; done
-PASS=0; T=""; PGD=""
+PASS=0; T=""; PGD=""; RUN=""
 stop() { echo "REHEARSAL_STOP $*"; exit 1; }
 finish() { local rc=$?; trap - EXIT ERR
   if [ -n "$PGD" ] && [ -d "$PGD" ]; then pg_ctl -D "$PGD" -m immediate -w stop > /dev/null 2>&1 || true; rm -rf "$PGD"; fi
   if [ -n "$T" ]; then rm -rf "$T"; fi
+  if [ -n "$RUN" ] && [ ! -e "$RUN/staging.dump" ]; then rm -rf "$RUN"; fi  # nothing was copied: the check may be repeated
   if [ "$PASS" = 1 ] && [ "$rc" = 0 ]; then echo "REHEARSAL_PASS"; else echo "REHEARSAL_FAILED exit $rc"; [ "$rc" != 0 ] || rc=1; fi; exit "$rc"; }
 trap finish EXIT
 trap 'echo "REHEARSAL_STOP unexpected failure at line $LINENO"' ERR
@@ -30,7 +31,8 @@ trap 'echo "REHEARSAL_STOP unexpected failure at line $LINENO"' ERR
 : "${SRC_HOST:?}" "${SRC_USER:?}" "${SRC_PASSWORD:?}" "${SRC_DB:?}"
 SRC_PORT="${SRC_PORT:-5432}"; LPORT=5999; ROLE="${APP_ROLE:-sahool_app}"
 [[ "$SRC_HOST" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*$ && "$SRC_DB" =~ ^[A-Za-z0-9_]+$ && "$SRC_PORT" =~ ^[0-9]+$ ]] || stop "bad source host, port or database name"
-[[ "$ROLE" =~ ^[a-z_]+$ && "$SRC_USER" =~ ^[A-Za-z0-9_]+$ ]] || stop "bad role name"
+JOBS="${JOBS_ROLE:-sahool_jobs}"
+[[ "$ROLE" =~ ^[a-z_]+$ && "$JOBS" =~ ^[a-z_]+$ && "$SRC_USER" =~ ^[A-Za-z0-9_]+$ ]] || stop "bad role name"
 if [ "${REHEARSAL_TEST:-0}" = 1 ]; then [ "$SRC_HOST" = localhost ] || stop "test mode reads localhost only"
 else
   [ "${RAILWAY_ENVIRONMENT_ID:-}" = "$STAGING_ENVIRONMENT_ID" ] || stop "this is not the staging environment"
@@ -67,6 +69,10 @@ OUT=$(srcq -c "SELECT (SELECT count(*) FROM pg_event_trigger) + (SELECT count(*)
     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e'))" 2> "$T/err") \
   || stop "outgoing objects: $(errline "$T/err")"
 echo "objects that could connect out or act by themselves: $OUT"; [ "$OUT" = 0 ] || stop "the source holds such objects"
+
+# The last steps need both roles; a run cannot be repeated on the same volume, so ask before the dump.
+[ "$(srcq -c "SELECT count(*) FROM pg_roles WHERE rolname='$ROLE' AND NOT rolsuper AND NOT rolbypassrls")" = 1 ] || stop "$ROLE is missing or not restricted"
+[ "$(srcq -c "SELECT count(*) FROM pg_roles WHERE rolname='$JOBS'")" = 1 ] || stop "$JOBS is missing"
 
 echo "== 2. preflight on the source (counts only)"
 srcq -f "$KIT/preflight.sql" > "$T/preflight" 2> "$T/err" || stop "preflight: $(errline "$T/err")"
@@ -176,8 +182,6 @@ schema "$T/s3"; { diff "$T/s2" "$T/s3" || true; } | grep -E '^[<>]' > "$T/sd" ||
 echo "schema lines the replay changes: $(wc -l < "$T/sd")"; grep -E '^[<>] (CREATE|ALTER|GRANT|REVOKE|DROP)' "$T/sd" | cut -c1-150 | head -40 || true
 state replay; isolation replay; seeded replay
 echo "== 11. the platform's own logins, as the migrator provisions them after the files"
-JOBS="${JOBS_ROLE:-sahool_jobs}"; [[ "$JOBS" =~ ^[a-z_]+$ ]] || stop "bad jobs role name"
-[ "$(loc -c "SELECT count(*) FROM pg_roles WHERE rolname='$JOBS'")" = 1 ] || stop "$JOBS is missing"
 for i in first second; do  # throwaway passwords: the copy has no network listener and is removed at the end
   PLATFORM_DB_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') PLATFORM_JOBS_DB_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') \
     lpsql -d rehearsal -v platform_enabled=true -v platform_jobs_enabled=true -v revoke_direct_imagery_writes=false \
