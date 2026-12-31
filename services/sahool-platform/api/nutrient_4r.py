@@ -24,12 +24,15 @@ import math
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import Enum
+from typing import Literal
 
 from core.agri_tools.tools.fertilizer import compute as compute_fertilizer
+from core.agri_tools.tools.fertilizer import compute as compute_requirement
 from core.districts.loader import resolve_stage_nutrient_demand
 from core.gdd_phenology import gdd_to_maturity, phenology_progress
 from core.season_phenology import resolve_crop_id
 from core.thresholds import HIGH_PH_THRESHOLD
+from pydantic import BaseModel, ConfigDict, Field
 
 from shared.soil_sampling_guidance import (
     OLSEN_P_DEFICIENT_BELOW_MG_KG,
@@ -547,3 +550,64 @@ def evaluate_fertilizer_scenario(inputs: dict) -> tuple[dict, dict | None]:
         effective = {**inputs, "uptake_kg_per_t": inputs["uptake_kg_per_t"] * factor}
         calibration = {**calibration, "seasonal_demand_factor": factor}
     return compute_fertilizer(effective), calibration
+
+
+class NutrientLine(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, str_strip_whitespace=True
+    )
+    nutrient_basis: Literal["N", "P2O5", "K2O"]
+    supply_reference: str = Field(min_length=1, max_length=160)
+    uptake_kg_per_t: float = Field(gt=0, le=1000)
+    soil_supply_kg_ha: float = Field(ge=0, le=100000)
+    fertilizer_grade_pct: float = Field(ge=1, le=100)
+    use_efficiency: float = Field(ge=0.1, le=1)
+
+
+class SeasonalBudget(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, str_strip_whitespace=True
+    )
+    crop: str = Field(min_length=1, max_length=100)
+    target_yield_t_ha: float = Field(gt=0, le=1000)
+    lines: list[NutrientLine] = Field(min_length=1, max_length=3)
+
+
+def seasonal_plan(budget: SeasonalBudget, crops, plan):
+    if budget.crop not in crops or not plan.get("evidence_ids") or plan["status"] != "available":
+        raise ValueError("season_crop_and_lab_evidence_required")
+    if len({line.nutrient_basis for line in budget.lines}) != len(budget.lines):
+        raise ValueError("duplicate_nutrient_basis")
+    balances = []
+    for line in budget.lines:
+        totals = compute_requirement(
+            dict(line.model_dump(), target_yield_t_ha=budget.target_yield_t_ha)
+        )
+        curve = nutrient_uptake(
+            budget.crop, None, totals["crop_demand_kg_ha"], nutrient=line.nutrient_basis[0].lower()
+        )
+        # Round cumulative allocations once, so stages reconcile to the seasonal total.
+        cents = round(totals["product_kg_ha"] * 100)
+        previous = 0
+        for stage in curve["stages"]:
+            cumulative = round(cents * stage["cumulative_fraction"])
+            stage["budget_product_kg_ha"] = (cumulative - previous) / 100
+            previous = cumulative
+        if previous != cents:
+            raise ValueError("incomplete_uptake_curve")
+        balances.append(
+            {
+                "soil_supply_source": "agronomist_assumption_not_lab_measurement",
+                "assumptions": line.model_dump(),
+                **totals,
+                "uptake_curve": curve,
+            }
+        )
+    return {
+        "crop": budget.crop,
+        "target_yield_t_ha": budget.target_yield_t_ha,
+        "evidence_ids": plan["evidence_ids"],
+        "balances": balances,
+        "advisory_only": True,
+        "requires_agronomist_review": True,
+    }

@@ -457,7 +457,7 @@ def test_e02_readonly_execution_chain_never_converts_delivery_into_success(proof
                     TENANT,
                     request,
                     kind,
-                    "different" if proof == "wrong_receipt" else receipt,
+                    "different-" + uuid4().hex if proof == "wrong_receipt" else receipt,
                 )
                 if proof != "accepted_only":
                     await conn.execute(
@@ -2000,7 +2000,17 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
 @pytest.mark.skipif(
     not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
 )
-@pytest.mark.parametrize("fault", ["lost_receipt", "lost_ack", "revoked_before_delivery"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "lost_receipt",
+        "lost_ack",
+        "revoked_before_delivery",
+        "publish_commit_race",
+        "expired_before_claim",
+        "expired_after_claim",
+    ],
+)
 def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
     """A real, separate provider stream stores at most one notice despite lost returns."""
     import task_recipient
@@ -2074,9 +2084,42 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
                     finally:
                         await conn.close()
 
+                if fault == "publish_commit_race":
+
+                    async def publish_then_read(*args, **kwargs):
+                        ack = await js.publish(*args, **kwargs)
+                        (early,) = await sub.fetch(1, timeout=2)
+                        outcome = await recipient.deliver(js, early)
+                        assert outcome is task_recipient.DeliveryOutcome.DEFERRED
+                        assert (await js.stream_info(inbox)).state.messages == 0
+                        await early.nak()
+                        return ack
+
+                    # Publish inside the real relay transaction, before it changes the outbox row.
+                    assert await task_relay.publish_one(
+                        SimpleNamespace(publish=publish_then_read), tenant, name
+                    )
+                    assert await task_recipient.run_batch() == {
+                        "accepted": 1,
+                        "deferred": 0,
+                        "rejected": 0,
+                    }
+                    assert (await sub.consumer_info()).num_ack_pending == 0
+                    assert (await js.stream_info(inbox)).state.messages == 1
+                    assert (await attempts())[0]["receipt_status"] == "accepted"
+                    return
+
                 assert await task_relay.publish_one(js, tenant, name)
                 (msg,) = await sub.fetch(1, timeout=2)
-                if fault == "revoked_before_delivery":
+                if fault == "expired_before_claim":
+                    monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "0.000001")
+                    assert (
+                        await recipient.deliver(js, msg) is task_recipient.DeliveryOutcome.REJECTED
+                    )
+                    assert not await attempts()
+                    assert (await js.stream_info(inbox)).state.messages == 0
+                    return
+                if fault in {"revoked_before_delivery", "expired_after_claim"}:
                     import hmac
 
                     delivery["delivery_token"] = hmac.digest(
@@ -2085,8 +2128,12 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
                     # Crash after a valid claim but before creating any provider notice.
                     first = await claim_execution_request(**delivery)
                     assert first["status"] == "ok" and first["plan_window_remaining_s"] > 0
-                    await specialty("revoke")
-                    assert not await recipient.deliver(js, msg)
+                    if fault == "expired_after_claim":
+                        monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "0.000001")
+                    else:
+                        await specialty("revoke")
+                    outcome = await recipient.deliver(js, msg)
+                    assert outcome is task_recipient.DeliveryOutcome.DEFERRED
                     assert (await js.stream_info(inbox)).state.messages == 0
                     assert (await attempts())[0]["receipt_id"] is None
                     assert (await sub.consumer_info()).num_ack_pending == 1
@@ -2102,7 +2149,8 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
                             await recipient.deliver(js, msg)
                     assert (await attempts())[0]["receipt_id"] is None
                 else:
-                    assert await recipient.deliver(js, msg)
+                    outcome = await recipient.deliver(js, msg)
+                    assert outcome is task_recipient.DeliveryOutcome.ACCEPTED
                     assert (await attempts())[0]["receipt_id"]
                 notice = await js.get_last_msg(inbox, recipient.prefix + rid)
                 assert json.loads(notice.data)["field_id"] == field
@@ -2110,7 +2158,11 @@ def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
                 # The process restarts with the same credential, after the reviewer lost authority.
                 await specialty("revoke")
                 await msg.nak()
-                assert await task_recipient.run_batch() == {"accepted": 1, "deferred": 0}
+                assert await task_recipient.run_batch() == {
+                    "accepted": 1,
+                    "deferred": 0,
+                    "rejected": 0,
+                }
                 assert (await sub.consumer_info()).num_ack_pending == 0
                 assert (await js.stream_info(inbox)).state.messages == 1
                 (receipt,) = await attempts()
@@ -2166,8 +2218,9 @@ def test_task_recipient_refuses_replaceable_or_cross_tenant_inbox():
 @pytest.mark.skipif(
     not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
 )
-def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch):
-    """Regression from lab 2289-v1: one valid notice behind 25 refusals."""
+@pytest.mark.parametrize("blocked", [25, 1000])
+def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch, blocked):
+    """A valid task reaches the inbox even when refusals could fill MaxAckPending."""
     import task_recipient
     import task_relay
     from nats.js.api import ConsumerConfig, DiscardPolicy
@@ -2200,7 +2253,10 @@ def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch)
             topic = task_relay.subject(tenant)
             await js.add_stream(name=name, subjects=[topic])
             cleanup.push_async_callback(js.delete_stream, name)
-            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=topic))
+            await js.add_consumer(
+                name,
+                ConsumerConfig(durable_name="human", filter_subject=topic, max_ack_pending=1000),
+            )
             await js.add_stream(
                 name=inbox,
                 subjects=[recipient.prefix + "*"],
@@ -2212,7 +2268,7 @@ def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch)
             )
             cleanup.push_async_callback(js.delete_stream, inbox)
             async with _live_platform(monkeypatch) as (admin, field, actors, _specialty):
-                for _ in range(25):
+                for _ in range(blocked):
                     await js.publish(
                         topic,
                         json.dumps(
@@ -2226,13 +2282,69 @@ def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch)
                 delivery = await _prepared_task(monkeypatch, admin, field, actors, "inbox")
                 rid = delivery["execution_request_id"]
                 assert await task_relay.publish_one(js, tenant, name)
-                assert await task_recipient.run_batch() == {"accepted": 1, "deferred": 25}
+                initial = await js.consumer_info(name, "human")
+                assert initial.num_pending == blocked + 1
+                assert initial.config.max_ack_pending == 1000
+
+                runs = [await task_recipient.run_batch() for _ in range(blocked // 100 + 1)]
+                final = await js.consumer_info(name, "human")
+                assert sum(batch["accepted"] for batch in runs) == 1, (
+                    f"valid tail still pending: {final.num_pending=}, {final.num_ack_pending=}, {runs=}"
+                )
+                assert sum(batch["rejected"] for batch in runs) == blocked
+                assert not any(batch["deferred"] for batch in runs)
                 state = (await js.stream_info(inbox)).state
                 assert state.messages == 1
                 saved = await js.get_last_msg(inbox, recipient.prefix + rid)
                 assert json.loads(saved.data)["execution_request_id"] == rid
                 consumer = await js.consumer_info(name, "human")
                 assert consumer.num_pending == 0
-                assert consumer.num_ack_pending == 25
+                assert consumer.num_ack_pending == 0
+
+    _run(run())
+
+
+def test_task_pointer_for_another_target_survives_primary_lookup(monkeypatch):
+    """One tenant subject can contain messages for multiple task targets."""
+    import task_recipient as task
+
+    async def run():
+        conn = await _connect()
+        try:
+            await conn.execute(f"""
+                CREATE TEMP VIEW decision_execution_requests AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'exec_00000000000000000001' execution_request_id,
+                    'task' target_type, 'south' target_id, 'irrigation' operation_type,
+                    'd' decision_id, 'a' dispatch_authorization_id, now() requested_at;
+                CREATE TEMP VIEW decision_record AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'd' decision_id, 'f' field_id,
+                    '{{"task_source":{{"target_id":"south","season_id":"s"}}}}'::jsonb decision_value;
+                CREATE TEMP VIEW decision_outbox_events AS SELECT
+                    '{TENANT}'::uuid tenant_id, 'exec_00000000000000000001' aggregate_id,
+                    'e' event_id, 'EXECUTION_REQUEST_CREATED' event_type,
+                    'decision_execution_requests' aggregate_type, 'published' status,
+                    now() published_at,
+                    '{{"target_type":"task","target_id":"south","dispatch_authorization_id":"a"}}'::jsonb payload;
+            """)
+
+            async def acquire():
+                return conn
+
+            monkeypatch.setattr(task, "acquire_connection", acquire)
+            recipient = task.Recipient(TENANT, "north", "tasks", "worker", "inbox", b"k" * 32)
+            msg = SimpleNamespace(
+                subject=task.subject(TENANT),
+                data=json.dumps(
+                    {
+                        "tenant_id": TENANT,
+                        "execution_request_id": "exec_00000000000000000001",
+                    }
+                ).encode(),
+                headers={"Nats-Msg-Id": "e"},
+            )
+            assert await recipient.deliver(None, msg) is task.DeliveryOutcome.DEFERRED
+        finally:
+            if not conn.is_closed():
+                await conn.close()
 
     _run(run())

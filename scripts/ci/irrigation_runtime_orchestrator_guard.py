@@ -119,6 +119,159 @@ def check_hourly_budgets(path: Path) -> None:
     )
 
 
+def assert_sequence(body, source: str, diagnostic: str) -> None:
+    """Match an ordered block without treating layout or comments as evidence."""
+    expected = [ast.dump(node) for node in ast.parse(source).body]
+    actual = [ast.dump(node) for node in body]
+    assert any(actual[i : i + len(expected)] == expected for i in range(len(actual))), diagnostic
+
+
+def function_body(tree, name: str):
+    matches = [
+        node.body
+        for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == name
+    ]
+    assert len(matches) == 1, f"expected one governed function: {name}"
+    return matches[0]
+
+
+def binding_writes(body, names: set[str]) -> list[str]:
+    writes = []
+    for statement in body:
+        for node in ast.walk(statement):
+            if not isinstance(node, (ast.Name, ast.Subscript, ast.Attribute)) or not isinstance(
+                node.ctx, (ast.Store, ast.Del)
+            ):
+                continue
+            while isinstance(node, (ast.Subscript, ast.Attribute)):
+                node = node.value
+            if isinstance(node, ast.Name) and node.id in names:
+                writes.append(node.id)
+    return sorted(writes)
+
+
+def check_solver_capability(tree, solver_call) -> None:
+    """Keep the ordinary graph and allow only the scoped receipt-derived shared input."""
+    kw = {item.arg: item.value for item in solver_call.keywords if item.arg}
+    capability = kw.get("irrigation_capability")
+    assert isinstance(capability, ast.Name) and capability.id == "solver_capability", (
+        "hourly MPC must receive the governed solver capability"
+    )
+    body = function_body(tree, "orchestrate_irrigation_recommendation")
+    solver_index = next(
+        (i for i, statement in enumerate(body) if solver_call in ast.walk(statement)), None
+    )
+    assert solver_index is not None, "missing solver in the governed orchestrator"
+    before_solver = body[:solver_index]
+    binding = next(
+        (
+            statement
+            for statement in before_solver
+            if isinstance(statement, ast.Try)
+            and "solver_capability" in binding_writes(statement.body, {"solver_capability"})
+        ),
+        None,
+    )
+    assert binding is not None, "the scoped graph must be resolved before solving"
+    assert_sequence(
+        [binding.body[0]],
+        "capability = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)",
+        "hourly MPC must read the current owner graph for this field and season",
+    )
+    assert_sequence(
+        binding.body,
+        """
+if capability is None:
+    return _blocked(field_id=field_id, reason="canonical_irrigation_capability_graph_missing")
+shared_battery = shared_battery_graph_candidate(capability)
+if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not shared_battery:
+    return _blocked(field_id=field_id, reason=graph_blocker)
+solver_capability = capability
+if shared_battery:
+    solver_capability = await _read_shared_battery_mpc_constraints(
+        conn, graph=capability, tenant_id=tenant_id, field_id=field_id, season_id=season_id
+    )
+    if solver_capability is None:
+        return _blocked(field_id=field_id, reason="shared_battery_reservation_required")
+""",
+        "hourly MPC must preserve the eligible ordinary graph or require a scoped shared receipt",
+    )
+    assert binding_writes(before_solver, {"capability", "shared_battery", "solver_capability"}) == [
+        "capability",
+        "shared_battery",
+        "solver_capability",
+        "solver_capability",
+    ], "hourly MPC must not rebind or modify the governed graph before solving"
+    assert_sequence(
+        before_solver[-1:],
+        """
+if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not shared_battery:
+    return _blocked(field_id=field_id, reason=graph_blocker)
+""",
+        "hourly MPC must recheck ordinary graph eligibility before solving",
+    )
+
+    receipt_body = function_body(tree, "_read_shared_battery_mpc_constraints")
+    assert_sequence(
+        receipt_body,
+        """
+if not shared_battery_graph_candidate(graph):
+    return None
+if any(
+    graph.get(k) != v
+    for k, v in (("tenant_id", tenant_id), ("field_id", field_id), ("season_id", season_id))
+):
+    return None
+evidence = graph["evidence"]
+battery = evidence["battery_energy_evidence"]
+observation = battery.get("battery_observation") or {}
+""",
+        "shared MPC must verify the candidate and bind receipt identities to its graph scope",
+    )
+    read = receipt_body[-2]
+    assert isinstance(read, ast.Try), (
+        "shared MPC must read a current owner receipt before projection"
+    )
+    assert_sequence(
+        read.body,
+        """
+reservation = await read_shared_battery_reservation(
+    conn,
+    tenant_id=tenant_id,
+    project_id=graph["project_id"],
+    field_id=field_id,
+    season_id=season_id,
+    energy_system_id=graph["energy_system_id"],
+    battery_id=observation["battery_id"],
+    energy_capability_digest=evidence["energy_capability_digest"],
+    battery_observation_digest=battery["battery_observation_digest"],
+)
+""",
+        "shared MPC must load the current owner receipt using the graph-bound identity",
+    )
+    assert (
+        not read.orelse
+        and not read.finalbody
+        and read.handlers
+        and all(
+            len(handler.body) == 1
+            and ast.dump(handler.body[0]) == ast.dump(ast.parse("return None").body[0])
+            for handler in read.handlers
+        )
+    ), "shared MPC must refuse a failed owner read without fallback"
+    assert_sequence(
+        receipt_body[-1:],
+        "return shared_battery_mpc_constraints(graph, reservation)",
+        "shared MPC must derive constraints from the owner receipt, not raw graph power",
+    )
+    assert binding_writes(
+        receipt_body, {"graph", "evidence", "battery", "observation", "reservation"}
+    ) == ["battery", "evidence", "observation", "reservation"], (
+        "shared MPC must not replace or modify its receipt or graph evidence"
+    )
+
+
 ROOT = Path(__file__).resolve().parents[2]
 service = (ROOT / "services/sahool-platform/api/irrigation_runtime_orchestrator.py").read_text(
     encoding="utf-8"
@@ -156,11 +309,7 @@ solver_calls = [
     )
 ]
 assert len(solver_calls) == 1, "expected exactly one governed hourly MPC solver call"
-solver_call = solver_calls[0]
-kw = {item.arg: item.value for item in solver_call.keywords if item.arg}
-assert "irrigation_capability" in kw
-assert isinstance(kw["irrigation_capability"], ast.Name)
-assert kw["irrigation_capability"].id == "capability"
+check_solver_capability(orch_tree, solver_calls[0])
 
 hourly = (ROOT / "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py").read_text(
     encoding="utf-8"

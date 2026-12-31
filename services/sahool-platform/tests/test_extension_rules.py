@@ -1689,3 +1689,11 @@ async def test_baseline_conflicting_period_references_do_not_lock_the_journal(jo
         "invalid_extension_evidence",
     )
     await journal.baseline()
+
+
+async def test_registered_trial_reports_network_only_to_owner(journal):
+    await journal.register(trial_arm="B")
+    owner = await journal.read("owner")
+    assert owner["cohort"]["network"]["lead_count"] == 1
+    assert owner["cohort"]["comparison"]["status"] == "blocked"
+    assert "cohort" not in await journal.read("farmer")

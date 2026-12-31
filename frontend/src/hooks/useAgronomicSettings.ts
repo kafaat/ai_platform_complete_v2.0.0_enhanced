@@ -1,6 +1,7 @@
 // الإعدادات الزراعيّة لمزرعة (ADR-0064) — GET/PUT /api/v1/settings. الخادم يملك القائمة والحدود والسجلّ؛
 // الواجهة لا تقترح قيمة ولا تفترضها.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getAuthScope } from '../lib/authStorage';
 import { apiErrorMessage, asApiError, kongApi } from '../services/api';
 
 export interface AgronomicSetting {
@@ -43,7 +44,7 @@ export interface SettingToSave {
 /** رُفض الوصول: يحلّ محلّ القيم في الذاكرة، فلا يعيدها إلّا جوابٌ مخوَّل جديد، لا انقطاعٌ بعد الرفض. */
 interface AccessRefused { refused: string }
 
-const key = (farmId: string) => ['agronomic-settings', farmId];
+const key = (farmId: string, scope: string | null) => ['agronomic-settings', farmId, scope];
 
 function refusal(error: unknown): AccessRefused | null {
   if (![401, 403, 404].includes(asApiError(error).response?.status ?? 0)) return null;
@@ -54,17 +55,26 @@ function refusal(error: unknown): AccessRefused | null {
 
 /** null: خادم أقدم لا يعرف هذه القائمة (يتجاهل المعامل ويعيد القائمة العامّة). */
 export function useAgronomicSettings(farmId: string, closeDraft?: () => void) {
+  const scope = getAuthScope();
   return useQuery<AgronomicSettings | AccessRefused | null>({
-    queryKey: key(farmId),
-    queryFn: async () => {
+    queryKey: key(farmId, scope),
+    queryFn: async ({ signal }) => {
       try {
-        const { data } = await kongApi.get<AgronomicSettings | null>('/api/v1/settings', { params: { farm_id: farmId } });
+        if (scope !== getAuthScope()) {
+          closeDraft?.();
+          throw new Error('تغيّرت جلسة الحساب');
+        }
+        const { data } = await kongApi.get<AgronomicSettings | null>('/api/v1/settings', {
+          params: { farm_id: farmId },
+          ...(scope ? { expectedAuthScope: scope, signal } : {}),
+        });
+        if (scope !== getAuthScope()) throw new Error('تغيّرت جلسة الحساب');
         if (!data || !Array.isArray(data.settings)) {
           closeDraft?.();
           return null;
         }
         if (data.farm_id !== farmId) throw new Error('تعذّر التحقّق من مزرعة القيم الزراعيّة');
-        if (!data.can_manage) closeDraft?.();
+        if (data.can_manage !== true) closeDraft?.();
         return data;
       } catch (error) {
         const refused = refusal(error);
@@ -81,21 +91,29 @@ export function useAgronomicSettings(farmId: string, closeDraft?: () => void) {
 
 export function useSaveAgronomicSetting(farmId: string, onRefused?: (reason: string) => void) {
   const client = useQueryClient();
+  const scope = getAuthScope();
   return useMutation<unknown, unknown, SettingToSave>({
-    mutationFn: (body) => kongApi.put('/api/v1/settings', { scope: 'farm', farm_id: farmId, ...body }).then((r) => r.data),
+    mutationFn: async (body) => {
+      if (scope !== getAuthScope()) throw new Error('تغيّرت جلسة الحساب');
+      const payload = { scope: 'farm', farm_id: farmId, ...body };
+      const result = scope
+        ? await kongApi.put('/api/v1/settings', payload, { expectedAuthScope: scope })
+        : await kongApi.put('/api/v1/settings', payload);
+      return result.data;
+    },
     onError: async (error) => {
       const refused = refusal(error);
       if (!refused) return;
       // قد يصل الردّ المسموح قبل أن ترسم React الرفض، فأغلق المسوّدة فورًا.
       onRefused?.(refused.refused);
       // قد يكتمل طلب قراءة قديم بعد إغلاق التبويب، فلا يكفي تحديث الاستعلامات النشطة.
-      await client.cancelQueries({ queryKey: key(farmId), exact: true });
-      client.setQueryData(key(farmId), refused);
+      await client.cancelQueries({ queryKey: key(farmId, scope), exact: true });
+      client.setQueryData(key(farmId, scope), refused);
     },
     // بعد الرفض أيضًا: قد يكون غيره قد غيّرها.
     onSettled: async () => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: key(farmId) }),
+        client.invalidateQueries({ queryKey: key(farmId, scope) }),
         client.invalidateQueries({ queryKey: ['field-integrations'] }),
       ]);
     },
