@@ -58,6 +58,7 @@ class Probe:
     required_status: str | None = None
     requires_service_token: bool = False
     external: bool = False
+    method: str = "GET"
 
 
 def _read_body(response) -> str:
@@ -80,7 +81,9 @@ def _fetch(base_url: str, probe: Probe) -> tuple[int, str, float]:
     headers = {"Accept": "application/json,text/plain,*/*"}
     if probe.requires_service_token:
         headers["X-Agent-Token"] = _service_token()
-    req = Request(url, headers=headers)
+    if probe.method != "GET" and probe != _expired_tiles():
+        raise ProbeFailure("unexpected_mutation")
+    req = Request(url, headers=headers, method=probe.method)
     opener = build_opener(_NoRedirects())
     try:
         with opener.open(req, timeout=probe.timeout_s) as resp:  # noqa: S310 - validated operator URL
@@ -131,6 +134,32 @@ def _body_error(probe: Probe, body: str) -> str | None:
         expected_type = _JSON_FIELD_TYPES.get(field)
         if expected_type is not None and not isinstance(value, expected_type):
             return "invalid_json_field"
+    if probe.path.endswith(("/rate-limit/backend", "/tile-cache/backend")):
+        if (
+            not isinstance(payload.get("effective_backend"), str)
+            or not payload["effective_backend"].strip()
+        ):
+            return "missing_effective_backend"
+    if probe.path.endswith("/wind-source-selftest"):
+        degrees = (
+            payload.get("resolved", {}).get("wind_direction_10m_deg")
+            if isinstance(payload.get("resolved"), dict)
+            else None
+        )
+        if type(degrees) not in (float, int) or not 0 <= degrees <= 360:
+            return "invalid_wind_direction"
+    if probe.path.startswith("/api/v1/weather/tile-cache/prune"):
+        counts = [payload.get(k) for k in ("before", "removed", "after")]
+        if (
+            any(type(n) is not int or n < 0 for n in counts)
+            or counts[0] - counts[1] != counts[2]
+            or payload.get("expired_only") is not True
+            or payload.get("cache_scope") != "process_memory"
+            or payload.get("cache_owner") != "sahool-platform"
+            or payload.get("affects_redis") is not False
+            or payload.get("affects_weather_service") is not False
+        ):
+            return "invalid_prune_receipt"
     if probe.path.endswith("/readyz") and payload.get("service") != "weather-engine":
         return "unexpected_service"
     if (
@@ -154,6 +183,33 @@ def _body_error(probe: Probe, body: str) -> str | None:
         ):
             return "invalid_cache_stats"
     return None
+
+
+def _expired_tiles() -> Probe:
+    return Probe(
+        "/api/v1/weather/tile-cache/prune?expired_only=true",
+        (200,),
+        method="POST",
+        requires_service_token=True,
+    )
+
+
+def _backend_probes() -> list[Probe]:
+    return [
+        Probe("/api/v1/weather/rate-limit/backend", (200,), json_fields=("memory_buckets",)),
+        Probe("/api/v1/weather/tile-cache/backend", (200,), json_fields=("memory_items",)),
+    ]
+
+
+def _wind_source() -> Probe:
+    return Probe(
+        "/api/v1/weather/wind-source-selftest",
+        (200,),
+        timeout_s=30,
+        requires_service_token=True,
+        required_status="ok",
+        external=True,
+    )
 
 
 def _default_probes(include_external: bool = False) -> list[Probe]:
@@ -284,7 +340,28 @@ def main() -> int:
         action="store_true",
         help="Also probe endpoints that may call Open-Meteo",
     )
+    maintenance = parser.add_mutually_exclusive_group()
+    maintenance.add_argument(
+        "--inspect-backends", action="store_true", help="Inspect rate and tile backends only"
+    )
+    maintenance.add_argument(
+        "--wind-source", action="store_true", help="Run the external wind provider check only"
+    )
+    maintenance.add_argument(
+        "--prune-expired", action="store_true", help="Prune expired process-local tiles only"
+    )
     args = parser.parse_args()
+    if args.include_external and (args.inspect_backends or args.wind_source or args.prune_expired):
+        parser.error("choose one explicit operation or --include-external")
+    if args.inspect_backends:
+        return run(args.base_url, _backend_probes())
+    if args.wind_source or args.prune_expired:
+        if not _valid_base_url(args.base_url):
+            parser.error("invalid base URL")
+        target = urlsplit(args.base_url)
+        if target.scheme != "https" and target.hostname not in {"127.0.0.1", "::1", "localhost"}:
+            parser.error("protected operator actions require HTTPS or loopback")
+        return run(args.base_url, [_wind_source() if args.wind_source else _expired_tiles()])
     return run(args.base_url, _default_probes(args.include_external))
 
 
