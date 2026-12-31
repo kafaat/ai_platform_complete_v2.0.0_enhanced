@@ -104,7 +104,7 @@ def test_the_edge_token_goes_to_the_platform_and_nowhere_else():
         overrides = "proxy_set_header" in block and "proxy_params.conf" not in block
         if "proxy_pass" in block and overrides and CLEAR_LINE not in block:
             uncleared.append(head)
-    assert platform == 11 and others == [] and uncleared == [], (platform, others, uncleared)
+    assert platform == 12 and others == [] and uncleared == [], (platform, others, uncleared)
 
 
 HELM_GATEWAY = ROOT / "helm" / "sahool" / "files" / "gateway"
@@ -232,3 +232,30 @@ http {{
         for e in echoes:
             e.terminate()
             e.wait(timeout=10)
+
+
+def test_session_check_has_an_exact_platform_upgrade_without_query_credentials():
+    routes = [
+        (CONF, "platform_backend"),
+        (HELM_GATEWAY / "routes.conf", "sahool_platform"),
+        (ROOT / "frontend" / "nginx.conf", "frontend_platform"),
+    ]
+    for path, upstream in routes:
+        code = _strip_comments(path.read_text(encoding="utf-8"))
+        blocks = [
+            b
+            for b in _locations(code)
+            if b.strip().startswith("location = /api/v1/notifications/ws {")
+        ]
+        assert len(blocks) == 1, path
+        block = blocks[0]
+        for directive in (
+            f"proxy_pass http://{upstream};",
+            "proxy_set_header Upgrade $http_upgrade;",
+            'proxy_set_header Connection "upgrade";',
+            "proxy_next_upstream off;",
+            "access_log off;",
+            'if ($args != "") { return 400; }',
+            "if ($http_upgrade !~* ^websocket$) { return 426; }",
+        ):
+            assert directive in block, (path, directive)

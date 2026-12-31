@@ -22,6 +22,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
 STRONG_WIND_SPEED_KMH = 25.0  # سرعة رياح مستدامة تُعدّ قويّة
 STRONG_WIND_GUST_KMH = 35.0  # هبّة رياح تُعدّ قويّة
@@ -192,3 +195,39 @@ def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
         )
 
     return alerts
+
+
+def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warning") -> list[dict]:
+    """منطق نقيّ (لا DB): يُرشّح التنبيهات المشتقّة حسب أدنى شدّة ويُحوّلها إلى صفوف
+    جدول ``alerts`` (alert_type/severity/title_ar/message_ar). النوع من الأنواع التي يقبلها
+    الجدول، وما لا نوع له هناك ``other`` ويميّزه عنوانه. قابل للاختبار offline.
+    """
+    from api.alert_rules import SEVERITY_RANK
+
+    min_rank = SEVERITY_RANK.get(min_severity, 1)
+    rows: list[dict] = []
+    for a in derived:
+        if SEVERITY_RANK.get(a.get("severity"), 0) < min_rank:
+            continue
+        rows.append(
+            {
+                "alert_type": STORED_TYPE.get(a.get("type"), "other"),
+                "severity": a.get("severity", "warning"),
+                "title_ar": a.get("title_ar", "تنبيه طقس"),
+                "message_ar": a.get("detail_ar") or a.get("title_ar", "تنبيه طقس"),
+            }
+        )
+    return rows
+
+
+def weather_review_digest(tenant_id, user_id, request: dict, rows: list[dict]) -> str:
+    """Bind the proposed notifications to the reviewer and input. Authorization is separate."""
+    preview = {
+        "tenant": str(tenant_id),
+        "actor": str(user_id),
+        "request": request,
+        "rows": rows,
+    }
+    return hashlib.sha256(
+        json.dumps(preview, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()

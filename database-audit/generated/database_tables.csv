@@ -59,7 +59,7 @@ crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,Tru
 custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,4,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,2,1
-decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,29,28
+decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,30,28
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
 device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,8,2
@@ -133,7 +133,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,19,7
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,4,2
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,134,26
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,135,26
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -156,7 +156,7 @@ inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,T
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
-iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,18,2
+iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,19,2
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0

@@ -445,6 +445,9 @@
         "DECISION_SOR_SERVICE_URL",
         "DECISION_SOR_TABLE_SCHEMA",
         "DECISION_STRICT_WORKER_TENANTS",
+        "DECISION_TASK_CONSUMER",
+        "DECISION_TASK_INBOX",
+        "DECISION_TASK_RECIPIENT_ENABLED",
         "DECISION_TASK_RELAY_ENABLED",
         "DECISION_TASK_STREAM",
         "DECISION_TASK_TENANT",
@@ -453,6 +456,7 @@
         "DECISION_WORKER_ASSERTION_REDIS_URL",
         "DEPLOY_BUILD_SHA",
         "ENVIRONMENT",
+        "IRRIGATION_TASK_TARGET_ID",
         "IRR_F01_RESERVATION_ENFORCE_ACTIVATION",
         "NATS_URL",
         "PLATFORM_DATABASE_URL",
@@ -495,6 +499,7 @@
           "services/decision-service/production_promotion.py",
           "services/decision-service/read_side_compare.py",
           "services/decision-service/staging_probe.py",
+          "services/decision-service/task_recipient.py",
           "services/decision-service/task_relay.py"
         ],
         "metrics": [],
@@ -516,6 +521,7 @@
         "DECISION_CLAIM_AUTHORITY_KEY",
         "DECISION_REQUIRE_AUTH_TOKEN",
         "DECISION_SERVICE_AUTH_TOKEN",
+        "DECISION_TASK_DELIVERY_KEY",
         "DECISION_WORKER_ASSERTION_KEY",
         "DECISION_WORKER_ASSERTION_PREVIOUS_KEY"
       ],

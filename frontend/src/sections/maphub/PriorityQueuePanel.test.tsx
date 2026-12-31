@@ -76,3 +76,44 @@ it('does not claim an empty queue when the sources are degraded', async () => {
   expect(await screen.findAllByText('مصدر ناقص')).toHaveLength(2);
   expect(screen.queryByText('لا توجد أولويات محفوظة')).toBeNull();
 });
+
+it('restarts both views when priorities move across pages while a shared fetch is pending', async () => {
+  const ids = Array.from({ length: 125 }, (_, i) => String(i));
+  const updated = ['124', ...ids.slice(0, -1)];
+  const page = (order: string[], offset: number, snapshot: string) => ({
+    data: {
+      scope: 'field', field_id: 'a', snapshot, next_offset: offset + 20 < order.length ? offset + 20 : null,
+      items: order.slice(offset, offset + 20).map(id => ({
+        id, field_id: 'a', type: 'task', title_ar: 'مهمة ' + id,
+      })),
+    },
+  });
+  let resolvePage!: (result: unknown) => void;
+  ctx.get.mockResolvedValueOnce(page(ids, 0, 'before'))
+    .mockReturnValueOnce(new Promise(resolve => { resolvePage = resolve; }))
+    .mockImplementation((_url: string, options) => Promise.resolve(page(updated, options.params?.offset ?? 0, 'after')));
+  mount('a');
+  const more = () => screen.getAllByRole('button', { name: 'عرض المزيد من الأولويات' });
+  expect(await screen.findAllByText('مهمة 0')).toHaveLength(2);
+  const [map, workspace] = more();
+  act(() => {
+    map.click();
+    workspace.click();
+  });
+  expect(ctx.get).toHaveBeenCalledTimes(2);
+  await act(async () => resolvePage(page(updated, 20, 'after')));
+  expect(await screen.findAllByText('مهمة 124')).toHaveLength(2);
+  expect(screen.queryByText('مهمة 19')).toBeNull();
+  for (let offset = 20; offset < updated.length; offset += 20) {
+    act(() => more()[(offset / 20) % 2].click());
+    const count = Math.min(offset + 20, updated.length);
+    expect(await screen.findAllByText('العناصر المعروضة ' + count)).toHaveLength(2);
+  }
+  expect(screen.queryByText('عرض المزيد من الأولويات')).toBeNull();
+  for (const id of ['map', 'workspace']) {
+    const rows = screen.getByTestId(id).querySelectorAll<HTMLElement>('[data-priority-id]');
+    expect(Array.from(rows, row => row.dataset.priorityId)).toEqual(updated);
+  }
+  expect(ctx.get.mock.calls.map(([, options]) => options.params?.offset ?? 0))
+    .toEqual([0, 20, 0, 20, 40, 60, 80, 100, 120]);
+});

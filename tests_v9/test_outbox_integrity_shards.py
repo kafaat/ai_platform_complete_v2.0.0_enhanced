@@ -118,10 +118,14 @@ def test_field_ownership_step_has_its_own_copy_and_runs_all_cases():
         "tests_v9/test_recommendation_writer_boundary_live_pg.py",
         "tests_v9/test_selected_dispatch_handoff_live_pg.py",
         "tests_v9/test_embedded_writer_commands.py",
+        "tests_v9/test_admin_reviewed_requeue_live_pg.py",
+        "tests_v9/test_camera_owner_registration.py",
+        "tests_v9/test_field_priority_queue_paging_live_pg.py",
+        "tests_v9/test_notification_delivery_operator.py",
     ]
     assert _after(call, "-m") == "integration"
     assert call.count("--required-passes") == 1
-    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 157
+    assert int(_after(call, "--required-passes")) == len(_collect(*files)) == 161
     assert not {"--deselect", "-k", "||", ";", "|", "&"} & set(call)
 
 

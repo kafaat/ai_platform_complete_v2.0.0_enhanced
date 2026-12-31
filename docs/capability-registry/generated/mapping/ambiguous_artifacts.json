@@ -4159,6 +4159,36 @@
     ]
   },
   {
+    "path": "services/decision-service/task_recipient.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "INT-002",
+        "score": 10,
+        "signals": [
+          "content:jetstream",
+          "content:nats"
+        ]
+      },
+      {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
+        "capability_id": "DEC-004",
+        "score": 8,
+        "signals": [
+          "content:Execution request",
+          "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/decision-service/task_relay.py",
     "kind": "backend",
     "candidates": [

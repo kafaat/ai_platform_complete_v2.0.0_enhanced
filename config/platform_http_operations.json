@@ -1519,6 +1519,14 @@
         "components/fieldview/WhatIfScenariosCard.tsx"
       ],
       "consumer": "web"
+    },
+    "POST /api/v1/crop-twin/decision-candidate": {
+      "call_chain": [
+        "services/api/fieldServiceTools.ts",
+        "previewCrop",
+        "sections/FieldServiceTools.tsx"
+      ],
+      "consumer": "web"
     }
   },
   "service": "sahool-platform"
