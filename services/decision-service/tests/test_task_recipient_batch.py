@@ -14,17 +14,17 @@ if str(SERVICE_DIR) not in sys.path:
 
 
 @pytest.mark.parametrize(
-    "blocked,ready,expected",
+    "blocked,ready,expected,expected_idle_pulls",
     [
-        (0, 30, (25, 0)),
-        (24, 1, (1, 24)),
-        (25, 1, (1, 25)),
-        (75, 1, (1, 75)),
-        (100, 1, (0, 100)),
+        (0, 30, (25, 0), 0),
+        (24, 1, (1, 24), 1),
+        (25, 1, (1, 25), 1),
+        (75, 1, (1, 75), 1),
+        (100, 1, (0, 100), 0),
     ],
 )
 def test_recipient_scans_past_refusals_without_acknowledging_them(
-    monkeypatch, blocked, ready, expected
+    monkeypatch, blocked, ready, expected, expected_idle_pulls
 ):
     import task_recipient
 
@@ -46,10 +46,13 @@ def test_recipient_scans_past_refusals_without_acknowledging_them(
 
     messages = [Message(False) for _ in range(blocked)] + [Message(True) for _ in range(ready)]
     pending = deque(messages)
+    idle_pulls = 0
 
     async def fetch(batch, timeout):
+        nonlocal idle_pulls
         assert batch == 1
         if not pending:
+            idle_pulls += 1
             raise nats.errors.TimeoutError
         return [pending.popleft()]
 
@@ -89,3 +92,4 @@ def test_recipient_scans_past_refusals_without_acknowledging_them(
     assert sum(len(m.naks) for m in messages) == deferred
     assert all(not m.acks for m in messages if not m.deliverable)
     assert all(delay == 30 for m in messages for delay in m.naks)
+    assert idle_pulls == expected_idle_pulls
