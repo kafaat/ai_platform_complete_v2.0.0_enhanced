@@ -36,8 +36,8 @@
 | FM-004 | farm_management | 37 | 87 | 86 | 54 | 26 | 21 | 85 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
-| FM-007 | farm_management | 9 | 19 | 13 | 1 | 1 | 4 | 9 | 7 |
-| FM-008 | farm_management | 12 | 32 | 5 | 3 | 0 | 0 | 10 | 5 |
+| FM-007 | farm_management | 9 | 19 | 13 | 4 | 1 | 4 | 9 | 7 |
+| FM-008 | farm_management | 12 | 32 | 5 | 5 | 0 | 0 | 10 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
 | GIS-003 | gis | 38 | 100 | 11 | 59 | 22 | 5 | 52 | 7 |
