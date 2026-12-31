@@ -728,6 +728,7 @@ async def tool_get_price_trend(args: dict) -> dict:
         "observation_count": len(rows),
         "updated": str(rows[0]["recorded_date"]),
         "period_start": str(rows[-1]["recorded_date"]),
+        "period_start_price_usd": prices[-1],
         "trend_data": [
             {"date": str(row["recorded_date"]), "price_usd": price}
             for row, price in zip(rows[:7], prices[:7], strict=True)

@@ -121,12 +121,34 @@ def _history(data: dict, updated: str, count: int, price: float) -> dict:
         or (count <= 7 and days[-1] != start)
     ):
         raise ValueError("inconsistent market observations")
+    # A daily mean occupies one calendar day. Missing days are allowed, but
+    # all omitted means must predate the seven newest ones. The owner reads
+    # an inclusive CURRENT_DATE - 30 days window.
+    first = date.fromisoformat(start)
+    hidden = count - len(days)
+    if (date.fromisoformat(updated) - first).days > 30 or (
+        date.fromisoformat(days[-1]) - first
+    ).days < hidden:
+        raise ValueError("impossible market observation window")
+    # Older producers did not send a baseline. Only a complete series can
+    # supply the missing endpoint without guessing.
+    baseline = _price(
+        data.get("period_start_price_usd", None if hidden else trend[-1]["price_usd"])
+    )
+    if not hidden and baseline != trend[-1]["price_usd"]:
+        raise ValueError("inconsistent market baseline")
+    expected = round((price - baseline) / baseline * 100, 2) if count > 1 else None
     change = data.get("historical_change_pct")
-    if change is not None and (
-        type(change) not in (float, int) or not math.isfinite(change) or count < 2
+    if change != expected or (
+        change is not None and (type(change) not in (float, int) or not math.isfinite(change))
     ):
         raise ValueError("invalid historical change")
-    return {"period_start": start, "trend_data": trend, "historical_change_pct": change}
+    return {
+        "period_start": start,
+        "period_start_price_usd": baseline,
+        "trend_data": trend,
+        "historical_change_pct": expected,
+    }
 
 
 def _text(value: Any) -> str | None:
