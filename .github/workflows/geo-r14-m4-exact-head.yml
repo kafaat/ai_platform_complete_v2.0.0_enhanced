@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 15
     env:
       QUALIFIED_HEAD: d273b0c4b1883dbee29d062637bc4daaf6e22aad
-      COVERAGE_FILE: ${{ runner.temp }}/m4-coverage
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -55,6 +54,7 @@ jobs:
           M4_REQUIRE_PG16: '1'
         run: |
           set -euo pipefail
+          export COVERAGE_FILE="$RUNNER_TEMP/m4-coverage"
           python -m venv "$RUNNER_TEMP/raster-venv"
           "$RUNNER_TEMP/raster-venv/bin/pip" install -r services/raster-service/requirements.txt pytest pytest-asyncio "pytest-cov>=5.0.0" Pillow
           "$RUNNER_TEMP/raster-venv/bin/pip" freeze > "$RUNNER_TEMP/m4-evidence/installed.txt"
