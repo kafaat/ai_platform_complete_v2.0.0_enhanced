@@ -24,6 +24,7 @@ def test_farm_toggle_survives_a_fresh_page_and_records_two_versions(link):
     async def exercise(client, db, fields, _actor):
         from api import platform_runtime
         from api.routers import settings
+
         from shared.agronomy.agronomic_settings import enabled_links
 
         client._transport.app.include_router(settings.router)
