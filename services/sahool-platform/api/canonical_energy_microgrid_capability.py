@@ -1009,6 +1009,16 @@ def _shared_energy_reference(
             -sum(draws[i][k] for i, k in plan),
         )
 
+    # Simulation only: jobs identical except for ID can exchange slots without
+    # affecting any constraint or objective. Sorted IDs give the earliest tie-break.
+    predecessors = [0] * len(jobs)
+    if simulation:
+        last = {}
+        for k, job in enumerate(jobs):
+            key = job[1:]
+            predecessors[k] = last.get(key, 0)
+            last[key] = 1 << k
+
     states = 0
 
     @cache
@@ -1024,6 +1034,7 @@ def _shared_energy_reference(
             draw = draws[i][k]
             if (
                 mask & (1 << k)
+                or predecessors[k] & ~mask
                 or job[7] > rest
                 or hours[i] not in job[4]
                 or hours[i] + timedelta(minutes=job[2]) > valid_until
