@@ -914,16 +914,17 @@ async def soil_analyte_candidates(
     for v156, the raw legacy object otherwise), ``evidence_ref``
     (``soil_lab_results:<result_id>`` or ``soil_lab_tests:<test_id>``), ``method_code``
     (v156 only), ``legacy_status`` (the legacy row's ``status``, ``approved`` or
-    ``published``; None for v156), ``age_days``, the sample's depth interval (None for a legacy
-    row: its table never recorded one), ``zone_id`` and ``sample_id``. Reads under the caller's tenant RLS;
+    ``published``; None for v156), ``age_days`` from UTC midnight, the sample's depth interval
+    (None for a legacy row), ``zone_id`` and ``sample_id``. Reads under the caller's tenant RLS;
     ``tenant_id`` adds an explicit filter for callers that hold it.
     """
     return await conn.fetch(
         """SELECT sampled_on, sampled_on_source, result, evidence_ref, method_code,
                   legacy_status, depth_from_cm, depth_to_cm, zone_id, sample_id, unit, reviewed,
-                  EXTRACT(EPOCH FROM (now() - sampled_on)) / 86400.0 AS age_days
+                  EXTRACT(EPOCH FROM (now() - (sampled_on::timestamp AT TIME ZONE 'UTC')))
+                    / 86400.0 AS age_days
            FROM (
-             SELECT COALESCE(s.sampled_on, s.created_at::date) AS sampled_on,
+             SELECT COALESCE(s.sampled_on, (s.created_at AT TIME ZONE 'UTC')::date) AS sampled_on,
                     CASE WHEN s.sampled_on IS NULL THEN 'sample_created_at'
                          ELSE 'sampled_on' END AS sampled_on_source,
                     jsonb_build_object($2::text, r.value_json) AS result,
@@ -939,14 +940,14 @@ async def soil_analyte_candidates(
                AND r.analyte=$2 AND r.quality_status='approved' AND r.observed_at <= now()
                AND ($4::uuid IS NULL OR s.tenant_id=$4::uuid)
              UNION ALL
-             SELECT COALESCE(sampled_on, created_at::date),
+             SELECT COALESCE(sampled_on, (created_at AT TIME ZONE 'UTC')::date),
                     CASE WHEN sampled_on IS NULL THEN 'legacy_created_at' ELSE 'sampled_on' END,
                     result, 'soil_lab_tests:' || test_id, NULL, 0, updated_at, status,
                     NULL, NULL, NULL, test_id, NULL, FALSE
              FROM soil_lab_tests WHERE field_id=$1 AND status IN ('approved','published')
                AND result ?| $3::text[] AND ($4::uuid IS NULL OR tenant_id=$4::uuid)
            ) AS evidence
-           WHERE sampled_on <= CURRENT_DATE
+           WHERE sampled_on <= (now() AT TIME ZONE 'UTC')::date
            ORDER BY sampled_on DESC, source_priority DESC, observed_at DESC, evidence_ref
            LIMIT $5""",
         field_id,
@@ -1097,7 +1098,7 @@ def ece_evidence_from_candidates(
                 "zone_id": (str(_row_get(row, "zone_id") or "").strip()) or None,
             }
         )
-    found = salinity_by_depth(readings, today or date.today())
+    found = salinity_by_depth(readings, today or datetime.now(UTC).date())
     other = None
     if found["status"] == "other_extract":
         other = next(r for r in readings if not r["ece"] and is_surface_reading(r))
@@ -1175,7 +1176,8 @@ async def latest_approved_soil_analysis(
     head = await conn.fetchrow(
         """SELECT ref_id, sampled_on, sampled_on_source, source_priority, legacy_result,
                   legacy_status FROM (
-             SELECT s.sample_id AS ref_id, COALESCE(s.sampled_on, s.created_at::date) AS sampled_on,
+             SELECT s.sample_id AS ref_id,
+                    COALESCE(s.sampled_on, (s.created_at AT TIME ZONE 'UTC')::date) AS sampled_on,
                     CASE WHEN s.sampled_on IS NULL THEN 'sample_created_at'
                          ELSE 'sampled_on' END AS sampled_on_source,
                     1 AS source_priority, max(r.observed_at) AS observed_at,
@@ -1187,13 +1189,13 @@ async def latest_approved_soil_analysis(
                AND ($2::uuid IS NULL OR s.tenant_id=$2::uuid)
              GROUP BY s.sample_id, s.sampled_on, s.created_at
              UNION ALL
-             SELECT test_id, COALESCE(sampled_on, created_at::date),
+             SELECT test_id, COALESCE(sampled_on, (created_at AT TIME ZONE 'UTC')::date),
                     CASE WHEN sampled_on IS NULL THEN 'legacy_created_at' ELSE 'sampled_on' END,
                     0, updated_at, result, status::text
              FROM soil_lab_tests WHERE field_id=$1 AND status IN ('approved','published')
                AND result <> '{}'::jsonb AND ($2::uuid IS NULL OR tenant_id=$2::uuid)
            ) AS evidence
-           WHERE sampled_on <= CURRENT_DATE
+           WHERE sampled_on <= (now() AT TIME ZONE 'UTC')::date
            ORDER BY sampled_on DESC, source_priority DESC, observed_at DESC, ref_id
            LIMIT 1""",
         field_id,

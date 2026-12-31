@@ -420,6 +420,35 @@ def test_six_thousand_ages_read_the_same_in_both_stores():
         assert both[0] == both[1], readings
 
 
+@pytest.mark.parametrize(("age", "current"), [(364, True), (365, False)])
+def test_surface_age_uses_the_utc_day_in_both_stores(monkeypatch, age, current):
+    from api import lab_store
+    from core import field_intelligence_adapters
+
+    instant = datetime(2026, 12, 29, 22, 30, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    class LocalDate(date):
+        @classmethod
+        def today(cls):
+            return instant.date() + timedelta(days=1)
+
+    monkeypatch.setattr(lab_store, "datetime", Clock)
+    monkeypatch.setattr(lab_store, "date", LocalDate)
+    monkeypatch.setattr(field_intelligence_adapters, "datetime", Clock)
+
+    readings = [_r(2) | {"sampled_on": instant.date() - timedelta(days=age)}]
+    stored = _stored(readings)
+    profile = soil_signal_from_profile(_profile(readings))
+    assert profile["current"] is current
+    assert (stored["ece"] is not None) is current
+    assert stored["surface_status"] == profile["evidence_status"]
+
+
 # ── what reads it ────────────────────────────────────────────────────────────────────────
 
 

@@ -2049,12 +2049,16 @@ async def build_evidence_response(
     save_pending_approval: Callable[[dict[str, Any]], None],
     before_owner_write: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
+    from .evidence_answer import EXPOSURE, may_tell_of_an_injury, safe_end, safety_response
+
     loop = asyncio.get_running_loop()
     deadline = loop.time() + _ADVISOR_REQUEST_TIMEOUT_SECONDS
     # Native tools can produce sampling plans, so preserve the owner's validation budget.
     work_deadline = deadline - _EXTENDED_AUDIT_TIMEOUT_SECONDS
     tenant_id = validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
     voice_read_only = getattr(req, "voice_read_only", False) is True
+    safety = safety_response(req.question)
+    emergency = safety is not None and safety[1] == EXPOSURE
     # Establish the zero-tool voice budget before any evidence dependency runs.
     _envelope_tool_gate: set[str] = set()
     max_tool_rounds = 0 if voice_read_only else 3
@@ -2065,7 +2069,10 @@ async def build_evidence_response(
 
     async with httpx.AsyncClient() as client:
         field_state = req.current_field_state
-        if field_state is None:
+        if emergency and not voice_read_only:
+            # The emergency message is independent of field facts. Voice still needs its policy.
+            field_state = None
+        elif field_state is None:
             try:
                 field_timeout = _remaining_seconds(work_deadline, 30.0)
                 if field_timeout <= 0:
@@ -2171,16 +2178,6 @@ async def build_evidence_response(
         if voice_read_only:
             _require_voice_policy(_extract_ai_context_pack(field_state), tenant_id)
 
-        # Keep possible human incidents out of agronomic search and model prompts.
-        from .evidence_answer import (
-            EXPOSURE,
-            may_tell_of_an_injury,
-            safe_end,
-            safety_response,
-        )
-
-        safety = safety_response(req.question)
-        emergency = safety is not None and safety[1] == EXPOSURE
         if safety:
             reclamation = None
         # The tenant's active season, not the request body, selects the crop.

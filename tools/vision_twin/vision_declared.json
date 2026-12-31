@@ -1,0 +1,260 @@
+{
+  "schema": "twin-architecture-model/v1",
+  "project": {
+    "id": "sahool-vision-pilot",
+    "repository": "kafaat/ai_platform_complete_v2.0.0_enhanced",
+    "environment": "source-review"
+  },
+  "actors": [],
+  "entities": [
+    {
+      "id": "raster",
+      "label": "raster — services/raster-service/main.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:raster"
+      ]
+    },
+    {
+      "id": "indicators",
+      "label": "indicators — services/indicators-service/observation_timeline.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:indicators"
+      ]
+    },
+    {
+      "id": "vegetation",
+      "label": "vegetation — services/vegetation-analysis-service/routers/anomalies.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:vegetation"
+      ]
+    },
+    {
+      "id": "diagnosis",
+      "label": "diagnosis — services/vegetation-analysis-service/diagnosis_engine.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:diagnosis"
+      ]
+    },
+    {
+      "id": "edge",
+      "label": "edge — services/edge-inference/models/pest_detector.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:edge"
+      ]
+    },
+    {
+      "id": "scout",
+      "label": "scout — services/scout-ingest-service/detection_link_api.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:scout"
+      ]
+    },
+    {
+      "id": "decision",
+      "label": "decision — services/decision-service/main.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:decision"
+      ]
+    },
+    {
+      "id": "platform",
+      "label": "platform — services/sahool-platform/core/ndvi_analysis.py",
+      "kind": "service",
+      "evidence_ids": [
+        "ev:platform"
+      ]
+    },
+    {
+      "id": "mobile",
+      "label": "mobile — mobile/sahool_app/lib/features/scouting/presentation/new_observation_cubit.dart",
+      "kind": "ui",
+      "evidence_ids": [
+        "ev:mobile"
+      ]
+    },
+    {
+      "id": "spectral_observation",
+      "kind": "dataset",
+      "label": "spectral_observation",
+      "evidence_ids": [
+        "ev:indicators"
+      ]
+    },
+    {
+      "id": "spatial_anomaly",
+      "kind": "dataset",
+      "label": "spatial_anomaly",
+      "evidence_ids": [
+        "ev:vegetation"
+      ]
+    },
+    {
+      "id": "field_photo_detection",
+      "kind": "dataset",
+      "label": "field_photo_detection",
+      "evidence_ids": [
+        "ev:scout"
+      ]
+    },
+    {
+      "id": "decision_candidate",
+      "kind": "dataset",
+      "label": "decision_candidate",
+      "evidence_ids": [
+        "ev:decision"
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel:1",
+      "source": "raster",
+      "target": "indicators",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:raster",
+        "ev:indicators"
+      ]
+    },
+    {
+      "id": "rel:2",
+      "source": "indicators",
+      "target": "vegetation",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:indicators",
+        "ev:vegetation"
+      ]
+    },
+    {
+      "id": "rel:3",
+      "source": "vegetation",
+      "target": "diagnosis",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:vegetation",
+        "ev:diagnosis"
+      ]
+    },
+    {
+      "id": "rel:4",
+      "source": "diagnosis",
+      "target": "decision",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:diagnosis",
+        "ev:decision"
+      ]
+    },
+    {
+      "id": "rel:5",
+      "source": "edge",
+      "target": "scout",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:edge",
+        "ev:scout"
+      ]
+    },
+    {
+      "id": "rel:6",
+      "source": "scout",
+      "target": "decision",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:scout",
+        "ev:decision"
+      ]
+    },
+    {
+      "id": "rel:7",
+      "source": "mobile",
+      "target": "scout",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:mobile",
+        "ev:scout"
+      ]
+    },
+    {
+      "id": "rel:8",
+      "source": "platform",
+      "target": "decision",
+      "kind": "DEPENDS_ON",
+      "evidence_ids": [
+        "ev:platform",
+        "ev:decision"
+      ]
+    }
+  ],
+  "data_assets": [
+    {
+      "id": "spectral_observation",
+      "owner_id": null,
+      "producer_ids": [
+        "indicators"
+      ],
+      "consumer_ids": [
+        "vegetation"
+      ],
+      "sor_id": null,
+      "evidence_ids": [
+        "ev:indicators"
+      ]
+    },
+    {
+      "id": "spatial_anomaly",
+      "owner_id": null,
+      "producer_ids": [
+        "vegetation"
+      ],
+      "consumer_ids": [
+        "diagnosis"
+      ],
+      "sor_id": null,
+      "evidence_ids": [
+        "ev:vegetation"
+      ]
+    },
+    {
+      "id": "field_photo_detection",
+      "owner_id": null,
+      "producer_ids": [
+        "edge",
+        "scout"
+      ],
+      "consumer_ids": [
+        "diagnosis"
+      ],
+      "sor_id": null,
+      "evidence_ids": [
+        "ev:scout"
+      ]
+    },
+    {
+      "id": "decision_candidate",
+      "owner_id": null,
+      "producer_ids": [
+        "diagnosis"
+      ],
+      "consumer_ids": [
+        "decision"
+      ],
+      "sor_id": null,
+      "evidence_ids": [
+        "ev:decision"
+      ]
+    }
+  ],
+  "events": [],
+  "workflows": [],
+  "wave_lanes": [],
+  "assurance": "DECLARED_UNVERIFIED"
+}

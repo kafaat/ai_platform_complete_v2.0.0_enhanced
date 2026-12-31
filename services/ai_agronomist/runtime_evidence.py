@@ -49,11 +49,17 @@ def derive_cloud_risk(pack: dict[str, Any] | None) -> float | None:
 def extract_pack_ndvi_grid(pack: dict[str, Any] | None) -> list[list[float]] | None:
     """Forward an NDVI grid from the pack if the raster pipeline provided one."""
     p = pack if isinstance(pack, dict) else {}
-    for src in (p, _imagery(p)):
-        grid = src.get("ndvi_grid") if isinstance(src, dict) else None
-        if isinstance(grid, list) and grid and all(isinstance(r, list) for r in grid):
-            return grid  # type: ignore[return-value]
-    return None
+    imagery = _imagery(p)
+    # Match zoning_evidence_context. A corrupt scene must not fall back to
+    # pixels from a different observation while retaining its quality.
+    grid = imagery.get("ndvi_grid")
+    if grid is None:
+        grid = p.get("ndvi_grid")
+    if not isinstance(grid, list) or not grid or not all(isinstance(r, list) and r for r in grid):
+        return None
+    if any(len(r) != len(grid[0]) for r in grid):
+        return None
+    return grid
 
 
 def boundary_imagery_context(pack: dict[str, Any] | None) -> dict[str, Any]:
@@ -95,7 +101,8 @@ def pack_ndvi_grid_evidence(pack: dict[str, Any] | None) -> dict[str, Any] | Non
         return None
     p = pack if isinstance(pack, dict) else {}
     im = _imagery(p)
-    quality = im.get("ndvi_grid_quality")
+    # Legacy flat grids have no verified association to nested quality.
+    quality = im.get("ndvi_grid_quality") if im.get("ndvi_grid") is grid else None
     quality = quality if isinstance(quality, dict) else {}
     # cloud_cover expected as a ratio in [0,1]; convert cloud_pct/100 when only that is given.
     cloud_cover = quality.get("cloud_cover")

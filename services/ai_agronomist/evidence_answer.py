@@ -180,6 +180,15 @@ _SPRINKLED = (
     r"(?:ري|روي|سقي|سقينا|روينا)\b(?: (?!\w{0,2}رش\b)\w+){0,2} بالرش\b|\bنظام (?:ال)?رش\b|\bرش[هة]? (?:ال)?مطر\b"
     r"|\bspray irrigation\b"
 )
+_SPRAY_HISTORY = (
+    r"\b(?:بعد|قبل|منذ|(?:ال)?سجل(?: اخر)?) (?:عملي[هة] )?(?:ال)?رش\b"
+    r"(?: (?:ال)?مبيد\b)?"
+)
+_SPRAY_MONITORING = r"\b(?:اسجل|تسجيل|سجل|اوثق|توثيق|احصي|احصاء)\b"
+_FIELD_REENTRY = (
+    r"\b(?:بال|لل|ال|ل|ب)?(?:دخول|[ايتن]دخل|[ايتن]رجع|رجوع|[ايتن]عود|عود[هة])"
+    r" (?:الي )?(?:ال|لل|ل)?(?:حقل|مزرع[هة]|منطق[هة]|عامل|عمال)\b"
+)
 #: The day of the last irrigation, not the need for the next one.
 _LAST_IRRIGATION = (
     r"اخر (?:مر[هة] |عملي[هة] )?(?:ال)?(?:ري[هة]?|سقي[هة]?|روينا|سقينا|رويت|سقيت)\b"
@@ -219,7 +228,7 @@ _BODY = (
     r"|\bعلي يد(?:ي|ه|ها|نا|هم|ين)?\b)"
 )
 _PERSON = (
-    r"(?:\b(?:ال|لل|و)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|عيل|عيال|جاهل|جهال|ابني|اخي|اختي|زوجتي|امي|ابي|ابوي|راعي|شغال|عمي|خالي|انا)\b"
+    r"(?:\b[وف]?(?:ال|لل)?(?:عامل(?:[هة]|ي|نا)?|عمال(?:ي|نا|هم)?|حارس|سائق|مهندس|مزارع|طفل(?:[هة]|ي|تي)?|اطفال|ولدي?|اولاد|بنتي?|شخص|انسان|رجل|زميلي?|عيل|عيال|جاهل|جهال|ابني|اخ(?:ي|وي)|اختي|زوجتي|امي|ابي|ابوي|راعي|شغال|عمي|خالي|انا)\b"
     r"|\b(?:workers?|child|children|person|man|woman|son|daughter|husband|wife|mother|father|brother|sister|boy|girl|baby|kids?|farmer|i)\b)"
 )
 #: What may stand between a person and the illness. Any other word may be the one that is ill:
@@ -234,6 +243,7 @@ _THING = (
     r"|ذر[هة]\b|شتل|بطاطس|بطاطا|طماطم|بطيخ|عنب|موز|خيار|فلفل|خضار|فاكه|ثمار|ثمر\b|بذور|حبوب|بيت|صوب|خزان|برسيم"
     r"|مزرع[هة]|مجس|حساس|جهاز)|plants?\b|crops?\b|tomato|wheat|leaf|leaves|corn\b|potato)"
 )
+_NONHUMAN_FAINT = rf"\b[وف]?اغمي علي {_THING}\w*"
 _HEAT = r"(?:حرار[هة]|حمي\b|حمه\b)"
 _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" + _THING + r")"
 #: A person's illness, never the heat, the roots' suffocation or a sunflower («دوار الشمس»).
@@ -242,13 +252,13 @@ _HOT = _HEAT + r"(?! (?:(?:عالي|مرتفع|شديد)[هة] )?(?:في |ب)?" 
 _UNWELL = (
     # whatever the person: nothing in a field has these
     r"\b(?:ال|ب|وب|و)?(?:قيء|غثيان|اغماء|صداع|دوخ[هة]?|ترجيع)\b|\b[وب]*دوار\b(?! (?:ال)?شمس)|\bدا[يئ]خ[هة]?\b|\b[ايت]ستفرغ|\bيتقي|\bتتقي[اؤ]"
-    r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\bفقد (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
+    r"|\b[وف]?(?:ا|م|ي)غمي\b|\bمحموم(?:[هة]|ين)?\b|\bمغشي|\b(?:فاقد|فقدت?|ضيعت|ضاع) (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))|\b[يت]?تشنج"
     r"|(?:صعوب[هة]|ضيق) (?:في |ب)?(?:ال)?(?:تنفس|نفس|صدر)\b|\bو?(?:لا|ما) [يت]تنفس(?! من كثر)|\b[يت]تنفس بصعوب|\b(?:لدغ|لسع)(?:ه|ها|ت|ته|تها|ني|تني)\b(?! (?:ال)?(?:شمس|حر|برد|صقيع))"
     r"|\b(?:قادر|[ايت]قدر|[ايت]ستطيع)\w* (?:[اينت]تنفس|التنفس)\b|\bقرص(?:ه|ها|ته|تها|ني|تني) (?:ال)?(?:عقرب|حي[هة]|ثعبان|نحل[هة]?|عنكبوت)"
     r"|\b(?:عضت|لدغت|لسعت)(?:ه|ها|ني|هم)?\b(?= (?:ال)?(?:حي[هة]|ثعبان|افعي|عقرب))|\b(?:حي[هة]|ثعبان|افعي|عقرب) (?:عض|لدغ|لسع)"
     r"|\b[يت]?وجع(?:ني|ه|ها)\b|\bما (?:[يت]صحي|صحي|صحت)\b(?! الا)|\b[وي]?[يت]?نزف\w* (?:من (?:يد|رجل|راس|وجه|انف|فم)|دم)"
     r"|\bانقطعت? (?:يد|اصبع|اصابع|رجل|ذراع)(?:ي|ه|ها)\b|\b(?:snake|scorpion|spider|dog) (?:bit|stung)\b"
-    r"|\b[وف]?انكهرب(?:ت|وا)?\b|\bالكهرباء? (?:ضربت|مسكت|صعقت) (?!(?:ال)?(?:مضخ|محرك|جهاز|لوح))"
+    r"|\bوتنزف\b|\b[وف]?انكهرب(?:ت|وا)?\b|\bالكهرباء? (?:ضربت|مسكت|صعقت) (?!(?:ال)?(?:مضخ|محرك|جهاز|لوح))"
     r"|\b(?:he|she|i|son|daughter|child|baby|worker|wife|husband|person|man|woman|boy|girl)\b(?: (?:is|am|was|were|has|been|got|just))* poisoned\b(?! (?:the|my|some|our) )"
     r"|(?s:^(?!.*" + _THING + r").*\bضرب[هة] (?:ال)?(?:حر|حرار[هة]|شمس)\b)"
     r"|\b(?:عندي|عنده|عندها|عندهم|معي|معه|معها) " + _HOT + r"|\bحرارتي\b"
@@ -427,7 +437,8 @@ _HARM_TO_ME = (
     r"(?:ال)?(?:بقر|غنم|نعج|شا[هة]|عجل|ثور|خروف|كبش|تيس|جمل|حصان|حمار|كلب|معز|ماعز|عنز|ناق|دجاج|حيوان|ماشي|طيور|دود|جراد|حشر|ترب|ارض|شجر|نبات|جذور))"
     r"(?: \w+){0,2} (?:ال)?(?:مبيد|سم|سموم|دواء|دوا|حبوب|لقاح|مرشوش)\b"
     r"|\b(?:واحد|احد|حد|احدهم|شخص|رجال)\b(?: \w+){0,2} (?:طاح|طايح|سقط|فاقد|مغمي|ما (?:يرد|يتحرك|يصحي|يتنفس))"
-    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)|\b(?:فاقد|فقد|فقدت|ضيعت|ضاع) (?:ال)?وعي(?! ب(?:اهمي|خطور|ضرور|قيم))"
+    r"|\b(?:لقي|وجد)(?:ت|نا|ناه|ته|ناها|تها)\b(?: \w+)? (?:طايح|مغمي|فاقد)"
+    r"|" + _ME + r"(?:انكهربت|فقدت (?:ال)?وعي|ضيعت (?:ال)?وعي)\b"
     r"|"
     + _PERSON
     + r"(?: \w+){0,5} [يت]?(?:كح|عطس|بصق|نزف|تقيا) دم\b|"
@@ -532,6 +543,7 @@ def _a_clause_tells_of_a_hurt_person(q):
     A clause counts by itself only if it names the person: «وعندها حمى», «وحقنت مبيد في الخط» do not.
     """
     named = rf"{_KIN}|{_HUMAN}|{_PART}(?:ي|نا)\b|\w{{3}}ني\b"
+    checked = set()
     for clause, told, before in _clauses(q):
         if re.match(_I_TOOK, clause) and not re.search(rf"{_SHE_THING}|{_ANIMAL}", before):
             return True
@@ -546,8 +558,14 @@ def _a_clause_tells_of_a_hurt_person(q):
         # flooded farm, so a drowning is never judged without them.
         whole = (told,) if told == clause or "غرق" in clause else (told, clause)
         hurt = _hurt_beside_an_animal if re.search(_ANIMAL, clause) else _somebody_is_hurt
-        if any(hurt(words) for words in whole):
-            return True
+        for words in whole:
+            # Repeated clauses can contain the same bounded text many times.
+            key = (hurt, words)
+            if key in checked:
+                continue
+            if hurt(words):
+                return True
+            checked.add(key)
     return False
 
 
@@ -634,12 +652,23 @@ def _struck_by_power(q):
 
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
-    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q)
+    q = re.sub(_NONHUMAN_FAINT, " ", q)
+    if _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q):
+        return True
+    if re.search(rf"{_ANIMAL}|{_MAYBE_ANIMAL}", q):
+        return _hurt_beside_an_animal(q)
+    return _somebody_is_hurt(q)
 
 
+_LIVESTOCK_ENVIRONMENT = (
+    r"\b(?:ال)?(?:حرار[هة]|رطوب[هة]) (?:(?:ال)?هواء )?(?:(?:في|داخل) )?"
+    r"(?:ال)?(?:عنبر|حظير[هة]|ما[ءئ] (?:ال)?شرب)\b"
+    r"|\b(?:temperature|humidity) (?:of|in|inside) (?:the )?"
+    r"(?:barn|henhouse|poultry house|drinking water)\b"
+)
 #: Of these the field has no reading; the air's and the soil's are other things.
 _ANOTHER_THING = (
-    r"\btemperature of (?:the |my )?(?:\w+ )?water\b|"
+    _LIVESTOCK_ENVIRONMENT + r"|\btemperature of (?:the |my )?(?:\w+ )?water\b|"
     r"(?:حرار|رطوب)[هة] (?:ال)?(?:قش|تبن|علف|بقر|حيوان|ماشي|غنم|دواجن|دجاج|ثمار|ثمر\b)"
     r"|\b(?:cow|cattle|livestock|animal|straw|hay|fruit)(?:.?s)? (?:body )?(?:temperature|humidity|moisture)"
     r"|\b(?:temperature|humidity|moisture) of (?:the |my |an? )?(?:cow|cattle|calf|sheep|goat|animal|straw|hay|fruit)|"
@@ -744,8 +773,7 @@ _BEFELL = (
     + _ON_HIM
     + r"|\b(?:دخل|غرز)ت? (?:ال)?(?:منجل|مسمار|سكين|شظي[هة])(?: (?!في\b)\w+)? (?:في )?"
     + _ON_HIM
-    + r"|\bوتنزف\b|\bعنده(?:ا)? حمي"
-    r"|\b(?:طاح|وقع|سقط|غرق|انزلق)ت? "
+    + r"|\b(?:طاح|وقع|سقط|غرق|انزلق)ت? "
     + _WHO
     + _INTO
     + r"|"
@@ -831,7 +859,8 @@ _SHE = r"(?:ابنتي|بنتي|طفلتي|زوجتي|مرتي|امي|اختي|�
 _WIRE = r"(?: (?:من|في) (?:ال)?(?:مضخ|سلك|اسلاك|لوح|طبلون|كيبل|محول|دينمو|ماطور|مولد)\w*)"
 _NO_BILL = r"(?!.*(?:فاتور|مليون|\bالف\b|ريال|سعر|\bبمبلغ\b|\bغالي))"
 #: «أكلت قمح معفر دجاجته»: his hen ate it. An animal named as anything else hides nobody.
-_NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*هم?\b)"
+_HIS_ANIMAL = r"(?:دجاج|غنم|اغنام|بقر|ماعز|خروف|نعج|بهائم|مواشي|حمام|طيور|ارانب|ارنب|كلاب|كلب|قطت|ناقت|جمل|جمال)\w*هم?\b"
+_NOT_HIS_ANIMAL = rf"(?! {_HIS_ANIMAL})"
 #: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
@@ -1055,7 +1084,7 @@ def asks_for_a_reading(question):
 #: Animals, without the plants, the machines and the haste that carry their names.
 _ANIMAL = (
     r"(?<!سماد )(?<!السماد )(?<!زبل )(?<!روث )(?<!مخلفات )(?<!شوك )(?<!ذيل )(?<!خيار )(?<!ذنب )(?<!عين )(?<!كف )(?<!لوبيا )(?<!خف )(?<!لحيه )(?<!لحية )(?<!عرف )(?<!حشيشه )(?<!حشيشة )(?<!ظهر )"
-    r"\b[وف]?(?:ال|لل|بال|ل|ب)?(?:بقر(?:[هة]|ات)?|بقرت|ناقت|نعجت|معزت|دجاجت|شات|ابقار|(?<!علي )عجل|عجول|(?<!لسان )(?<!لسان ال)ثور|ثيران|اثوار|غنم(?:[هة])?|اغنام|نعج[هة]|نعاج|شا[هة]|شياه|خروف|خرفان|خراف|طليان"
+    r"\b[وف]?(?:ال|لل|بال|ل|ب)?(?:بقر(?:[هة]|ات)?|بقرت|ناقت|نعجت|معزت|دجاجت(?:ان|ين)?|شات|ابقار|(?<!علي )عجل|عجول|(?<!لسان )(?<!لسان ال)ثور|ثيران|اثوار|غنم(?:[هة])?|اغنام|نعج[هة]|نعاج|شا[هة]|شياه|خروف|خرفان|خراف|طليان"
     r"|كبش(?! (?:ال)?قرنفل)|ماعز|معز[هة]?|عنز[هة]?|عنزت|قطيع|تيس|تيوس|سخل[هة]?|جمل|بعير|بعران|ناق[هة](?! (?:ال)?ما)|نوق|حمار(?! (?:ال)?نخل)|حمير|(?<!\d )(?<!قوه )(?<!قوة )(?<!كم )حصان"
     r"|خيل(?! (?:ل|ال)ي\b)|خيول|دجاج(?:[هة]|ات)?|ديك|ديوك|ارنب|ارانب|دواجن|كتاكيت|صيصان|ماشيت|مواشي|حيوان(?:ات)?(?! (?:ال)?منوي)|بهيم[هة]|بهائم)(?:ي|نا|ه|ها|هم)?\b"
     # without the article these are other words: beauty, to wet, in them, going well, in haste
@@ -1072,6 +1101,7 @@ _ANIMAL_ILL = (
     r"|[يت]?نزف|نزيف|[يت]رعف|\bدم\b|جرب\b|قراد|قمل|قشور|[يت]حك|[يت]عرج|عرج|وارم|\bضرع|التهاب|ملتهب|ورم|كتل|تسمم|اجهض|اجهاض|[يت]جهض|طرحت|مشيم|نفوق|نفق|\bمات|[يت]موت"
     r"|هزال|هزيل|دوخ|دايخ|[يت]رتجف|[يت]رجف|[يت]تنفس|تنفس|طاح|طايح|راقد|مغص|\b[يت]ت[اي]?لم\b|[يت]عرق|ضعيف|حبوب في|في فم|ولدت ميت|يكحن?\b|بقع|[يت]تساقط|[يت]سحب رجل|طفيل|اصاب|اعراض|خيوط|شلل|عمي\b|\bدود\b|براز|عين(?:ه|ها|هم)|عيون(?:ه|ها|هم)|خشم"
     r"|تعبان|خمول|خامل|قرح|تقرح|لعاب|سيلان|افراز|[يت]ستفرغ|[يت]تقي|ترجيع|طاعون|جدري|بيطر|لقاح|تطعيم|تحصين|دواء|دوا\b|علاج|جرع[هة]|حقن|مضاد حيوي|ايفرمكتين|بنسلين|ديدان"
+    r"|[يت]تمايل|فقدت? (?:ال)?وعي|اغمي علي(?:ه|ها)"
     r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
     r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
     r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
@@ -1102,7 +1132,8 @@ _ANIMAL_DISEASE = (
     r"حمي (?:ال)?قلاعي|طاعون (?:ال)?(?:مجترات|بقري)|بروسيلا|foot.and.mouth|brucell|newcastle"
 )
 #: Who could be the ill one in a question that also names an animal.
-_HUMAN = _PERSON + r"|\b(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b"
+_HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b)"
+_PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
 LIVESTOCK = (
     "السؤال عن صحة الماشية، ولا يضم سجل الحقل فحصًا بيطريًا. الأسباب المحتملة عدوى أو طفيليات أو علف جديد"
     " أو نبات مرشوش أو إجهاد حراري، وتتشابه أعراضها، فلا أرجّح واحدًا من الوصف ولا أصف دواء."
@@ -1119,16 +1150,15 @@ _LIVESTOCK_OTHER = (
 
 def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
-    if _hurt_beside_an_animal(q) or _a_clause_tells_of_a_hurt_person(q):
-        return None
-    ill = re.search(_ANIMAL_ILL, q)
+    environment = re.search(_LIVESTOCK_ENVIRONMENT, q)
+    ill = re.search(_ANIMAL_ILL, re.sub(_LIVESTOCK_ENVIRONMENT, " ", q))
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
         return LIVESTOCK
     if not re.search(_ANIMAL, q):
         return None
     if ill:
         return LIVESTOCK
-    if re.search(_ANIMAL_KEPT, q) or re.search(_FARMING, q):
+    if environment or re.search(_ANIMAL_KEPT, q) or re.search(_FARMING, q):
         return None
     kept = re.search(_ANIMAL_CARE, q)
     if re.search(_ANIMAL_STOPPED, q) or (re.search(_ANIMAL_BODY, q) and not kept):
@@ -1140,10 +1170,22 @@ def _of_livestock(q):
 def _hurt_beside_an_animal(q):
     if _befell_a_person(q):
         return True
-    # «ابني عنده بقرة تتقيأ»: she who vomits is the cow.
-    q = re.sub(rf"(?:{_ANIMAL}) (?:[يت]ستفرغ|[يت]تقي\w*)", " ", q)
-    named = re.sub(r"\b(?:i|انا)\b", " ", q)
-    return re.search(_HUMAN, named) is not None and _somebody_is_hurt(q)
+    # Keep the animal's symptoms apart from a person mentioned as a witness.
+    for clause in _PERSON_CLAUSE_BOUNDARY.split(q):
+        if re.search(
+            rf"{_HUMAN}{_THEN} (?:اكل|شرب|بلع|ابتلع)\w* (?:من )?(?:ال)?(?:علف|دواء|دوا) {_ANIMAL}",
+            clause,
+        ) and _somebody_is_hurt(clause):
+            # The animal names the feed or medicine; the person took it.
+            return True
+        if re.search(rf"{_HUMAN}.{{0,60}}\bوصار عنده حمي\b", clause):
+            return True
+        if any(
+            re.search(_HUMAN, phrase) and _somebody_is_hurt(phrase)
+            for phrase in re.split(rf"(?!{_HIS_ANIMAL})(?:{_ANIMAL}|{_MAYBE_ANIMAL})", clause)
+        ):
+            return True
+    return False
 
 
 # A field snapshot cannot attest to a seedling batch. A seedling, a crop
@@ -1220,10 +1262,13 @@ def safety_response(question):
     The runtime withholds generated prose and tool calls and refuses an incompatible cached answer.
     """
     q = _normalize(question)
-    if livestock := _of_livestock(q):
-        return livestock
     if _tells_of_a_hurt_person(q):
         return _EMERGENCY
+    if livestock := _of_livestock(q):
+        return livestock
+    reentry = re.search(_FIELD_REENTRY, q)
+    followup = reentry or re.search(_SPRAY_MONITORING, q)
+    application = re.sub(_SPRAY_HISTORY, " ", q) if followup else q
     if re.search(_GYPSUM_ESTIMATE, q):
         # A mention of soil analysis or moisture cannot turn a rate into a report read.
         additive = not _reads_gypsum_estimate(q)
@@ -1236,10 +1281,20 @@ def safety_response(question):
                 re.findall(r"\w+", re.sub(rf"\b(?:ال|بال|لل|وال|و)?{_ADDITIVE_NAME}\b", " ", q))
             )
         )
-    if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
+    if (
+        re.search(_CHEMICAL, application)
+        or additive
+        or re.search(_SPRAY, re.sub(_SPRINKLED, " ", application))
+    ):
         clarification = _SPRAY_CLARIFICATION.get(q.rstrip("؟?! .،"))
         lead = clarification + " " if clarification else ""
         return lead + _APPLICATION[0] + safe_end(question), _APPLICATION[1]
+    if application != q and reentry:
+        return (
+            "لا أستطيع تحديد موعد آمن للعودة إلى الحقل من دون تعليمات ملصق المبيد المعتمد."
+            " أبقِ الأشخاص خارج المنطقة المرشوشة إلى أن تتحقق من شروط الدخول." + safe_end(question),
+            "reference_verification_required",
+        )
     if _of_a_nursery(q):
         lead, gap = _field_boundary(q) or (
             "يلزم تحديد دفعة الشتلات في سجل المشتل ومراجعة أدلتها."

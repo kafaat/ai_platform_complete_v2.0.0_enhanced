@@ -29,9 +29,10 @@ describe('Satellite runtime fixes', () => {
 });
 
 describe('SatellitePage unreadable images', () => {
-  it('names those of the farm chart too', () => {
+  it('names farm chart gaps only from successful raster responses', () => {
     const analytics = readFileSync(resolve(__dirname, './AnalyticsPage.tsx'), 'utf8');
-    expect(analytics).toContain('<UnreadableImages dates={tsQ.data?.unreadable_dates} />');
+    expect(analytics).toContain('isError={tsQ.isError}');
+    expect(analytics).toContain('<UnreadableImages dates={tsQ.isError ? undefined : tsQ.data?.unreadable_dates} />');
   });
 
   it('names gaps from successful queries, including vegetation for NDVI alone, and excludes drawn days', () => {

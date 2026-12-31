@@ -295,7 +295,58 @@ def _chemical_action_positions(tokens: list[str], wo_type: str) -> list[int]:
     return positions
 
 
+def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
+    """Recognize bounded non-orders without mistaking a separate question for one.
+
+    In chemical context, deferral, danger, lack of need, temporal fragments and
+    questions are not affirmative stored intent. Preserve punctuation until this
+    check: the token classifier alone cannot distinguish «ترش؟» from «ترش».
+    This is deliberately a refusal rule, not a general Arabic/English parser.
+    """
+    clauses = re.split(r"([,،;؛.!?؟\n]+)", text.lower())
+    for i in range(0, len(clauses), 2):
+        clause = _tokens(clauses[i])
+        actions = _chemical_action_positions(clause, wo_type)
+        if not actions:
+            continue
+        forms = [_ar_forms(token) for token in clause]
+        first = actions[0]
+        punctuation = clauses[i + 1] if i + 1 < len(clauses) else ""
+        if "?" in punctuation or "؟" in punctuation:
+            return True
+        if first > 0 and clause[first - 1] in {"بعد", "قبل", "after", "before"}:
+            return True
+        if any(
+            form & {"لاحق", "لاحقا", "خطر", "خطير", "خطرة"}
+            or token in {"later", "unsafe", "dangerous", "hazardous", "risky"}
+            for token, form in zip(clause, forms, strict=True)
+        ):
+            return True
+        if any(
+            form & {"هل", "متى", "كيف", "اين", "أين", "لماذا", "ماذا", "ما", "كم"}
+            or token in {"when", "why", "how", "whether", "where", "what", "which"}
+            for token, form in zip(clause[:first], forms[:first], strict=True)
+        ):
+            return True
+        if any(
+            clause[j] in {"can", "could", "should", "shall", "may", "must"}
+            and clause[j + 1] in {"i", "we", "you", "he", "she", "they"}
+            for j in range(max(0, first - 1))
+        ):
+            return True
+        if any(
+            form & {"مافي", "مافيش", "مفيش", "مافيه"}
+            and j + 1 < len(forms)
+            and forms[j + 1] & {"داع", "داعي", "حاجة"}
+            for j, form in enumerate(forms)
+        ):
+            return True
+    return False
+
+
 def _positive_chemical_text(text: str, wo_type: str, *, declared: bool = False) -> bool:
+    if _nonaffirmative_chemical_clause(text, wo_type):
+        return False
     tokens = _tokens(text.lower())
     positions = _chemical_action_positions(tokens, wo_type)
     other = "fertilization" if wo_type == "spraying" else "spraying"

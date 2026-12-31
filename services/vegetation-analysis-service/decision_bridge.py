@@ -68,6 +68,33 @@ class DecisionBridge:
             },
             "payload": body,
         }
+        # Validate the complete referral before either remote write.
+        referral_key = hashlib.sha256(f"{diagnosis.diagnosis_ref}|decision".encode()).hexdigest()[
+            :24
+        ]
+        referral = DiagnosisDecisionReferralV1(
+            referral_ref=f"urn:sahool:decision-referral:dref_{referral_key}",
+            tenant_id=diagnosis.tenant_id,
+            field_id=diagnosis.field_id,
+            season_id=diagnosis.season_id,
+            diagnosis_ref=diagnosis.diagnosis_ref,
+            field_context=FieldContextRefV1(
+                field_state_ref=field_state_ref,
+                soil_context_ref=soil_context_ref,
+                weather_context_ref=weather_context_ref,
+            ),
+            evidence_bundle=diagnosis.evidence_bundle,
+            suggested_action_class=SuggestedActionClassV1(
+                action_type="investigate_and_recommend",
+                urgency="medium",  # Input quality is not agronomic urgency.
+            ),
+            validity_context=ValidityContextV1(
+                valid_from=now,
+                valid_until=now + timedelta(hours=48),
+                weather_window_required=False,
+            ),
+            referred_at=now,
+        )
         async with httpx.AsyncClient(timeout=self.timeout_s, trust_env=False) as client:
             snap = await client.post(
                 f"{self.base_url}/v1/evidence/vegetation-snapshots",
@@ -120,32 +147,6 @@ class DecisionBridge:
                 raise RuntimeError(f"decision_referral_rejected:{dec.status_code}")
             result = dec.json()
 
-        referral_key = hashlib.sha256(f"{diagnosis.diagnosis_ref}|decision".encode()).hexdigest()[
-            :24
-        ]
-        referral = DiagnosisDecisionReferralV1(
-            referral_ref=f"urn:sahool:decision-referral:dref_{referral_key}",
-            tenant_id=diagnosis.tenant_id,
-            field_id=diagnosis.field_id,
-            season_id=diagnosis.season_id,
-            diagnosis_ref=diagnosis.diagnosis_ref,
-            field_context=FieldContextRefV1(
-                field_state_ref=field_state_ref,
-                soil_context_ref=soil_context_ref,
-                weather_context_ref=weather_context_ref,
-            ),
-            evidence_bundle=diagnosis.evidence_bundle,
-            suggested_action_class=SuggestedActionClassV1(
-                action_type="investigate_and_recommend",
-                urgency="medium",  # Input quality is not agronomic urgency.
-            ),
-            validity_context=ValidityContextV1(
-                valid_from=now,
-                valid_until=now + timedelta(hours=48),
-                weather_window_required=False,
-            ),
-            referred_at=now,
-        )
         return {
             "referral": referral.model_dump(mode="json"),
             "decision_service": result,

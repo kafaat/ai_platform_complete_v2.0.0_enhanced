@@ -583,3 +583,60 @@ def test_text_after_or_beside_the_inspection_cannot_hide_a_second_action(wo_type
 
     result, _ = classify_recommendation({"wo_type": wo_type, "title": title})
     assert (result == wo_type) is allowed
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title"),
+    [
+        ("spraying", "الرش لاحقا"),
+        ("spraying", "ما في داعي للرش"),
+        ("spraying", "الرش خطر اليوم"),
+        ("spraying", "بعد الرش"),
+        ("spraying", "ترش؟"),
+        ("spraying", "الرَّشّ لاحقًا"),
+        ("spraying", "الرش في وقت لاحق"),
+        ("spraying", "مافي داعي للرش"),
+        ("spraying", "الرش خطير اليوم"),
+        ("spraying", "قبل الرش"),
+        ("spraying", "هل ترش"),
+        ("spraying", "متى نرش"),
+        ("spraying", "Spraying later"),
+        ("spraying", "spraying is dangerous today"),
+        ("spraying", "after spraying"),
+        ("spraying", "Should I spray?"),
+        ("spraying", "Spray?"),
+        ("spraying", "رش مبيد، الرش خطر اليوم"),
+        ("spraying", "رش مبيد، هل نرش؟"),
+        ("fertilization", "التسميد لاحقا"),
+        ("fertilization", "ما في داعي للتسميد"),
+        ("fertilization", "التسميد خطر اليوم"),
+        ("fertilization", "بعد التسميد"),
+        ("fertilization", "تسمد؟"),
+        ("fertilization", "fertilize later"),
+        ("fertilization", "after fertilizing"),
+    ],
+)
+def test_r12_nonaffirmative_chemical_phrase_never_authorizes_stored_type(wo_type, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    # The existing declaration cannot turn a question, deferral, danger signal,
+    # or temporal fragment into the positive intent needed at the route gate.
+    for key in ("title", "action"):
+        assert not stored_recommendation_authorizes({"wo_type": wo_type, key: title}, wo_type)
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title"),
+    [
+        ("spraying", "رش المبيد اليوم"),
+        ("spraying", "رش المبيد بعد تأكيد التشخيص"),
+        ("spraying", "رش وقائي، ما مدة الانتظار؟"),
+        ("spraying", "Spray after review"),
+        ("fertilization", "تسميد الحقل بعد الفحص"),
+        ("fertilization", "apply fertilizer after review"),
+    ],
+)
+def test_r12_affirmative_operations_keep_nonconflicting_conditions(wo_type, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert stored_recommendation_authorizes({"wo_type": wo_type, "title": title}, wo_type)

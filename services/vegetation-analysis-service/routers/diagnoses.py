@@ -10,6 +10,12 @@ from diagnosis_engine import build_diagnosis, load_stored_diagnosis
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.contracts.remote_sensing.identifiers import (
+    FieldStateRef,
+    SoilContextRef,
+    WeatherContextRef,
+)
+
 router = APIRouter()
 _bridge = DecisionBridge()
 
@@ -22,9 +28,9 @@ class DiagnosisRequest(BaseModel):
 class ReferralRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
-    field_state_ref: str
-    soil_context_ref: str | None = None
-    weather_context_ref: str | None = None
+    field_state_ref: FieldStateRef
+    soil_context_ref: SoilContextRef | None = None
+    weather_context_ref: WeatherContextRef | None = None
 
 
 @router.post("/v1/anomalies/{anomaly_ref:path}/diagnoses")

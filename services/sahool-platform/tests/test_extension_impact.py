@@ -250,3 +250,17 @@ def test_grid_share_requires_reported_total(study):
     study["current"].update(energy_kwh=None, energy_ref=None)
     with pytest.raises(ValueError, match="grid_pumping_share_exceeds_or_lacks_total"):
         _evaluate(study)
+
+
+@pytest.mark.parametrize("alias", ["upper", "compact", "braced"])
+def test_conflicting_grid_factor_uuid_spellings_are_rejected(study, alias):
+    ref = "4dd7ece1-923d-4ac0-aba3-b98e6ed34052"
+    spelling = {"upper": ref.upper(), "compact": ref.replace("-", ""), "braced": "{" + ref + "}"}
+    study["baseline"]["factor_ref"] = ref
+    study["current"]["factor_ref"] = spelling[alias]
+    expected = _evaluate(study)
+    study["current"]["grid_kg_co2e_per_kwh"] = 0.5
+    with pytest.raises(ValueError, match="inconsistent_emissions_factor"):
+        _evaluate(study)
+    study["current"]["factor_ref"] = "grid-factor-v2"
+    assert _evaluate(study)["difference_in_differences"] != expected["difference_in_differences"]

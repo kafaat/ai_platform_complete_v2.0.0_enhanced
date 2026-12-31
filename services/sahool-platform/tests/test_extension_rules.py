@@ -1670,3 +1670,22 @@ async def test_extension_soil_plan_uses_farm_day_live(journal, zone, now, sample
             assert result["nutrient_plan"]["sample_id"] == sample
             assert result["nutrient_plan"]["evidence_ids"]["p_ppm"]
             assert result["execution_authorized"] is False
+
+
+@pytest.mark.parametrize("conflict", ["energy", "factor"])
+async def test_baseline_conflicting_period_references_do_not_lock_the_journal(journal, conflict):
+    await journal.register()
+    pair = journal.pair()
+    ref = uuid4()
+    left, right = pair["baseline"], pair["control_baseline"]
+    if conflict == "factor":
+        left.update(factor_ref=str(ref), grid_kg_co2e_per_kwh=0.25)
+        right.update(factor_ref=ref.hex, grid_kg_co2e_per_kwh=0.5)
+    else:
+        left.update(energy_ref=str(ref), energy_kwh=10)
+        right.update(energy_ref=ref.hex, energy_kwh=12)
+    assert await journal.refused("engineer", "baseline", **pair) == (
+        422,
+        "invalid_extension_evidence",
+    )
+    await journal.baseline()
