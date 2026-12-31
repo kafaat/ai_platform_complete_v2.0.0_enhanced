@@ -99,3 +99,14 @@ legacy R10/R11 packages without a license grant. Do not infer redistribution
 rights. The bridge reads Git and local files, does not invoke the SDK or
 network services and does not write to any operational store. Lab receipt,
 independent A9, full live advisory trace and Farm180 remain outside this proof.
+
+## Decision referral concurrency
+
+The route claims version N under the existing tenant-scoped SQLite or
+PostgreSQL write lock before sending either request. The transaction ends
+before HTTP begins. The pending claim at N+1 blocks competing transitions.
+Success records the candidate at N+2. A handled downstream failure returns
+424 and leaves the diagnosis at N+2. Refresh the record and retry with the
+same references and idempotency keys. A crash or cancellation can leave a
+pending claim. Reconcile both downstream receipts before any manual recovery.
+There is no automatic expiry or guarantee of exactly-once delivery across services.

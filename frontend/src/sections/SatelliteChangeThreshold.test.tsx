@@ -4,6 +4,10 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 const change = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+const series = vi.hoisted(() => ({
+  raster: {} as Record<string, unknown>,
+  vegetation: {} as Record<string, unknown>,
+}));
 const idle = { data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() };
 
 vi.mock('../hooks/useApi', async (original) => {
@@ -19,7 +23,9 @@ vi.mock('../hooks/useApi', async (original) => {
       data: { available: true, points: ['2026-12-01', '2026-12-11'].map((day) => ({
         datetime: `${day}T08:00:00Z`, mean: 0.4, quality_status: 'validated', approved: true,
       })) },
+      ...series.raster,
     }),
+    useVegetationTimeseries: () => ({ ...idle, ...series.vegetation }),
     useFieldChange: () => ({ ...idle, ...change.state }),
   };
 });
@@ -76,5 +82,23 @@ describe('حدّ خريطة التغيّر', () => {
     shown(state);
     expect(screen.getByText('كشف التغيّر')).toBeTruthy();
     expect(screen.queryByText(NOTE)).toBeNull();
+  });
+});
+
+
+describe('تنبيهات تعذّر قراءة الصور بعد فشل التحديث', () => {
+  beforeEach(() => { series.raster = {}; series.vegetation = {}; });
+  it.each(['raster', 'vegetation'])('لا تحجب قياسات %s القديمة فجوة المصدر الآخر', (failed) => {
+    const day = '2026-12-01';
+    const fresh = { data: { available: true, points: [], unreadable_dates: [day] } };
+    if (failed === 'raster') {
+      series.raster = { isError: true };
+      series.vegetation = fresh;
+    } else {
+      series.raster = fresh;
+      series.vegetation = { isError: true, data: { timeseries: [{ date: day, ndvi: 0.4 }] } };
+    }
+    shown({});
+    expect(screen.getByTestId('unreadable-images').textContent).toContain(day);
   });
 });

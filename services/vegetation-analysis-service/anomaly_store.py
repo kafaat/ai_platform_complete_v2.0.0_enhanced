@@ -56,6 +56,8 @@ def validate_transition(current: str, new_status: str, payload: dict, patch: dic
     a verification result could close the anomaly under the dispatch and strand
     the field task (SCOUTING-ANOMALY-VERIFY-RACE-ORPHAN-TASK-01).
     """
+    if payload.get("referral_pending") or "referral_pending" in (patch or {}):
+        raise InvalidTransition("referral_reservation_pending")
     if _pending_reservation(payload) is not None:
         raise InvalidTransition("verification_reservation_pending")
     if current == new_status == "confirmed":

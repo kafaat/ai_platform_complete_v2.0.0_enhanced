@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { Button, Card, Pill } from '../ds/atoms';
 import { T } from '../ds/tokens';
 import { apiErrorMessage } from '../../services/api';
+import { getAuthScope } from '../../lib/authStorage';
 import { when } from '../../lib/farmAssets';
 import { useFarms } from '../../hooks/useApi';
 import {
@@ -86,7 +87,7 @@ function EditForm({ farmId, setting, onDone, onRefused }: {
   );
 }
 
-function FarmValues({ farmId }: { farmId: string }) {
+function FarmValues({ farmId, fieldServicesOnly = false }: { farmId: string; fieldServicesOnly?: boolean }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const closeDraft = () => setEditing(null);
@@ -94,22 +95,32 @@ function FarmValues({ farmId }: { farmId: string }) {
     closeDraft();
     setUnsaved(reason);
   };
-  const { data, isLoading, error } = useAgronomicSettings(farmId, closeDraft);
+  const { data, isLoading, error, isPaused, isPlaceholderData, refetch } = useAgronomicSettings(farmId, closeDraft);
 
+  if (isPaused) return <p role="status">ننتظر عودة الاتصال للتحقق من الإعدادات.</p>;
+  if (fieldServicesOnly && (error || isPlaceholderData))
+    return <div role="alert">تعذّر تأكيد حالة الربط.
+      <button type="button" className="mx-2 underline" onClick={() => void refetch()}>إعادة المحاولة</button>
+    </div>;
   if (isLoading) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
   // رُفض الوصول: لا يبقى ما جُلب قبله ولا نموذجٌ مفتوح، حتى جوابٍ مخوَّل. وانقطاع الشبكة وحده لا يخفيه.
   if (data && 'refused' in data) return <p role="alert" style={{ color: T.danger }}>{data.refused}</p>;
   if (!data && error) return <p role="alert" style={{ color: T.danger }}>{apiErrorMessage(error, 'تعذّر تحميل القيم الزراعيّة')}</p>;
   if (!data) return <p style={{ color: T.muted }}>الخادم الحاليّ لا يدعم القيم الزراعيّة بعد.</p>;
 
-  const names = new Map(data.settings.map((s) => [s.key, s]));
+  const settings = fieldServicesOnly ? data.settings.filter(s => s.key === 'links.field_services') : data.settings;
+  if (fieldServicesOnly && settings.length !== 1)
+    return <p role="alert">إعداد أدوات تشغيل الحقل غير متاح لهذه المزرعة.</p>;
+  const history = fieldServicesOnly ? data.history.filter(c => c.key === 'links.field_services') : data.history;
+  const names = new Map(settings.map((s) => [s.key, s]));
   return (
     <>
       {unsaved && <p role="alert" style={{ color: T.danger }}>لم يُحفظ التغيير. {unsaved}</p>}
-      {GROUPS.map((group) => (
+      {fieldServicesOnly && data.can_manage !== true && <p role="status">يمكنك العرض فقط. اطلب التعديل من مسؤول المزرعة.</p>}
+      {GROUPS.filter(group => settings.some(s => group.has(s.key))).map((group) => (
         <Card key={group.title}>
           <h3 style={{ fontSize: 14, fontWeight: 700, color: T.brownSoft }}>{group.title}</h3>
-          {data.settings.filter((s) => group.has(s.key)).map((setting) => {
+          {settings.filter((s) => group.has(s.key)).map((setting) => {
             const id = setting.key;
             return (
               <div key={id} role="group" aria-label={setting.label_ar} className="py-3" style={{ borderBottom: `1px solid ${T.line}` }}>
@@ -123,21 +134,21 @@ function FarmValues({ farmId }: { farmId: string }) {
                 </div>
                 <p style={{ fontSize: 12, color: T.muted }}>يُستعمل في: {setting.used_by_ar}</p>
                 {setting.decided_by && <p style={{ fontSize: 12, color: T.muted }}>قرّرها: {setting.decided_by}</p>}
-                {data.can_manage && editing !== id && (
+                {data.can_manage === true && editing !== id && (
                   <button type="button" onClick={() => { setUnsaved(null); setEditing(id); }} aria-label={`تعديل ${setting.label_ar}`}
                     style={{ fontSize: 13, color: T.green, fontWeight: 700 }}>تعديل</button>
                 )}
-                {data.can_manage && editing === id && <EditForm farmId={farmId} setting={setting} onDone={closeDraft} onRefused={saveRefused} />}
+                {data.can_manage === true && editing === id && <EditForm farmId={farmId} setting={setting} onDone={closeDraft} onRefused={saveRefused} />}
               </div>
             );
           })}
         </Card>
       ))}
-      {data.history.length > 0 && (
+      {history.length > 0 && (
         <Card>
           <h3 style={{ fontSize: 14, fontWeight: 700, color: T.brownSoft }}>آخر التغييرات</h3>
           <ul aria-label="آخر التغييرات">
-            {data.history.slice(0, 20).map((change, at) => (
+            {history.slice(0, 20).map((change, at) => (
               <li key={`${change.changed_at}-${at}`} className="py-2" style={{ fontSize: 12, color: T.ink, borderBottom: `1px solid ${T.line}` }}>
                 {names.get(change.key)?.label_ar ?? change.key}: من {said(change.previous, change.key)} إلى {said(change.new, change.key)}
                 <span style={{ color: T.muted }}> — {when(change.changed_at)}، الحساب {change.changed_by ?? 'غير مسجّل'}</span>
@@ -150,12 +161,31 @@ function FarmValues({ farmId }: { farmId: string }) {
   );
 }
 
-export default function AgronomicSettingsPanel() {
+export default function AgronomicSettingsPanel({ fieldServicesFarm }: { fieldServicesFarm?: string }) {
   const farms = useFarms();
   const [chosen, setChosen] = useState('');
-  if (farms.isError && !farms.data) return <p role="alert" style={{ color: T.danger }}>تعذّر جلب المزارع</p>;
+  if (farms.isPaused) return <p role="status">ننتظر عودة الاتصال للتحقق من المزارع.</p>;
+  if (farms.isError && !farms.data) return <div role="alert" style={{ color: T.danger }}>
+    تعذّر جلب المزارع
+    <button type="button" className="mx-2 underline" onClick={() => void farms.refetch()}>إعادة المحاولة</button>
+  </div>;
   if (!farms.data) return <Loader2 aria-label="جارٍ التحميل" className="w-5 h-5 animate-spin" style={{ color: T.green }} />;
   if (farms.data.length === 0) return <p style={{ color: T.muted }}>لا مزارع مسجّلة.</p>;
+
+  if (fieldServicesFarm) {
+    const farm = farms.data.find(item => item.farm_id === fieldServicesFarm);
+    if (!farm || farms.isError || farms.isPlaceholderData)
+      return <div role="alert">
+        تعذّر تأكيد المزرعة في قائمة مزارع هذا الحساب.
+        <button type="button" className="mx-2 underline" onClick={() => void farms.refetch()}>تحديث قائمة المزارع</button>
+      </div>;
+    return (
+      <div className="space-y-3">
+        <p>تسري هذه الإعدادات على جميع حقول مزرعة <strong>{farm.name}</strong>.</p>
+        <FarmValues key={JSON.stringify([getAuthScope(), fieldServicesFarm])} farmId={fieldServicesFarm} fieldServicesOnly />
+      </div>
+    );
+  }
 
   const farmId = chosen || (farms.data.length === 1 ? farms.data[0].farm_id : '');
   return (
@@ -170,7 +200,7 @@ export default function AgronomicSettingsPanel() {
           {farms.data.map((farm) => <option key={farm.farm_id} value={farm.farm_id}>{farm.name}</option>)}
         </select>
       </label>
-      {farmId && <FarmValues key={farmId} farmId={farmId} />}
+      {farmId && <FarmValues key={JSON.stringify([getAuthScope(), farmId])} farmId={farmId} />}
     </div>
   );
 }

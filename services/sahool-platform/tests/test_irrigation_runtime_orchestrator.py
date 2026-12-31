@@ -38,6 +38,7 @@ class FakeConn:
                         "evidence": {
                             "energy_capability_digest": D,
                             "energy_product_version": ENERGY_VERSION,
+                            "battery_energy_evidence": {"battery_horizon_ac_budget_kwh": 0},
                             "hydraulic_capability_digest": D,
                             "hydraulic_product_version": HYDRAULIC_VERSION,
                         },
@@ -95,9 +96,8 @@ class FakeConn:
         return "INSERT 0 1"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("jsonb_text", [False, True], ids=["codec", "asyncpg-default"])
-async def test_server_owned_orchestrator_builds_and_persists(monkeypatch, jsonb_text):
+@pytest.fixture
+def server_weather(monkeypatch):
     now = datetime.now(UTC).date().isoformat()
 
     async def fake_water(*args, **kwargs):
@@ -142,6 +142,11 @@ async def test_server_owned_orchestrator_builds_and_persists(monkeypatch, jsonb_
 
     monkeypatch.setattr(mod, "resolve_canonical_water_state", fake_water)
     monkeypatch.setattr(mod, "get_hourly_etc_product", fake_hourly)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True], ids=["codec", "asyncpg-default"])
+async def test_server_owned_orchestrator_builds_and_persists(server_weather, jsonb_text):
     out = await mod.orchestrate_irrigation_recommendation(
         FakeConn(jsonb_text=jsonb_text),
         tenant_id="t1",
@@ -421,9 +426,16 @@ async def test_orchestrator_fails_closed_without_capability(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("jsonb_text", [False, True])
-@pytest.mark.parametrize("legacy_graph", [True, False])
-async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
-    monkeypatch, jsonb_text, legacy_graph
+@pytest.mark.parametrize(
+    ("unqualified_fact", "reason"),
+    [
+        ("graph_version", "canonical_hydraulic_capability_requalification_required"),
+        ("hydraulic_version", "canonical_hydraulic_capability_requalification_required"),
+        ("battery_scope", "battery_energy_observation_requalification_required"),
+    ],
+)
+async def test_unqualified_saved_graph_stops_before_mpc(
+    monkeypatch, jsonb_text, unqualified_fact, reason
 ):
     solve = AsyncMock()
     persist = AsyncMock()
@@ -432,24 +444,26 @@ async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
     monkeypatch.setattr(mod, "_persist_schedule", persist)
     monkeypatch.setattr(mod, "resolve_canonical_water_state", water)
 
-    class LegacyGraph(FakeConn):
+    class UnqualifiedGraph(FakeConn):
         async def fetchrow(self, sql, *args):
             row = await super().fetchrow(sql, *args)
             if "canonical_irrigation_capability_graphs" in sql:
                 payload = json.loads(row["payload"]) if self.jsonb_text else row["payload"]
-                if legacy_graph:
+                if unqualified_fact == "graph_version":
                     payload["product_version"] = "irrigation-capability-graph/1.0.0"
                     del payload["evidence"]
-                else:
+                elif unqualified_fact == "hydraulic_version":
                     payload["evidence"]["hydraulic_product_version"] = "hydraulic-capability/1.0.0"
+                else:
+                    del payload["evidence"]["battery_energy_evidence"]
                 row["payload"] = self.jsonb(payload)
             return row
 
     result = await mod.orchestrate_irrigation_recommendation(
-        LegacyGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
+        UnqualifiedGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
     )
     assert result["status"] == "blocked"
-    assert result["reason"] == "canonical_hydraulic_capability_requalification_required"
+    assert result["reason"] == reason
     water.assert_not_awaited()
     solve.assert_not_called()
     persist.assert_not_awaited()
@@ -598,6 +612,7 @@ class _AquiferSnapshotConnection:
                     "evidence": {
                         "energy_capability_digest": "a" * 64,
                         "energy_product_version": ENERGY_VERSION,
+                        "battery_energy_evidence": {"battery_horizon_ac_budget_kwh": 0},
                         "hydraulic_capability_digest": "a" * 64,
                         "hydraulic_product_version": HYDRAULIC_VERSION,
                     },
@@ -1468,3 +1483,60 @@ async def test_hourly_blocks_assignment_transitions_in_planning_window(
     assert out["reason"] == reason
     assert out["execution_allowed"] is False
     assert conn.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case,reason",
+    [
+        ("missing", "shared_battery_reservation_required"),
+        ("uncommissioned", "shared_battery_commissioning_gate_required"),
+        ("net_only", "shared_battery_application_efficiency_required"),
+        ("expired", "shared_battery_reservation_changed"),
+        ("replaced", "shared_battery_reservation_changed"),
+        ("held", None),
+    ],
+)
+async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
+    monkeypatch, server_weather, case, reason
+):
+    # The graph/receipt adapter and MPC have separate numeric tests. Here isolate
+    # the owner's two reads either side of weather I/O and the final write.
+    conn = FakeConn()
+    graph = await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+    view = {**graph, "shared_battery_allocation": {"reservation_digest": D}}
+    fresh = view
+    if case == "expired":
+        fresh = None
+    elif case == "replaced":
+        fresh = {**view, "shared_battery_allocation": {"reservation_digest": "1" * 64}}
+    reader = AsyncMock(side_effect=[None if case == "missing" else view, fresh])
+    saved = AsyncMock()
+    monkeypatch.setattr(mod, "shared_battery_graph_candidate", lambda candidate: candidate == graph)
+    monkeypatch.setattr(mod, "_read_shared_battery_mpc_constraints", reader)
+    monkeypatch.setattr(mod, "revalidate_persisted_irrigation_graph", AsyncMock(return_value=True))
+    monkeypatch.setattr(mod, "_persist_schedule", saved)
+    monkeypatch.setattr(
+        mod,
+        "field_application_efficiency",
+        AsyncMock(return_value=None if case == "net_only" else 0.8),
+    )
+    if case == "uncommissioned":
+        monkeypatch.setattr(
+            mod,
+            "_latest_executability_gate",
+            AsyncMock(return_value={"execution_allowed": False, "status": "blocked"}),
+        )
+    out = await mod.orchestrate_irrigation_recommendation(
+        conn, tenant_id="t1", field_id="f1", horizon_hours=24
+    )
+    assert out["execution_allowed"] is False
+    if reason:
+        assert out["reason"] == reason
+        saved.assert_not_awaited()
+    else:
+        assert out["mode"] == "recommendation_only"
+        assert out["recommendation_only"] is True
+        assert out["shared_battery_allocation"] == view["shared_battery_allocation"]
+        saved.assert_awaited_once_with(conn, out)
+    assert reader.await_count == (2 if case in {"expired", "replaced", "held"} else 1)

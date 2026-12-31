@@ -30,4 +30,7 @@ it('offers recovery after failure and drops tools on settings revocation', async
   await screen.findByText('tools-A');
   show(false);
   expect(screen.queryByText('tools-A')).toBeNull();
+  show(true);
+  expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('tools-A')).toBeNull();
 });

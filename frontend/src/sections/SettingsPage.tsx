@@ -1,3 +1,5 @@
+import { Link } from 'react-router';
+import { useFieldIntegrations } from '../hooks/useFieldIntegrations';
 import SessionHealth from './SessionHealth';
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL v8.0 — SettingsPage.tsx (مكسوّة على نظام التصميم DS)
@@ -81,8 +83,33 @@ const Row = ({ label, hint, children }: { label: string; hint?: string; children
 );
 
 
-export default function SettingsPage() {
-  const [tab,     setTab]    = useState<Tab>('general');
+function FieldServiceSettings({ fieldId, seasonId }: { fieldId: string; seasonId: string | null }) {
+  // Resolve the farm on the server again. A link cannot nominate a farm or grant editing rights.
+  const options = useFieldIntegrations(fieldId);
+  const farmId = options.data?.field_id === fieldId ? options.data.farm_id : null;
+  const query = new URLSearchParams({ tab: 'operations' });
+  if (seasonId) query.set('season_id', seasonId);
+  return (
+    <section aria-label="ربط خدمات الحقل" className="space-y-4">
+      <Link className="font-semibold underline" to={'/fields/' + encodeURIComponent(fieldId) + '/workspace?' + query}>
+        العودة إلى تشغيل الحقل
+      </Link>
+      {options.isPaused ? <p role="status">ننتظر عودة الاتصال للتحقق من مزرعة الحقل.</p>
+        : options.isLoading ? <p role="status">جارٍ التحقق من مزرعة الحقل…</p>
+        : options.isError || !farmId ? (
+          <div role="alert">
+            تعذّر التحقق من مزرعة الحقل.
+            <button type="button" className="mx-2 underline" onClick={() => void options.refetch()}>إعادة المحاولة</button>
+          </div>
+        ) : <AgronomicSettingsPanel key={farmId} fieldServicesFarm={farmId} />}
+    </section>
+  );
+}
+
+export default function SettingsPage({ search = '' }: { search?: string }) {
+  const params = new URLSearchParams(search);
+  const fieldId = params.get('field_services');
+  const [tab, setTab] = useState<Tab>(fieldId ? 'agronomic' : 'general');
   const { user } = useAuthStore();
   // إدارة الفريق/الدعوات لمالك المستأجِر فقط (owner). الواجهة حارس عرض؛ الإنفاذ
   // الحقيقيّ خادم-جانبيّ (auth يرفض غير owner/admin بـ403).
@@ -119,7 +146,9 @@ export default function SettingsPage() {
         </Section>
       )}
 
-      {tab === 'agronomic' && <AgronomicSettingsPanel />}
+      {tab === 'agronomic' && (fieldId
+        ? <FieldServiceSettings fieldId={fieldId} seasonId={params.get('season_id')} />
+        : <AgronomicSettingsPanel />)}
 
       {/* ── Notifications ─────────────────────────────────────── */}
       {tab === 'notifications' && <NotificationSettingsPage />}

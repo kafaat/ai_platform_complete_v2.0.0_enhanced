@@ -510,3 +510,44 @@ async def test_invalid_event_type_dead_letters_before_termination(
     assert published[0][1]["envelope"] == raw.decode()
     assert "invalid_event_type" in published[0][1]["reason"]
     assert [s[0] for s in msg.settled] == ["term" if dlq_available else "nak"]
+
+
+@pytest.mark.parametrize("scenario", ["unavailable", "rejected", "shutdown"])
+async def test_first_connection_is_bounded_and_reports_failure_without_credentials(
+    scenario, tmp_path, monkeypatch
+):
+    hb, read, evaluate = _heartbeat_in(tmp_path, monkeypatch)
+    hb.write()
+    finished = asyncio.Event()
+
+    async def connect(url, **kwargs):
+        assert kwargs["max_reconnect_attempts"] == -1
+        try:
+            if scenario == "rejected":
+                raise ConnectionError(url)
+            if scenario == "shutdown":
+                raise asyncio.CancelledError
+            await asyncio.Event().wait()
+        finally:
+            finished.set()
+
+    fake_nats = type(sys)("nats")
+    fake_nats.connect = connect
+    monkeypatch.setitem(sys.modules, "nats", fake_nats)
+    monkeypatch.setenv("NATS_URL", "tls://relay:private-fixture@localhost:4222")
+    monkeypatch.setenv("FEATURE_RESERVATION_DISPATCH_RELAY", "1")
+    monkeypatch.setattr(worker, "INITIAL_CONNECT_TIMEOUT_SECONDS", 0.05)
+    rec = _Recorder()
+    expected = asyncio.CancelledError if scenario == "shutdown" else RuntimeError
+    with pytest.raises(expected) as exc:
+        await asyncio.wait_for(worker.run_relay(post_fn=rec.post, heartbeat=hb), timeout=2)
+    assert finished.is_set() and not rec.calls
+    data = read(worker.WORKER_NAME)
+    assert "private-fixture" not in str(data) + str(exc.value)
+    if scenario == "shutdown":
+        assert data["current_state"] == "starting"
+    else:
+        error = "ConnectionError" if scenario == "rejected" else "TimeoutError"
+        assert data["last_error"] == f"NATS initial connection failed ({error})"
+        ok, reason = evaluate(data, now_epoch=data["last_poll_at"] + 1, max_age_seconds=300)
+        assert not ok and reason.startswith("worker_state_failed:")

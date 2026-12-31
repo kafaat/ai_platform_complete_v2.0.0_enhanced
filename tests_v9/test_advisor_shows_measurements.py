@@ -800,3 +800,39 @@ def test_the_owners_surface_salinity_answers_the_question_about_it(monkeypatch):
     current["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
     body, _ = ask(monkeypatch, current, {"question": "كم ملوحة التربة"})
     assert "ECe 3.1 dS/m (عمق 0–30 سم" in body["answer_ar"]
+
+
+@pytest.mark.parametrize("question", ["كم NDVI؟", "ما قياسات الحقل؟"])
+@pytest.mark.parametrize(
+    "day,old", [("2026-12-15", False), ("2026-12-14", True), ("2021-11-10", True)]
+)
+def test_scene_freshness_warning_reaches_chat_and_its_receipt(monkeypatch, question, day, old):
+    _at_fixture_time(monkeypatch)
+    product = spectral()
+    product["index_provenance"]["ndvi"]["acquisition_date"] = day
+    current = owner_state(spectral=product)
+    body, audit = ask(monkeypatch, current, {"question": question})
+    shown = body["answer_ar"]
+    assert "NDVI 0.61" in shown and day in shown
+    assert ("الصورة قديمة" in shown) is old
+    assert audit.await_args.kwargs["answer_digest"] == hashlib.sha256(shown.encode()).hexdigest()
+
+
+def test_old_scene_warning_follows_only_the_indices_actually_shown():
+    image = spectral(ndvi=0.61, ndre=0.33)
+    old = "2021-11-10"
+    image["index_provenance"]["ndre"]["acquisition_date"] = old
+    current = owner_state(spectral=image)
+
+    def show(**kwargs):
+        return measurements_ar(current, field_id=FIELD, now=NOW, **kwargs)
+
+    all_readings = show()
+    assert "NDVI 0.61" in all_readings
+    assert "الصورة قديمة" not in all_readings.split("NDRE")[0]
+    assert "الصورة قديمة" in all_readings.split("NDRE")[1]
+    recent = show(day=DAY, scene_indices=INDICES)
+    assert "NDRE" not in recent and "الصورة قديمة" not in recent
+    history = show(day=old, scene_indices=INDICES)
+    assert "NDVI" not in history and "NDRE 0.33" in history and "الصورة قديمة" in history
+    assert "الصورة قديمة" not in show(permitted=set())

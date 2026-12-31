@@ -449,7 +449,7 @@ export default function App() {
       case 'alerts':       return <AlertSystemPage />;
       case 'reports':      return <ReportsPage />;
       case 'chatbot':      return <ChatbotPage />;
-      case 'settings':     return <SettingsPage />;
+      case 'settings':     return <SettingsPage key={location.search} search={location.search} />;
       default:             return <DashboardPage setPage={setPage} />;
     }
     })();

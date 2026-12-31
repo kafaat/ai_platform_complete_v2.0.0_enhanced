@@ -330,6 +330,7 @@
       "v349_weather_overlay_evidence.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v352_shared_battery_reservation_ledger.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9895,6 +9896,7 @@
       "v348_field_measurement_events.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v352_shared_battery_reservation_ledger.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9973,6 +9975,7 @@
       "v349_weather_overlay_evidence.down.sql",
       "v350_extension_events.down.sql",
       "v351_nursery_events.down.sql",
+      "v352_shared_battery_reservation_ledger.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10313,6 +10316,7 @@
       "v349_weather_overlay_evidence.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v352_shared_battery_reservation_ledger.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10500,13 +10504,14 @@
       "v349_weather_overlay_evidence.down.sql",
       "v350_extension_events.down.sql",
       "v351_nursery_events.down.sql",
+      "v352_shared_battery_reservation_ledger.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 330,
+    "manifest_entries": 331,
     "manifest_missing_count": 0,
     "policies": 263,
     "policy_declarations": 263,
@@ -10514,7 +10519,7 @@
     "rls_enabled": 253,
     "rls_forced": 236,
     "runtime_verified": false,
-    "sql_files": 395,
+    "sql_files": 397,
     "surviving_policies": 256,
     "tables": 384,
     "tenant_column_unknown": 0,
@@ -13944,6 +13949,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
@@ -17244,6 +17250,7 @@
         "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/idempotency.py",
         "services/sahool-platform/api/imagery_automation.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_automatic_reservation.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py",
@@ -18152,8 +18159,13 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py"
+      ],
       "created_in": "v174_energy_agricultural_microgrid_capability.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -18523,6 +18535,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
@@ -19099,6 +19112,7 @@
     {
       "code_readers": [
         "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",
@@ -23110,6 +23124,7 @@
         "services/sahool-platform/api/field_readiness.py",
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/harvest_models.py",
+        "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/learning_feedback.py",
