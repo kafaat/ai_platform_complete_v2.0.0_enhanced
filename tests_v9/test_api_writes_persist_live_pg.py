@@ -651,10 +651,11 @@ def test_three_exports_at_once_store_one_package(monkeypatch):
             repeated = await export()
             assert repeated.headers["x-artifact-id"] == second.headers["x-artifact-id"]
             assert repeated.body == second.body
-            assert await live.owner.fetchval(
+            package_count = await live.owner.fetchval(
                 "SELECT count(*) FROM machinery_export_artifacts WHERE prescription_id = $1",
                 prescription,
-            ) == 2
+            )
+            assert package_count == 2
         finally:
             await asyncio.gather(*requests, return_exceptions=True)
             async with live.owner.transaction():
