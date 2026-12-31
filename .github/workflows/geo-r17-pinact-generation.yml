@@ -1,0 +1,109 @@
+name: GEO R17 pinact comment release generation
+on:
+  push:
+    branches:
+      - codex/geo-r17-pinact-generation-ci-20261231
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 'bf8e738799b08e1392299027e7190437762c2ba5'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Bind source and install generator dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'bf8e738799b08e1392299027e7190437762c2ba5'
+          test -z "$(git status --porcelain)"
+          python -m pip install -c constraints-ci-tools.txt PyYAML packaging ruff 'jsonschema>=4.20.0'
+          mkdir -p "$RUNNER_TEMP/geo-r17pinact-reconciled-evidence"
+      - name: Finish generation and verify convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r17pinact-reconciled-evidence"
+          git rev-parse HEAD > "$GEO_EVIDENCE/source.txt"
+          git rev-parse HEAD^{tree} >> "$GEO_EVIDENCE/source.txt"
+          python scripts/release/build_release_bundle.py --root . 2>&1 | tee "$GEO_EVIDENCE/generation.log"
+          python scripts/ci/verify_all_generated.py --check 2>&1 | tee "$GEO_EVIDENCE/check.log"
+          python scripts/release/validate_release_package.py --root . 2>&1 | tee "$GEO_EVIDENCE/release.log"
+          git diff HEAD --binary > "$GEO_EVIDENCE/generated.patch"
+          git status --porcelain=v1 > "$GEO_EVIDENCE/status.txt"
+          python - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json"] )
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r17pinact-verified-combined
+          path: ${{ runner.temp }}/geo-r17pinact-reconciled-evidence
+          retention-days: 3
+          if-no-files-found: error
+  preserve-verified-result:
+    needs: [generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 'bf8e738799b08e1392299027e7190437762c2ba5'
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: geo-r17pinact-verified-combined
+          path: ${{ runner.temp }}/geo-r17pinact-reconciled-evidence
+      - name: Preserve only verified generated outputs on disposable result branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GEO_EVIDENCE="$RUNNER_TEMP/geo-r17pinact-reconciled-evidence"
+          test "$(git rev-parse HEAD)" = 'bf8e738799b08e1392299027e7190437762c2ba5'
+          test "$(head -n 1 "$GEO_EVIDENCE/source.txt")" = 'bf8e738799b08e1392299027e7190437762c2ba5'
+          test "$(git ls-remote origin refs/heads/codex/geo-r17-pinact-fix-20261231 | cut -f1)" = 'bf8e738799b08e1392299027e7190437762c2ba5'
+          test -z "$(git status --porcelain)"
+          git apply --check "$GEO_EVIDENCE/generated.patch"
+          git apply "$GEO_EVIDENCE/generated.patch"
+          python3 - <<'PY'
+          import hashlib,json,pathlib,subprocess,os
+          root=pathlib.Path(os.environ["GEO_EVIDENCE"])
+          allowed=set(["release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json"] )
+          actual=set(filter(None,subprocess.check_output(["git","diff","HEAD","--name-only","-z"]).decode().split("\0")))
+          if not actual or not actual <= allowed or subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("unexpected changed path set")
+          manifest=[]
+          for name in sorted(actual):
+              p=pathlib.Path(name)
+              if not p.is_file() or p.is_symlink(): raise SystemExit("not a regular file")
+              b=p.read_bytes()
+              manifest.append({"path":name,"sha256":hashlib.sha256(b).hexdigest(),"git_blob":subprocess.check_output(["git","hash-object",name],text=True).strip(),"bytes":len(b)})
+          if manifest != json.loads((root/"manifest.json").read_text()): raise SystemExit("artifact hash mismatch")
+          PY
+          git add -u
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore(geo): verified generated outputs for reconciled GEO qualification"
+          git push origin HEAD:refs/heads/codex/geo-r17-pinact-fix-20261231
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
