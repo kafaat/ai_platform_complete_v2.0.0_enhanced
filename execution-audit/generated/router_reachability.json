@@ -55,10 +55,10 @@
     },
     {
       "kind": "router",
-      "line": 15,
+      "line": 18,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
-      "route_count": 3,
+      "route_count": 4,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -2494,7 +2494,7 @@
     },
     {
       "kind": "router",
-      "line": 19,
+      "line": 13,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,
@@ -3208,7 +3208,7 @@
     },
     {
       "expression": "route.router",
-      "line": 205,
+      "line": 210,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3217,7 +3217,7 @@
     },
     {
       "expression": "route.router",
-      "line": 692,
+      "line": 707,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ddeca91c8fe51d60a681e620da8133aebb88144d914b28aacb55dbfd9e2979d6",
+  "inventory_sha256": "5d9ab31e90935ad5deab05d93346ddbee57c06be84357b192a062cc606f686c6",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -3718,10 +3718,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 15,
+      "line": 18,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
-      "route_count": 3,
+      "route_count": 4,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -6048,7 +6048,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 19,
+      "line": 13,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,
@@ -6624,7 +6624,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 205,
+      "line": 210,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6632,7 +6632,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 692,
+      "line": 707,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

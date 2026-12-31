@@ -14,6 +14,7 @@ import math
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
+from itertools import pairwise
 from typing import Any
 
 SCHEMA_VERSION = "hourly_energy_aware_irrigation_mpc.v1"
@@ -75,6 +76,16 @@ class HourlyMPCAction:
     depletion_before_mm: float
     depletion_after_mm: float
     source_window_digest: str
+    # The legacy field expected_energy_kwh remains hydraulic pump-only. The
+    # explicitly named total/charge prevent consumers from silently changing units.
+    expected_total_load_energy_kwh: float | None = None
+    battery_energy_kwh: float | None = None
+    shared_reservation_digest: str | None = None
+    shared_request_id: str | None = None
+
+
+def _action_payload(action: HourlyMPCAction) -> dict[str, Any]:
+    return {k: v for k, v in asdict(action).items() if v is not None}
 
 
 @dataclass(frozen=True)
@@ -236,6 +247,158 @@ def _blocked(
     )
 
 
+def _shared_allocation_windows(
+    allocation: Any,
+    capability: dict[str, Any],
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    now: datetime,
+) -> dict[datetime, dict[str, Any]] | None:
+    """Check adapter-produced allocation invariants again at the solver boundary."""
+    if (
+        not isinstance(allocation, dict)
+        or capability.get("recommendation_only") is not True
+        or capability.get("execution_allowed") is not False
+        or capability.get("operational_eligible") is not False
+    ):
+        return None
+    ev = capability.get("evidence")
+    if not isinstance(ev, dict):
+        return None
+    physical = ev.get("shared_battery_planning")
+    battery = ev.get("battery_energy_evidence")
+    if not isinstance(physical, dict) or not isinstance(battery, dict):
+        return None
+    obs = battery.get("battery_observation")
+    if not isinstance(obs, dict):
+        return None
+    for key, expected in (
+        ("project_id", capability.get("project_id")),
+        ("energy_system_id", capability.get("energy_system_id")),
+        ("battery_id", obs.get("battery_id")),
+        ("energy_capability_digest", ev.get("energy_capability_digest")),
+        ("battery_observation_digest", battery.get("battery_observation_digest")),
+        ("tenant_id", tenant_id),
+        ("field_id", field_id),
+        ("season_id", season_id),
+        ("graph_digest", capability.get("irrigation_capability_digest")),
+    ):
+        if not isinstance(expected, str) or not expected or allocation.get(key) != expected:
+            return None
+    for key in (
+        "reservation_digest",
+        "plan_digest",
+        "battery_observation_digest",
+        "allocation_digest",
+    ):
+        value = allocation.get(key)
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(c not in "0123456789abcdef" for c in value)
+        ):
+            return None
+    if allocation["allocation_digest"] != _digest(
+        {k: v for k, v in allocation.items() if k != "allocation_digest"}
+    ):
+        return None
+    try:
+        until = datetime.fromisoformat(allocation["valid_until"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if until.tzinfo is None or now.tzinfo is None or until <= now:
+        return None
+    reserved = _allocation_volume(allocation.get("reserved_kwh"))
+    plan_reserved = _allocation_volume(allocation.get("plan_reserved_kwh"))
+    budget = _allocation_volume(battery.get("battery_horizon_ac_budget_kwh"))
+    if (
+        reserved is None
+        or plan_reserved is None
+        or budget is None
+        or not 0 < reserved <= plan_reserved <= budget
+    ):
+        return None
+    if any(
+        allocation.get(k) != physical.get(k)
+        for k in (
+            "required_total_power_kw",
+            "required_starting_kva",
+            "minimum_runtime_minutes",
+            "minimum_off_minutes",
+        )
+    ):
+        return None
+    kw = _allocation_volume(allocation.get("required_total_power_kw"))
+    kva = _allocation_volume(allocation.get("required_starting_kva"))
+    min_runtime = _num(allocation.get("minimum_runtime_minutes"))
+    min_off = _num(allocation.get("minimum_off_minutes"))
+    required = allocation.get("required_load_ids")
+    grants = allocation.get("actions")
+    if (
+        reserved is None
+        or reserved <= 0
+        or kw is None
+        or kw <= 0
+        or kva is None
+        or kva <= 0
+        or min_runtime is None
+        or not 0 <= min_runtime <= 60
+        or min_off is None
+        or min_off < 0
+        or not isinstance(required, list)
+        or not required
+        or required != sorted(capability.get("required_energy_load_ids") or [])
+        or not isinstance(grants, list)
+        or not 1 <= len(grants) <= 24
+    ):
+        return None
+    hours = {}
+    seen_requests = set()
+    charged = Decimal(0)
+    for grant in grants:
+        if not isinstance(grant, dict):
+            return None
+        text = grant.get("hour")
+        try:
+            dt = datetime.fromisoformat(text)
+        except (TypeError, ValueError):
+            return None
+        if dt.tzinfo is None:
+            return None
+        hour = dt.astimezone(UTC)
+        rt = grant.get("runtime_minutes")
+        budget = _allocation_volume(grant.get("battery_energy_kwh"))
+        request_id = grant.get("request_id")
+        if (
+            not isinstance(request_id, str)
+            or not request_id
+            or request_id in seen_requests
+            or hour in hours
+            or hour < now
+            or hour.minute
+            or hour.second
+            or hour.microsecond
+            or type(rt) is not int
+            or not max(1, min_runtime) <= rt <= 60
+            or hour + timedelta(minutes=rt) > until
+            or budget is None
+            or budget != _budget_precision(kw * rt / 60, ROUND_CEILING)
+        ):
+            return None
+        charged += budget
+        seen_requests.add(request_id)
+        hours[hour] = grant
+    if charged != reserved:
+        return None
+    ordered = sorted(hours)
+    for first, second in pairwise(ordered):
+        if (second - first).total_seconds() / 60 < hours[first]["runtime_minutes"] + min_off:
+            return None
+    return hours
+
+
 def solve_hourly_energy_aware_mpc(
     *,
     tenant_id: str,
@@ -255,6 +418,7 @@ def solve_hourly_energy_aware_mpc(
     hourly_weather_product_digest: str | None = None,
     water_salinity_digest: str | None = None,
     application_efficiency: float | None = None,
+    now: datetime | None = None,
 ) -> HourlyEnergyAwareMPCSchedule:
     """Build a governed hourly schedule using strict lexicographic priorities.
 
@@ -312,6 +476,38 @@ def solve_hourly_energy_aware_mpc(
                 limitations.append(_wlim_s)
     if irrigation_capability.get("status") not in {"verified", "available"}:
         reasons.append("IRRIGATION_CAPABILITY_GRAPH_BLOCKED")
+    allocation = irrigation_capability.get("shared_battery_allocation")
+    graph_evidence = irrigation_capability.get("evidence")
+    battery_evidence = (
+        graph_evidence.get("battery_energy_evidence") if isinstance(graph_evidence, dict) else None
+    )
+    physical_budget = (
+        _num(battery_evidence.get("battery_horizon_ac_budget_kwh"))
+        if isinstance(battery_evidence, dict)
+        else None
+    )
+    shared_windows = None
+    if allocation is not None:
+        shared_windows = _shared_allocation_windows(
+            allocation,
+            irrigation_capability,
+            tenant_id=tenant_id,
+            field_id=field_id,
+            season_id=season_id,
+            now=now or datetime.now(UTC),
+        )
+        if shared_windows is None:
+            reasons.append("INVALID_SHARED_BATTERY_ALLOCATION")
+        else:
+            for name in (
+                "reservation_digest",
+                "plan_digest",
+                "battery_observation_digest",
+                "allocation_digest",
+            ):
+                source_digests[f"shared_battery_{name}"] = allocation[name]
+    elif physical_budget is not None and physical_budget > 0:
+        reasons.append("SHARED_BATTERY_ALLOCATION_REQUIRED")
     if (
         commissioning_gate.get("status") != "executable"
         or commissioning_gate.get("execution_allowed") is not True
@@ -383,6 +579,11 @@ def solve_hourly_energy_aware_mpc(
 
     assert taw is not None and raw is not None and dr is not None and area is not None
     assert off_hours is not None
+    if shared_windows is not None:
+        off_hours = max(off_hours, allocation["minimum_off_minutes"] / 60)
+        minimum_runtime_minutes = max(
+            minimum_runtime_minutes, allocation["minimum_runtime_minutes"]
+        )
     assert max_flow_lps is not None and max_daily_depth is not None
     assert max_event_depth is not None and specific_energy is not None
     if application_efficiency is not None:
@@ -423,6 +624,9 @@ def solve_hourly_energy_aware_mpc(
                 "renewable": max(0.0, min(1.0, renewable)),
                 "permitted_load_ids": list(permitted or []),
                 "window_digest": str(raw_hour.get("energy_window_digest") or _digest(raw_hour)),
+                **(
+                    {"shared_grant": shared_windows.get(when)} if shared_windows is not None else {}
+                ),
             }
         )
     if reasons or not hours:
@@ -452,6 +656,16 @@ def solve_hourly_energy_aware_mpc(
         h["feasible"] = (
             h["available_kw"] >= pump_kw and h["starting_kva"] >= pump_start_kva and loads_ok
         )
+        if shared_windows is not None:
+            grant = h["shared_grant"]
+            h["feasible"] = bool(
+                h["feasible"]
+                and grant is not None
+                and h["available_kw"] >= allocation["required_total_power_kw"]
+                and h["starting_kva"] >= allocation["required_starting_kva"]
+                and pump_kw <= allocation["required_total_power_kw"]
+                and grant["runtime_minutes"] >= minimum_runtime_minutes
+            )
         h["projected_dr"] = projected_dr
         if h["feasible"]:
             feasible.append(h)
@@ -478,7 +692,12 @@ def solve_hourly_energy_aware_mpc(
         # Lexicographic ordering: earliest stress prevention first, then lower cost,
         # fewer starts (larger event), then higher renewable fraction.
         feasible.sort(
-            key=lambda h: (h["projected_dr"] <= raw, h["hour"], h["cost"], -h["renewable"])
+            key=lambda h: (
+                h["projected_dr"] <= raw,
+                h["hour"],
+                h["cost"],
+                -h["renewable"],
+            )
         )
         remaining = required_refill
         actions = []
@@ -508,7 +727,7 @@ def solve_hourly_energy_aware_mpc(
                 continue
             if not h["feasible"]:
                 continue
-            if _can_defer_to_cheaper_window(
+            if shared_windows is None and _can_defer_to_cheaper_window(
                 current_hour=h,
                 future_hours=hours[idx + 1 :],
                 state_dr=state_dr,
@@ -535,6 +754,13 @@ def solve_hourly_energy_aware_mpc(
                     continue
             depth_from_full_hour = max_flow_lps * 3.6 / (area * 10.0)
             min_depth = max_flow_lps * minimum_runtime_minutes * 0.06 / (area * 10.0)
+            if shared_windows is not None:
+                # The grant caps time AND kWh; use downward depth rounding and
+                # upward micro-kWh accounting over the published runtime.
+                depth_from_full_hour = min(
+                    depth_from_full_hour,
+                    max_flow_lps * h["shared_grant"]["runtime_minutes"] * 0.06 / (area * 10.0),
+                )
             day = h["hour"].date()  # Forecast windows are normalized to UTC above.
             daily_remaining = daily_depth_left.get(day, daily_limit)
             requested_depth = min(remaining, max_event_depth, depth_from_full_hour, state_dr)
@@ -543,7 +769,9 @@ def solve_hourly_energy_aware_mpc(
             available = min(requested, daily_remaining, seasonal_volume_left / volume_per_mm)
             budgeted_depth = _budget_precision(available, ROUND_DOWN)
             depth = float(budgeted_depth)
-            if depth < min_depth and (remaining > min_depth or available < requested):
+            if depth < min_depth and (
+                shared_windows is not None or remaining > min_depth or available < requested
+            ):
                 continue
             if depth <= 1e-9:
                 continue
@@ -551,17 +779,46 @@ def solve_hourly_energy_aware_mpc(
             budgeted_volume = budgeted_depth * volume_per_mm
             volume = float(budgeted_volume)
             energy = volume * specific_energy
+            shared_charge = None
+            if shared_windows is not None:
+                # Charge at the rounded-up published duration (also used for rest).
+                runtime_decimal = budgeted_volume / (Decimal(str(max_flow_lps)) * Decimal("0.06"))
+                published_runtime = runtime_decimal.quantize(
+                    Decimal("0.001"), rounding=ROUND_CEILING
+                )
+                shared_charge = _budget_precision(
+                    Decimal(str(allocation["required_total_power_kw"])) * published_runtime / 60,
+                    ROUND_CEILING,
+                )
+                if published_runtime > h["shared_grant"][
+                    "runtime_minutes"
+                ] or shared_charge > Decimal(str(h["shared_grant"]["battery_energy_kwh"])):
+                    continue
+                runtime = float(published_runtime)
             action = HourlyMPCAction(
                 hour=h["hour"].isoformat().replace("+00:00", "Z"),
                 irrigation_depth_mm=round(depth, 6),
                 irrigation_volume_m3=round(volume, 6),
                 runtime_minutes=round(runtime, 3),
                 expected_energy_kwh=round(energy, 6),
-                energy_cost=round(energy * h["cost"], 6),
+                energy_cost=round(
+                    (float(shared_charge) if shared_charge is not None else energy) * h["cost"],
+                    6,
+                ),
                 renewable_fraction=round(h["renewable"], 6),
                 depletion_before_mm=round(state_dr, 6),
                 depletion_after_mm=round(max(0.0, state_dr - depth), 6),
                 source_window_digest=h["window_digest"],
+                expected_total_load_energy_kwh=float(shared_charge)
+                if shared_charge is not None
+                else None,
+                battery_energy_kwh=float(shared_charge) if shared_charge is not None else None,
+                shared_reservation_digest=allocation["reservation_digest"]
+                if shared_charge is not None
+                else None,
+                shared_request_id=h["shared_grant"]["request_id"]
+                if shared_charge is not None
+                else None,
             )
             actions.append(action)
             daily_depth_left[day] = daily_remaining - budgeted_depth
@@ -576,9 +833,22 @@ def solve_hourly_energy_aware_mpc(
 
     total_depth = sum(a.irrigation_depth_mm for a in actions)
     total_volume = sum(a.irrigation_volume_m3 for a in actions)
-    total_energy = sum(a.expected_energy_kwh for a in actions)
+    total_energy = sum(
+        a.expected_total_load_energy_kwh
+        if a.expected_total_load_energy_kwh is not None
+        else a.expected_energy_kwh
+        for a in actions
+    )
     total_cost = sum(a.energy_cost for a in actions)
-    renewable_energy = sum(a.expected_energy_kwh * a.renewable_fraction for a in actions)
+    renewable_energy = sum(
+        (
+            a.expected_total_load_energy_kwh
+            if a.expected_total_load_energy_kwh is not None
+            else a.expected_energy_kwh
+        )
+        * a.renewable_fraction
+        for a in actions
+    )
     renewable_fraction = renewable_energy / total_energy if total_energy > 0 else 0.0
     stress_hours = 0
     check_dr = dr
@@ -614,7 +884,7 @@ def solve_hourly_energy_aware_mpc(
         "taw_mm": taw,
         "raw_mm": raw,
         "required_refill_mm": required_refill,
-        "actions": [asdict(a) for a in actions],
+        "actions": [_action_payload(a) for a in actions],
         "objectives": asdict(objectives),
         "source_digests": source_digests,
     }
@@ -637,7 +907,7 @@ def solve_hourly_energy_aware_mpc(
         required_refill_mm=round(required_refill, 6),
         scheduled_irrigation_mm=round(total_depth, 6),
         scheduled_volume_m3=round(total_volume, 6),
-        actions=[asdict(a) for a in actions],
+        actions=[_action_payload(a) for a in actions],
         objectives=asdict(objectives),
         operating_state=operating_state,
         blocking_reasons=[],

@@ -3,8 +3,9 @@ actuator-service,POST,/v1/command,send_command,services/actuator-service/routers
 actuator-service,GET,/v1/commands,list_commands,services/actuator-service/routers/commands.py,193
 actuator-service,GET,/v1/commands/{command_id},get_command,services/actuator-service/routers/commands.py,219
 actuator-service,GET,/v1/openings/unconfirmed-closes,list_unconfirmed_closes,services/actuator-service/routers/commands.py,244
-actuator-service,GET,/healthz,health,services/actuator-service/routers/health.py,20
-actuator-service,GET,/readyz,readyz,services/actuator-service/routers/health.py,33
+actuator-service,GET,/safety-status,safety_status,services/actuator-service/routers/health.py,33
+actuator-service,GET,/healthz,health,services/actuator-service/routers/health.py,46
+actuator-service,GET,/readyz,readyz,services/actuator-service/routers/health.py,59
 actuator-service,GET,/v1/idempotency/metrics,idempotency_metrics,services/actuator-service/routers/metrics.py,19
 actuator-service,GET,/metrics,prometheus_metrics,services/actuator-service/routers/metrics.py,35
 agriai-engine,GET,/healthz,healthz,services/agriai-engine/main.py,143
@@ -1079,9 +1080,9 @@ soil-service,POST,/v1/soil/suitability,soil_suitability,services/soil-service/ro
 soil-service,GET,/v1/soil/soilgrids,soil_from_soilgrids,services/soil-service/routers/soil_profile.py,78
 supervisor-agent,POST,/v1/agent/query,process_query,services/supervisor-agent/routers/agent.py,46
 supervisor-agent,POST,/v1/agent/optimize,optimize_farm,services/supervisor-agent/routers/agent.py,154
-supervisor-agent,GET,/v1/agent/tools,list_tools,services/supervisor-agent/routers/agent.py,297
-supervisor-agent,GET,/v1/agent/journal/{invocation_id},get_journal_replay,services/supervisor-agent/routers/agent.py,326
-supervisor-agent,GET,/v1/agent/actuator-audit,get_actuator_audit,services/supervisor-agent/routers/agent.py,353
+supervisor-agent,GET,/v1/agent/tools,list_tools,services/supervisor-agent/routers/agent.py,363
+supervisor-agent,GET,/v1/agent/journal/{invocation_id},get_journal_replay,services/supervisor-agent/routers/agent.py,392
+supervisor-agent,GET,/v1/agent/actuator-audit,get_actuator_audit,services/supervisor-agent/routers/agent.py,419
 supervisor-agent,POST,/v1/agriai/{operation},evaluate_agriai_scenario,services/supervisor-agent/routers/agriai.py,99
 supervisor-agent,GET,/healthz,healthz,services/supervisor-agent/routers/health.py,22
 supervisor-agent,GET,/readyz,readyz,services/supervisor-agent/routers/health.py,27
@@ -1107,8 +1108,8 @@ vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/transition,tra
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-requests,request_ground_verification,services/vegetation-analysis-service/routers/anomalies.py,498
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-results,accept_verification_result,services/vegetation-analysis-service/routers/anomalies.py,523
 vegetation-analysis-service,POST,/v1/fields/{field_id}/baseline-comparisons,baseline_comparisons,services/vegetation-analysis-service/routers/baselines.py,35
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,37
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,61
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,31
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,55
 vegetation-analysis-service,GET,/healthz,healthz,services/vegetation-analysis-service/routers/health.py,23
 vegetation-analysis-service,GET,/readyz,readyz,services/vegetation-analysis-service/routers/health.py,28
 vegetation-analysis-service,GET,/metrics,metrics,services/vegetation-analysis-service/routers/health.py,68

@@ -38,7 +38,16 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/health.py",
-    "line": 20,
+    "line": 33,
+    "method": "GET",
+    "path": "/safety-status",
+    "handler": "safety_status",
+    "classification": "infra"
+  },
+  {
+    "service": "actuator-service",
+    "file": "services/actuator-service/routers/health.py",
+    "line": 46,
     "method": "GET",
     "path": "/healthz",
     "handler": "health",
@@ -47,7 +56,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/health.py",
-    "line": 20,
+    "line": 46,
     "method": "GET",
     "path": "/health",
     "handler": "health",
@@ -56,7 +65,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/health.py",
-    "line": 33,
+    "line": 59,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -10109,7 +10118,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 297,
+    "line": 363,
     "method": "GET",
     "path": "/v1/agent/tools",
     "handler": "list_tools",
@@ -10118,7 +10127,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 326,
+    "line": 392,
     "method": "GET",
     "path": "/v1/agent/journal/{invocation_id}",
     "handler": "get_journal_replay",
@@ -10127,7 +10136,7 @@
   {
     "service": "supervisor-agent",
     "file": "services/supervisor-agent/routers/agent.py",
-    "line": 353,
+    "line": 419,
     "method": "GET",
     "path": "/v1/agent/actuator-audit",
     "handler": "get_actuator_audit",
@@ -10379,7 +10388,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/diagnoses.py",
-    "line": 37,
+    "line": 31,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/diagnoses",
     "handler": "generate_diagnosis",
@@ -10388,7 +10397,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/diagnoses.py",
-    "line": 61,
+    "line": 55,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/decision-referrals",
     "handler": "refer_to_decision",

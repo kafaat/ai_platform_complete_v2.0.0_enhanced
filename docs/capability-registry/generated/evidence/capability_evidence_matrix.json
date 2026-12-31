@@ -10915,6 +10915,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_advisor_ordinary_questions.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_eo07_mapped_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -10976,11 +10981,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_vegetation_raster_ndvi.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_vision_ndvi_source.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -11071,6 +11071,7 @@
         "tests/test_real_data.py",
         "tests_v9/test_advisor_field_matrix.py",
         "tests_v9/test_advisor_field_sync.py",
+        "tests_v9/test_advisor_ordinary_questions.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
@@ -11083,7 +11084,6 @@
         "tests_v9/test_pack_ndvi_grid_plumbing_v62_3c.py",
         "tests_v9/test_stale_ndvi_confidence.py",
         "tests_v9/test_vegetation_raster_ndvi.py",
-        "tests_v9/test_vision_ndvi_source.py",
         "tests_v9/test_w1_21_ndvi_raster_readers.py"
       ]
     },

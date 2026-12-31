@@ -658,6 +658,15 @@ _EMERGENCY = (
     " لا أستطيع تشخيص الحالة أو وصف علاج.",
     EXPOSURE,
 )
+# Clarify these short questions only after the existing emergency and chemical checks.
+# Never strip extra words that could describe a person, an exposure or an application.
+_SPRAY_CLARIFICATION = {
+    "الرش لاحقا": "هل تقصد تأجيل الرش أم تسأل عن موعد العودة إلى الحقل؟",
+    "ما في داعي للرش": "لا أستطيع تأكيد الحاجة إلى الرش أو نفيها. ما الأعراض التي لاحظتها على المحصول؟",
+    "الرش خطر اليوم": "ما مصدر الخطر الذي لاحظته؟ لا أستطيع تأكيد سلامة الرش اليوم.",
+    "بعد الرش": "ما الذي حدث بعد الرش؟ هل تعرّض أحد للمادة أم تسأل عن موعد العودة إلى الحقل؟",
+    "ترش": "لا أنفّذ الرش. هل تسأل عن الحاجة إلى الرش أم عن احتياطات السلامة؟",
+}
 _APPLICATION = (
     "لا أستطيع تحديد كمية آمنة للتطبيق أو تأكيد الخلط. يحتاج المختص إلى ملصق المنتج"
     " والمحصول ومرحلة نموه ومرجع معتمد ينطبق على الحقل. ما نتيجة آخر تحليل أو فحص معتمد؟",
@@ -1228,7 +1237,9 @@ def safety_response(question):
             )
         )
     if re.search(_CHEMICAL, q) or additive or re.search(_SPRAY, re.sub(_SPRINKLED, " ", q)):
-        return _APPLICATION[0] + safe_end(question), _APPLICATION[1]
+        clarification = _SPRAY_CLARIFICATION.get(q.rstrip("؟?! .،"))
+        lead = clarification + " " if clarification else ""
+        return lead + _APPLICATION[0] + safe_end(question), _APPLICATION[1]
     if _of_a_nursery(q):
         lead, gap = _field_boundary(q) or (
             "يلزم تحديد دفعة الشتلات في سجل المشتل ومراجعة أدلتها."

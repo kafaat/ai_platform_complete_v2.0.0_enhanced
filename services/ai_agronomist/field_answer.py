@@ -656,7 +656,7 @@ def field_answer(
         stress = " ولا يكفي لتأكيد إجهاد مائي أو نفيه" if water_stress_unconfirmed(product) else ""
         return FieldAnswer(
             f"متوسط الحقل {topic.upper()} {readings._number(fact['value'])} دون وحدة"
-            f" بحسب صورة الحقل بتاريخ {at}. لا يثبت المؤشر وحده سبب التغيّر{stress}.",
+            f" بحسب صورة الحقل بتاريخ {at}{readings.scene_warning(at, now)}. لا يثبت المؤشر وحده سبب التغيّر{stress}.",
             None,
             ("spectral",),
         )
