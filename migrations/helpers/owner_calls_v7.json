@@ -3090,5 +3090,45 @@
         "services/field-management-service/field_commands/measurements.py::append"
       ]
     }
+  },
+  "pending_energy_operations": {
+    "status": "blocked_acl_review",
+    "operations": {
+      "op_09642f6a7b805a68560e0e9d1dcc64dd184b0a1cb318a123": {
+        "purpose": "bms_read",
+        "sql": "\n        SELECT b.id AS battery_id, b.tenant_id, e.project_id, b.energy_system_id,\n               b.chemistry, b.nominal_energy_kwh, b.usable_energy_kwh,\n               b.continuous_power_kw, b.maximum_charge_kw, b.maximum_discharge_kw,\n               b.minimum_soc_percent, b.emergency_reserve_percent, b.live_soc_percent,\n               b.state_of_health_percent, b.temperature_c, b.bms_status, b.measured_at,\n               b.certification_status, b.evidence_digest, b.evidence\n          FROM irrigation_battery_systems b\n          JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id\n         WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3\n           AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text\n         ORDER BY b.id LIMIT 2 FOR SHARE OF b, e\n        ",
+        "calls": [
+          "services/sahool-platform/api/persisted_canonical_repositories.py::load_certified_battery_observation"
+        ]
+      },
+      "op_da8e93a7694948e455400f34d7d1b4381385e3aa17b5c96b": {
+        "purpose": "write_lock",
+        "sql": "\nSELECT b.id, p.field_id, p.season_id,\n       to_jsonb(b)->'shared_energy_reservation_ledger' AS ledger\n  FROM irrigation_battery_systems b\n  JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id\n  JOIN irrigation_projects p ON p.tenant_id=e.tenant_id AND p.id=e.project_id\n  JOIN fields f ON f.field_id=p.field_id AND f.tenant_id=p.tenant_id\n  JOIN seasons s ON s.season_id=p.season_id AND s.field_id=f.field_id\n    AND s.tenant_id=p.tenant_id AND s.status='active'\n WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3\n   AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text\n   AND (current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on'\n        OR current_setting('app.current_role', true) = 'owner' OR f.farm_id IS NOT NULL)\n ORDER BY b.id LIMIT 2 FOR UPDATE OF b, e FOR SHARE OF p, f, s\n",
+        "calls": [
+          "services/sahool-platform/api/irrigation_authoritative_reservation.py::_shared_battery_current_owner"
+        ]
+      },
+      "op_6ff9e58b35e414fa1a68c4afa8df92e75b71ff912f95bdab": {
+        "purpose": "read_lock",
+        "sql": "\nSELECT b.id, p.field_id, p.season_id,\n       to_jsonb(b)->'shared_energy_reservation_ledger' AS ledger\n  FROM irrigation_battery_systems b\n  JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id\n  JOIN irrigation_projects p ON p.tenant_id=e.tenant_id AND p.id=e.project_id\n  JOIN fields f ON f.field_id=p.field_id AND f.tenant_id=p.tenant_id\n  JOIN seasons s ON s.season_id=p.season_id AND s.field_id=f.field_id\n    AND s.tenant_id=p.tenant_id AND s.status='active'\n WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3\n   AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text\n   AND (current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on'\n        OR current_setting('app.current_role', true) = 'owner' OR f.farm_id IS NOT NULL)\n ORDER BY b.id LIMIT 2 FOR SHARE OF b, e, p, f, s\n",
+        "calls": [
+          "services/sahool-platform/api/irrigation_authoritative_reservation.py::_shared_battery_current_owner"
+        ]
+      },
+      "op_4e90ff8509feb93dee387415942c6662e6a7c63f3b015280": {
+        "purpose": "capability_read",
+        "sql": "\nSELECT payload, capability_digest, status, operational_eligible\n  FROM canonical_energy_capabilities\n WHERE tenant_id=$1 AND project_id=$2 AND energy_system_id=$3\n ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE\n",
+        "calls": [
+          "services/sahool-platform/api/irrigation_authoritative_reservation.py::_shared_battery_current_owner"
+        ]
+      },
+      "op_c9ddabde945b018a3d70a4c3c9fc53e3f785e4d1d1e34be6": {
+        "purpose": "append",
+        "sql": "\nUPDATE irrigation_battery_systems\n   SET shared_energy_reservation_ledger = shared_energy_reservation_ledger || $4::jsonb\n WHERE tenant_id=$1 AND energy_system_id=$2 AND id=$3\n   AND shared_energy_reservation_ledger=$5::jsonb\n RETURNING id\n",
+        "calls": [
+          "services/sahool-platform/api/irrigation_authoritative_reservation.py::reserve_shared_battery_energy"
+        ]
+      }
+    }
   }
 }

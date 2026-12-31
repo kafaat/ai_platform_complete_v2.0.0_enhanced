@@ -47,6 +47,11 @@ def records():
     meta = {r["table"]: r for r in catalog["records"]}
     doc = json.loads(MANIFEST.read_text(encoding="utf-8"))
     rows = doc["operations"]
+    # Pending review metadata is deliberately not an installable operation.
+    # Promotion requires separate ACL/catalog approval, not a profile switch.
+    pending = doc.get("pending_energy_operations", {}).get("operations", {})
+    if set(rows) & set(pending):
+        raise ValueError("pending_owner_operation_not_installable")
     if len(meta) != 33 or len(rows) != 127 or doc["version"] != 1:
         raise ValueError("incomplete_owner_catalog")
     if set(meta) != {v["table"] for v in rows.values()}:

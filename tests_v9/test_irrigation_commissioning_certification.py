@@ -15,8 +15,9 @@ GRAPH_DIGEST = "b" * 64
 HANDSHAKE_DIGEST = "c" * 64
 
 
-def evidence_set(*, stale=False, flow=42.0, pressure=2.6, power=31.0):
-    observed = NOW - (timedelta(days=400) if stale else timedelta(days=1))
+def evidence_set(*, stale=False, flow=42.0, pressure=2.6, power=31.0, now=NOW, scope=None):
+    scope = scope or dict(tenant_id="t1", project_id="p1", field_id="f1", machine_id="m1")
+    observed = now - (timedelta(days=400) if stale else timedelta(days=1))
     values = {
         "installation_identity": {"serial_number": "PX-1"},
         "pump_flow_test": {"measured_flow_lps": flow},
@@ -28,10 +29,7 @@ def evidence_set(*, stale=False, flow=42.0, pressure=2.6, power=31.0):
     }
     return [
         build_commissioning_evidence(
-            tenant_id="t1",
-            project_id="p1",
-            field_id="f1",
-            machine_id="m1",
+            **scope,
             evidence_type=evidence_type,
             status="verified",
             observed_at=observed,
@@ -102,6 +100,24 @@ def test_verified_commissioning_allows_executability_gate():
     assert gate["status"] == "executable"
     assert gate["execution_allowed"] is True
     assert len(gate["executability_digest"]) == 64
+
+
+def test_recommendation_only_scope_never_grants_execution():
+    cert = certification(certification_scope=["shared_battery_recommendation"])
+    assert cert.operational_eligible
+    gate = apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)
+    assert gate["status"] == "blocked"
+    assert gate["execution_allowed"] is False
+    assert "COMMISSIONING_EXECUTION_SCOPE_REQUIRED" in gate["blocking_reasons"]
+
+
+def test_explicit_dual_scope_preserves_standard_execution_contract():
+    cert = certification(
+        certification_scope=["irrigation_execution", "shared_battery_recommendation"]
+    )
+    gate = apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)
+    assert gate["status"] == "executable"
+    assert "shared_battery_recommendation_eligible" not in gate
 
 
 def test_missing_required_evidence_blocks_certification():

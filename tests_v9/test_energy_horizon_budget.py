@@ -9,6 +9,7 @@ from api.canonical_energy_microgrid_capability import (
     energy_matches_loads,
     plan_shared_battery_recommendation,
     reproduce_shared_battery_recommendation,
+    simulate_shared_energy_recommendation,
 )
 
 
@@ -802,3 +803,237 @@ def test_grid_and_battery_cannot_use_the_battery_only_reference():
     )
     result = plan_shared_battery_recommendation(product, _shared_requests(weather), now=now)
     assert result["reason"] == "mixed_source_reference_not_supported"
+
+
+def test_simulation_pv_first_saves_certified_ac_energy_without_reservation():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    weather = _hours("2026-07-13T20:00:00Z", "2026-07-13T22:00:00Z", sun=1000)
+    product, loads, _ = _long_reference_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=50,
+        battery_changes={"available_discharge_energy_kwh": 30},
+    )
+    requests = _shared_requests(weather, minutes=60)
+    plan = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert plan["status"] == "simulated"
+    assert plan["schema_version"] == "shared_energy_simulation.v1"
+    assert plan["recommendation_only"] and not plan["execution_allowed"]
+    assert not plan["reservation_allowed"] and not plan["physical_acceptance"]
+    assert "plan_digest" not in plan and len(plan["simulation_digest"]) == 64
+    # 53 kW load, 37.72 kW forecast PV -> 15.28 kWh battery per full hour.
+    assert len(plan["actions"]) == 1
+    assert plan["unscheduled_request_ids"] == ["b"]
+    assert plan["battery_energy_kwh"] == 15.28
+    assert plan["pv_energy_kwh"] == 37.72
+    assert plan["total_demand_kwh_rounded_up"] == 53
+    assert plan["remaining_energy_kwh"] == 14.72
+    assert (
+        reproduce_shared_battery_recommendation(product.to_dict(), requests, now=now)["status"]
+        == "blocked"
+    )
+    # At 30.56 kWh both fixed-hour events fit, but no forecast recharge is credited.
+    product, loads, _ = _long_reference_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=50,
+        battery_changes={"available_discharge_energy_kwh": 30.56},
+    )
+    plan = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert len(plan["actions"]) == 2
+    assert plan["battery_energy_kwh"] == 30.56
+    assert plan["pv_energy_kwh"] == 75.44
+    assert plan["total_demand_kwh_rounded_up"] == 106
+    assert plan["remaining_energy_kwh"] == 0
+    assert plan == simulate_shared_energy_recommendation(
+        product, list(reversed(requests)), governed_loads=loads, now=now
+    )
+
+
+def test_simulation_multiple_pumps_sequential_with_conservative_global_rest():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(
+        now=now, load_changes={"pivot-b": {"load_type": "main_pump"}}
+    )
+    requests = _shared_requests(weather, minutes=60)
+    requests[1]["required_load_ids"] = ["pivot-b"]
+    result = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert result["status"] == "simulated"
+    assert result["sequential_only"]
+    assert result["battery_energy_kwh"] == 61
+    assert [a["hour"] for a in result["actions"]] == [weather[0]["hour"], weather[2]["hour"]]
+    assert plan_shared_battery_recommendation(product, requests, now=now)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("scope_key", ["tenant_id", "project_id", "energy_system_id"])
+def test_simulation_rejects_foreign_owner_and_source(scope_key):
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(now=now)
+    requests = _shared_requests(weather)
+    requests[1][scope_key] = "foreign"
+    result = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert result["status"] == "blocked" and not result["reservation_allowed"]
+    assert result["reason"] == "invalid_or_unbound_request"
+
+
+def test_simulation_rejects_unproven_independent_source_and_changed_loads():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(
+        now=now,
+        grid={
+            "available": True,
+            "contracted_kw": 53,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+    )
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather), governed_loads=loads, now=now
+    )
+    assert result["reason"] == "mixed_source_reference_not_supported"
+    product, loads, weather = _long_reference_product(now=now)
+    loads[0]["rated_kw"] = 1
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather), governed_loads=loads, now=now
+    )
+    assert result["reason"] == "simulation_governed_loads_required"
+
+
+def test_simulation_respects_bms_discharge_power_and_validity_even_with_sun():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    weather = _hours("2026-07-13T20:00:00Z") + _hours(
+        "2026-07-13T21:00:00Z", "2026-07-13T22:00:00Z", sun=1000
+    )
+    product, loads, _ = _long_reference_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=50,
+        battery_changes={"maximum_discharge_kw": 20, "valid_until": "2026-07-13T22:00:00Z"},
+    )
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather, minutes=60), governed_loads=loads, now=now
+    )
+    assert result["status"] == "simulated"
+    assert [a["hour"] for a in result["actions"]] == [weather[1]["hour"]]
+    assert result["battery_energy_kwh"] == 15.28
+    assert result["unscheduled_request_ids"] == ["b"]
+
+
+def test_simulation_extended_10_request_48_hour_scope_stays_nonreservable():
+    start = datetime(2026, 7, 13, 20, tzinfo=UTC)
+    now = start - timedelta(minutes=1)
+    weather = _hours(*[(start + timedelta(hours=i)).isoformat() for i in range(48)], sun=1000)
+    product, loads, _ = _horizon_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=200,
+        battery_changes={"valid_until": (start + timedelta(hours=48)).isoformat()},
+        system_changes={"maximum_battery_reading_age_seconds": 48 * 3600 + 61},
+    )
+    requests = [
+        {
+            **_shared_requests(weather, minutes=60)[0],
+            "request_id": str(i),
+            "eligible_hours": [weather[h]["hour"]],
+        }
+        for i, h in enumerate([*range(0, 18, 2), 47])
+    ]
+    result = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert result["status"] == "simulated" and not result["reservation_allowed"]
+    assert len(result["actions"]) == 10
+    assert result["battery_energy_kwh"] == 0 and result["remaining_energy_kwh"] == 100
+    assert result["total_demand_kwh_rounded_up"] == result["pv_energy_kwh"] == 530
+    assert result["actions"][-1]["hour"] == (start + timedelta(hours=47)).isoformat().replace(
+        "+00:00", "Z"
+    )
+    assert plan_shared_battery_recommendation(product, requests, now=now)["reason"] == (
+        "reference_solver_scope_exceeded"
+    )
+    too_many = [*requests, {**requests[-1], "request_id": "extra"}]
+    assert (
+        simulate_shared_energy_recommendation(product, too_many, governed_loads=loads, now=now)[
+            "reason"
+        ]
+        == "reference_solver_scope_exceeded"
+    )
+
+
+def test_simulation_search_state_limit_fails_closed(monkeypatch):
+    import api.canonical_energy_microgrid_capability as energy
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(now=now)
+    monkeypatch.setattr(energy, "_SIMULATION_MAX_STATES", 1)
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather), governed_loads=loads, now=now
+    )
+    assert result["reason"] == "simulation_state_limit_exceeded"
+    assert "actions" not in result and not result["reservation_allowed"]
+    assert (
+        plan_shared_battery_recommendation(product, _shared_requests(weather), now=now)["status"]
+        == "available"
+    )
+
+
+@pytest.mark.parametrize("budget", [5, 25, 100])
+def test_simulation_matches_exhaustive_hour_assignment_oracle(budget):
+    from decimal import ROUND_CEILING, Decimal
+    from itertools import pairwise
+    from itertools import product as combinations
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    weather = [
+        *_hours("2026-07-13T20:00:00Z", sun=0),
+        *_hours("2026-07-13T21:00:00Z", sun=500),
+        *_hours("2026-07-13T22:00:00Z", sun=1000),
+        *_hours("2026-07-13T23:00:00Z", sun=700),
+    ]
+    capability, loads, _ = _long_reference_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=50,
+        battery_changes={"available_discharge_energy_kwh": budget},
+        load_changes={"pivot-b": {"load_type": "main_pump"}},
+    )
+    a, b = _shared_requests(weather)
+    a["runtime_minutes"] = 30
+    b.update(required_load_ids=["pivot-b"], priority=1)
+    c = {**a, "request_id": "c", "runtime_minutes": 60, "priority": 2}
+    requests = [a, b, c]
+    # Independent oracle: enumerate every assignment including not scheduled.
+    # Every job has certified rest 60 minutes and the same one inverter.
+    power = [Decimal(53), Decimal(8), Decimal(53)]
+    runtime = [30, 50, 60]
+    priorities = [1, 1, 2]
+    hours = [60 * i for i in range(len(weather))]
+    pv = [Decimal(str(w["pv_available_kw"])) for w in capability.hourly_envelopes]
+    best = ()
+    best_score = (0, 0, 0)
+    for assigned in combinations(range(-1, len(hours)), repeat=len(requests)):
+        actions = tuple(sorted((hour, job) for job, hour in enumerate(assigned) if hour >= 0))
+        if any(hours[h2] - hours[h1] < runtime[j1] + 60 for (h1, j1), (h2, _) in pairwise(actions)):
+            continue
+        draws = [
+            int((power[j] * runtime[j] * 1_000_000 / 60).to_integral_value(rounding=ROUND_CEILING))
+            - int(min(pv[h], power[j]) * runtime[j] * 1_000_000 / 60)
+            for h, j in actions
+        ]
+        used = sum(draws)
+        if used > budget * 1_000_000:
+            continue
+        score = (
+            sum(priorities[j] == 1 for _, j in actions),
+            sum(priorities[j] == 2 for _, j in actions),
+            -used,
+        )
+        if score > best_score or (score == best_score and actions < best):
+            best_score, best = score, actions
+    result = simulate_shared_energy_recommendation(
+        capability, requests, governed_loads=loads, now=now
+    )
+    assert result["status"] == "simulated"
+    assert result["battery_energy_kwh"] == -best_score[-1] / 1_000_000
+    assert [(a["hour"], a["request_id"]) for a in result["actions"]] == [
+        (weather[h]["hour"], requests[j]["request_id"]) for h, j in best
+    ]

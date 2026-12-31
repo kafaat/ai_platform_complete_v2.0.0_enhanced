@@ -841,6 +841,31 @@ def _shared_battery_graph_and_receipt():
     return now, graph, receipt
 
 
+def _shared_commissioning_gate(graph, now, **overrides):
+    from api.irrigation_commissioning_certification import (
+        apply_commissioning_executability_gate,
+    )
+    from test_irrigation_commissioning_certification import certification, evidence_set
+
+    scope = {key: graph[key] for key in ("tenant_id", "project_id", "field_id", "machine_id")}
+    values = dict(
+        **scope,
+        season_id=graph["season_id"],
+        controller_id=graph["controller_id"],
+        energy_system_id=graph["energy_system_id"],
+        irrigation_capability_digest=graph["capability_digest"],
+        now=now,
+        certified_at=now - timedelta(days=1),
+        valid_until=now + timedelta(days=1),
+        evidence=evidence_set(scope=scope, now=now, power=53),
+        maximum_power_kw=53,
+        certification_scope=["shared_battery_recommendation"],
+    )
+    values.update(overrides)
+    cert = certification(**values)
+    return apply_commissioning_executability_gate(capability_graph=graph, certification=cert)
+
+
 def test_held_shared_battery_uses_later_hour_actual_runtime_and_all_loads():
     from api.canonical_irrigation_capability_graph import (
         irrigation_capability_graph_blocker,
@@ -870,6 +895,7 @@ def test_held_shared_battery_uses_later_hour_actual_runtime_and_all_loads():
         field_id=graph["field_id"],
         season_id=graph["season_id"],
         irrigation_capability=view,
+        commissioning_gate=_shared_commissioning_gate(graph, now),
         hourly_forecast=weather,
         area_ha=12.6,
         now=now,
@@ -958,7 +984,7 @@ def test_shared_solver_refuses_missing_or_changed_allocation_and_uncommissioned_
         in solve(irrigation_capability=bad, **args).blocking_reasons
     )
     assert (
-        "COMMISSIONING_EXECUTABILITY_GATE_REQUIRED"
+        "SHARED_BATTERY_RECOMMENDATION_GATE_REQUIRED"
         in solve(
             irrigation_capability=view,
             commissioning_gate=gate(False),
@@ -1011,6 +1037,7 @@ def test_shared_plan_grants_only_this_pivot_and_charges_the_full_owner_plan():
         field_id=graph["field_id"],
         season_id=graph["season_id"],
         irrigation_capability=view,
+        commissioning_gate=_shared_commissioning_gate(graph, now),
         hourly_forecast=rows,
         area_ha=12.6,
         now=now,
@@ -1085,7 +1112,10 @@ def test_other_pivot_charges_whole_plan_and_shares_rest_but_not_hours(first, acc
 )
 def test_solver_rechecks_reconstructed_allocation(change):
     from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
-    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+    from api.hourly_energy_aware_irrigation_mpc import (
+        _digest,
+        _shared_allocation_windows,
+    )
 
     now, graph, receipt = _shared_battery_graph_and_receipt()
     view = shared_battery_mpc_constraints(graph, receipt, now=now)
@@ -1101,7 +1131,10 @@ def test_solver_rechecks_reconstructed_allocation(change):
 @pytest.mark.parametrize("hour", ["2026-07-13T22:00:00", "tomorrow", "2026-07-13T22:01:00Z"])
 def test_solver_rejects_noncanonical_grant_time(hour):
     from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
-    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+    from api.hourly_energy_aware_irrigation_mpc import (
+        _digest,
+        _shared_allocation_windows,
+    )
 
     now, graph, receipt = _shared_battery_graph_and_receipt()
     view = shared_battery_mpc_constraints(graph, receipt, now=now)
@@ -1172,7 +1205,10 @@ def test_shared_solver_rejects_loss_of_recommendation_boundary(change):
 
 @pytest.mark.parametrize("case", ["extra_hour", "missing_hour", "empty_physical_hours"])
 def test_graph_windows_must_match_the_battery_horizon(case):
-    from api.canonical_irrigation_capability_graph import _digest, shared_battery_mpc_constraints
+    from api.canonical_irrigation_capability_graph import (
+        _digest,
+        shared_battery_mpc_constraints,
+    )
 
     now, graph, receipt = _shared_battery_graph_and_receipt()
     windows = graph["hourly_operating_windows"]
@@ -1190,13 +1226,20 @@ def test_graph_windows_must_match_the_battery_horizon(case):
 @pytest.mark.parametrize("first,accepted", [(20, True), (21, False)])
 def test_solver_rechecks_rest_between_two_grants(first, accepted):
     from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
-    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+    from api.hourly_energy_aware_irrigation_mpc import (
+        _digest,
+        _shared_allocation_windows,
+    )
 
     now, graph, receipt = _shared_battery_graph_and_receipt()
     view = shared_battery_mpc_constraints(graph, receipt, now=now)
     allocation = dict(view["shared_battery_allocation"])
     allocation["actions"].append(
-        dict(allocation["actions"][0], request_id="early", hour=f"2026-07-13T{first}:00:00Z")
+        dict(
+            allocation["actions"][0],
+            request_id="early",
+            hour=f"2026-07-13T{first}:00:00Z",
+        )
     )
     allocation["reserved_kwh"] = allocation["plan_reserved_kwh"] = 88.333334
     del allocation["allocation_digest"]
@@ -1204,3 +1247,65 @@ def test_solver_rechecks_rest_between_two_grants(first, accepted):
     scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
     windows = _shared_allocation_windows(allocation, view, **scope, now=now)
     assert (windows is not None) is accepted
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "legacy",
+        "executable",
+        "different_scope",
+        "different_graph",
+        "gate_digest",
+        "expired",
+        "shorter_than_action",
+        "unsafe_cert",
+        "wrong_scope",
+        "extra_blocker",
+        "allocation_digest",
+    ],
+)
+def test_shared_recommendation_gate_refuses_nonqualified_proof(defect):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from api.irrigation_commissioning_certification import (
+        _digest,
+        shared_battery_recommendation_gate,
+    )
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    gate = _shared_commissioning_gate(graph, now)
+    assert gate["execution_allowed"] is False
+    assert gate["status"] == "blocked"
+    proof = shared_battery_recommendation_gate(capability=view, commissioning_gate=gate, now=now)
+    assert proof and proof["execution_allowed"] is False
+    if defect == "legacy":
+        gate.pop("shared_battery_recommendation_eligible")
+    elif defect == "executable":
+        gate.update(status="executable", execution_allowed=True)
+    elif defect == "different_scope":
+        gate["project_id"] = "foreign"
+    elif defect == "different_graph":
+        gate["irrigation_capability_digest"] = "3" * 64
+    elif defect == "expired":
+        gate["valid_until"] = now.isoformat()
+    elif defect == "shorter_than_action":
+        gate["valid_until"] = (now + timedelta(hours=2, minutes=10)).isoformat()
+    elif defect == "unsafe_cert":
+        gate = _shared_commissioning_gate(graph, now, certification_status="revoked")
+    elif defect == "wrong_scope":
+        gate = _shared_commissioning_gate(graph, now, certification_scope=["irrigation_execution"])
+    elif defect == "extra_blocker":
+        gate["blocking_reasons"].append("SAFETY_CHECK_EMERGENCY_STOP_REQUIRED")
+    elif defect == "allocation_digest":
+        view["shared_battery_allocation"]["allocation_digest"] = "1" * 64
+    if defect != "gate_digest":
+        gate["executability_digest"] = _digest(
+            {k: v for k, v in gate.items() if k != "executability_digest"}
+        )
+    else:
+        gate["executability_digest"] = "4" * 64
+    assert (
+        shared_battery_recommendation_gate(capability=view, commissioning_gate=gate, now=now)
+        is None
+    )
