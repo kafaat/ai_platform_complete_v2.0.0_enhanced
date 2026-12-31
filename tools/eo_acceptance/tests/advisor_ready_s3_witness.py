@@ -411,6 +411,19 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
                 )
                 _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "zarr_objects_changed")
                 _need(asyncio.run(_read_role_and_row(identity, uri)), "owner_after_mismatch")
+                # The read-only shadow is restricted to the original, still-current
+                # generation. A restored row has a new xmin, even for identical pixels.
+                raster.require_zarr_generation(s3, identity, anchor)
+                shadow = consume("shadow")
+                _need(asyncio.run(_read_role_and_row(identity, uri)), "shadow_generation_changed")
+                _need(
+                    _owner_bytes(s3, bucket, key, manifest["source_cog_sha256"]) == version,
+                    "shadow_cog_changed",
+                )
+                _need(
+                    _remote_receipt(s3, bucket, prefix, anchor) == before, "shadow_chunks_changed"
+                )
+                raster.require_zarr_generation(s3, identity, anchor)
                 faults = exercise_faults(consume)
                 _need(set(faults) == {"stale", "corrupt"}, "incomplete_fault_probes")
                 evidence["refusals"] = faults
@@ -419,6 +432,9 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
                     "recovery_mismatch",
                 )
                 evidence["http_recovered"] = True
+                evidence["shadow"] = dict(
+                    shadow, manifest_sha256=anchor, row_version=identity["row_version"]
+                )
             finally:
                 server.terminate()
                 try:
@@ -552,6 +568,24 @@ async def _platform_consumer(mean, uri, identity, mode):
     )
     _measure(record.get("value"), mean)
     _measure(canonical["indices"]["ndvi"], mean)
+    if mode == "shadow":
+        # Derive an isolated read product from the remote array. Only the
+        # matching canonical owner can supply quality and scene provenance.
+        from core.crop_intelligence import build_canonical_spectral_state
+
+        canonical = build_canonical_spectral_state(
+            ndvi=mean,
+            ndre=None,
+            ndmi=None,
+            msi=None,
+            acquisition_date=day,
+            product_ids=[identity["scene_id"]],
+            quality_status=record["quality_status"],
+            temporal_compatible=None,
+            index_provenance={"ndvi": dict(record, value=mean, storage_format="zarr")},
+            source_authority="raster-service",
+        )
+        _need(canonical["indices"]["ndvi"] == mean, "shadow_value_changed")
     now = datetime.now(UTC)
     snapshot = compose_canonical_field_state(
         tenant_id=tenant,
@@ -568,6 +602,14 @@ async def _platform_consumer(mean, uri, identity, mode):
     _measure(fact.get("value"), mean)
     rendered = measurements_ar(snapshot, field_id=field, permitted={"spectral"}, now=now)
     _need("NDVI" in rendered and day in rendered, "adviser_reading_not_rendered")
+    if mode == "shadow":
+        _need(fact["value"] == mean, "shadow_fact_drift")
+        return {
+            "input": "verified_remote_zarr",
+            "ndvi": mean,
+            "rendered": True,
+            "decision_authorized": False,
+        }
     points = await client.latest_index_points(field, tenant_id=tenant, index="ndvi", count=1)
     _need(isinstance(points, list) and len(points) == 1, "latest_point_missing")
     point = points[0]
@@ -598,7 +640,7 @@ if __name__ == "__main__":
     parser.add_argument("mean", type=float)
     parser.add_argument("uri")
     parser.add_argument("identity", type=json.loads)
-    parser.add_argument("mode", choices=("healthy", "stale", "corrupt"))
+    parser.add_argument("mode", choices=("healthy", "stale", "corrupt", "shadow"))
     args = parser.parse_args()
     print(
         json.dumps(
