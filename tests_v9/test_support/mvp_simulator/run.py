@@ -67,8 +67,8 @@ def simulate():
         return json.loads(result.stdout.splitlines()[-1])
 
     try:
-        compose("up", "--wait", "--wait-timeout", "120", "-d", "db")
-        host, port = compose("port", "db", "5432").split(":")
+        compose("up", "--wait", "--wait-timeout", "120", "-d", "mvp-sim-postgis")
+        host, port = compose("port", "mvp-sim-postgis", "5432").split(":")
         if host != "127.0.0.1" or not port.isdigit():
             raise RuntimeError("Invalid local port binding")
         sales = exercise("sales.py", LOCAL_SIM_PASSWORD=password, LOCAL_SIM_PORT=port)

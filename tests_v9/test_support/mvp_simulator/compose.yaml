@@ -1,5 +1,5 @@
 services:
-  db:
+  mvp-sim-postgis:
     image: postgis/postgis:15-3.4@sha256:3f4a5d48e0be9580ed70ed618cd039ce57bbb2dd113053d3836e28513f1f87cd
     environment:
       POSTGRES_PASSWORD: ${SAHOOL_SIM_PASS:?run the simulator launcher}
