@@ -501,6 +501,7 @@ async def notification_delivery_attempt(
 
 # مهلة انتظار إطار المصادقة الأوّل بعد accept (ثوانٍ) — بعدها إغلاق 1008 (fail-closed).
 _WS_AUTH_TIMEOUT_SECONDS = 10.0
+_WS_RECHECK_SECONDS = 30.0
 # القناة البديلة النظيفة لعملاء غير المتصفّح: ``Sec-WebSocket-Protocol: sahool-bearer, <JWT>``.
 # الخادم يردّ صدى الرمز الدلاليّ فقط (sahool-bearer) لا التوكن — فلا يتسرّب في رأس الردّ.
 _WS_SUBPROTOCOL_SCHEME = "sahool-bearer"
@@ -597,7 +598,7 @@ async def notifications_ws(websocket: WebSocket):
 
     # 2) حسم التوكن (أوّل إطار auth — أو القناة البديلة)، ثمّ 3) تحقّق بمصدر واحد.
     token = await _resolve_ws_token(websocket, sub_token)
-    user = _verify_ws_token(token)
+    user = await asyncio.to_thread(_verify_ws_token, token)
     if user is None:
         # fail-closed: قُبِلت القناة لكن بلا هويّة صالحة ⇒ إغلاق سياسة نظيف (1008) لا
         # إجهاض قبل accept. الواجهة تحدّ إعادة المحاولة (maxReconnects) فلا تُشكِّل حلقة.
@@ -620,8 +621,18 @@ async def notifications_ws(websocket: WebSocket):
         while True:
             # نبضة بقاء: ننتظر رسائل العميل (ping/اشتراك مستقبليّ) ونردّ pong.
             # لا منطق fan-out هنا (موثَّق أعلاه). الانقطاع يكسر الحلقة بنظافة.
-            await websocket.receive_text()
-            await websocket.send_json({"type": "pong"})
+            # Existing sockets must not outlive logout, including idle clients.
+            try:
+                await asyncio.wait_for(websocket.receive_text(), timeout=_WS_RECHECK_SECONDS)
+                ping = True
+            except asyncio.TimeoutError:
+                ping = False
+            current = await asyncio.to_thread(_verify_ws_token, token)
+            if current is None or current.tenant_id != user.tenant_id:
+                await websocket.close(code=1008)
+                return
+            if ping:
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
         return
     except Exception as e:  # noqa: BLE001 — أيّ خطأ قناة ⇒ إغلاق نظيف (لا 500)

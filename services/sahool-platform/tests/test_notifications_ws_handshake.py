@@ -133,3 +133,27 @@ def test_static_guard_accept_before_close_no_url_token():
     )
     mod_src = inspect.getsource(notif)
     assert "Query(" not in mod_src, "أُزيل توكن ?token= من الـURL — لا يُعاد عبر Query."
+
+
+@pytest.mark.parametrize("idle", [False, True])
+def test_subscription_follows_revocation_while_open(client, monkeypatch, idle):
+    calls = []
+
+    def initial_only(authorization=None):
+        calls.append(True)
+        if len(calls) > 1:
+            raise HTTPException(401, "revoked")
+        return _fake_get_current_user(authorization)
+
+    monkeypatch.setattr(notif, "get_current_user", initial_only)
+    monkeypatch.setattr(notif, "_WS_RECHECK_SECONDS", 0.1 if idle else 10)
+    with client.websocket_connect(WS_URL) as socket:
+        socket.send_json({"type": "auth", "token": "good"})
+        assert socket.receive_json()["type"] == "auth_ok"
+        assert socket.receive_json()["tenant_id"] == _TENANT
+        if not idle:
+            socket.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as reason:
+            socket.receive_json()
+        assert reason.value.code == 1008
+    assert len(calls) == 2
