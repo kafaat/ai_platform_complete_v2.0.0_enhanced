@@ -394,6 +394,8 @@ async def export_prescription(
         None, description="ISOXML dev فقط — وحدات المُتحكِّم مفصولة بفواصل"
     ),
     crop: str | None = Query(None, description="ISOXML: المحصول (وصفيّ)"),
+    profile_revision: str | None = None,
+    profiles_only: bool = False,
     # صارم، مراجعة #1449 — GET يُدرِج machinery_export_artifacts ويفحص EQUIPMENT_MANAGE ⇒ لا يمرّ
     # والإبطال مجهول.
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW, strict_revocation=True)),
@@ -401,6 +403,7 @@ async def export_prescription(
     """يصدّر الوصفة المحفوظة لأجهزة التنفيذ.
 
     - ``format=shapefile`` ⇒ ZIP (.shp/.shx/.dbf/.prj) — اقتباس CultiWise.
+    - ``format=isoxml&profiles_only=true`` ⇒ قراءة ملفات التحكم النشطة للمخوّلين دون إنشاء حزمة.
     - ``format=isoxml&machine_profile_id=…`` ⇒ **المسار الإنتاجيّ القانونيّ لـINT-004A**
       (يتطلّب EQUIPMENT_MANAGE): يحلّ ملفّ تحكّم مُدام (system of record، معزول بالمستأجِر)،
       يتحقّق fail-closed من عقد ISOXMLTask، يولّد ISO11783 TaskData، يغلّفه حتميّاً في حزمة
@@ -415,6 +418,17 @@ async def export_prescription(
     ينقل عبر CAN/ISOBUS، ولا يدّعي أنّ آلةً استهلكت/نفّذت المهمّة. معزول بالمستأجِر (RLS)؛
     حقل/وصفة/أثر خارج المستأجِر ⇒ 404؛ القاعدة معطّلة ⇒ 503.
     """
+    if profiles_only:
+        if fmt != "isoxml" or machine_profile_id or artifact_id or profile_revision is not None:
+            raise HTTPException(status_code=422, detail="طلب ملفات التحكم للقراءة فقط")
+        choices = await _list_export_profiles(field_id, prescription_id, user)
+        return Response(
+            content=json.dumps(choices),
+            media_type="application/json",
+            headers={"Cache-Control": "private, no-store"},
+        )
+    if profile_revision is not None and (fmt != "isoxml" or not machine_profile_id or artifact_id):
+        raise HTTPException(status_code=422, detail="حدّد ملف التحكم المحفوظ لهذه المراجعة")
     if fmt not in ("shapefile", "isoxml"):
         raise HTTPException(
             status_code=422,
@@ -442,6 +456,7 @@ async def export_prescription(
                     media_type="application/zip",
                     headers={
                         "Content-Disposition": 'attachment; filename="TASKDATA.zip"',
+                        "Cache-Control": "private, no-store",
                         "X-Package-SHA256": art["package_sha256"],
                     },
                 )
@@ -491,10 +506,18 @@ async def export_prescription(
                 # tenant-scoped by RLS. A miss (wrong tenant / no such id) → None → 404;
                 # an inactive/ISOXML-incapable profile fails closed 422.
                 prof_rec = await conn.fetchrow(
-                    f"SELECT {_PROFILE_SELECT_COLS} FROM machine_control_profiles "
+                    f"SELECT {_PROFILE_SELECT_COLS}, updated_at FROM machine_control_profiles "
                     "WHERE profile_id = $1",
                     machine_profile_id,
                 )
+                if (
+                    profile_revision is not None
+                    and prof_rec is not None
+                    and prof_rec["updated_at"].isoformat() != profile_revision
+                ):
+                    raise HTTPException(
+                        status_code=409, detail="تغيّر ملف التحكم. أعد تحميله وراجعه."
+                    )
                 profile_row = _profile_row_from_record(prof_rec) if prof_rec is not None else None
                 try:
                     pkg = generate_export_package(
@@ -511,6 +534,19 @@ async def export_prescription(
                 # Idempotent persistence: packaging is deterministic, so a repeat request
                 # for the same (prescription, profile, content) returns the SAME immutable
                 # artifact rather than appending a duplicate — keeping this GET safe.
+                # Serialize the read-before-append inside tenant_connection. The next
+                # statement sees the preceding transaction's artifact at READ COMMITTED.
+                await conn.fetchval(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
+                    json.dumps(
+                        [
+                            str(user.tenant_id),
+                            prescription_id,
+                            machine_profile_id,
+                            pkg.package_sha256,
+                        ]
+                    ),
+                )
                 existing = await conn.fetchval(
                     "SELECT artifact_id FROM machinery_export_artifacts "
                     "WHERE prescription_id = $1 AND machine_profile_id = $2 AND package_sha256 = $3",
@@ -551,6 +587,7 @@ async def export_prescription(
                     headers={
                         "Content-Disposition": 'attachment; filename="TASKDATA.zip"',
                         "X-Artifact-Id": str(existing),
+                        "Cache-Control": "private, no-store",
                         "X-Package-SHA256": pkg.package_sha256,
                         "X-Prescription-SHA256": pkg.prescription_digest,
                         "X-Zone-Lineage-SHA256": pkg.zone_lineage_digest,
@@ -608,3 +645,58 @@ async def export_prescription(
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="prescription.zip"'},
     )
+
+
+async def _list_export_profiles(field_id: str, prescription_id: str, user: UserSchema):
+    """Read compatible profile choices without producing a package."""
+    if not has_permission(user, Permission.EQUIPMENT_MANAGE):
+        raise HTTPException(status_code=403, detail="لا تملك صلاحية إدارة المعدات")
+    if platform_runtime._DB_POOL is None:
+        raise HTTPException(status_code=503, detail="تعذّر تحميل ملفات التحكم")
+    try:
+        async with tenant_connection(user, read_only=True) as conn:
+            await _assert_field_in_tenant(conn, field_id)
+            found = await conn.fetchval(
+                "SELECT 1 FROM prescriptions WHERE field_id = $1 AND prescription_id = $2",
+                field_id,
+                prescription_id,
+            )
+            if not found:
+                raise HTTPException(status_code=404, detail="الوصفة غير موجودة للحقل")
+            rows = await conn.fetch(
+                "SELECT profile_id, vendor, controller_model, task_controller_version, "
+                "supported_units, updated_at FROM machine_control_profiles "
+                "WHERE active AND supports_isoxml AND tenant_id = $1::uuid "
+                "ORDER BY vendor, controller_model, profile_id",
+                str(user.tenant_id),
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_unavailable("جلب ملفات التحكم", exc) from exc
+    profiles = []
+    for row in rows:
+        units = row["supported_units"]
+        if isinstance(units, str):
+            try:
+                units = json.loads(units)
+            except ValueError:
+                continue
+        if not isinstance(units, list) or not all(isinstance(u, str) and u.strip() for u in units):
+            continue
+        if not all(
+            row[k].strip()
+            for k in ("profile_id", "vendor", "controller_model", "task_controller_version")
+        ):
+            continue
+        profiles.append(
+            {
+                "profile_id": row["profile_id"],
+                "vendor": row["vendor"],
+                "controller_model": row["controller_model"],
+                "task_controller_version": row["task_controller_version"],
+                "supported_units": units,
+                "revision": row["updated_at"].isoformat(),
+            }
+        )
+    return {"field_id": field_id, "prescription_id": prescription_id, "profiles": profiles}
