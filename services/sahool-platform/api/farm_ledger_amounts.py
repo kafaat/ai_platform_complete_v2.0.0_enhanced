@@ -1213,7 +1213,7 @@ class _PumpRegistry(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     tenant_id: UUID
     farm_id: str
-    revision: str = Field(pattern=r"^\S.*$")
+    revision: str = Field(pattern=r"^[^\s\p{Cc}][^\p{Cc}]*$")
     factors: dict[str, _GridFactor]
     readings: dict[str, _PumpReading]
 
@@ -1242,6 +1242,8 @@ def _pump_evidence(rows, farm_id, *, windows=None):
     registry = scopes[0]
     seen = set()
     for row in measured:
+        period = windows[(row.field_id, row.season_id)] if windows is not None else None
+        zone = ZoneInfo(period["timezone"]) if period is not None else UTC
         reading = registry.readings.get(row.energy_ref)
         if not (
             reading
@@ -1250,14 +1252,13 @@ def _pump_evidence(rows, farm_id, *, windows=None):
             and reading.meter_ref == row.meter_ref
             and reading.field_id == row.field_id
             and reading.season_id == row.season_id
-            and reading.starts_on <= reading.ends_on <= row.observed_at.astimezone(UTC).date()
+            and reading.starts_on <= reading.ends_on <= row.observed_at.astimezone(zone).date()
             and reading.factor_ref == row.factor_ref
             and row.energy_kwh is not None
             and row.grid_pumping_kwh is not None
         ):
             raise ValueError("pump_scope_mismatch")
-        if windows is not None:
-            period = windows[(row.field_id, row.season_id)]
+        if period is not None:
             if (
                 not period["sowing_date"]
                 <= reading.starts_on
@@ -1313,14 +1314,15 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
               AND e.sync_status='synced' AND e.reverses_entry_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
                   WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
-                    AND r.sync_status='synced')
+                    AND r.sync_status='synced'
+                    AND r.occurred_on BETWEEN e.occurred_on AND $6::date)
             GROUP BY e.currency ORDER BY e.currency""",
         UUID(str(row.tenant_id)),
         farm_id,
         row.field_id,
         row.season_id,
         UUID(str(task_id)),
-        min(now, row.observed_at).astimezone(UTC).date(),
+        min(now, row.observed_at).astimezone(ZoneInfo(windows[2]["timezone"])).date(),
     )
     if not entries and not pump:
         raise ValueError("owner_evidence_required")

@@ -762,6 +762,13 @@ async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(owners, 
         with pytest.raises(ValueError, match="duplicate_nutrient_basis"):
             await read(dict(_SOIL, seasonal_budget=budget))
         return
+    with pytest.raises(ValueError):
+        await read(
+            dict(
+                _SOIL,
+                seasonal_budget=dict(budget, lines=[dict(line, supply_reference="lab\nreceipt")]),
+            )
+        )
     assert "seasonal_budget" not in await read(_SOIL)
     result = await read(dict(_SOIL, seasonal_budget=budget))
     plan = result["seasonal_plan"]
