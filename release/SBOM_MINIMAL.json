@@ -27085,7 +27085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ffc4c43c47f1d048e30ea577718a104b36d74fca969b280321666e823b5220c5"
+          "content": "0442ec80678e0c0b931e9abbfcb066106bab1ad6d15a07dcf2095a7dc9dda166"
         }
       ],
       "name": "services/model-registry-adapter/tests/test_claim_recovery.py",

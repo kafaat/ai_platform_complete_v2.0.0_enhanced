@@ -159,7 +159,9 @@ def test_disabled_production_permission_still_means_real_staging_writes(mods, mo
 
 
 @pytest.mark.parametrize("kind", ["activation", "rollback"])
-def test_claim_proof_survives_service_bearer_rotation_with_dedicated_secret(mods, monkeypatch, kind):
+def test_claim_proof_survives_service_bearer_rotation_with_dedicated_secret(
+    mods, monkeypatch, kind
+):
     wk = mods.worker
     monkeypatch.setenv("REGISTRY_DELIVERY_TOKEN_SECRET", "fixed-for-this-test")
     before = wk.delivery_token(kind, "cmd-1", TENANT_A)

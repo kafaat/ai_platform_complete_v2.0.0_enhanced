@@ -216,7 +216,7 @@
     "architecture_domain": "decision-governance",
     "component_kind": "worker_adapter",
     "python_files": 8,
-    "python_loc": 2012,
+    "python_loc": 2014,
     "tests": 3,
     "routes": 0,
     "main": "-",
