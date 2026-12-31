@@ -625,18 +625,26 @@ _DEVICE = (
     r"(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
     r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف)"
 )
+_NOTHING_MORE = r"\s*[،,.؟!]*\s*$"
 #: «ولدي تكهرب المضخة فيها عيب»، «ابني تكهرب من السلك وانا معه»: whoever is named was struck,
-#: whatever is told beside it. Silent are only two whole questions: the thing is said to be theirs and
-#: nothing follows in its clause («جاري تكهرب سوره»، «… السور القديم عنده»), or it is asked what rain
-#: would do («السور إذا نزل المطر»). Every wider exception lost hurt people: «إذا طفينا الكهرباء نلمسه؟»
-#: asks how to reach him, and «الماء معه» or «عليه الماطور» may tell how he was struck. «تكهربوا» is
-#: said of people only.
-_NOT_THEIRS = (
-    rf"(?! (?:{_DEVICE}\w*(?:ه|ها|هم)"
-    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|حق|تبع)(?:ه|ها|هم))\s*[،,.؟!]*\s*$"
-    rf"| (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو) (?:امطر|(?:نزل|هطل|جا|صار|كان)ت? (?:ال)?(?:مطر|امطار)))"
+#: whatever is told beside it, and every wider exception lost hurt people. It is the thing only when
+#: nothing more is told than what rain does to it («السور إذا نزل المطر»), or than that it is the
+#: neighbour's («جاري تكهرب سوره»، «… السور القديم عنده»). «امي تكهربت غسالتها» is answered as hers.
+_IN_THE_RAIN = (
+    rf"(?! (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو)"
+    rf" (?:امطرت?|(?:نزل|هطل|جا|جاء|صار|كان)ت? (?:ال)?(?:مطر|امطار)){_NOTHING_MORE})"
 )
-#: «العمال تكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
+#: «مضخه» is «مضخة» in haste, not «مضخته».
+_THE_NEIGHBOURS_THING = (
+    rf"[وف]?جار(?:ي|نا|تي){_BETWEEN} {_CHARGED}ت?\b"
+    rf" (?:(?!(?:مضخ|غسال|ثلاج|شبك|حظير|بقر)ه\b){_DEVICE}\w*(?:ه|ها|هم)"
+    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|حق|تبع)(?:ه|ها|هم)){_NOTHING_MORE}"
+)
+#: «العمال تكهربت المضخة»، «جاري تكهربت مضخته»: the word is the thing's. With one word more it may be
+#: of them («… ومات واحد»، «العامل تكهربت المضخة وطاح»).
+#: «تكهربوا» is said of people only.
+_THE_THING_ALONE = rf"(?! (?:ال)?{_DEVICE}\w*(?: (?:عند|حق|تبع)(?:ه|ها|هم))?{_NOTHING_MORE})"
+#: «لمست السلك وتكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
 _A_THING = (
     rf"(?! (?:عليه|(?:ال)?{_DEVICE})(?!\w* كانت?\b)"
     r"(?!.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف|مبلل|مبلول|رطب|[وف](?:طاح|اغمي)\b)))"
@@ -678,11 +686,11 @@ def _struck_by_a_wire(q):
     current = r"(?:ال)?(?:تيار|كهرباء?)"
     return (
         re.search(
-            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا\b|\b{_NOT_THEIRS}))"
+            rf"{opens}(?!{_THE_NEIGHBOURS_THING})(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا\b|\b{_IN_THE_RAIN}))"
             # «العامل ضربها سلك» beats the cow with one, unless a woman or several are told of.
             rf"|{woman}{_BETWEEN} {did}ها {_A_WIRE}|{several}{_BETWEEN} {did}هم {_A_WIRE}"
-            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_NOT_THEIRS}|{several}{_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
-            rf"|{person}{_BETWEEN} {_CHARGED}ت(?=\s*(?:$|[،,.؟!;؛])|\s+(?:و|من\b)|(?: كل)? (?:يد|ايد|رجل|اصابع|قدم)(?:ه|ها)\b)"
+            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_IN_THE_RAIN}|{several}{_BETWEEN} {_CHARGED}ت?\b{_THE_THING_ALONE}{_IN_THE_RAIN}"
+            rf"|{person}{_BETWEEN} {_CHARGED}ت\b{_THE_THING_ALONE}{_IN_THE_RAIN}"
             # «ابني لمس السلك وتكهرب»; of a pump beside him it would be «وتكهربت».
             rf"|{person}{_BETWEEN} (?:لمس|مسك) (?:\w+ ){{1,3}}[وف]{_CHARGED}\b{_A_THING}"
             rf"|{woman}{_BETWEEN} (?:لمس|مسك)ت (?:\w+ ){{1,3}}[وف]{_CHARGED}ت\b{_A_THING}"
