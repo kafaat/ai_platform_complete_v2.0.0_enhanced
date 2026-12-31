@@ -60,7 +60,7 @@ python3 "$ROOT/scripts/ci/s3_minio_gdal_live_acceptance.py" \
 if [[ "${SAHOOL_GEO_R14_ZARR_S3_LIVE:-0}" == 1 ]]; then
   cd "$ROOT"
   GEO_R14_S3_LIVE_REQUIRED=1 PYTHONPATH="$ROOT:$ROOT/services/raster-service" \
-    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= \
+    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= -p tests_v9.required_passes --required-passes 7 \
       tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py \
       --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-zarr-${S3_TEST_PROJECT}.xml}"
 fi
@@ -70,7 +70,7 @@ fi
 if [[ "${SAHOOL_GEO_R16_UNIFIED_LIVE:-0}" == 1 ]]; then
   cd "$ROOT"
   GEO_R16_UNIFIED_LIVE_REQUIRED=1 GEO_R16_PG_LIVE_REQUIRED=1 PYTHONPATH="$ROOT:$ROOT/services/raster-service" \
-    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= \
+    python3 -m pytest -q -rs -p no:cacheprovider -o addopts= -p tests_v9.required_passes --required-passes 2 \
       tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py \
       --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-pg-zarr-${S3_TEST_PROJECT}.xml}"
 fi
