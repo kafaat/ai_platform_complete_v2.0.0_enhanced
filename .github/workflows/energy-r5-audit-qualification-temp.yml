@@ -1,0 +1,111 @@
+name: Energy R5 isolated execution audit
+on:
+  push:
+    branches: ['qualification/energy-r5-execution-audit-20261231-c3174a1d']
+    paths: ['.github/workflows/energy-r5-audit-qualification-temp.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-execution-audit-20261231-c3174a1d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 'c3174a1dba12dbe850c59612e484fd70bc4b83b0'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Generate and verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'c3174a1dba12dbe850c59612e484fd70bc4b83b0'
+          python scripts/ci/execution_dependency_audit.py --generate
+          python scripts/ci/execution_dependency_audit.py --check
+          python scripts/ci/static_governance_closure.py --generate
+          python scripts/ci/static_governance_closure.py --check
+          python scripts/release/build_release_bundle.py
+          python scripts/release/validate_release_package.py
+      - name: Verify only permitted generated changes and capture identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, pathlib, shutil, subprocess
+          allowed = set(["execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json"])
+          changed = subprocess.check_output(['git','diff','--name-only'], text=True).splitlines()
+          untracked = subprocess.check_output(['git','ls-files','--others','--exclude-standard'], text=True).splitlines()
+          assert not untracked, untracked
+          assert changed and set(changed) <= allowed, changed
+          assert 'execution-audit/generated/execution_dependency_audit.json' in changed
+          dest = pathlib.Path('/tmp/energy-r5-audit-transfer')
+          dest.mkdir()
+          manifest = {'source':'c3174a1dba12dbe850c59612e484fd70bc4b83b0', 'files':{}}
+          for p in sorted(changed):
+              src = pathlib.Path(p)
+              assert src.is_file() and not src.is_symlink()
+              blob = subprocess.check_output(['git','hash-object',p],text=True).strip()
+              data = src.read_bytes()
+              manifest['files'][p] = {'git_blob':blob,'sha256':hashlib.sha256(data).hexdigest(),'size':len(data)}
+              target = dest / 'files' / p
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(src,target)
+          (dest/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          print(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: energy-r5-audit-verified
+          path: /tmp/energy-r5-audit-transfer/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  transfer:
+    needs: generate
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/qualification/energy-r5-execution-audit-20261231-c3174a1d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: energy-r5-audit-verified
+          path: /tmp/energy-r5-audit-transfer
+      - name: Commit verified generated files to isolated branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/qualification/energy-r5-execution-audit-20261231-c3174a1d | cut -f1)" = "$GITHUB_SHA"
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil,subprocess
+          root=pathlib.Path('/tmp/energy-r5-audit-transfer')
+          manifest=json.loads((root/'manifest.json').read_text())
+          allowed=set(["execution-audit/generated/.audit.sha256","execution-audit/generated/execution_dependency_audit.json","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/route_handlers.csv","execution-audit/generated/dead_code_candidates.csv","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","governance/generated/STATIC_GOVERNANCE_CLOSURE.json","governance/generated/STATIC_GOVERNANCE_CLOSURE.md","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json"])
+          names=set(manifest['files'])
+          assert manifest['source']=='c3174a1dba12dbe850c59612e484fd70bc4b83b0' and names and names <= allowed
+          supplied={p.relative_to(root/'files').as_posix() for p in (root/'files').rglob('*') if p.is_file()}
+          assert supplied == names, supplied
+          for name, entry in manifest['files'].items():
+              src=root/'files'/name
+              data=src.read_bytes()
+              assert len(data)==entry['size'] and hashlib.sha256(data).hexdigest()==entry['sha256']
+              assert subprocess.check_output(['git','hash-object',str(src)],text=True).strip()==entry['git_blob']
+              shutil.copyfile(src,pathlib.Path(name))
+              subprocess.run(['git','add','--',name],check=True)
+          staged=set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())
+          assert staged==names, (staged,names)
+          print(json.dumps(manifest,indent=2))
+          PY
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: generated execution audit for scoped energy qualification'
+          git push origin HEAD:refs/heads/qualification/energy-r5-execution-audit-20261231-c3174a1d
+          git rev-parse HEAD
