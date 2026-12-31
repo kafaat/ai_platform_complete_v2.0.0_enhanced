@@ -558,3 +558,28 @@ def test_r10_consistent_primary_field_preserves_the_subordinate_chemical_title()
         )[0]
         == "scouting"
     )
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title", "allowed"),
+    [
+        # A later clause without any action leaves the inspection standing.
+        ("scouting", "فحص الحقل بعد الرش، قرب البوابة الشمالية", True),
+        # The first action is not the requested one.
+        ("scouting", "ري الحقل بعد الرش", False),
+        ("scouting", "ري الحقل، فحص الحقل بعد الرش", False),
+        # A second, different action in the same clause.
+        ("scouting", "فحص الحقل وري الحقل بعد الرش", False),
+        ("scouting", "Scout and irrigate after spraying", False),
+        # Two chemical actions behind one "after".
+        ("scouting", "Scout the field after spray fertilize", False),
+        # The dialect writes the negation joined to the verb.
+        ("scouting", "فحص الحقل بعد الرش، لارش", False),
+        ("scouting", "لاترش، فحص الحقل", True),
+    ],
+)
+def test_text_after_or_beside_the_inspection_cannot_hide_a_second_action(wo_type, title, allowed):
+    from core.work_order_from_recommendation import classify_recommendation
+
+    result, _ = classify_recommendation({"wo_type": wo_type, "title": title})
+    assert (result == wo_type) is allowed
