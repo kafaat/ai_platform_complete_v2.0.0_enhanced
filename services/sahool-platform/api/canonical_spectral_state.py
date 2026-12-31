@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from datetime import UTC, datetime
 from typing import Any
 
 from core.crop_intelligence import build_canonical_spectral_state
@@ -53,7 +54,35 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and 0 < len(value) <= 4096 else None
 
 
-def _index_record(data: dict, index: str, field_id: str) -> dict:
+def _same_acquisition(left: str, right: str) -> bool:
+    """A day can corroborate an instant on that UTC day; two instants must match."""
+    if left == right:
+        return True
+    try:
+        a, b = datetime.fromisoformat(left), datetime.fromisoformat(right)
+        if len(left) == 10:
+            return b.tzinfo is not None and a.date() == b.astimezone(UTC).date()
+        if len(right) == 10:
+            return a.tzinfo is not None and b.date() == a.astimezone(UTC).date()
+        return a.tzinfo is not None and b.tzinfo is not None and a == b
+    except (ValueError, OverflowError):
+        return False
+
+
+def _lineage_text(legacy: object, nested: object, *, acquisition: bool = False) -> str | None:
+    first, second = _text(legacy), _text(nested)
+    if first is not None and second is not None:
+        consistent = _same_acquisition(first, second) if acquisition else first == second
+        if not consistent:
+            raise ValueError("conflicting_raster_lineage")
+    return first or second
+
+
+def _geometry_revision(value: object) -> int | str | None:
+    return value if type(value) is int and value >= 0 else _text(value)
+
+
+def _index_record(data: dict, index: str, field_id: str) -> dict | None:
     """Preserve per-index lineage without forwarding arbitrary URLs or payloads.
 
     Values are provider-supplied metadata, not independently authenticated here.
@@ -72,25 +101,66 @@ def _index_record(data: dict, index: str, field_id: str) -> dict:
     mean = _finite_mean(stats.get("mean"), index)
     if quality in {"invalid", "insufficient", "unavailable"}:
         mean = None
-    record = {
-        "value": mean,
-        "scene_id": _text(data.get("scene_id")),
-        "asset_id": _text(data.get("asset_id")),
-        "product_id": _text(data.get("product_id")),
-        "acquisition_date": _text(data.get("date")),
-        "quality_status": quality,
-        "source": _text(data.get("source")),
-        "real_data": True,
-        "metadata_independently_authenticated": False,
-    }
-    if gated:
-        record["quality_basis"] = RASTER_QUALITY_GATE
-    for name in ("input_checksum", "processing_version", "qa_mask_version"):
-        record[name] = _text(data.get(name))
-    revision = data.get("geometry_revision")
-    record["geometry_revision"] = (
-        revision if type(revision) is int and revision >= 0 else _text(revision)
-    )
+    product = data.get("indicator_product")
+    product = product if isinstance(product, dict) else {}
+    if any(
+        scope.get(key) not in (None, expected)
+        for scope in (data, product)
+        for key, expected in (("field_id", field_id), ("index", index))
+    ):
+        return None
+    provenance = product.get("provenance")
+    provenance = provenance if isinstance(provenance, dict) else {}
+    grid = data.get("grid_identity")
+    grid = grid if isinstance(grid, dict) else {}
+    try:
+        provenance_date = provenance.get("acquisition_datetime") or provenance.get(
+            "capture_datetime"
+        )
+        product_date = product.get("date")
+        # A day-only legacy alias must not conceal contradictory precise timestamps.
+        _lineage_text(product_date, provenance_date, acquisition=True)
+        acquisition = _lineage_text(data.get("date"), product_date, acquisition=True)
+        record = {
+            "value": mean,
+            "scene_id": _lineage_text(data.get("scene_id"), provenance.get("scene_id")),
+            # Neither the nested product nor its scene id is a catalogue asset id.
+            "asset_id": _text(data.get("asset_id")),
+            "product_id": _text(data.get("product_id")),
+            "acquisition_date": _lineage_text(
+                acquisition,
+                provenance_date,
+                acquisition=True,
+            ),
+            "quality_status": quality,
+            "source": _text(data.get("source")),
+            "real_data": True,
+            "metadata_independently_authenticated": False,
+        }
+        if gated:
+            record["quality_basis"] = RASTER_QUALITY_GATE
+        for name in (
+            "input_checksum",
+            "processing_version",
+            "qa_mask_version",
+            "algorithm_version",
+        ):
+            value = _lineage_text(data.get(name), provenance.get(name))
+            if name != "algorithm_version" or value is not None:
+                record[name] = value
+        legacy_revision = _geometry_revision(data.get("geometry_revision"))
+        nested_revision = _geometry_revision(grid.get("geometry_revision"))
+        if (
+            legacy_revision is not None
+            and nested_revision is not None
+            and str(legacy_revision) != str(nested_revision)
+        ):
+            return None
+        record["geometry_revision"] = (
+            nested_revision if nested_revision is not None else legacy_revision
+        )
+    except ValueError:
+        return None  # contradictory provider metadata cannot authorize this index
     for name in ("valid_pixel_ratio", "coverage_ratio"):
         value = data.get(name)
         if value is None:
