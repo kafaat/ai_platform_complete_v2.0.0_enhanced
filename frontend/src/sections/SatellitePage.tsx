@@ -202,7 +202,7 @@ export default function SatellitePage() {
     [cropIssuesQ.data],
   );
 
-  const { data: tsData,  isLoading: tsLoading }  = useVegetationTimeseries(fieldId, Math.min(days, 365));
+  const { data: tsData, isLoading: tsLoading, isError: tsError } = useVegetationTimeseries(fieldId, Math.min(days, 365));
   const { data: ndviNow, error: ndviError }      = useCurrentNDVI(fieldId, true);
   // عقد 424 التشخيصيّ: خدمة الغطاء real-only تفشل مُغلَقةً بسبب مُصنَّف حين لا NDVI موثّق.
   // نُصيّر حالة فارغة هادئة (لا console.error، لا اختلاق) بدل ترك الخطأ صامتاً.
@@ -906,7 +906,13 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
-        <UnreadableImages dates={[rasterTs?.unreadable_dates, gridIndex === 'ndvi' && tsData?.unreadable_dates]} drawn={approvedPoints} />
+        <UnreadableImages
+          dates={[
+            rasterTsError ? undefined : rasterTs?.unreadable_dates,
+            gridIndex === 'ndvi' && !tsError && tsData?.unreadable_dates,
+          ]}
+          drawn={approvedPoints}
+        />
       </div>
       )}
     </div>
