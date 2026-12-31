@@ -32,6 +32,11 @@ NDVI_CHANGE = "ndvi_change_from"
 ADVICE_CLAIM = "advice.claim_earliest"
 # name: (Arabic title, behaviour when unset, explanation)
 FARM_LINKS = {
+    "field_services": (
+        "أدوات تشغيل الحقل",
+        False,
+        "عرض أدوات الرصد والكاميرات وتخطيط الري ومراجعة التنبيهات حسب صلاحيات المستخدم",
+    ),
     "gis_catalog": (
         "كتالوج الحقل والبلاطات",
         False,

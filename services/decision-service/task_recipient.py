@@ -1,0 +1,262 @@
+"""Deliver reviewed human irrigation notices to a durable, recipient-owned JetStream inbox.
+
+One immutable inbox subject per request is both the human task and its delivery evidence.
+The consumer never executes equipment commands and never treats a transport timeout as failure.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from nats.js.api import AckPolicy, DiscardPolicy, RetentionPolicy, StorageType
+from nats.js.errors import NotFoundError
+from persistence import (
+    _execution_request_max_age_s,
+    _production_environment,
+    acquire_connection,
+    claim_execution_request,
+    record_execution_receipt,
+    sor_enabled,
+)
+from task_relay import subject
+
+# Lookup also works after expiry or revocation. It authorizes no new delivery. A saved
+# provider receipt can be reconciled without reopening an expired action window.
+_SOURCE = """
+SELECT r.dispatch_authorization_id, r.decision_id, d.field_id,
+       d.decision_value->'task_source'->>'season_id' AS season_id,
+       EXTRACT(EPOCH FROM clock_timestamp() - r.requested_at)::float8 AS request_age_s
+FROM decision_execution_requests r
+JOIN decision_record d ON d.tenant_id=r.tenant_id AND d.decision_id=r.decision_id
+JOIN decision_outbox_events e ON e.tenant_id=r.tenant_id AND e.aggregate_id=r.execution_request_id
+WHERE r.tenant_id=$1::uuid AND r.execution_request_id=$2 AND r.target_id=$3
+  AND r.target_type='task' AND r.operation_type='irrigation'
+  AND d.decision_value->'task_source'->>'target_id'=r.target_id
+  AND e.event_id=$4 AND e.event_type='EXECUTION_REQUEST_CREATED'
+  AND e.aggregate_type='decision_execution_requests' AND e.status='published'
+  AND e.published_at IS NOT NULL AND e.payload->>'target_type'='task'
+  AND e.payload->>'target_id'=r.target_id
+  AND e.payload->>'dispatch_authorization_id'=r.dispatch_authorization_id
+"""
+
+
+@dataclass(frozen=True)
+class Recipient:
+    tenant: str
+    target: str
+    stream: str
+    durable: str
+    inbox: str
+    key: bytes = field(repr=False)
+
+    def __post_init__(self):
+        if (
+            str(UUID(self.tenant)) != self.tenant
+            or self.stream == self.inbox
+            or len(self.key.strip()) < 32
+            or not all(
+                re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", s)
+                for s in (self.target, self.stream, self.durable, self.inbox)
+            )
+        ):
+            raise ValueError("invalid task recipient configuration")
+
+    @property
+    def prefix(self):
+        return f"sahool.tasks.{self.tenant}.{self.target}.inbox."
+
+    async def bind(self, js):
+        """Only bind existing resources. Never create or relax broker policy at runtime."""
+        source = (await js.consumer_info(self.stream, self.durable)).config
+        if (
+            source.durable_name != self.durable
+            or source.deliver_subject
+            or source.filter_subject != subject(self.tenant)
+            or source.filter_subjects
+            or source.ack_policy != AckPolicy.EXPLICIT
+            or source.headers_only
+        ):
+            raise RuntimeError("expected tenant-scoped explicit-ack pull consumer")
+        cfg = (await js.stream_info(self.inbox)).config
+        if (
+            cfg.subjects != [self.prefix + "*"]
+            or cfg.retention != RetentionPolicy.LIMITS
+            or cfg.storage != StorageType.FILE
+            or cfg.max_age != 0
+            or cfg.no_ack
+            or cfg.max_msgs_per_subject != 1
+            or cfg.discard != DiscardPolicy.NEW
+            or not cfg.discard_new_per_subject
+            or not cfg.deny_delete
+            or not cfg.deny_purge
+            or cfg.allow_rollup_hdrs
+            or cfg.subject_transform
+            or cfg.sources
+            or cfg.mirror
+        ):
+            raise RuntimeError("expected immutable recipient-owned task inbox")
+        return await js.pull_subscribe_bind(consumer=self.durable, stream=self.stream)
+
+    async def deliver(self, js, msg) -> bool:
+        """Return True only after durable provider readback and the authoritative receipt."""
+        if msg.subject != subject(self.tenant) or len(msg.data) > 1024:
+            return False
+        try:
+            pointer = json.loads(msg.data)
+        except (ValueError, RecursionError):
+            return False
+        if (
+            not isinstance(pointer, dict)
+            or set(pointer) != {"tenant_id", "execution_request_id"}
+            or pointer["tenant_id"] != self.tenant
+        ):
+            return False
+        rid = pointer["execution_request_id"]
+        event = (msg.headers or {}).get("Nats-Msg-Id")
+        if not event or not isinstance(rid, str) or not re.fullmatch(r"exec_[0-9a-f]{20}", rid):
+            return False
+        started = asyncio.get_running_loop().time()
+        conn = await acquire_connection()
+        try:
+            async with conn.transaction(readonly=True):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", self.tenant)
+                row = await conn.fetchrow(_SOURCE, self.tenant, rid, self.target, event)
+        finally:
+            await conn.close()
+        if not row or not row["field_id"] or not row["season_id"]:
+            return False
+        destination = self.prefix + rid
+        token = hmac.digest(self.key, destination.encode(), "sha256").hex()
+        identity = dict(
+            tenant_id=self.tenant,
+            execution_request_id=rid,
+            adapter_id=self.target,
+            delivery_token=token,
+        )
+        notice = json.dumps(
+            {
+                **pointer,
+                "target_id": self.target,
+                "operation_type": "irrigation",
+                "field_id": row["field_id"],
+                "season_id": row["season_id"],
+                "decision_id": row["decision_id"],
+                "dispatch_authorization_id": row["dispatch_authorization_id"],
+            },
+            sort_keys=True,
+        ).encode()
+        try:
+            saved = await js.get_last_msg(self.inbox, destination)
+        except NotFoundError:
+            # Only an absent task can reach the live grant check. Replay responses
+            # with zero remaining seconds permit receipt recovery only.
+            claim = await claim_execution_request(**identity, adapter_kind="task")
+            window = claim.get("plan_window_remaining_s")
+            if (
+                claim.get("status") != "ok"
+                or claim.get("authoritative") is not True
+                or claim.get("persisted") is not True
+                or claim.get("execution_request_id") != rid
+                or claim.get("dispatch_authorization_id") != row["dispatch_authorization_id"]
+                or claim.get("adapter_id") != self.target
+                or claim.get("adapter_kind") != "task"
+                or type(window) not in (float, int)
+                or not math.isfinite(window)
+            ):
+                return False
+            remaining = min(window, _execution_request_max_age_s() - row["request_age_s"])
+            remaining -= asyncio.get_running_loop().time() - started
+            if remaining <= 0:
+                return False
+            # A competing worker or a lost PubAck cannot replace the first notice.
+            # A failed publish is ambiguous: leave the pointer unacked for readback.
+            async with asyncio.timeout(min(remaining, 3)):
+                ack = await js.publish(
+                    destination,
+                    notice,
+                    stream=self.inbox,
+                    headers={"Nats-Expected-Last-Subject-Sequence": "0"},
+                    timeout=2,
+                )
+            if ack.stream != self.inbox or not ack.seq:
+                return False
+            saved = await js.get_last_msg(self.inbox, destination)
+            if saved.seq != ack.seq:
+                return False
+        if not saved.seq or saved.subject != destination or saved.data != notice:
+            return False
+        receipt = "task_" + hashlib.sha256(destination.encode()).hexdigest()[:32]
+        result = await record_execution_receipt(
+            **identity,
+            receipt_id=receipt,
+            receipt_status="accepted",
+            receipt_payload={
+                "provider_task_id": destination,
+                "stream": self.inbox,
+                "sequence": saved.seq,
+            },
+        )
+        return (
+            result.get("status") == "ok"
+            and result.get("persisted") is True
+            and result.get("authoritative") is True
+            and result.get("execution_state") == "accepted"
+            and result.get("receipt_id") == receipt
+            and result.get("execution_request_id") == rid
+        )
+
+
+async def run_batch():
+    import nats
+
+    if os.getenv("DECISION_TASK_RECIPIENT_ENABLED") != "1" or not sor_enabled():
+        raise RuntimeError("task recipient disabled or no authoritative decision database")
+    recipient = Recipient(
+        tenant=str(UUID(os.environ["DECISION_TASK_TENANT"])),
+        target=os.environ["IRRIGATION_TASK_TARGET_ID"],
+        stream=os.environ["DECISION_TASK_STREAM"],
+        durable=os.environ["DECISION_TASK_CONSUMER"],
+        inbox=os.environ["DECISION_TASK_INBOX"],
+        key=os.environ["DECISION_TASK_DELIVERY_KEY"].encode(),
+    )
+    url = os.environ["NATS_URL"].strip()
+    if not url or (_production_environment() and not url.startswith("tls://")):
+        raise ValueError("invalid task broker configuration")
+    client = await asyncio.wait_for(
+        nats.connect(
+            url,
+            name="decision-task-recipient",
+            allow_reconnect=False,
+            connect_timeout=2,
+        ),
+        5,
+    )
+    try:
+        js = client.jetstream()
+        sub = await recipient.bind(js)
+        accepted = deferred = 0
+        for _ in range(25):
+            try:
+                (msg,) = await sub.fetch(1, timeout=1)
+            except nats.errors.TimeoutError:
+                break
+            async with asyncio.timeout(12):
+                if await recipient.deliver(js, msg):
+                    await msg.ack_sync(timeout=2)
+                    accepted += 1
+                else:
+                    await msg.nak(delay=30)
+                    deferred += 1
+        return {"accepted": accepted, "deferred": deferred}
+    finally:
+        await client.close()
+
+
+if __name__ == "__main__":
+    print(json.dumps(asyncio.run(run_batch())))

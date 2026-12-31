@@ -1,3 +1,4 @@
+import SessionHealth from './SessionHealth';
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL v8.0 — SettingsPage.tsx (مكسوّة على نظام التصميم DS)
 // ✅ تبويبات: عام | إشعارات | اتصالات | أمان | (مشاركة | فريق — owner)
@@ -197,25 +198,8 @@ export default function SettingsPage() {
           {/* حساب المستخدم: MFA + تغيير كلمة المرور (ربط حيّ مع auth-service) */}
           <AccountSecurity Section={Section} Row={Row} inputCls={inputCls} inputSty={inputSty} />
 
-          <Section title="نموذج الأمان">
-            {[
-              {k:'JWT Algorithm',      v:'HS256',      ok:true},
-              {k:'JWT Expiry',         v:'168h (7d)',   ok:true},
-              {k:'enforce_tenant',     v:'مُفعَّل',    ok:true},
-              {k:'Row Level Security', v:'مُفعَّل',    ok:true},
-              {k:'bcrypt rounds',      v:'12',          ok:true},
-              {k:'CORS Origins',       v:'محدودة',      ok:true},
-              {k:'HTTPS (Nginx)',      v:'مُهيَّأ',     ok:true},
-              {k:'Prometheus /metrics',v:'محمي (IP)',   ok:true},
-              {k:'2FA',                v:'غير مفعّل',   ok:false},
-              {k:'Audit Log',          v:'جزئي',        ok:false},
-            ].map((s,i)=>(
-              <div key={i} className="flex justify-between items-center py-1.5 text-sm"
-                style={{ borderBottom: `1px solid ${T.line}` }}>
-                <span style={{ color: T.muted }}>{s.k}</span>
-                <span style={{ color: s.ok ? T.green : T.warn, fontWeight: 600 }}>{s.v}</span>
-              </div>
-            ))}
+          <Section title="التحقق من الجلسة والاتصال">
+            <SessionHealth />
           </Section>
 
           <Section title="أدوار المستخدمين (RBAC — مُطبَّق فعليّاً)">

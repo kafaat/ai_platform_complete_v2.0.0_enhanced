@@ -195,7 +195,7 @@ medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,738,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,774,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_irrigation_advice,services/sahool-platform/api/routers/fields.py,2360,0,review_before_delete,False,False,False
-medium,sahool-platform,function,send_to_subscriber,services/sahool-platform/api/routers/notifications.py,560,0,review_before_delete,False,False,False
+medium,sahool-platform,function,send_to_subscriber,services/sahool-platform/api/routers/notifications.py,561,0,review_before_delete,False,False,False
 medium,sahool-platform,function,revoke_specialty,services/sahool-platform/api/routers/rbac.py,185,0,review_before_delete,False,False,False
 medium,sahool-platform,function,hand_plans_to_soil_service,services/sahool-platform/api/soil_hydraulic_client.py,365,0,review_before_delete,False,False,False
 medium,sahool-platform,function,generate_block_assignments,services/sahool-platform/api/trial_randomization.py,108,0,review_before_delete,False,False,False

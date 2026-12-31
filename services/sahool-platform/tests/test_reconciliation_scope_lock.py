@@ -110,3 +110,29 @@ async def test_internal_worker_retains_existing_tenant_wide_contract():
     assert result["idempotent_replay"] is True
     assert conn.scope_checks == []
     assert conn.lock_calls == conn.reconciliation_reads == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_lock", [False, True])
+async def test_selected_field_guard_prevents_unrelated_ledger_replay(monkeypatch, after_lock):
+    from unittest.mock import AsyncMock
+
+    conn = GateConn("replay")
+    conn.release.set()
+    plans = [SimpleNamespace(field_id="other")]
+    if after_lock:
+        plans.insert(0, SimpleNamespace(field_id="field"))
+    monkeypatch.setattr(mod, "_load_plan", AsyncMock(side_effect=plans))
+    out = await mod.reconcile_irrigation_run_for_user(conn, run_id=RUN, expected_field_id="field")
+    assert out == BLOCKED
+    assert conn.lock_calls == int(after_lock)
+    assert conn.reconciliation_reads == 0
+
+
+@pytest.mark.asyncio
+async def test_selected_field_guard_accepts_matching_scope():
+    conn = GateConn("replay")
+    conn.release.set()
+    await mod.reconcile_irrigation_run_for_user(conn, run_id=RUN, expected_field_id="field")
+    assert conn.scope_checks == [True, True]
+    assert conn.reconciliation_reads == 1

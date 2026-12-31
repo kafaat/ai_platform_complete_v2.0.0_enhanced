@@ -192,6 +192,7 @@ async def reconcile_irrigation_run(
     run_id: str,
     now: datetime | None = None,
     require_user_write_scope: bool = False,
+    expected_field_id: str | None = None,
 ) -> dict[str, Any]:
     """Idempotently reconcile one execution run into canonical truth and ledger."""
     if require_user_write_scope and not await _caller_can_reconcile(conn, run_id):
@@ -202,12 +203,20 @@ async def reconcile_irrigation_run(
     if isinstance(plan, dict):
         return {"status": "blocked", "reason": plan["blocked"]}
 
+    if expected_field_id is not None and plan.field_id != expected_field_id:
+        return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
+
     run_id = str(UUID(str(run_id)))
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"irrigation-run:{run_id}")
     # Authorization can change while waiting for the run lock. Re-read the same
     # RLS-backed scope before any replay, retry, or new authoritative write.
     if require_user_write_scope and not await _caller_can_reconcile(conn, run_id):
         return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
+    if expected_field_id is not None:
+        # Do not replay another field's receipt if the mapping changed while waiting.
+        plan = await _load_plan(conn, run_id)
+        if plan is None or isinstance(plan, dict) or plan.field_id != expected_field_id:
+            return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
     existing = await conn.fetchrow(
         "SELECT status, payload FROM irrigation_water_ledger_reconciliations WHERE run_id=$1::uuid",
         run_id,
@@ -1495,9 +1504,13 @@ async def _caller_can_reconcile(conn, run_id: str) -> bool:
     return allowed is True
 
 
-async def reconcile_irrigation_run_for_user(conn, *, run_id: str) -> dict[str, Any]:
+async def reconcile_irrigation_run_for_user(
+    conn, *, run_id: str, expected_field_id: str | None = None
+) -> dict[str, Any]:
     """Apply the authenticated caller's v287 write scope before and after the run lock."""
-    return await reconcile_irrigation_run(conn, run_id=run_id, require_user_write_scope=True)
+    return await reconcile_irrigation_run(
+        conn, run_id=run_id, require_user_write_scope=True, expected_field_id=expected_field_id
+    )
 
 
 # ── The producer of automatic as-applied evidence (APPLIED-IRRIGATION-NEVER-MEASURED-01) ──────
