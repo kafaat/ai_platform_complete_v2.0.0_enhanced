@@ -1,0 +1,53 @@
+name: ERP R16 isolated generation
+on:
+  push:
+    branches: [codex/qual-2305-erp-r16-f0c3a7bc]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: f0c3a7bc9b82cdc3b1ed99406385d99a34adaa02
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9 ruff==0.15.8 httpx asyncpg pytest-asyncio
+      - name: Verify and generate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = a2c4e0747254029cb4e63979278b25b71c0e7af2
+          python -u scripts/ci/verify_all_generated.py --fix
+          python scripts/release/validate_release_package.py --root .
+          git diff --check
+          git diff --name-only
+          test -z "$(git ls-files --others --exclude-standard)"
+          git diff --quiet -- services tests tests_v9 .github scripts shared migrations
+          git add -u
+          echo "QUALIFIED_TREE=$(git write-tree)"
+          git diff --cached --name-only -z > "$RUNNER_TEMP/erp-paths"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: delivery
+          ref: ${{ github.sha }}
+      - name: Retain generated files on qualification branch
+        working-directory: delivery
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            test -f "$file" && test ! -L "$file" && test -f "../source/$file" && test ! -L "../source/$file" || exit 1
+            cp "../source/$file" "$file"
+            git add -- "$file"
+          done < "$RUNNER_TEMP/erp-paths"
+          git rm .github/workflows/erp-r16-qualified-generation.yml
+          test "$(git write-tree)" = "$(git -C ../source write-tree)"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: retain verified ERP R16 artifacts on isolated branch'
+          git push origin HEAD:refs/heads/codex/qual-2305-erp-r16-f0c3a7bc
