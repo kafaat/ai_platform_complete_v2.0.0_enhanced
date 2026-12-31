@@ -144,10 +144,10 @@ REVIEW=0
 flag() { [ "$1" = replay ] || REVIEW=1; }  # replaying the whole manifest is not the plan: what it changes is printed, not refused
 changed() { # what differs from before the files and is not in expected.txt; the run goes on and then fails
   surface "$T/surf.$1"
-  { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|policy|policyfunction) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
-    # what is new counts where it decides who may do what: any policy, and everything of a new table
-    comm -13 "$RUN/surface.before" "$T/surf.$1" | grep -E "^(policy|policyfunction|rowsecurity) |^trigger ($NEW_RE) " | sed 's/^/new /'; } | sort > "$RUN/changes.$1" || true
-  local odd; odd=$(comm -23 "$RUN/changes.$1" <(sort "$KIT/expected.txt")); echo "$1: changes in columns, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
+  # everything lost and everything new, but the rights on a new table: they follow the source's defaults and are listed as a fact
+  { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|policy|policyfunction|constraint|uniqueindex) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
+    comm -13 "$RUN/surface.before" "$T/surf.$1" | grep -vE "^right [a-z]+ ($NEW_RE) " | sed 's/^/new /'; } | sort > "$RUN/changes.$1" || true
+  local odd; odd=$(comm -23 "$RUN/changes.$1" <(sort "$KIT/expected.txt")); echo "$1: changes in columns, constraints, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
   [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/NOT EXPECTED $1: /"; }
   # a line that says something new must be there; what is lost depends on what the source had
   odd=$(comm -13 "$RUN/changes.$1" <(grep '^new ' "$KIT/expected.txt" | sort)); [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/MISSING $1: /"; }
@@ -156,6 +156,9 @@ changed() { # what differs from before the files and is not in expected.txt; the
   content "$RUN/content.$1"; odd=$(comm -23 "$RUN/content.before" "$RUN/content.$1" | cut -d' ' -f2)
   while read -r x; do [ -n "$x" ] || continue
     if grep -qxF "content $1 $x" "$KIT/expected.txt"; then echo "$1: rows of $x changed, as expected"; else flag "$1"; echo "NOT EXPECTED $1: rows of $x hold other values"; fi; done <<< "$odd"
+  echo "$1: rights to change or empty a new table: $(grep -E "^right [a-z]+ ($NEW_RE) (UPDATE|DELETE|TRUNCATE)" "$T/surf.$1" | cut -d' ' -f2,4 | sort | uniq -c | awk '{print $2" "$3" on "$1}' | paste -sd, )"
+  ! grep -E "^right [a-z]+ ($NEW_RE) TRUNCATE" "$T/surf.$1" | sed "s/^/NOT EXPECTED $1: new /" | grep . || flag "$1"
+  ! grep -qE "^right public ($NEW_RE) " "$T/surf.$1" || { flag "$1"; echo "NOT EXPECTED $1: everybody has rights on a new table"; }
   for r in app jobs; do echo "$1: new tables $r cannot read until the rights are granted: $(grep -E "^rowsecurity ($NEW_RE) " "$T/surf.$1" | cut -d' ' -f2 | sort | comm -23 - <(sed -n "s/^right $r \([^ ]*\) SELECT/\1/p" "$T/surf.$1" | sort) | wc -l)"; done
   echo "$1: tables compared by content $(wc -l < "$RUN/content.before")"; }
 echo "== 5. the copy before the migrations"; state before; isolation before

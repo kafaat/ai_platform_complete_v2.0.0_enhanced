@@ -4,7 +4,7 @@ WITH t AS (SELECT c.oid, n.nspname || '.' || c.relname AS name, c.relrowsecurity
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
               AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'))
-SELECT format('column %s %s %s', t.name, a.attname, replace(format_type(a.atttypid, a.atttypmod), ' ', '_'))
+SELECT format('column %s %s %s', t.name, a.attname, replace(format_type(a.atttypid, a.atttypmod), ' ', '_') || CASE WHEN a.attnotnull THEN '_not_null' ELSE '' END)
   FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
 UNION ALL
 SELECT format('trigger %s %s %s', t.name, g.tgname, md5(pg_get_triggerdef(g.oid) || g.tgenabled::text))
@@ -23,5 +23,14 @@ SELECT format('rowsecurity %s enabled=%s forced=%s', t.name, t.relrowsecurity, t
 UNION ALL
 SELECT format('right %s %s %s', r.label, t.name, v.p)
   FROM t CROSS JOIN (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role)
-         CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) v(p)
- WHERE has_table_privilege(r.role, t.oid, v.p);
+         CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) v(p)
+ WHERE has_table_privilege(r.role, t.oid, v.p)
+UNION ALL
+SELECT DISTINCT format('right public %s %s', t.name, x.privilege_type)
+  FROM t JOIN pg_class c ON c.oid = t.oid CROSS JOIN aclexplode(c.relacl) x WHERE x.grantee = 0
+UNION ALL
+SELECT format('constraint %s %s %s', t.name, k.conname, md5(pg_get_constraintdef(k.oid)))
+  FROM t JOIN pg_constraint k ON k.conrelid = t.oid
+UNION ALL
+SELECT format('uniqueindex %s %s %s', t.name, i.relname, md5(pg_get_indexdef(i.oid)))
+  FROM t JOIN pg_index x ON x.indrelid = t.oid AND x.indisunique JOIN pg_class i ON i.oid = x.indexrelid;
