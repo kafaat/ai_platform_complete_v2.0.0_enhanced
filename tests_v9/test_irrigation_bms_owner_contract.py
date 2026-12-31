@@ -379,3 +379,35 @@ async def test_owner_bms_live_pg_role_isolation_and_lock():
             await db.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}")
         finally:
             await db.close()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("evidence", [[], {}, {"bms_observation": None}])
+def test_owner_bms_requires_a_structured_observation(evidence):
+    now = datetime.now(UTC)
+    row = _owner_row(now)
+    row["evidence"] = evidence
+    with pytest.raises(repo.CapabilityInputsUnavailable, match="owner BMS"):
+        repo._validated_certified_battery_observation(row, now=now, **_scope(row))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_bms_rejects_nonfinite_readings(value):
+    with pytest.raises(repo.CapabilityInputsUnavailable, match="nonfinite"):
+        repo._bms_number(value)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload, reason",
+    [
+        ({}, "energy evidence required"),
+        ({"evidence": {"battery_horizon_ac_budget_kwh": -1}}, "invalid battery budget"),
+    ],
+)
+async def test_invalid_budget_is_not_an_independently_powered_source(payload, reason):
+    now = datetime.now(UTC)
+    with pytest.raises(repo.CapabilityInputsUnavailable, match=reason):
+        await repo._revalidate_energy_bms_source(None, payload, now=now, **_scope(_owner_row(now)))

@@ -3523,7 +3523,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 83,
+      "evidence_count": 84,
       "owners": [
         "actuator-service",
         "database",
@@ -3581,6 +3581,7 @@
         "services/decision-service/tests/test_outbox_backlog_truthfulness.py",
         "services/decision-service/tests/test_rollback_pending_work.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
+        "services/decision-service/tests/test_task_recipient_batch.py",
         "services/decision-service/tests/test_tenant_binding_force_rls.py",
         "services/decision-service/tests/test_tenant_boundary_migration_static.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
@@ -5022,7 +5023,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 389,
-      "target_evidence_count": 83,
+      "target_evidence_count": 84,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -5080,7 +5081,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 83,
+      "source_evidence_count": 84,
       "target_evidence_count": 90,
       "static_supported": true,
       "runtime_verified": false
@@ -5195,5 +5196,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "8d98920baa1b606909db3e7fa4b8205ebfd4eb38a05a6e5d146cdb36b923a3a2"
+  "content_sha256": "450f19c81d4cca5f4857ae05a8b60b5a6908e5c26ae128db123c003e97579aaa"
 }

@@ -53,6 +53,21 @@ class DeliveryOutcome(Enum):
     REJECTED = "rejected"
 
 
+def _source_refusal(row, *, standby: bool) -> DeliveryOutcome | None:
+    """None means the pointer may proceed to inbox readback, not acceptance."""
+    if not row:
+        # The relay only publishes a pointer for a committed outbox identity.
+        return DeliveryOutcome.DEFERRED if standby else DeliveryOutcome.REJECTED
+    # The relay subject is tenant-wide. A different target can still consume
+    # this committed pointer, so a mismatched worker must never terminate it.
+    if not row["target_matches"]:
+        return DeliveryOutcome.DEFERRED
+    if not row["published"] or not row["field_id"] or not row["season_id"]:
+        # Broker publish can succeed before the outbox status update commits.
+        return DeliveryOutcome.DEFERRED
+    return None
+
+
 @dataclass(frozen=True)
 class Recipient:
     tenant: str
@@ -161,16 +176,9 @@ class Recipient:
                 row = await conn.fetchrow(_SOURCE, self.tenant, rid, self.target, event)
         finally:
             await conn.close()
-        if not row:
-            # The relay only publishes a pointer for a committed outbox identity.
-            return DeliveryOutcome.DEFERRED if standby else DeliveryOutcome.REJECTED
-        # The relay subject is tenant-wide. A different target can still consume
-        # this committed pointer, so a mismatched worker must never terminate it.
-        if not row["target_matches"]:
-            return DeliveryOutcome.DEFERRED
-        if not row["published"] or not row["field_id"] or not row["season_id"]:
-            # Broker publish can succeed before the outbox status update commits.
-            return DeliveryOutcome.DEFERRED
+        refusal = _source_refusal(row, standby=standby)
+        if refusal is not None:
+            return refusal
         destination = self.prefix + rid
         token = hmac.digest(self.key, destination.encode(), "sha256").hex()
         identity = dict(

@@ -18,8 +18,8 @@ from api.canonical_energy_microgrid_capability import (
 from test_irrigation_bms_owner_contract import _owner_row, _scope, _signed
 
 
-@pytest.mark.unit
-def test_exact_receipt_accounting_includes_expired_charges_and_rejects_mutation():
+@pytest.fixture
+def expired_hold():
     now = datetime.now(UTC)
     scope = {
         "tenant_id": "tenant",
@@ -53,6 +53,12 @@ def test_exact_receipt_accounting_includes_expired_charges_and_rejects_mutation(
         ],
     )
     receipt["reservation_digest"] = authority._energy_hold_digest(receipt)
+    return scope, receipt
+
+
+@pytest.mark.unit
+def test_exact_receipt_accounting_includes_expired_charges_and_rejects_mutation(expired_hold):
+    scope, receipt = expired_hold
     assert authority._energy_hold_validate_ledger({"once": receipt}, scope) == 1_000_001
     with pytest.raises(authority.SharedBatteryReservationUnavailable):
         authority._energy_hold_validate_ledger({"once": {**receipt, "reserved_kwh": 0}}, scope)
@@ -485,3 +491,49 @@ def test_historical_cooldown_applies_to_its_own_receipt_only():
     actions[0]["hour"] -= timedelta(seconds=1)
     with pytest.raises(authority.SharedBatteryReservationUnavailable, match="rest_conflict"):
         authority._energy_hold_cooldown(actions, profiles, ledger)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"minimum_off_minutes": -1}, "invalid_charge"),
+        ({"actions": []}, "invalid_actions"),
+        ({"valid_until": "2026-07-13T22:00:00"}, "timezone_required"),
+        ({"reserved_kwh": True}, "invalid_amount"),
+    ],
+)
+def test_reconstructed_receipt_still_requires_valid_units_and_bounds(expired_hold, change, reason):
+    scope, receipt = expired_hold
+    receipt.update(change)
+    del receipt["reservation_digest"]
+    receipt["reservation_digest"] = authority._energy_hold_digest(receipt)
+    with pytest.raises(authority.SharedBatteryReservationUnavailable, match=reason):
+        authority._energy_hold_validate_ledger({"once": receipt}, scope)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"runtime_minutes": True}, "invalid_action"),
+        ({"battery_energy_kwh": 0}, "invalid_action_energy"),
+        ({"battery_energy_kwh": 1}, "amount_mismatch"),
+    ],
+)
+def test_ledger_reconciles_action_energy_to_the_micro_kwh(expired_hold, change, reason):
+    scope, receipt = expired_hold
+    receipt["actions"][0].update(change)
+    del receipt["reservation_digest"]
+    receipt["reservation_digest"] = authority._energy_hold_digest(receipt)
+    with pytest.raises(authority.SharedBatteryReservationUnavailable, match=reason):
+        authority._energy_hold_validate_ledger({"once": receipt}, scope)
+
+
+@pytest.mark.unit
+def test_ledger_size_bound_is_checked_before_receipts():
+    ledger = {str(i): {} for i in range(authority._SHARED_BATTERY_LIMIT + 1)}
+    with pytest.raises(
+        authority.SharedBatteryReservationUnavailable, match="energy_hold_ledger_limit"
+    ):
+        authority._energy_hold_validate_ledger(ledger, {})

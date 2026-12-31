@@ -108,37 +108,33 @@ def test_recipient_scans_past_refusals_without_acknowledging_them(
     assert idle_pulls == expected_idle_pulls
 
 
-@pytest.mark.parametrize(
-    "standby,other_target,expected",
-    [
-        (False, True, "DEFERRED"),
-        (True, False, "DEFERRED"),
-        (False, False, "REJECTED"),
-    ],
-)
-def test_recipient_preserves_other_target_on_shared_subject(
-    monkeypatch, standby, other_target, expected
-):
-    import json
-    from contextlib import nullcontext
-    from unittest.mock import AsyncMock
+@pytest.mark.parametrize("standby,expected", [(True, "DEFERRED"), (False, "REJECTED")])
+def test_absent_pointer_depends_on_replication_state(standby, expected):
+    from task_recipient import _source_refusal
 
+    assert _source_refusal(None, standby=standby).name == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"target_matches": False}, {"published": False}, {"field_id": None}, {"season_id": ""}],
+)
+def test_incomplete_or_other_target_stays_recoverable(change):
+    from task_recipient import DeliveryOutcome, _source_refusal
+
+    row = dict(target_matches=True, published=True, field_id="field", season_id="season")
+    assert _source_refusal(row, standby=False) is None
+    assert _source_refusal({**row, **change}, standby=False) is DeliveryOutcome.DEFERRED
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"{", b"null", b"[]", b"x" * 1025, b'{"tenant_id":"other","execution_request_id":"wrong"}'],
+)
+def test_invalid_pointer_rejected_before_any_provider_io(payload):
     import task_recipient as task
 
     tenant = "00000000-0000-0000-0000-000000001010"
     recipient = task.Recipient(tenant, "north", "tasks", "worker", "inbox", b"k" * 32)
-    msg = SimpleNamespace(
-        subject=task.subject(tenant),
-        data=json.dumps({"tenant_id": tenant, "execution_request_id": "exec_" + "a" * 20}).encode(),
-        headers={"Nats-Msg-Id": "event"},
-    )
-    conn = SimpleNamespace(
-        transaction=lambda **kw: nullcontext(),
-        execute=AsyncMock(),
-        fetchval=AsyncMock(return_value=standby),
-        fetchrow=AsyncMock(return_value={"target_matches": False} if other_target else None),
-        close=AsyncMock(),
-    )
-    monkeypatch.setattr(task, "acquire_connection", AsyncMock(return_value=conn))
-    assert asyncio.run(recipient.deliver(None, msg)).name == expected
-    conn.close.assert_awaited_once()
+    msg = SimpleNamespace(subject=task.subject(tenant), data=payload)
+    assert asyncio.run(recipient.deliver(None, msg)) is task.DeliveryOutcome.REJECTED

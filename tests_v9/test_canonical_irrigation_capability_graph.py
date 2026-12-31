@@ -1018,3 +1018,189 @@ def test_shared_plan_grants_only_this_pivot_and_charges_the_full_owner_plan():
     assert [a["hour"] for a in result.actions] == ["2026-07-13T22:00:00Z"]
     assert result.actions[0]["shared_request_id"] == "request-22"
     assert result.actions[0]["battery_energy_kwh"] <= allocation["reserved_kwh"]
+
+
+@pytest.mark.parametrize("hour", [None, "not-a-date", "2026-07-13T22:00:00"])
+def test_shared_receipt_requires_an_absolute_hour(hour):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    receipt["actions"][0]["hour"] = hour
+    assert shared_battery_mpc_constraints(graph, receipt, now=now) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"valid_until": "tomorrow"},
+        {"actions": [None]},
+        {"reserved_kwh": 45},
+    ],
+)
+def test_shared_receipt_rejects_unreadable_or_unbalanced_grants(change):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    assert shared_battery_mpc_constraints(graph, {**receipt, **change}, now=now) is None
+
+
+@pytest.mark.parametrize("first,accepted", [(20, True), (21, False)])
+def test_other_pivot_charges_whole_plan_and_shares_rest_but_not_hours(first, accepted):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    grant = receipt["actions"][0]
+    receipt["actions"].append(
+        dict(
+            grant,
+            request_id="other",
+            required_load_ids=["pump", "pivot-b"],
+            hour=f"2026-07-13T{first}:00:00Z",
+        )
+    )
+    receipt["reserved_kwh"] = 88.333334
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    if not accepted:
+        assert view is None
+        return
+    allocation = view["shared_battery_allocation"]
+    assert allocation["reserved_kwh"] == 44.166667
+    assert allocation["plan_reserved_kwh"] == receipt["reserved_kwh"]
+    assert [a["hour"] for a in allocation["actions"]] == [grant["hour"]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"valid_until": "not-a-time"},
+        {"valid_until": "2026-07-13T21:00:00"},
+        {"tenant_id": "other"},
+        {"reservation_digest": "short"},
+        {"plan_reserved_kwh": 1},
+        {"minimum_off_minutes": 0},
+        {"required_load_ids": ["pump"]},
+        {"actions": [None]},
+        {"reserved_kwh": 42},
+    ],
+)
+def test_solver_rechecks_reconstructed_allocation(change):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
+    allocation = dict(view["shared_battery_allocation"])
+    assert _shared_allocation_windows(allocation, view, **scope, now=now)
+    allocation.update(change)
+    del allocation["allocation_digest"]
+    allocation["allocation_digest"] = _digest(allocation)
+    assert _shared_allocation_windows(allocation, view, **scope, now=now) is None
+
+
+@pytest.mark.parametrize("hour", ["2026-07-13T22:00:00", "tomorrow", "2026-07-13T22:01:00Z"])
+def test_solver_rejects_noncanonical_grant_time(hour):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
+    allocation = dict(view["shared_battery_allocation"])
+    allocation["actions"] = [dict(allocation["actions"][0], hour=hour)]
+    del allocation["allocation_digest"]
+    allocation["allocation_digest"] = _digest(allocation)
+    assert _shared_allocation_windows(allocation, view, **scope, now=now) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["held", "timeout", "foreign", "changed", "alias", "missing"])
+async def test_runtime_reads_only_a_bound_current_hold(monkeypatch, case):
+    from functools import partial
+    from unittest.mock import AsyncMock
+
+    from api import irrigation_runtime_orchestrator as runtime
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    for name in ("shared_battery_graph_candidate", "shared_battery_mpc_constraints"):
+        monkeypatch.setattr(runtime, name, partial(getattr(runtime, name), now=now))
+    scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
+    reader = AsyncMock(return_value=None if case == "missing" else receipt)
+    if case == "timeout":
+        reader.side_effect = TimeoutError()
+    elif case == "foreign":
+        scope["field_id"] = "other"
+    elif case == "changed":
+        graph["maximum_flow_lps"] += 1
+    elif case == "alias":
+        graph["irrigation_capability_digest"] = "0" * 64
+    monkeypatch.setattr(runtime, "read_shared_battery_reservation", reader)
+    view = await runtime._read_shared_battery_mpc_constraints(None, graph=graph, **scope)
+    if case in {"changed", "alias", "foreign"}:
+        reader.assert_not_awaited()
+    else:
+        reader.assert_awaited_once()
+        assert reader.await_args.kwargs["battery_id"] == receipt["battery_id"]
+    if case == "held":
+        assert view["execution_allowed"] is False
+        assert view["shared_battery_allocation"]["reserved_kwh"] == receipt["reserved_kwh"]
+    else:
+        assert view is None
+
+
+@pytest.mark.parametrize("change", ["operational", "evidence", "planning", "observation"])
+def test_shared_solver_rejects_loss_of_recommendation_boundary(change):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from api.hourly_energy_aware_irrigation_mpc import _shared_allocation_windows
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
+    if change == "operational":
+        view["execution_allowed"] = True
+    elif change == "evidence":
+        del view["evidence"]
+    elif change == "planning":
+        del view["evidence"]["shared_battery_planning"]
+    else:
+        del view["evidence"]["battery_energy_evidence"]["battery_observation"]
+    assert (
+        _shared_allocation_windows(view["shared_battery_allocation"], view, **scope, now=now)
+        is None
+    )
+
+
+@pytest.mark.parametrize("case", ["extra_hour", "missing_hour", "empty_physical_hours"])
+def test_graph_windows_must_match_the_battery_horizon(case):
+    from api.canonical_irrigation_capability_graph import _digest, shared_battery_mpc_constraints
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    windows = graph["hourly_operating_windows"]
+    if case == "extra_hour":
+        windows.append(dict(windows[0], hour="2026-07-13T23:00:00Z"))
+    elif case == "missing_hour":
+        windows.pop(0)
+    else:
+        graph["evidence"]["shared_battery_planning"]["hours"] = []
+    del graph["capability_digest"]
+    graph["capability_digest"] = _digest(graph)
+    assert shared_battery_mpc_constraints(graph, receipt, now=now) is None
+
+
+@pytest.mark.parametrize("first,accepted", [(20, True), (21, False)])
+def test_solver_rechecks_rest_between_two_grants(first, accepted):
+    from api.canonical_irrigation_capability_graph import shared_battery_mpc_constraints
+    from api.hourly_energy_aware_irrigation_mpc import _digest, _shared_allocation_windows
+
+    now, graph, receipt = _shared_battery_graph_and_receipt()
+    view = shared_battery_mpc_constraints(graph, receipt, now=now)
+    allocation = dict(view["shared_battery_allocation"])
+    allocation["actions"].append(
+        dict(allocation["actions"][0], request_id="early", hour=f"2026-07-13T{first}:00:00Z")
+    )
+    allocation["reserved_kwh"] = allocation["plan_reserved_kwh"] = 88.333334
+    del allocation["allocation_digest"]
+    allocation["allocation_digest"] = _digest(allocation)
+    scope = {k: graph[k] for k in ("tenant_id", "field_id", "season_id")}
+    windows = _shared_allocation_windows(allocation, view, **scope, now=now)
+    assert (windows is not None) is accepted

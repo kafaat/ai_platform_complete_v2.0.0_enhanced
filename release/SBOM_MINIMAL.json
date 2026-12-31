@@ -9715,7 +9715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9376a0f41be8e9a09a34a4b0803c3153e7be54890b497dbe00d739cba147c047"
+          "content": "480fbd5f5417ddbec7d6b91f86ce5957b1e437b2f223ae4fa7ca309ace973ea6"
         }
       ],
       "name": "frontend/src/sections/SatelliteChangeThreshold.test.tsx",
@@ -9725,7 +9725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af64085b81dce5137e272185cb5f322f4184f788f0f9d1fa26cb5b9224ca7d71"
+          "content": "a6308ee0ed016957aec4382d978cd0826521565c42b7716dbcfac0f0bfc7ee08"
         }
       ],
       "name": "frontend/src/sections/SatellitePage.tsx",
@@ -9745,7 +9745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "df37211f277281700039a52d0414ded154f7a68eb04a580e6c6edfff7e6de692"
+          "content": "5bb587b0414afb64add668c6558e96165b695e60bb95df0b528bd246631e1d3e"
         }
       ],
       "name": "frontend/src/sections/SatellitePageRuntimeFix.static.test.ts",
@@ -24545,7 +24545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61828cb3527831e8f1ee756a44533cd43d430dd8b87092ce4cfcea74132cfc00"
+          "content": "be7463805fac49bd42b4a1dc8dd7e941e0aa45516e60718ea0040cea70860f45"
         }
       ],
       "name": "services/decision-service/task_recipient.py",
@@ -25315,7 +25315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0971a78f68f73bea2b0bb1b1444432cb4750e6e615cf15ed8d867e34df6fb53a"
+          "content": "73e5bfac2ae0c5c4f30d3a0eec9b340ca8fb94ad084b48b629f2ed74e0b67864"
         }
       ],
       "name": "services/decision-service/tests/test_task_recipient_batch.py",
@@ -25375,7 +25375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ecb1745f528b84a73f2831ad5913a5735d1d980d6e3dddb2561c9d0ad74180a"
+          "content": "bdb18ab58dde34ef817b0f1ab1526be953bc497cbb9686b6df5c2cb0167be875"
         }
       ],
       "name": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
@@ -27815,7 +27815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9ad83942e420496b976fea0afb1bff6fe97c68887cd66803eefce06b83778c7"
+          "content": "7c54d7d2052f78a6e966867e2cc47fa7b2083fd8f195b0952c11d1ad581beb21"
         }
       ],
       "name": "services/raster-service/geo_snapshot_files.py",
@@ -29645,7 +29645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f22fbc326e2515555737bd83fe0a9806792f05cdceff969e9dc54f38aba987cb"
+          "content": "a50a0bfb59bf135b63abf9f70fbe1823b31b5b3a14cdc3b71102c103b6e17b54"
         }
       ],
       "name": "services/raster-service/test_geo_snapshot_identity.py",
@@ -31655,7 +31655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f5c1049f01b467fac20fa506666699fc103e479fc543043cb5433e0264c382aa"
+          "content": "4df78eefb620900e2a4544ee714deed711918541a4f709beefc6d0e54b213328"
         }
       ],
       "name": "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
@@ -32875,7 +32875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c2d51378121d50cf4c84e9a39b1b6e52f2c1c5fda97e339f7f64effadba0fe7"
+          "content": "db35c659b59beddeed1219d81ebef37e433f38d286cebb38d7c6bb67003a249d"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
@@ -42935,7 +42935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "09d80b52547d58fecca8fb0e154e4ceec650cafa874dafa0eaadac0fdc4e40e5"
+          "content": "f2d279f4dd3e9827ed3ebe45a5cb4838858b65d9cb64a3c484e3ef2f972c9fb4"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",

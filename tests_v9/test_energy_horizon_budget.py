@@ -681,3 +681,124 @@ def test_unused_pivot_cooldown_cannot_displace_higher_priority_work():
     # When b is selected, its rest still applies across the whole receipt.
     mixed = plan_shared_battery_recommendation(result, [a, b], now=now)
     assert mixed["unscheduled_request_ids"] == ["b"]
+
+
+@pytest.mark.parametrize(
+    "requests,reason",
+    [
+        ([], "reference_solver_scope_exceeded"),
+        ([None], "invalid_request"),
+        ([{"runtime_minutes": 29}], "certified_runtime_and_rest_required"),
+        ([{"required_load_ids": ["pivot-a"]}], "single_shared_pump_required"),
+        ([{"eligible_hours": ["2026-07-13T23:00:00Z"]}], "request_hour_outside_horizon"),
+    ],
+)
+def test_reference_refuses_infeasible_input_before_search(requests, reason):
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    a, _ = _shared_requests(weather)
+    jobs = [None if item is None else {**a, **item} for item in requests]
+    plan = plan_shared_battery_recommendation(result, jobs, now=now)
+    assert plan == {"status": "blocked", "reason": reason, "recommendation_only": True}
+
+
+def test_reference_rejects_a_started_horizon_even_while_bms_is_fresh():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    result, _, weather = _long_reference_product(now=now)
+    plan = plan_shared_battery_recommendation(
+        result, _shared_requests(weather), now=now + timedelta(seconds=61)
+    )
+    assert plan["reason"] == "past_reference_window"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {},
+        {"evidence": {"battery_horizon_ac_budget_kwh": -1}},
+        {"evidence": {"battery_horizon_ac_budget_kwh": 0}, "hourly_envelopes": []},
+        {"evidence": {"battery_horizon_ac_budget_kwh": 0}, "hourly_envelopes": [None]},
+        {
+            "evidence": {"battery_horizon_ac_budget_kwh": 0},
+            "hourly_envelopes": [{"hour": "invalid", "battery_discharge_limit_kw": 0}],
+        },
+    ],
+)
+def test_unreadable_envelopes_cannot_certify_even_a_zero_budget(bad):
+    from api.canonical_energy_microgrid_capability import battery_envelopes_within_budget
+
+    assert not battery_envelopes_within_budget(bad)
+
+
+@pytest.mark.parametrize(
+    "case", ["mixed", "duplicate", "unsorted", "missing", "negative", "underpowered", "inverter"]
+)
+def test_planning_requires_one_ordered_battery_only_horizon(case):
+    from api.canonical_irrigation_capability_graph import _battery_planning_evidence
+
+    result, _, _ = _long_reference_product(now=datetime(2026, 7, 13, 19, 59, tzinfo=UTC))
+    energy = result.to_dict()
+    windows = energy["hourly_envelopes"]
+    loads = {"pump", "pivot-a"}
+    assert _battery_planning_evidence(energy, loads, 45, 1)["required_total_power_kw"] == 53
+    if case == "mixed":
+        windows[0]["grid_available_kw"] = 1
+    elif case == "duplicate":
+        windows[1]["hour"] = windows[0]["hour"]
+    elif case == "unsorted":
+        windows.reverse()
+    elif case == "missing":
+        loads.add("unknown")
+    elif case == "negative":
+        energy["evidence"]["load_profiles"]["pump"]["minimum_off_minutes"] = -1
+    elif case == "underpowered":
+        loads.remove("pump")
+    else:
+        energy["inverter_continuous_kw"] = 52.99
+    assert _battery_planning_evidence(energy, loads, 45, 1) is None
+
+
+@pytest.mark.parametrize("loads", [[None], [{"load_id": "missing-profile"}]])
+def test_saved_energy_rejects_invalid_source_loads(loads):
+    from api.canonical_energy_microgrid_capability import energy_matches_loads
+
+    result, _, _ = _long_reference_product(now=datetime(2026, 7, 13, 19, 59, tzinfo=UTC))
+    assert not energy_matches_loads(result.to_dict(), loads)
+
+
+def test_replay_requires_a_complete_persisted_product():
+    plan = reproduce_shared_battery_recommendation({}, [])
+    assert plan["status"] == "blocked"
+    assert plan["reason"] == "malformed_persisted_energy_or_plan_input"
+
+
+def test_reference_cannot_schedule_two_independent_pumps():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, _, weather = _long_reference_product(
+        now=now, load_changes={"pivot-b": {"load_type": "main_pump"}}
+    )
+    requests = _shared_requests(weather)
+    requests[1]["required_load_ids"] = ["pivot-b"]
+    result = plan_shared_battery_recommendation(product, requests, now=now)
+    assert result["reason"] == "single_shared_pump_required"
+
+
+def test_duplicate_certified_load_does_not_reproduce_the_saved_source():
+    result, loads, _ = _horizon_product()
+    assert not energy_matches_loads(result.to_dict(), loads + [loads[0]])
+
+
+def test_grid_and_battery_cannot_use_the_battery_only_reference():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, _, weather = _long_reference_product(
+        now=now,
+        grid={
+            "available": True,
+            "contracted_kw": 53,
+            "starting_kva": 120,
+            "voltage_within_limits": True,
+            "frequency_within_limits": True,
+        },
+    )
+    result = plan_shared_battery_recommendation(product, _shared_requests(weather), now=now)
+    assert result["reason"] == "mixed_source_reference_not_supported"

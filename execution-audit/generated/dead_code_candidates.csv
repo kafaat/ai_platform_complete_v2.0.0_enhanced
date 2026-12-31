@@ -50,6 +50,7 @@ low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/te
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_decision_lineage_endpoints.py,32,0,review_before_delete,False,False,True
 low,sahool-platform,function,registry_cleanup,services/sahool-platform/tests/test_event_upcasting.py,19,0,review_before_delete,False,False,True
 low,sahool-platform,function,_fixed_clock,services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py,27,0,review_before_delete,False,False,True
+low,sahool-platform,function,server_weather,services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py,100,0,review_before_delete,False,False,True
 low,sahool-platform,function,_stub_field_state_refresh,services/sahool-platform/tests/test_lab_sampling_router.py,15,0,review_before_delete,False,False,True
 low,sahool-platform,function,_reset_breaker,services/sahool-platform/tests/test_openmeteo_circuit.py,21,0,review_before_delete,False,False,True
 low,sahool-platform,function,_service_env,services/sahool-platform/tests/test_pest_guardrails_gate.py,67,0,review_before_delete,False,False,True
@@ -166,7 +167,7 @@ medium,sahool-platform,function,assess_planet_scale_readiness,services/sahool-pl
 medium,sahool-platform,function,tile_cdn_policy,services/sahool-platform/api/gis_phase7_enterprise.py,74,0,review_before_delete,False,False,False
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False,False,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
-medium,sahool-platform,function,reserve_shared_battery_energy,services/sahool-platform/api/irrigation_authoritative_reservation.py,729,0,review_before_delete,False,False,False
+medium,sahool-platform,function,reserve_shared_battery_energy,services/sahool-platform/api/irrigation_authoritative_reservation.py,751,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_and_request_dispatch,services/sahool-platform/api/irrigation_capacity_reservation.py,329,0,review_before_delete,False,False,False
 medium,sahool-platform,function,certify_irrigation_production_runtime,services/sahool-platform/api/irrigation_closed_loop_learning.py,603,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_commissioning_evidence,services/sahool-platform/api/irrigation_commissioning_certification.py,123,0,review_before_delete,False,False,False
