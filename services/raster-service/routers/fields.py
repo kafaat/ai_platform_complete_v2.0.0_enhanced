@@ -788,7 +788,7 @@ async def export_field_analytics_geoparquet(
             [
                 {k: v for k, v in row.items() if k != "geometry"}
                 # A field without a boundary keeps its row, with a null geometry.
-                | {"geometry": shape(row["geometry"]) if row.get("geometry") is not None else None}
+                | {"geometry": shape(g) if (g := row.get("geometry")) not in (None, {}) else None}
                 for row in rows
             ],
             crs="EPSG:4326",

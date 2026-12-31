@@ -26,6 +26,37 @@ logger = logging.getLogger("market-mcp.authz")
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 
+# Both buyer search and the dashboard must apply this predicate *before*
+# pagination or aggregation. A legacy offer may still be active after a failed
+# inspection followed by transport. The custody owner keeps the failure final,
+# even if a later check passed. Match quality_check_failed on structured values.
+# A missing/invisible linked lot must not behave like an unlinked offer.
+SALE_VISIBLE_SQL = """
+    sale.status = 'active' AND (
+        sale.harvest_lot_id IS NULL OR EXISTS (
+            SELECT 1 FROM harvest_lots lot
+            WHERE lot.harvest_lot_id = sale.harvest_lot_id
+              AND lot.tenant_id = sale.tenant_id
+              AND lot.status NOT IN ('rejected', 'sold')
+              AND lot.quality_grade IS DISTINCT FROM 'reject'
+              AND NOT EXISTS (
+                  SELECT 1 FROM custody_chain_events check_event
+                  WHERE check_event.harvest_lot_id = lot.harvest_lot_id
+                    AND check_event.tenant_id = lot.tenant_id
+                    AND check_event.event_type = 'quality_check'
+                    AND (
+                        check_event.event_details->'passed' = 'false'::jsonb
+                        OR lower(btrim(check_event.event_details->>'result', E' \t\n\r\f\v'))
+                           IN ('fail','failed','reject','rejected')
+                        OR lower(btrim(check_event.event_details->>'grade', E' \t\n\r\f\v')) = 'reject'
+                        OR lower(btrim(check_event.event_details->>'quality_grade', E' \t\n\r\f\v')) = 'reject'
+                    )
+              )
+        )
+    )
+"""
+
+
 class OwnerLookupUnavailable(Exception):
     """تعذّر إثبات الملكيّة رغم أنّ القاعدة **مُهيّأة** (DATABASE_URL مضبوط) —
     اتّصال/استعلام فاشل أو الدالّة/الجدول غائب. يُميَّز عن «وضع بلا قاعدة»

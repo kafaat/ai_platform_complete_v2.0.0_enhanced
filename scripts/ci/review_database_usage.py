@@ -107,7 +107,10 @@ def verify(review, contract, measured):
         raise ValueError("unexpected review scope")
     edges, locations, sites = measured
     if (
-        len(review["reads"]) != 39
+        len(review["reads"]) != 41
+        or not {"harvest_lots::mcp_servers", "custody_chain_events::mcp_servers"}.issubset(
+            review["reads"]
+        )
         or len(review["dynamic"]) != 43
         or len(set(review["tables"])) != 114
         or len(review["tables"]) != 114

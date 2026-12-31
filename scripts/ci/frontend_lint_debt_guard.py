@@ -62,7 +62,8 @@ BASELINE: dict[str, int] = {
     # ثمّ 13 ⇒ 2 مع معالجة المكوّنات غير المستهلكة (2026-12-01): حُذفت الملفّات
     # المعزولة التي حملت أحد عشر موضعاً (FieldManagementPage وFieldSetupWizard ومكتبات GIS).
     # ثمّ 2 ⇒ 1 بعد قياس src وe2e، وبقيت حمولة معالج إنشاء الحقل في SetupCabin.
-    "@typescript-eslint/no-explicit-any": 1,
+    # 1 ⇒ 0 بعد ربط حفظ الحقل بنوع البيانات الذي يرسله المعالج.
+    "@typescript-eslint/no-explicit-any": 0,
     # صفرٌ مقيسٌ لا مأمول: الواحدُ والثلاثون سُدِّدت كلُّها.
     "@typescript-eslint/no-unused-vars": 0,
 }
@@ -70,8 +71,7 @@ BASELINE: dict[str, int] = {
 #: سببُ بقاء كلٍّ منها — عددٌ بلا سبب يُنقَل بين الأجيال بلا معنى.
 WHY: dict[str, str] = {
     "@typescript-eslint/no-explicit-any": (
-        "تحتاج حمولة handleWizardSaveField في SetupCabin.tsx إلى نوع يطابق "
-        "الحقول التي يُرسلها معالج إنشاء الحقل."
+        "زالت آخر حالة في SetupCabin.tsx باستخدام FieldData. أي استعمال جديد يحتاج إلى نوع صريح."
     ),
     "@typescript-eslint/no-unused-vars": (
         "سُدِّد كاملاً (31 ⇒ 0) بقراءة كلِّ موضعٍ لا بحذفٍ آليّ — **وتحذيرُ هذا السطر "

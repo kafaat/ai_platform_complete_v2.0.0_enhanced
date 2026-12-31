@@ -687,6 +687,7 @@ def test_market_history_does_not_claim_a_forecast(live_mcp_contract, monkeypatch
     assert "forecast" not in result and "current_price" not in result
     assert result["currency"] == "USD" and result["unit"] is None
     assert result["current_price_usd"] == rows[0]["price_usd"]
+    assert result["period_start_price_usd"] == rows[-1]["price_usd"]
     assert result["historical_change_pct"] == (100 if len(rows) == 2 else None)
     assert result["observation_count"] == len(rows)
 

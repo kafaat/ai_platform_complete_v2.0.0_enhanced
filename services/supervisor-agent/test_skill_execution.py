@@ -816,11 +816,67 @@ def test_an_inconsistent_price_history_is_not_shown(monkeypatch, bad):
         "updated": "2026-05-18",
         "period_start": "2026-05-16",
         "trend_data": _days(18, 17, 16),
-        "historical_change_pct": 8.7,
+        "historical_change_pct": 0.0,
     }
     assert _market(monkeypatch, "price_forecast", history)["current_price_usd"] == 2.5
     refused = _market(monkeypatch, "price_forecast", {**history, **bad})
     assert refused["reason"] == "market_observations_unavailable"
+
+
+@pytest.mark.parametrize("change", [-40, 25.01, None, True, "25", 25.0])
+def test_change_must_agree_with_endpoints(monkeypatch, change):
+    history = {
+        "currency": "USD",
+        "current_price_usd": 10,
+        "period_start": "2026-05-13",
+        "updated": "2026-05-15",
+        "observation_count": 2,
+        "historical_change_pct": change,
+        "trend_data": [
+            {"date": "2026-05-15", "price_usd": 10},
+            {"date": "2026-05-13", "price_usd": 8},
+        ],
+    }
+    observed = _market(monkeypatch, "price_forecast", history)
+    if change == 25.0:
+        assert observed["historical_change_pct"] == 25.0
+    else:
+        assert observed["reason"] == "market_observations_unavailable"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"period_start": "2026-05-09"},
+        {"period_start": "2026-05-06", "observation_count": 10},
+        {"period_start_price_usd": None},
+        {"period_start_price_usd": 0},
+        {"historical_change_pct": -40.0},
+        {"period_start": "2026-04-14"},
+        {},
+    ],
+)
+def test_truncated_price_history_requires_room_and_a_matching_baseline(monkeypatch, extra):
+    history = {
+        "currency": "USD",
+        "current_price_usd": 2.5,
+        "period_start": "2026-05-08",
+        "updated": "2026-05-15",
+        "period_start_price_usd": 3.0,
+        "observation_count": 8,
+        "historical_change_pct": -16.67,
+        "trend_data": _days(15, 14, 13, 12, 11, 10, 9),
+    }
+    if "observation_count" in extra:
+        # The entire period can hold ten days, but the hidden prefix cannot
+        # hold three if the seven newest points already span eight days.
+        history["trend_data"] = _days(15, 14, 13, 12, 11, 10, 8)
+    observed = _market(monkeypatch, "price_forecast", {**history, **extra})
+    if extra:
+        assert observed["reason"] == "market_observations_unavailable"
+    else:
+        assert observed["historical_change_pct"] == -16.67
+        assert observed["period_start_price_usd"] == 3.0
 
 
 def _ndvi(monkeypatch, intent="ndvi", context=None, drop=None, refused=False, **change):
