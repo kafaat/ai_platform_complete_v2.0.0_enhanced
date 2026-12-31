@@ -23385,7 +23385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac9a920e08ae2f268befb7944c40354d81deac5f5a5f4093b6397de8d1ad001b"
+          "content": "17d8d64402176f22d93a7cf1fad9daae717244bdf379f677b81b6f21df9c7053"
         }
       ],
       "name": "services/ai_agronomist/runtime_evidence.py",
@@ -48205,7 +48205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d83d12fe56aad453999330b1d8e0b184e5da12277ca328373d209688fd44b075"
+          "content": "5360dc4407cd1a9e6745cd2cfd4911aea5a0e67240c74bb513ce9c79d69a81ca"
         }
       ],
       "name": "services/vegetation-analysis-service/decision_bridge.py",
@@ -48335,7 +48335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f6262a4e80b3391a937d2e5320f41387551e28dc6b9a58de609283e803f68250"
+          "content": "4ca3b31275adb8f636dfac9e5583e5668eaecce04851ccbcb2769784d54c4737"
         }
       ],
       "name": "services/vegetation-analysis-service/routers/diagnoses.py",
@@ -48475,7 +48475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5b535d5408bfe20ef8a65a8598e0cd0f8196d557f13c5e1361039f0d54a14554"
+          "content": "6695efe65c7cba97a39ced42222a51984d7da3eaa8f8224f92ff9e9172cad4ae"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",

@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9085,
+    "files_scanned": 9090,
     "files_by_kind": {
       "backend": 1408,
       "database": 464,
       "governance": 92,
       "mobile": 442,
-      "other": 2507,
-      "tests": 3355,
+      "other": 2510,
+      "tests": 3357,
       "web": 817
     },
-    "unmapped_artifacts": 4313,
+    "unmapped_artifacts": 4314,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5005,
-      "raw": 4080
+      "python_functional": 5008,
+      "raw": 4082
     },
-    "test_dependency_files": 2633,
-    "test_dependency_edges": 9805,
-    "test_dependency_bounded_files": 1461,
+    "test_dependency_files": 2635,
+    "test_dependency_edges": 9809,
+    "test_dependency_bounded_files": 1462,
     "test_dependency_unresolved_relations": 48
   },
   "capabilities": [
@@ -27696,6 +27696,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_vision_ndvi_source.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_w1_21_ndvi_raster_readers.py",
           "score": 16,
           "signals": [
@@ -28299,14 +28308,6 @@
             "content:NDVI",
             "dedup:NDVI=ndvi"
           ]
-        },
-        {
-          "path": "tests_v9/test_advisor_ordinary_questions.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
         }
       ],
       "governance": [],
@@ -28638,7 +28639,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 37,
-        "tests": 35
+        "tests": 36
       },
       "evidence_counts": {
         "backend": 68,
@@ -57291,6 +57292,10 @@
     },
     {
       "path": "tests_v9/test_vis_training.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vision_g27_r18_bridge.py",
       "kind": "tests"
     },
     {
@@ -93248,6 +93253,11 @@
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
           "line": 111
+        },
+        {
+          "source": "services/vegetation-analysis-service/decision_bridge.py",
+          "kind": "import",
+          "line": 275
         },
         {
           "source": "services/vegetation-analysis-service/diagnosis_engine.py",
@@ -136419,6 +136429,40 @@
           "source": "tools/vis_qualification/training.py",
           "kind": "import",
           "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vision_g27_r18_bridge.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "tools/vision_twin/vision_g27_r18_bridge.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vision_ndvi_source.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/evidence_contract.py",
+          "kind": "import",
+          "line": 5
+        },
+        {
+          "source": "services/ai_agronomist/runtime_evidence.py",
+          "kind": "import",
+          "line": 6
         }
       ],
       "unresolved": []
