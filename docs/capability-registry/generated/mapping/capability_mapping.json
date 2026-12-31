@@ -32,7 +32,7 @@
       "raw": 4073
     },
     "test_dependency_files": 2632,
-    "test_dependency_edges": 9782,
+    "test_dependency_edges": 9786,
     "test_dependency_bounded_files": 1463,
     "test_dependency_unresolved_relations": 48
   },
@@ -114017,7 +114017,7 @@
         {
           "source": "deploy/railway/render_frontend.py",
           "kind": "loader",
-          "line": 175
+          "line": 177
         },
         {
           "source": "deploy/railway/render_frontend.py",
@@ -121341,32 +121341,32 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 125
+          "line": 123
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 125
+          "line": 123
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 126
+          "line": 124
         },
         {
           "source": "services/sahool-platform/api/routers/me.py",
           "kind": "import",
-          "line": 126
+          "line": 124
         },
         {
           "source": "services/sahool-platform/api/routers/notifications.py",
           "kind": "import",
-          "line": 126
+          "line": 124
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 127
+          "line": 125
         }
       ],
       "unresolved": []
@@ -122457,6 +122457,16 @@
       ],
       "edges": [
         {
+          "source": "tests_v9/test_admin_reviewed_requeue_live_pg.py",
+          "kind": "source_read",
+          "line": 121
+        },
+        {
+          "source": "tests_v9/test_camera_owner_registration.py",
+          "kind": "source_read",
+          "line": 122
+        },
+        {
           "source": "tests_v9/test_embedded_writer_commands.py",
           "kind": "source_read",
           "line": 120
@@ -122464,17 +122474,17 @@
         {
           "source": "tests_v9/test_farm180_measurement_identity_live_pg.py",
           "kind": "source_read",
-          "line": 135
+          "line": 139
         },
         {
           "source": "tests_v9/test_farm180_root_storage_live_pg.py",
           "kind": "source_read",
-          "line": 136
+          "line": 140
         },
         {
           "source": "tests_v9/test_farm180_wheat_scope.py",
           "kind": "source_read",
-          "line": 134
+          "line": 138
         },
         {
           "source": "tests_v9/test_field_fact_consumers_live_pg.py",
@@ -122492,6 +122502,11 @@
           "line": 111
         },
         {
+          "source": "tests_v9/test_field_priority_queue_paging_live_pg.py",
+          "kind": "source_read",
+          "line": 123
+        },
+        {
           "source": "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
           "kind": "source_read",
           "line": 115
@@ -122502,9 +122517,14 @@
           "line": 112
         },
         {
+          "source": "tests_v9/test_notification_delivery_operator.py",
+          "kind": "source_read",
+          "line": 124
+        },
+        {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 241
+          "line": 245
         },
         {
           "source": "tests_v9/test_recommendation_writer_boundary_live_pg.py",
@@ -123772,7 +123792,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 412
+          "line": 428
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
