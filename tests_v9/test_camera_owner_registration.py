@@ -100,6 +100,11 @@ def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_
     farm = uuid4().hex
     body = {**CAMERA, "persist": True, "field_id": field}
 
+    # v346 only accepts the platform caller. Avoid changing privileges of the
+    # shared test account, including during a concurrent proof.
+    role = "camera_" + uuid4().hex
+    password = secrets.token_hex(32)
+
     async def scenario(admin):
         for field_id, owner in ((field, tenant), (second, tenant), (foreign, str(uuid4()))):
             fid = uuid4().hex if field_id == foreign else farm
@@ -110,16 +115,25 @@ def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_
                     owner,
                 )
             await admin.execute(
-                "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,'demo',$3)",
+                "INSERT INTO fields(field_id,tenant_id,name,farm_id) VALUES ($1,$2,$3,$4)",
                 field_id,
                 owner,
+                f"camera-{field_id}",
                 fid,
             )
 
         async with (
             client,
-            asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], min_size=1, max_size=3) as pool,
+            asyncpg.create_pool(
+                os.environ["TEST_DATABASE_URL"],
+                user=role,
+                password=password,
+                min_size=1,
+                max_size=3,
+            ) as pool,
         ):
+            assert await pool.fetchval("SELECT current_user") == role
+            assert await pool.fetchval("SELECT row_security_active('iot_devices')")
             monkeypatch.setattr(runtime, "_DB_POOL", pool)
             assert (await client.post(REGISTER, json=body)).status_code == 404
             await admin.execute(
@@ -133,7 +147,7 @@ def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_
                 await client.post(REGISTER, json={**body, "field_id": foreign})
             ).status_code == 404
             one, two = await asyncio.gather(*(client.post(REGISTER, json=body) for _ in range(2)))
-            assert one.status_code == two.status_code == 200
+            assert one.status_code == two.status_code == 200, (one.text, two.text)
             receipt = one.json()
             assert receipt == two.json()
             assert receipt["persisted"] is True and receipt["ml_auto_detection"] is False
@@ -171,7 +185,19 @@ def test_camera_owner_registration_with_live_scope_and_concurrent_replay(camera_
     async def test():
         admin = await asyncpg.connect(os.environ["TEST_DATABASE_ADMIN_URL"])
         try:
-            await scenario(admin)
+            await admin.execute(
+                f"CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT PASSWORD '{password}';"
+            )
+            try:
+                await admin.execute(
+                    f"GRANT USAGE ON SCHEMA public TO {role};"
+                    f"GRANT SELECT ON fields, farms, farm_access_grants, iot_devices TO {role};"
+                    f"GRANT SELECT, INSERT, UPDATE ON commands TO {role};"
+                    f"GRANT sahool_r27_call_platform TO {role};"
+                )
+                await scenario(admin)
+            finally:
+                await admin.execute(f"DROP OWNED BY {role}; DROP ROLE {role}")
         finally:
             await admin.close()
 
