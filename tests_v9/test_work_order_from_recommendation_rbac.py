@@ -176,6 +176,33 @@ def test_explicit_non_chemical_type_and_unknown_type(app_mod):
         ({"wo_type": "unknown", "action": "spray"}, "spraying", False),
         ({"wo_type": "spraying"}, "spraying", True),
         ({"action": "apply fertilizer"}, "fertilization", True),
+        ({"wo_type": "spraying", "title": "لاترش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "spraying prohibited"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "بلا رش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "أجّل الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "الغ الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "الرش مؤجل"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "can't spray now"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "تأخير الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "وقف الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "انتظر قبل الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "ما يحتاج رش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "الرش مو مطلوب"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "لم يعد الرش مطلوبا"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "أجّل الرش حتى تهدأ الرياح"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "رش مبيد لكن لا ترش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "ري ثم لا ترش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "رش مبيد ثم أوقف الرش"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "رش مبيد لا يقل عن 2 لتر"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "رش المبيد مع تجنب الرياح"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "رش المبيد وتجنب ساعات الحر"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "رش مبيد فطري على البقع غير المعالجة"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "رش السماد الورقي"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "ري ثم رش المبيد"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "Spray fungicide without delay"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "Spray fungicide, avoid windy hours"}, "spraying", True),
+        ({"wo_type": "spraying", "title": "Spray no more than 2 L/ha"}, "spraying", True),
+        ({"wo_type": "irrigation", "title": "رش مبيد"}, "spraying", False),
     ],
 )
 def test_stored_recommendation_authorization_gates_writes(
@@ -231,3 +258,77 @@ def test_stored_recommendation_authorization_gates_writes(
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "CHEMICAL_LINEAGE_REQUIRED"
     assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in response.json()["detail"]["violations"]
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title", "allowed"),
+    [
+        ("irrigation", "ري بعد الرش", True),
+        ("scouting", "فحص الحقل بعد الرش", True),
+        ("scouting", "لا ترش، افحص الحقل", True),
+        ("scouting", "افحص الحقل بعد الرش، لا تفحص الحقل", False),
+        ("scouting", "افحص الحقل بعد الرش، لا تفقد الحقل", False),
+        ("irrigation", "ري بعد الرش، لا ترو اليوم", False),
+        ("irrigation", "ري بعد الرش، ثم رش مبيد", False),
+        ("irrigation", "ري بعد الرش ثم رش مبيد", False),
+        ("irrigation", "ري ثم رش مبيد", False),
+        ("scouting", "لا ترش، لا تفحص الحقل", False),
+        ("scouting", "رش ثم افحص الحقل", False),
+        ("irrigation", "رش مبيد ثم ري", False),
+    ],
+)
+def test_r9_nonchemical_primary_through_http_route(app_mod, monkeypatch, wo_type, title, allowed):
+    from api.routers import agro_intelligence
+
+    writes = []
+
+    async def persist(*args, **kwargs):
+        writes.append("work_order")
+        return "wo-r9"
+
+    monkeypatch.setattr(agro_intelligence, "_persist_work_order", persist)
+    response = _planner_post(
+        app_mod,
+        {"field_id": "fld-1", "wo_type": wo_type, "recommendation": {"title": title}},
+    )
+    assert response.status_code == 200, response.text
+    work_order = response.json()["work_order"]
+    if allowed:
+        assert work_order["wo_type"] == wo_type
+        assert writes == ["work_order"]
+    else:
+        assert work_order is None
+        assert writes == []
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "action", "title"),
+    [
+        ("scouting", "لا تفحص الحقل", "لا ترش، افحص الحقل"),
+        ("scouting", "حصاد", "فحص الحقل بعد الرش"),
+        ("irrigation", "harvest", "Irrigate after spraying"),
+    ],
+)
+def test_r10_cross_field_contradiction_denies_http_writes(
+    app_mod, monkeypatch, wo_type, action, title
+):
+    from api.routers import agro_intelligence
+
+    writes = []
+
+    async def persist(*args, **kwargs):
+        writes.append("work_order")
+        return "wo-r10"
+
+    monkeypatch.setattr(agro_intelligence, "_persist_work_order", persist)
+    response = _planner_post(
+        app_mod,
+        {
+            "field_id": "fld-1",
+            "wo_type": wo_type,
+            "recommendation": {"action": action, "title": title},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["work_order"] is None
+    assert writes == []

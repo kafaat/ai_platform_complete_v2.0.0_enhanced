@@ -449,3 +449,112 @@ def test_r8_dialect_chemical_phrase_intent(wo_type, title, allowed):
     assert (
         stored_recommendation_authorizes({"wo_type": wo_type, "title": title}, wo_type) is allowed
     )
+
+
+@pytest.mark.parametrize(
+    ("title", "allowed"),
+    [
+        ("لاترش", False),
+        ("spraying prohibited", False),
+        ("بلا رش", False),
+        ("أجّل الرش", False),
+        ("الغ الرش", False),
+        ("الرش مؤجل", False),
+        ("can't spray now", False),
+        ("تأخير الرش", False),
+        ("وقف الرش", False),
+        ("انتظر قبل الرش", False),
+        ("ما يحتاج رش", False),
+        ("الرش مو مطلوب", False),
+        ("لم يعد الرش مطلوبا", False),
+        ("أجّل الرش حتى تهدأ الرياح", False),
+        ("رش مبيد لكن لا ترش", False),
+        ("ري ثم لا ترش", False),
+        ("رش مبيد ثم أوقف الرش", False),
+        ("رش مبيد لا يقل عن 2 لتر", True),
+        ("رش المبيد مع تجنب الرياح", True),
+        ("رش المبيد وتجنب ساعات الحر", True),
+        ("رش مبيد فطري على البقع غير المعالجة", True),
+        ("رش السماد الورقي", True),
+        ("ري ثم رش المبيد", True),
+        ("Spray fungicide without delay", True),
+        ("Spray fungicide, avoid windy hours", True),
+        ("Spray no more than 2 L/ha", True),
+    ],
+)
+def test_r9_review_contextual_chemical_literals(title, allowed):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert (
+        stored_recommendation_authorizes({"wo_type": "spraying", "title": title}, "spraying")
+        is allowed
+    )
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title", "allowed"),
+    [
+        ("irrigation", "ري بعد الرش", True),
+        ("scouting", "فحص الحقل بعد الرش", True),
+        ("scouting", "لا ترش، افحص الحقل", True),
+        ("scouting", "افحص الحقل بعد الرش، لا تفحص الحقل", False),
+        ("scouting", "افحص الحقل بعد الرش، لا تفقد الحقل", False),
+        ("irrigation", "ري بعد الرش، لا ترو اليوم", False),
+        ("irrigation", "ري بعد الرش، ثم رش مبيد", False),
+        ("irrigation", "ري بعد الرش ثم رش مبيد", False),
+        ("irrigation", "ري ثم رش مبيد", False),
+        ("scouting", "لا ترش، لا تفحص الحقل", False),
+        ("scouting", "رش ثم افحص الحقل", False),
+        ("irrigation", "رش مبيد ثم ري", False),
+        ("irrigation", "Irrigate after spraying", True),
+        ("scouting", "Do not spray, inspect the field", True),
+    ],
+)
+def test_r9_review_nonchemical_primary_action(wo_type, title, allowed):
+    from core.work_order_from_recommendation import classify_recommendation
+
+    result, _ = classify_recommendation({"wo_type": wo_type, "title": title})
+    assert (result == wo_type) is allowed
+
+
+def test_r9_review_mixed_and_ambiguous_material_require_explicit_intent():
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert not stored_recommendation_authorizes({"title": "ري ثم رش المبيد"}, "spraying")
+    assert not stored_recommendation_authorizes({"title": "مبيد"}, "spraying")
+    assert not stored_recommendation_authorizes(
+        {"wo_type": "irrigation", "title": "رش مبيد"}, "spraying"
+    )
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "action", "title"),
+    [
+        ("scouting", "لا تفحص الحقل", "لا ترش، افحص الحقل"),
+        ("scouting", "حصاد", "فحص الحقل بعد الرش"),
+        ("irrigation", "harvest", "Irrigate after spraying"),
+    ],
+)
+def test_r10_cross_field_contradiction_is_not_hidden_by_subordinate_chemical_title(
+    wo_type, action, title
+):
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert (
+        classify_recommendation({"wo_type": wo_type, "action": action, "title": title})[0] is None
+    )
+
+
+def test_r10_consistent_primary_field_preserves_the_subordinate_chemical_title():
+    from core.work_order_from_recommendation import classify_recommendation
+
+    assert (
+        classify_recommendation(
+            {
+                "wo_type": "scouting",
+                "action": "فحص الحقل",
+                "title": "فحص الحقل بعد الرش",
+            }
+        )[0]
+        == "scouting"
+    )

@@ -928,3 +928,72 @@ async def test_inbound_purchase_order_lost_pool_reports_failed_step(monkeypatch)
         "error": "ERPSyncDatabaseUnavailable",
     }
     assert not provider.calls
+
+
+@pytest.mark.asyncio
+async def test_procurement_preserves_nonzero_prices_and_persists_provider_document_receipt(
+    monkeypatch,
+):
+    """Execute real update SQL in a local compatibility fixture (not live PostgreSQL)."""
+    import sqlite3
+    from datetime import datetime
+
+    provider = _procurement_provider()
+    mod = _load_main(monkeypatch)
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE procurement_orders (
+            order_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT,
+            notes TEXT, created_at TEXT, odoo_sync_status TEXT,
+            odoo_document_id TEXT, odoo_sync_error TEXT
+        );
+        CREATE TABLE procurement_order_items (
+            order_id TEXT, item_name TEXT, quantity REAL, unit_cost_usd REAL, supplier TEXT
+        );
+        CREATE TABLE odoo_sync_log (
+            direction TEXT, entity TEXT, sahool_id TEXT, status TEXT, created_at INTEGER
+        );
+        INSERT INTO procurement_orders
+            VALUES ('PO-1','tenant','approved','','2026-01-01T00:00:00+00:00','pending',NULL,NULL),
+                   ('draft','tenant','draft','','2026-01-01T00:00:00+00:00','pending',NULL,NULL);
+        INSERT INTO procurement_order_items VALUES
+            ('PO-1','Urea',2.5,11.75,'Acme'),('PO-1','Urea',1.25,3.5,'Acme');
+    """)
+
+    def parameters(args):
+        return {str(index): arg for index, arg in enumerate(args, 1)}
+
+    class Conn:
+        async def fetch(self, query, *args):
+            rows = [dict(row) for row in db.execute(query, parameters(args))]
+            for row in rows:
+                if "created_at" in row:
+                    row["created_at"] = datetime.fromisoformat(row["created_at"])
+            return rows
+
+        async def execute(self, query, *args):
+            db.execute(query, parameters(args))
+
+    monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=FakePool(Conn())))
+    monkeypatch.setattr(mod, "get_odoo", lambda: provider)
+    monkeypatch.setattr(mod, "log_sync_record", AsyncMock())
+    try:
+        assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+        assert sorted((line["product_qty"], line["price_unit"]) for line in provider.lines) == [
+            (1.25, 3.5),
+            (2.5, 11.75),
+        ]
+        assert len(provider.heads) == 1
+        stored = db.execute(
+            "SELECT odoo_sync_status, odoo_document_id FROM procurement_orders WHERE order_id='PO-1'"
+        ).fetchone()
+        assert tuple(stored) == ("synced", str(provider.heads[0]["id"]))
+        draft = db.execute(
+            "SELECT odoo_sync_status, odoo_document_id FROM procurement_orders WHERE order_id='draft'"
+        ).fetchone()
+        assert tuple(draft) == ("pending", None)
+        assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+        assert len(provider.heads) == 1 and len(provider.lines) == 2
+    finally:
+        db.close()
