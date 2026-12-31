@@ -62,7 +62,7 @@ def _run(tmp_path, info):
     return subprocess.run(
         ["sh", str(PROBE)],
         env={"PATH": f"{tmp_path}:{os.defpath}", "REDIS_PASSWORD": "fixture", "INFO": info},
-        text=True,
+        encoding="utf-8",
         capture_output=True,
         timeout=5,
     )
