@@ -124,6 +124,7 @@ _adapter_spec.loader.exec_module(adapter)
 COMPOSE = ROOT.parents[1] / "docker-compose.v9.yml"
 SERVICE = "sahool-model-lifecycle-adapter"
 REGISTRY_DEFAULTS = {
+    "REGISTRY_DELIVERY_TOKEN_SECRET": "",
     "MODEL_REGISTRY_BACKEND": "http",
     "MODEL_REGISTRY_URL": "",
     "MODEL_REGISTRY_TOKEN": "",

@@ -202,7 +202,7 @@ export default function SatellitePage() {
     [cropIssuesQ.data],
   );
 
-  const { data: tsData, isLoading: tsLoading, isError: tsError } = useVegetationTimeseries(fieldId, Math.min(days, 365));
+  const { data: cachedVegetation, isLoading: tsLoading, isError: vegetationTsError } = useVegetationTimeseries(fieldId, Math.min(days, 365));
   const { data: ndviNow, error: ndviError }      = useCurrentNDVI(fieldId, true);
   // عقد 424 التشخيصيّ: خدمة الغطاء real-only تفشل مُغلَقةً بسبب مُصنَّف حين لا NDVI موثّق.
   // نُصيّر حالة فارغة هادئة (لا console.error، لا اختلاق) بدل ترك الخطأ صامتاً.
@@ -235,8 +235,15 @@ export default function SatellitePage() {
 
   // السلسلة الزمنيّة الحقيقيّة من raster-service (متوسّط المؤشّر لكلّ تاريخ COG).
   // صدق: لا COG ⇒ available=false (لا قيم مخترعة) — نُظهر حالة فارغة لا رسماً وهميّاً.
-  const { data: rasterTs, isLoading: rasterTsLoading, isError: rasterTsError } =
+  const { data: cachedRaster, isLoading: rasterTsLoading, isError: rasterTsError } =
     useFieldTimeseries(fieldId, gridIndex, '');
+  // A failed refetch can retain old points which would hide a fresh gap from the other source.
+  const rasterTs = rasterTsError ? undefined : cachedRaster;
+  const tsData = vegetationTsError ? undefined : cachedVegetation;
+  const unreadableDates = [
+    rasterTs?.unreadable_dates,
+    gridIndex === 'ndvi' && tsData?.unreadable_dates,
+  ];
   const rasterPoints = useMemo(() => (rasterTs?.available ? (rasterTs.points ?? []) : []), [rasterTs]);
   // خطّ زمنيّ خادميّ للتواريخ/المصغّرات من raster_assets؛ لا يعتمد على حساب mean للمؤشّر.
   // هذا يمنع حالة: COGs محفوظة بنجاح لكن /timeseries لم يرجع نقاطاً بعد، فتختفي thumbnails.
@@ -906,13 +913,7 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
-        <UnreadableImages
-          dates={[
-            rasterTsError ? undefined : rasterTs?.unreadable_dates,
-            gridIndex === 'ndvi' && !tsError && tsData?.unreadable_dates,
-          ]}
-          drawn={approvedPoints}
-        />
+        <UnreadableImages dates={unreadableDates} drawn={approvedPoints} />
       </div>
       )}
     </div>

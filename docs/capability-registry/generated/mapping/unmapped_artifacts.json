@@ -3932,6 +3932,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v352_shared_battery_reservation_ledger.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v352_shared_battery_reservation_ledger.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v35_activities.sql",
     "kind": "database"
   },
@@ -5661,6 +5669,10 @@
   },
   {
     "path": "mobile/sahool_app/test/resilience_test.dart",
+    "kind": "tests"
+  },
+  {
+    "path": "prometheus/tests/redis-state-memory.test.yml",
     "kind": "tests"
   },
   {
@@ -12020,10 +12032,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/supervisor-agent/routers/agent.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/supervisor-agent/routers/agriai.py",
     "kind": "backend"
   },
@@ -12065,6 +12073,10 @@
   },
   {
     "path": "services/supervisor-agent/test_graceful_degradation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/supervisor-agent/test_optimization_readiness.py",
     "kind": "tests"
   },
   {
@@ -14828,6 +14840,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_irrigation_bms_owner_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
     "kind": "tests"
   },
@@ -16068,6 +16084,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_redis_state_memory_monitoring.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_reference_approval_manifest.py",
     "kind": "tests"
   },
@@ -16425,6 +16445,10 @@
   },
   {
     "path": "tests_v9/test_shadow_source_of_truth_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_shared_battery_reservation.py",
     "kind": "tests"
   },
   {

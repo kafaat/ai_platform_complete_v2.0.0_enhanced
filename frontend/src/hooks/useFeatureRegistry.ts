@@ -58,7 +58,7 @@ function loadRegistry(now: number = Date.now()): Promise<RuntimeFeatureRegistryS
     })
     .catch(() => {
       // Registry itself should not become a single point of failure for the UI shell,
-      // but failures expire after FAILURE_RETRY_TTL_MS so subsequent mounts recover.
+      // but failures expire after FAILURE_RETRY_TTL_MS so mounted consumers can recover.
       cached = { ...EMPTY, loaded: true, unavailable: true };
       cachedAt = Date.now();
       return cached;
@@ -72,8 +72,23 @@ export function useFeatureRegistry(): RuntimeFeatureRegistryState {
 
   useEffect(() => {
     let mounted = true;
-    loadRegistry().then((next) => { if (mounted) setState(next); });
-    return () => { mounted = false; };
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      const next = await loadRegistry();
+      if (!mounted) return;
+      setState(next);
+      if (next.unavailable) {
+        // The shell and navigation may mount at different times. Reuse the same
+        // failure deadline and in-flight request, then stop on the first success.
+        const elapsed = Math.max(0, Date.now() - cachedAt);
+        retry = setTimeout(refresh, Math.max(0, FAILURE_RETRY_TTL_MS - elapsed));
+      }
+    };
+    void refresh();
+    return () => {
+      mounted = false;
+      clearTimeout(retry);
+    };
   }, []);
 
   return useMemo(() => state, [state]);
