@@ -545,6 +545,7 @@ def test_three_exports_at_once_store_one_package(monkeypatch):
 
     Without the lock in ``export_prescription`` all three read «no package yet» and then wait to
     insert their own; with it one waits to insert and the others wait for that one.
+    A later change of profile must produce a distinct immutable package (lab K5).
     """
     main, *_ = _platform()
     from api.routers import prescriptions
@@ -611,6 +612,49 @@ def test_three_exports_at_once_store_one_package(monkeypatch):
             )
             assert len(stored) == 1
             assert {a.headers["x-artifact-id"] for a in answers} == {stored[0]["id"]}
+
+            # K5: a changed controller profile produces new content, not a
+            # second alias for the original immutable package.
+            first = answers[0]
+            await live.owner.execute(
+                "UPDATE machine_control_profiles SET controller_model = 'M2' WHERE profile_id = $1",
+                profile,
+            )
+            second = await export()
+            assert first.status_code == second.status_code == 200
+            assert first.headers["x-package-sha256"] != second.headers["x-package-sha256"]
+            assert first.headers["x-artifact-id"] != second.headers["x-artifact-id"]
+            assert first.body != second.body
+            stored = await live.owner.fetch(
+                "SELECT artifact_id::text AS id, package_sha256, package_bytes"
+                " FROM machinery_export_artifacts WHERE prescription_id = $1",
+                prescription,
+            )
+            assert len(stored) == 2
+            by_id = {row["id"]: row for row in stored}
+            for answer in (first, second):
+                artifact_id = answer.headers["x-artifact-id"]
+                assert by_id[artifact_id]["package_sha256"] == answer.headers["x-package-sha256"]
+                assert bytes(by_id[artifact_id]["package_bytes"]) == answer.body
+                downloaded = await prescriptions.export_prescription(
+                    field_id=live.field_id,
+                    prescription_id=prescription,
+                    fmt="isoxml",
+                    machine_profile_id=None,
+                    artifact_id=artifact_id,
+                    crop=None,
+                    user=user,
+                )
+                assert downloaded.status_code == 200
+                assert downloaded.headers["x-package-sha256"] == answer.headers["x-package-sha256"]
+                assert downloaded.body == answer.body
+            repeated = await export()
+            assert repeated.headers["x-artifact-id"] == second.headers["x-artifact-id"]
+            assert repeated.body == second.body
+            assert await live.owner.fetchval(
+                "SELECT count(*) FROM machinery_export_artifacts WHERE prescription_id = $1",
+                prescription,
+            ) == 2
         finally:
             await asyncio.gather(*requests, return_exceptions=True)
             async with live.owner.transaction():
