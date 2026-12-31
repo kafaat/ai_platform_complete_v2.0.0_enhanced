@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "b48f67880d233f408c6dbdec363bdea5b519564c731fe96d26dff5c479aafc70",
+  "inventory_sha256": "9fdcb03a145c10bf03f83fd187c7bade5c614a39f600ffb03397343c1a404044",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "1677c654477cf0b2a506cd58bd264f2b05714cd2fa23a4d89273782ec4c28901"
+    "policy_sha256": "4479f511128602c385daa3858686e2c74939b87accfb78fe14b92e3ad19c79fa"
   },
   "routes": [
     {
@@ -4114,7 +4114,7 @@
     {
       "classification": "domain",
       "function": "nutrient_4r_plan",
-      "line": 28,
+      "line": 31,
       "method": "POST",
       "path": "/api/v1/nutrients/4r-plan",
       "source": "api/routers/nutrients.py"
