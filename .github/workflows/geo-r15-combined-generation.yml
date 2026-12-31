@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
+          ref: 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
+          test "$(git rev-parse HEAD)" = 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
           test -z "$(git status --porcelain)"
           python -m pip install -c constraints-ci-tools.txt PyYAML packaging ruff 'jsonschema>=4.20.0'
           mkdir -p "$RUNNER_TEMP/geo-r15combined-reconciled-evidence"
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
+          ref: 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -81,9 +81,9 @@ jobs:
         run: |
           set -euo pipefail
           export GEO_EVIDENCE="$RUNNER_TEMP/geo-r15combined-reconciled-evidence"
-          test "$(git rev-parse HEAD)" = 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
-          test "$(head -n 1 "$GEO_EVIDENCE/source.txt")" = 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
-          test "$(git ls-remote origin refs/heads/codex/geo-r15-combined-qualification-20261231 | cut -f1)" = 'd438e02a5f31b7cc3bfbf73d7c82e8db58da7cc0'
+          test "$(git rev-parse HEAD)" = 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
+          test "$(head -n 1 "$GEO_EVIDENCE/source.txt")" = 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
+          test "$(git ls-remote origin refs/heads/codex/geo-r15-combined-qualification-20261231 | cut -f1)" = 'eab4aeb5d5b921ae7a3a211afb58a4db66f6423e'
           test -z "$(git status --porcelain)"
           git apply --check "$GEO_EVIDENCE/generated.patch"
           git apply "$GEO_EVIDENCE/generated.patch"
