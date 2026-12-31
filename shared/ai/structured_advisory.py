@@ -251,6 +251,18 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
     return catalog
 
 
+def publishable_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
+    """The facts a generated or spoken answer may publish: a path and a number, without a date.
+
+    An index whose owner confirms no water stress is told with its acquisition day and the sentence
+    that says so. This publication carries neither, so it leaves that image to the typed answer.
+    """
+    facts = fact_catalog(state, field_id=field_id)
+    if water_stress_unconfirmed(state.get("spectral") or {}):
+        return {path: fact for path, fact in facts.items() if not path.startswith("/spectral/")}
+    return facts
+
+
 def evidence_fingerprint(state: dict, *, field_id: str) -> str:
     """Bind actual owner products, season and eligibility, not read-time alone.
 
@@ -396,7 +408,7 @@ async def preview_advisory(
     if not isinstance(candidates, list) or len(candidates) > 100:
         raise AdvisoryRejected("owner_catalog_invalid")
     doc = parse_model_output(text)
-    catalog = fact_catalog(state, field_id=field_id)
+    catalog = publishable_catalog(state, field_id=field_id)
     fingerprint = evidence_fingerprint(state, field_id=field_id)
     if doc["field_id"] != field_id or doc["evidence_fingerprint"] != fingerprint:
         raise AdvisoryRejected("stale_or_wrong_field_state")
@@ -513,7 +525,7 @@ def model_selection_context(
         tenant = str(UUID(tenant_id))
     except (ValueError, TypeError, AttributeError) as exc:
         raise AdvisoryRejected("tenant_uuid_required") from exc
-    facts = fact_catalog(state, field_id=field_id)
+    facts = publishable_catalog(state, field_id=field_id)
     if not isinstance(candidates, list) or len(candidates) > 100:
         raise AdvisoryRejected("owner_catalog_invalid")
     selections = []

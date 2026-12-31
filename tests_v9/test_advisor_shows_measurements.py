@@ -17,7 +17,13 @@ from fastapi.testclient import TestClient
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist import main
 from services.ai_agronomist.field_measurements import measurements_ar
-from shared.ai.structured_advisory import fact_catalog
+from shared.ai.structured_advisory import (
+    SCHEMA,
+    AdvisoryRejected,
+    fact_catalog,
+    model_selection_context,
+    preview_advisory,
+)
 from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, rehash, state
 
 pytestmark = pytest.mark.unit
@@ -292,6 +298,57 @@ def test_any_other_limit_withholds_the_whole_image(monkeypatch, limits):
     for question in ("كم NDVI؟", "ما قياسات الحقل؟"):
         with monkeypatch.context() as wire:
             assert "0.61" not in ask(wire, current, {"question": question})[0]["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"stale": True},
+        {"conflict": True},
+        {"operational_eligible": False},
+        {"limitations": ["a limit of this index alone"]},
+        {"real_data": False},
+        {"estimated": True},
+        {"quality_status": "unknown"},
+        {"acquisition_date": "2027-11-01"},
+        {"acquisition_date": None},
+    ],
+)
+def test_an_index_its_own_record_does_not_support_is_not_told(monkeypatch, record):
+    _at_fixture_time(monkeypatch)
+    image = _image(STRESS_ONLY)
+    image["index_provenance"]["msi"].update(record)
+    current = owner_state(spectral=image)
+    for question in ("كم MSI في الحقل؟", "هل مؤشر MSI يدل على إجهاد مائي؟", "ما قياسات الحقل؟"):
+        with monkeypatch.context() as wire:
+            assert "1.9" not in ask(wire, current, {"question": question})[0]["answer_ar"]
+
+
+async def test_no_generated_or_spoken_answer_publishes_an_image_that_confirms_no_stress():
+    """It would print a path and a number, without the day or the sentence (ADR-0069)."""
+    rain = {"schema_version": "canonical_weather_state.v1", "quality_status": "validated"}
+    current = owner_state(spectral=_image(STRESS_ONLY), weather={**rain, "rain_mm": 4.0})
+    offered = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=current, candidates=[]
+    )
+    assert [claim["path"] for claim in offered["available_claims"]] == ["/weather/rain_mm"]
+    claim = fact_catalog(current, field_id=FIELD)["/spectral/indices/msi"]
+    written = {
+        "schema_version": SCHEMA,
+        "field_id": FIELD,
+        "evidence_fingerprint": offered["evidence_fingerprint"],
+        "claims": [claim],
+        "candidate_ids": [],
+    }
+    with pytest.raises(AdvisoryRejected, match="unsupported_claim"):
+        await preview_advisory(
+            json.dumps(written), tenant_id=TENANT, field_id=FIELD, state=current, candidates=[]
+        )
+    confirmed = owner_state(spectral=_image([]))
+    offered = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=confirmed, candidates=[]
+    )
+    assert "/spectral/indices/msi" in [claim["path"] for claim in offered["available_claims"]]
 
 
 def test_the_two_names_free_no_other_product():
@@ -671,8 +728,10 @@ async def go():
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=snapshot)))
     soil = await canonical_soil_state.resolve_canonical_soil_state(tenant_id=tenant, field_id=field)
     async def grid(*a, **k):
-        return {"real_data": True, "field_id": field, "tenant_id": tenant, "scene_id": "s",
-                "date": "2026-12-20", "quality_status": "validated", "stats": {"mean": 0.61}}
+        with open(f"{root}/tests_v9/fixtures/raster_indicator_grid_reply.json", encoding="utf-8") as f:
+            reply = json.load(f)
+        return {**reply, "field_id": field, "index": k["index"], "date": "2026-12-20T08:30:00Z",
+                "stats": {"min": 0.61, "max": 0.61, "mean": 0.61}}
     raster_service_client.get_indicator_grid = grid
     spectral = await resolve_canonical_spectral_state(tenant_id=tenant, field_id=field)
     return compose_canonical_field_state(field_id=field, season_id=None, as_of_time=NOW.isoformat(),

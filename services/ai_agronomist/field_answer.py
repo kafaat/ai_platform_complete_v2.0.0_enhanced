@@ -294,6 +294,8 @@ def _valid_index(product, ix, now):
         record.get("quality_status", product.get("quality_status")) in {"verified", "validated"}
         and type(record.get("value", value)) in (float, int)
         and record.get("value", value) == value
+        and record.get("real_data") is not False
+        and record.get("estimated") is not True
         and not _status(record)
     )
 

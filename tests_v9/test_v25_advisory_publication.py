@@ -282,6 +282,21 @@ async def test_selected_scene_only_publishes_owner_measurements_for_that_day(
         assert result["advisory_validation"]["claims"][0]["path"] == "/spectral/indices/ndvi"
 
 
+def raster_reply(day, mean):
+    """raster-service's own reply, recorded and compared with the live one in its test_clip_grid."""
+    recorded = json.loads(
+        (ROOT / "tests_v9/fixtures/raster_indicator_grid_reply.json").read_text(encoding="utf-8")
+    )
+
+    async def reply(field_id, *, index="ndvi", **_):
+        body = json.loads(json.dumps(recorded))
+        body |= {"field_id": field_id, "index": index, "date": f"{day}T08:30:00Z"}
+        body["stats"]["mean"] = mean
+        return body
+
+    return reply
+
+
 async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "services/sahool-platform"))
     from api import raster_service_client
@@ -289,18 +304,7 @@ async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(mon
     from core.canonical_field_state import compose_canonical_field_state
 
     day = "2026-09-14"
-    raster = AsyncMock(
-        return_value={
-            "real_data": True,
-            "field_id": FIELD,
-            "tenant_id": TENANT,
-            "scene_id": "fixture-scene",
-            "date": day,
-            "quality_status": "validated",
-            "stats": {"mean": 0.73},
-        }
-    )
-    monkeypatch.setattr(raster_service_client, "get_indicator_grid", raster)
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", raster_reply(day, 0.73))
     spectral = await resolve_canonical_spectral_state(tenant_id=TENANT, field_id=FIELD)
     current = compose_canonical_field_state(
         field_id=FIELD, season_id=None, as_of_time=f"{day}T08:00:00Z", spectral=spectral
@@ -347,8 +351,9 @@ async def test_matching_scene_is_told_while_its_owner_withholds_water_stress(mon
     assert result["selected_imagery_measurements_available"] is True
     assert "imagery_date_measurements_unavailable" not in result["advisory"]["evidence_missing"]
     assert "0.73" in result["answer_ar"] and "لتأكيد إجهاد مائي أو نفيه" in result["answer_ar"]
-    prompt = generated.await_args.args[1]
-    assert "/spectral/indices/ndvi" in prompt and "water_stress" not in prompt
+    # The model writes a number without its day or that sentence, so it is not asked for one.
+    generated.assert_not_awaited()
+    assert result["generation_status"] == "not_attempted"
 
 
 async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monkeypatch):

@@ -23,6 +23,7 @@ from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY
 from shared.ai.structured_advisory import (
     MAX_ADVICE_EVIDENCE_IDS,
     AdvisoryRejected,
+    fact_catalog,
     model_selection_context,
     parse_model_output,
 )
@@ -2625,6 +2626,7 @@ async def build_evidence_response(
         )
     generate_chat = endpoint_mode == "chat" and not planting and _generation_allowed(tenant_id)
     selection = None
+    dated_measured = False
     if (
         not safety
         and req.field_id
@@ -2637,6 +2639,10 @@ async def build_evidence_response(
             )
             if day:
                 dated_paths = _dated_spectral_paths(field_state, day, eligible_indices)
+                # Wider than the selection: the typed answer tells an index that generation may not.
+                dated_measured = bool(
+                    dated_paths & fact_catalog(field_state, field_id=req.field_id).keys()
+                )
                 selection["available_claims"] = [
                     claim for claim in selection["available_claims"] if claim["path"] in dated_paths
                 ]
@@ -2668,7 +2674,8 @@ async def build_evidence_response(
             generation_status = "blocked_by_policy"
         elif day and selection is None:
             gen = None
-            generation_status = "insufficient_dated_evidence"
+            if not dated_measured:
+                generation_status = "insufficient_dated_evidence"
         elif loop.time() >= work_deadline:
             gen = None
             generation_status = "request_deadline_exceeded"
@@ -2954,7 +2961,7 @@ async def build_evidence_response(
         "retrieval_crop": retrieval_crop,
         "selected_imagery_date": day,
         "selected_imagery_scene_verified": bool(scene_indices) if day else None,
-        "selected_imagery_measurements_available": selection is not None if day else None,
+        "selected_imagery_measurements_available": dated_measured if day else None,
         "selected_model": req.model,
         **({"field_outcome_history": history} if history and not generation_surfaced else {}),
         **({"reclamation_evidence": reclamation} if reclamation else {}),

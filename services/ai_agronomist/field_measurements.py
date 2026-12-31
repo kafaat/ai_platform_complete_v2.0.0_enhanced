@@ -168,7 +168,7 @@ def _spectral(
     note = f" مؤشرات بلا تاريخ التقاط لم تُعرض: {undated}." if undated else ""
     text = f" متوسط الحقل من مؤشرات الصور: {'، '.join(shown)}."
     if water_stress_unconfirmed(product):
-        text += " لا تكفي هذه المؤشرات لتأكيد إجهاد مائي أو نفيه."
+        text += " لا يكفي ذلك لتأكيد إجهاد مائي أو نفيه."
     return text, note
 
 
