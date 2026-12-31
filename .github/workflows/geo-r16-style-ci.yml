@@ -1,0 +1,38 @@
+name: GEO R16 exact-source Ruff
+on:
+  push:
+    branches:
+      - codex/geo-r16-style-ci-20261231
+permissions:
+  contents: read
+jobs:
+  ruff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: eab4aeb5d5b921ae7a3a211afb58a4db66f6423e
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Exact-source verification and repository Ruff gates
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "eab4aeb5d5b921ae7a3a211afb58a4db66f6423e"
+          test "$(git rev-parse HEAD^{tree})" = "da65e52fce7715e4b771a0f19aa8dd1f7469508f"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/geo-r16-ruff"
+          git rev-parse HEAD HEAD^{tree} > "$RUNNER_TEMP/geo-r16-ruff/source.txt"
+          python -m pip install ruff==0.15.8
+          ruff --version | tee "$RUNNER_TEMP/geo-r16-ruff/ruff-version.txt"
+          ruff check . | tee "$RUNNER_TEMP/geo-r16-ruff/check.log"
+          ruff format --check . | tee "$RUNNER_TEMP/geo-r16-ruff/format.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r16-ruff-exact-source
+          path: ${{ runner.temp }}/geo-r16-ruff
+          retention-days: 3
+          if-no-files-found: error
