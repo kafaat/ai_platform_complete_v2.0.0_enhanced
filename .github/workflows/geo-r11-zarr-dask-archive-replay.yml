@@ -1,0 +1,80 @@
+name: GEO R11 archived Zarr Dask replay
+on:
+  push:
+    branches:
+      - codex/geo-r11-zarr-dask-archive-replay-20261231
+permissions:
+  contents: read
+jobs:
+  archived-adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify only the archived fixture and source bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export REPLAY_ROOT="$RUNNER_TEMP/geo-r11-adapter"
+          mkdir -p "$REPLAY_ROOT" "$RUNNER_TEMP/geo-r11-evidence"
+          python - <<'PY'
+          import hashlib,json,os,pathlib,stat,zipfile
+          src=pathlib.Path("qualification/geo-r11-archive")
+          dst=pathlib.Path(os.environ["REPLAY_ROOT"])
+          spec=json.loads((src/"parts.json").read_text())
+          chunks=[]
+          for entry in spec["parts"]:
+              path=src/entry["path"]
+              b=path.read_bytes()
+              assert len(b)==entry["bytes"] and hashlib.sha256(b).hexdigest()==entry["sha256"]
+              chunks.append(b)
+          archive=b"".join(chunks)
+          expected="22eeb987a7746ba2ae561323f7f7b58f9cc87990c9d636feffd3437f5edf853b"
+          assert hashlib.sha256(archive).hexdigest()==expected==spec["archive_sha256"]
+          (dst/"bundle.zip").write_bytes(archive)
+          with zipfile.ZipFile(dst/"bundle.zip") as z:
+              assert z.testzip() is None
+              manifest=json.loads(z.read("replay_bundle_manifest.json"))
+              expected_names={"share/"+p for p in manifest["files"]}|{"replay_bundle_manifest.json"}
+              assert set(z.namelist())==expected_names and len(z.namelist())==len(expected_names)
+              for info in z.infolist():
+                  p=pathlib.PurePosixPath(info.filename)
+                  assert not p.is_absolute() and ".." not in p.parts and not stat.S_ISLNK(info.external_attr >> 16)
+                  content=z.read(info)
+                  if info.filename.startswith("share/"):
+                      assert hashlib.sha256(content).hexdigest()==manifest["files"][str(p.relative_to("share"))]
+                  target=dst.joinpath(*p.parts)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  target.write_bytes(content)
+          (pathlib.Path(os.environ["RUNNER_TEMP"])/"geo-r11-evidence"/"verified_manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          PY
+      - name: Replay existing eager, Dask array and distributed worker witnesses
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/geo-r11-adapter"
+          evidence="$RUNNER_TEMP/geo-r11-evidence"
+          cd "$root/share"
+          python -m pip install -r requirements.txt 'distributed==2026.11.0' 2>&1 | tee "$evidence/dependencies.log"
+          python -m pip freeze > "$evidence/installed.txt"
+          mkdir -p ../evidence
+          python replay.py fresh_eager 2>&1 | tee "$evidence/eager.log"
+          cp fresh_eager/roundtrip.json "$evidence/eager_roundtrip.json"
+          python replay.py fresh_dask --dask 2>&1 | tee "$evidence/dask.log"
+          cp fresh_dask/roundtrip.json "$evidence/dask_roundtrip.json"
+          python qualify_distributed.py 2>&1 | tee "$evidence/distributed.log"
+          cp ../evidence/distributed_summary.json "$evidence/distributed_summary.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r11-archive-adapter-evidence
+          path: ${{ runner.temp }}/geo-r11-evidence
+          retention-days: 3
+          if-no-files-found: error
