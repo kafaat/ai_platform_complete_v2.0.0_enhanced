@@ -45,4 +45,33 @@ SELECT DISTINCT format('columnright %s.%s %s %s', t.name, a.attname,
        CASE WHEN x.grantee = 0 THEN 'public' WHEN pg_get_userbyid(x.grantee)::text = r.role::text THEN r.label ELSE pg_get_userbyid(x.grantee)::text END, x.privilege_type)
   FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
   CROSS JOIN aclexplode(a.attacl) x
-  LEFT JOIN (VALUES ('%ROLE%', 'app'), ('%JOBS%', 'jobs')) r(role, label) ON pg_get_userbyid(x.grantee)::text = r.role::text;
+  LEFT JOIN (VALUES ('%ROLE%', 'app'), ('%JOBS%', 'jobs')) r(role, label) ON pg_get_userbyid(x.grantee)::text = r.role::text
+UNION ALL  -- runs with its owner's rights, whoever calls it
+SELECT format('definer %s %s', f.oid::regprocedure::text, md5(pg_get_functiondef(f.oid) || replace(pg_get_userbyid(f.proowner)::text, '%OWNER%', 'the owner')))
+  FROM pg_proc f JOIN pg_namespace n ON n.oid = f.pronamespace
+ WHERE f.prosecdef AND f.prokind IN ('f', 'p') AND f.oid >= 16384 AND n.nspname NOT LIKE 'pg\_%'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = f.oid AND d.deptype = 'e')
+UNION ALL
+SELECT format('definerright %s %s', r.label, f.oid::regprocedure::text)
+  FROM pg_proc f JOIN pg_namespace n ON n.oid = f.pronamespace CROSS JOIN (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role)
+ WHERE f.prosecdef AND f.prokind IN ('f', 'p') AND f.oid >= 16384 AND n.nspname NOT LIKE 'pg\_%' AND has_function_privilege(r.role, f.oid, 'EXECUTE')
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = f.oid AND d.deptype = 'e')
+UNION ALL
+SELECT format('view %s.%s %s', n.nspname, c.relname, md5(pg_get_viewdef(c.oid) || replace(pg_get_userbyid(c.relowner)::text, '%OWNER%', 'the owner') || coalesce(c.reloptions::text, '')))
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('v', 'm') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+UNION ALL
+SELECT format('viewright %s %s.%s %s', r.label, n.nspname, c.relname, v.p)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role)
+         CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) v(p)
+ WHERE c.relkind IN ('v', 'm') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%' AND has_table_privilege(r.role, c.oid, v.p)
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+UNION ALL
+SELECT format('member %s of %s', r.label, g.rolname)
+  FROM (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role) JOIN pg_roles g ON g.rolname::text <> r.role::text AND pg_has_role(r.role, g.oid, 'MEMBER')
+UNION ALL
+SELECT format('create %s in %s', r.label, n.nspname)
+  FROM (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role) JOIN pg_namespace n ON n.nspname NOT LIKE 'pg\_%' AND has_schema_privilege(r.role, n.oid, 'CREATE')
+UNION ALL
+SELECT format('rule %s %s %s', t.name, w.rulename, md5(pg_get_ruledef(w.oid))) FROM t JOIN pg_rewrite w ON w.ev_class = t.oid;

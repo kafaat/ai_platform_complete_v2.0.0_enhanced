@@ -590,6 +590,14 @@ new default public.season_learning_refresh_requests known_crops f81a513341654406
 new default public.season_learning_refresh_requests pool_crops f81a5133416544064d5b9b182f73a6e1
 new default public.user_specialty_events event_seq d5154453665f144557fdb38a36795611
 new default public.user_specialty_events recorded_at 75230039beb12ce952f24927f2bfa2f2
+new definer actuator_device_command(uuid,text,jsonb) 39e4a6a9ffd7ef024eb39b3d48786934
+new definer agriai_record_learning(uuid,text,jsonb) e803539627f7ad29cc79d871a10624fc
+new definer erp_marketplace_command(uuid,text,jsonb) 044ec0ea65cc2b5528a2cb95c82fb447
+new definer field_record_farm_ledger(uuid,text,jsonb) 9039a542fb03e423151701328bb6869a
+new definer queue_season_learning_refresh() 51421af4cf5cc2fa3a2c9c545a51a021
+new definer weather_publish_cell(text,jsonb,timestamp with time zone) bfee75011c1428047e3ddfedb6a2de31
+new definer weather_register_cell(text,double precision,double precision,text) f810a2588dd99581551e9db756180e32
+new definerright app queue_season_learning_refresh()
 new policy public.asset_as_built_versions sc_farm_scope fa08e9c4fc4c7d9c4186a6b16b6fea24
 new policy public.asset_as_built_versions tenant_isolation 098d66681f66464adfec34300173dc63
 new policy public.asset_as_built_versions writer_is_the_caller 20948c7ed4a706645f92f627394dd1c0
@@ -767,3 +775,8 @@ new uniqueindex public.nursery_events uq_nursery_voided c5378e07e9be561e544fd760
 new uniqueindex public.season_learning_event_aliases season_learning_event_aliases_pkey 315a9e396db2d24ed7263be5e9d58a86
 new uniqueindex public.season_learning_refresh_requests season_learning_refresh_requests_pkey e8e5b45ecd5c8c2d9412319a72eb5ffc
 new uniqueindex public.user_specialty_events user_specialty_events_pkey 25c0825b30f152889917605d4f74e666
+new view public.audit_log_all 1f923b2cf1b0acd720ccd41390522a99
+new viewright app public.audit_log_all DELETE
+new viewright app public.audit_log_all INSERT
+new viewright app public.audit_log_all SELECT
+new viewright app public.audit_log_all UPDATE

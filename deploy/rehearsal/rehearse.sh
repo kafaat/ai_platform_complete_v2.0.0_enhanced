@@ -138,14 +138,14 @@ isolation() { # as the restricted role: nothing without a tenant, nothing of ano
 state() { loc -c "SELECT '$1 invalid indexes: '||count(*) FROM pg_index WHERE NOT indisvalid" -c "SELECT '$1 constraints not validated: '||count(*) FROM pg_constraint WHERE NOT convalidated"; }
 schema() { pg_dump -h "$T" -p "$LPORT" -U "$SRC_USER" -d rehearsal --schema-only | grep -vE '^(\\(un)?restrict|--|$)' > "$1"; [ -s "$1" ] || stop "empty schema dump"; }
 
-surface() { sed "s/%ROLE%/$ROLE/g; s/%JOBS%/$JOBS/g" "$KIT/surface.sql" > "$T/surf.sql"; loc -f "$T/surf.sql" 2> "$T/err" | sort > "$1" || stop "surface: $(errline "$T/err")"; [ "$(wc -l < "$1")" -ge "$MIN_READ" ] || stop "the surface was not read"; }
+surface() { sed "s/%ROLE%/$ROLE/g; s/%JOBS%/$JOBS/g; s/%OWNER%/$SRC_USER/g" "$KIT/surface.sql" > "$T/surf.sql"; loc -f "$T/surf.sql" 2> "$T/err" | sort > "$1" || stop "surface: $(errline "$T/err")"; [ "$(wc -l < "$1")" -ge "$MIN_READ" ] || stop "the surface was not read"; }
 content() { { echo "SET row_security=off; SET timezone='UTC';"; cat "$T/content.sql"; } > "$T/c2.sql"; loc -f "$T/c2.sql" 2> "$T/err" | sort > "$1" || stop "content: $(errline "$T/err")"; }
 REVIEW=0
 flag() { [ "$1" = replay ] || REVIEW=1; }  # replaying the whole manifest is not the plan: what it changes is printed, not refused
 changed() { # what differs from before the files and is not in expected.txt; the run goes on and then fails
   surface "$T/surf.$1"
   # everything lost and everything new, but the rights on a new table: they follow the source's defaults and are listed as a fact
-  { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|triggerfunction|default|policy|policyfunction|constraint|uniqueindex) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
+  { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|triggerfunction|default|policy|policyfunction|constraint|uniqueindex|definer|view|rule) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
     comm -13 "$RUN/surface.before" "$T/surf.$1" | grep -vE "^right [a-z]+ ($NEW_RE) " | sed 's/^/new /'; } | sort > "$RUN/changes.$1" || true
   local odd; odd=$(comm -23 "$RUN/changes.$1" <(sort "$KIT/expected.txt")); echo "$1: changes in columns, constraints, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
   [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/NOT EXPECTED $1: /"; }
