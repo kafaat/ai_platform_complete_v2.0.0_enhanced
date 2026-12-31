@@ -1114,9 +1114,15 @@ _ADVISOR_RESPONSE_TTL_S = 30 * 24 * 3600
 _ADVISOR_RESERVATION_LEASE_S = 600
 # Reserve space on the shared, non-evicting Redis instance for approvals and auth state.
 _ADVISOR_RESPONSE_MAX_BYTES = 256 * 1024
-_ADVISOR_SHARDS = 64
-_ADVISOR_SHARD_ENTRIES = 128
-_ADVISOR_SHARD_RESPONSE_BYTES = 512 * 1024
+_ADVISOR_SHARDS = 32
+_ADVISOR_SHARD_ENTRIES = 512
+_ADVISOR_SHARD_RESPONSE_BYTES = 1024 * 1024
+# One tenant's share of a shard (ADR-0066): what it fills leaves the rest to the others.
+_ADVISOR_TENANT_ENTRIES = 128
+_ADVISOR_TENANT_RESPONSE_BYTES = 256 * 1024
+# A slot counts for 30 to 31 days from its request, by the day it was admitted. The marker of
+# its request stays without it, so markers are bounded by the rate of requests, not in total.
+_ADVISOR_SLOT_DAYS = _ADVISOR_RESPONSE_TTL_S // 86400 + 1
 _ADVISOR_AOF_TIMEOUT_MS = 2000
 _ADVISOR_CAS_ATTEMPTS = 4
 _PHASE_RESERVED = "reserved"
@@ -1144,7 +1150,7 @@ class AdvisorReservationLost(RuntimeError):
 
 
 class AdvisorReplayCapacityFull(RuntimeError):
-    """The bounded admission shard has no free space for a new request."""
+    """The tenant's share of the admission shard, or the shard itself, has no free slot."""
 
 
 class _LedgerWriteNotOnDisk(RuntimeError):
@@ -1156,10 +1162,12 @@ class RedisAdvisorRequestStore:
 
     Reservations before effects have leases. An effects or completion marker has no expiry,
     even after its cached response expires. New records occupy a slot in a watched admission
-    shard. The shards bound newly admitted records to 8,192 and retained payloads to 32 MiB,
-    excluding bounded metadata and records written by older versions. A saturated shard
-    refuses new keys. Expired leases and response bytes are reclaimed only after Redis
-    confirms the corresponding key is absent.
+    shard. In 31 days the shards admit 16,384 records and retain 32 MiB of payloads, and one
+    tenant at most a quarter of either in any shard, so none fills the ledger for the others
+    (ADR-0066). A saturated share or shard refuses new keys. Expired leases and response bytes
+    are reclaimed after Redis confirms the corresponding key is absent, and a slot once its
+    answer must have expired. That frees room for other keys only: the marker of the request
+    stays in Redis and still refuses to run it again.
 
     A transaction checks the reservation generation and writes on one pinned connection.
     WAITAOF on that connection, outside MULTI, confirms the commit before it can dispatch
@@ -1281,9 +1289,17 @@ class RedisAdvisorRequestStore:
     def _admission_key(key: str) -> str:
         start = len(_ADVISOR_REQUEST_KEY)
         shard = int(key[start : start + 2], 16) % _ADVISOR_SHARDS
-        return f"{_ADVISOR_REQUEST_KEY}admission:{shard:02x}"
+        # The lists of versions without tenant shares (``admission:<shard>``) are not read.
+        return f"{_ADVISOR_REQUEST_KEY}admission:shares:{shard:02x}"
 
-    def _read_admissions(self, connection: Any, admission_key: str) -> dict[str, int]:
+    @staticmethod
+    def _tenant_tag(tenant_id: str) -> str:
+        if not tenant_id:
+            raise ValueError("an advisor request is counted against its tenant")
+        return hashlib.sha256(tenant_id.encode()).hexdigest()[:16]
+
+    def _read_admissions(self, connection: Any, admission_key: str) -> dict[str, list[Any]]:
+        """``{request key: [response bytes, day admitted, tenant tag]}``"""
         raw = self._command(connection, "GET", admission_key)
         if raw is None:
             return {}
@@ -1295,32 +1311,54 @@ class RedisAdvisorRequestStore:
                 not key.startswith(_ADVISOR_REQUEST_KEY)
                 or len(key) != len(_ADVISOR_REQUEST_KEY) + 64
                 or self._admission_key(key) != admission_key
-                or type(size) is not int
-                or not 0 <= size <= _ADVISOR_RESPONSE_MAX_BYTES
-                for key, size in entries.items()
+                or not isinstance(slot, list)
+                or [type(part) for part in slot] != [int, int, str]
+                or not 0 <= slot[0] <= _ADVISOR_RESPONSE_MAX_BYTES
+                for key, slot in entries.items()
             )
-            or sum(entries.values()) > _ADVISOR_SHARD_RESPONSE_BYTES
+            or sum(slot[0] for slot in entries.values()) > _ADVISOR_SHARD_RESPONSE_BYTES
         ):
             raise RuntimeError("invalid advisor request admission ledger")
         return entries
 
-    def _reserve_slot(self, connection: Any, admission_key: str, key: str) -> dict[str, int]:
+    def _reserve_slot(
+        self, connection: Any, admission_key: str, key: str, tenant_id: str
+    ) -> dict[str, list[Any]]:
         entries = self._read_admissions(connection, admission_key)
-        if key not in entries and len(entries) >= _ADVISOR_SHARD_ENTRIES:
+        today, tag = int(_now() // 86400), self._tenant_tag(tenant_id)
+
+        def full() -> str | None:
+            others = [slot[2] for member, slot in entries.items() if member != key]
+            if others.count(tag) >= _ADVISOR_TENANT_ENTRIES:
+                return "tenant share"
+            return "shard" if len(others) >= _ADVISOR_SHARD_ENTRIES else None
+
+        if full():
             # Every new claim writes the watched admission key. An absent request cannot gain
             # effects without a new claim, so an expired pre-effect lease may be reclaimed.
             entries = {
-                member: size
-                for member, size in entries.items()
-                if self._command(connection, "GET", member) is not None
-                or (size and self._command(connection, "GET", f"{member}:response") is not None)
+                member: slot
+                for member, slot in entries.items()
+                if today - slot[1] < _ADVISOR_SLOT_DAYS
+                and (
+                    self._command(connection, "GET", member) is not None
+                    or (
+                        slot[0]
+                        and self._command(connection, "GET", f"{member}:response") is not None
+                    )
+                )
             }
-            if len(entries) >= _ADVISOR_SHARD_ENTRIES:
-                raise AdvisorReplayCapacityFull("advisor request ledger shard capacity exhausted")
-        entries[key] = 0
+            if limit := full():
+                logger.warning(
+                    "advisor request refused: %s full in the replay ledger (tenant tag %s)",
+                    limit,
+                    tag,
+                )
+                raise AdvisorReplayCapacityFull(f"advisor request ledger {limit} exhausted")
+        entries[key] = [0, today, tag]
         return entries
 
-    def _take_slot(self, admission_key: str, key: str) -> None:
+    def _take_slot(self, admission_key: str, key: str, tenant_id: str) -> None:
         """Count a lease that is already written in its admission shard, and wait for the disk.
 
         The wait covers the lease as well: it was appended to the same log first. Without
@@ -1329,13 +1367,18 @@ class RedisAdvisorRequestStore:
         """
         for _ in range(_ADVISOR_CAS_ATTEMPTS):
             with self._watch(admission_key) as connection:
-                entries = self._reserve_slot(connection, admission_key, key)
+                entries = self._reserve_slot(connection, admission_key, key, tenant_id)
                 if self._commit(connection, ("SET", admission_key, json.dumps(entries))):
                     return
         raise AdvisorRequestUnconfirmed
 
-    def claim(self, key: str, digest: str) -> tuple[dict[str, Any] | None, str | None]:
-        """Return ``(None, token)`` for a new lease, or ``(response, None)`` to replay."""
+    def claim(
+        self, key: str, digest: str, tenant_id: str
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """Return ``(None, token)`` for a new lease, or ``(response, None)`` to replay.
+
+        A new lease takes a slot of ``tenant_id``'s share.
+        """
         response_key = f"{key}:response"
         admission_key = self._admission_key(key)
         for _ in range(_ADVISOR_CAS_ATTEMPTS):
@@ -1348,7 +1391,7 @@ class RedisAdvisorRequestStore:
                         raise AdvisorRequestUnconfirmed
                     # Refuse a full shard before writing anything. The slot itself is taken
                     # below, after the lease exists, and its write confirms this one.
-                    self._reserve_slot(connection, admission_key, key)
+                    self._reserve_slot(connection, admission_key, key, tenant_id)
                     token = secrets.token_hex(16)
                     reserved = self._record(digest, _PHASE_RESERVED, token)
                     if not self._commit(
@@ -1392,7 +1435,7 @@ class RedisAdvisorRequestStore:
                         raise AdvisorResponseNotRetained
                     return response, None
             try:
-                self._take_slot(admission_key, key)
+                self._take_slot(admission_key, key, tenant_id)
             except _LedgerWriteNotOnDisk:
                 # Both writes ran and neither is known to be on disk. The lease stays and
                 # refuses the key until it expires.
@@ -1455,19 +1498,43 @@ class RedisAdvisorRequestStore:
             released = self._record(digest, _PHASE_RELEASED, "")
             return self._commit(connection, ("SET", key, released, "XX", "PX", 1))
 
+    def _holds_response(self, connection: Any, member: str) -> bool:
+        """Whether the bytes counted for ``member`` are stored, or are still to be stored.
+
+        A completion counts its bytes first and stores the response in a later transaction.
+        Its record keeps the token until then, so the record is read before the response.
+        """
+        record = self._read_record(connection, member)
+        if record is not None and record.get("token"):
+            return True
+        return self._command(connection, "GET", f"{member}:response") is not None
+
     def _reserve_response(
-        self, connection: Any, entries: dict[str, int], key: str, size: int
+        self, connection: Any, entries: dict[str, list[Any]], key: str, size: int
     ) -> bool:
+        tag = entries[key][2]
+
+        def fits() -> bool:
+            own = sum(slot[0] for slot in entries.values() if slot[2] == tag)
+            return (
+                own + size <= _ADVISOR_TENANT_RESPONSE_BYTES
+                and sum(slot[0] for slot in entries.values()) + size
+                <= _ADVISOR_SHARD_RESPONSE_BYTES
+            )
+
         if size > _ADVISOR_RESPONSE_MAX_BYTES:
             return False
-        if sum(entries.values()) + size > _ADVISOR_SHARD_RESPONSE_BYTES:
-            # The shard is watched so a concurrent cache write cannot race with accounting.
-            for member, cached_bytes in entries.items():
-                if cached_bytes and self._command(connection, "GET", f"{member}:response") is None:
-                    entries[member] = 0
-            if sum(entries.values()) + size > _ADVISOR_SHARD_RESPONSE_BYTES:
+        if not fits():
+            today = int(_now() // 86400)
+            for member, slot in entries.items():
+                if slot[0] and (
+                    today - slot[1] > _ADVISOR_SLOT_DAYS
+                    or not self._holds_response(connection, member)
+                ):
+                    slot[0] = 0
+            if not fits():
                 return False
-        entries[key] = size
+        entries[key][0] = size
         return True
 
     def complete(
