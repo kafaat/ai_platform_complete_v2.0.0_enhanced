@@ -124041,7 +124041,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 428
+          "line": 432
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",

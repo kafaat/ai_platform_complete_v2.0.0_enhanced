@@ -14,7 +14,9 @@ pytestmark = pytest.mark.unit
 
 
 def test_state_probe_wiring_and_scrape():
-    services = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text())["services"]
+    services = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))[
+        "services"
+    ]
     mount = "./monitoring/redis-state-memory.sh:/opt/monitoring/redis-state-memory.sh:ro"
     assert [name for name, service in services.items() if mount in service.get("volumes", [])] == [
         "sahool-redis-state"
@@ -25,13 +27,15 @@ def test_state_probe_wiring_and_scrape():
     assert "ping | grep -qx PONG || exit 1" in check
     assert "timeout 2 sh /opt/monitoring/redis-state-memory.sh" in check
     assert check.endswith("|| true")
-    collector = yaml.safe_load((ROOT / "observability/otel-collector.yml").read_text())
+    collector = yaml.safe_load(
+        (ROOT / "observability/otel-collector.yml").read_text(encoding="utf-8")
+    )
     receiver = collector["receivers"]["otlp"]["protocols"]["http"]["endpoint"]
     assert receiver.endswith(":4318")
     pipeline = collector["service"]["pipelines"]["metrics"]
     assert "otlp" in pipeline["receivers"] and "prometheus" in pipeline["exporters"]
     port = collector["exporters"]["prometheus"]["endpoint"].split(":")[-1]
-    prom = yaml.safe_load((ROOT / "prometheus/prometheus.yml").read_text())
+    prom = yaml.safe_load((ROOT / "prometheus/prometheus.yml").read_text(encoding="utf-8"))
     job = next(j for j in prom["scrape_configs"] if j["job_name"] == "otel-collector")
     assert f"sahool-otel-collector:{port}" in job["static_configs"][0]["targets"]
     assert "alerts.yml" in prom["rule_files"]
@@ -53,7 +57,7 @@ def _run(tmp_path, info):
         """,
     }.items():
         tool = tmp_path / command
-        tool.write_text("#!/bin/sh\nset -eu\n" + body)
+        tool.write_text("#!/bin/sh\nset -eu\n" + body, encoding="utf-8")
         tool.chmod(0o700)
     return subprocess.run(
         ["sh", str(PROBE)],
