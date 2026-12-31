@@ -62,6 +62,54 @@ class AnomalyStoreFacade:
             )
         )
 
+    async def reserve_referral(
+        self,
+        anomaly_ref: str,
+        *,
+        expected_version: int,
+        tenant_id: str,
+        diagnosis: dict,
+        context: dict,
+    ) -> dict[str, Any]:
+        """Commit the claim before HTTP. Both stores check the version under a write lock."""
+        from anomaly_store import InvalidTransition, validate_transition
+
+        def claim(current, payload, task_ref):
+            validate_transition(current, "decision_referred", payload, None)
+            if payload.get("diagnosis") != diagnosis:
+                raise InvalidTransition("referral_diagnosis_changed")
+            if payload.get("referral_retry_context", context) != context:
+                raise InvalidTransition("referral_context_changed")
+            payload["referral_pending"] = {"version": expected_version + 1, "context": context}
+            payload.pop("referral_retry_context", None)
+            return current, payload, task_ref
+
+        return await _maybe(self._backend._mutate(anomaly_ref, expected_version, tenant_id, claim))
+
+    async def finish_referral(
+        self,
+        anomaly_ref: str,
+        *,
+        reserved_version: int,
+        tenant_id: str,
+        result: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Only the claimed version may finish. A retry must reuse the original context."""
+        from anomaly_store import InvalidTransition
+
+        def finish(current, payload, task_ref):
+            held = payload.pop("referral_pending", None)
+            if current != "diagnosis_proposed" or not held or held["version"] != reserved_version:
+                raise InvalidTransition("referral_reservation_mismatch")
+            if result is None:
+                payload["referral_retry_context"] = held["context"]
+                return current, payload, task_ref
+            payload["decision_referral"] = result["referral"]
+            payload["decision_service"] = result["decision_service"]
+            return "decision_referred", payload, task_ref
+
+        return await _maybe(self._backend._mutate(anomaly_ref, reserved_version, tenant_id, finish))
+
     async def reserve_verification(
         self,
         anomaly_ref: str,

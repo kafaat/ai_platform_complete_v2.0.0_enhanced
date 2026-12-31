@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import httpx
 import main
 from anomaly_runtime import store as _store
 from anomaly_store import AnomalyNotFound, InvalidTransition
@@ -70,22 +71,33 @@ async def refer_to_decision(
         if record["tenant_id"] != tenant:
             raise AnomalyNotFound(anomaly_ref)
         diagnosis = load_stored_diagnosis(record["payload"].get("diagnosis"))
-        result = await _bridge.refer(
-            diagnosis=diagnosis,
-            authorization=authorization,
-            field_state_ref=request.field_state_ref,
-            soil_context_ref=request.soil_context_ref,
-            weather_context_ref=request.weather_context_ref,
-        )
-        updated = await _store.transition(
+        context = request.model_dump(exclude={"expected_version"})
+        reserved = await _store.reserve_referral(
             anomaly_ref,
-            "decision_referred",
             expected_version=request.expected_version,
-            patch={
-                "decision_referral": result["referral"],
-                "decision_service": result["decision_service"],
-            },
             tenant_id=tenant,
+            diagnosis=record["payload"]["diagnosis"],
+            context=context,
+        )
+        version = reserved["aggregate_version"]
+        try:
+            result = await _bridge.refer(
+                diagnosis=diagnosis, authorization=authorization, **context
+            )
+        except (RuntimeError, httpx.HTTPError, ValueError, KeyError) as exc:
+            # Same diagnosis and context on retry: the bridge retains both idempotency keys.
+            await _store.finish_referral(
+                anomaly_ref,
+                reserved_version=version,
+                tenant_id=tenant,
+                result=None,
+            )
+            raise HTTPException(424, "decision_referral_failed") from exc
+        updated = await _store.finish_referral(
+            anomaly_ref,
+            reserved_version=version,
+            tenant_id=tenant,
+            result=result,
         )
         return {**result, "anomaly": updated}
     except AnomalyNotFound as exc:

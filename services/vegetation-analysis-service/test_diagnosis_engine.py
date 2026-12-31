@@ -147,8 +147,12 @@ def _referral_harness(monkeypatch, stored):
         async def get(self, ref, tenant_id):
             return {"tenant_id": tenant, "payload": {"diagnosis": stored}}
 
-        async def transition(self, ref, status, *, expected_version, patch, tenant_id):
-            return {"status": status, "patch": patch}
+        async def reserve_referral(self, ref, *, expected_version, **kwargs):
+            return {"aggregate_version": expected_version + 1}
+
+        async def finish_referral(self, ref, *, reserved_version, result, tenant_id):
+            assert reserved_version == 4
+            return {"status": "decision_referred", "patch": result}
 
     class _Bridge:
         async def refer(self, *, diagnosis, **kwargs):
@@ -271,16 +275,127 @@ def test_reason_codes_match_word_starts_not_substrings(code, cause):
 @pytest.mark.parametrize("key", ["field_state_ref", "soil_context_ref", "weather_context_ref"])
 def test_invalid_referral_never_opens_http_client(monkeypatch, key):
     import asyncio
+    from unittest.mock import Mock
 
     import decision_bridge
     from pydantic import ValidationError
 
-    def unexpected_client(*args, **kwargs):
-        pytest.fail("invalid context reached decision transport")
-
-    monkeypatch.setattr(decision_bridge.httpx, "AsyncClient", unexpected_client)
+    client = Mock(side_effect=AssertionError("invalid context reached decision transport"))
+    monkeypatch.setattr(decision_bridge.httpx, "AsyncClient", client)
     diagnosis, _ = _stored_payload()
     refs = {"field_state_ref": "urn:sahool:field-state:1", key: "invalid"}
     bridge = decision_bridge.DecisionBridge(base_url="http://decision.invalid")
     with pytest.raises(ValidationError, match=key):
         asyncio.run(bridge.refer(diagnosis=diagnosis, authorization="", **refs))
+    client.assert_not_called()
+
+
+def _referral_race(monkeypatch, tmp_path, *, fail_second=False):
+    import asyncio
+    from functools import partial
+
+    import httpx
+    import main
+    from anomaly_runtime import AnomalyStoreFacade
+    from anomaly_store import AnomalyStore
+    from decision_bridge import DecisionBridge
+    from routers import diagnoses
+
+    row = confirmed_record()
+    tenant, ref = row["tenant_id"], row["anomaly_ref"]
+    db = AnomalyStore(str(tmp_path / "referral.db"))
+    db.upsert_detected(row)
+    for version, state in enumerate(
+        ["verification_requested", "confirmed", "diagnosis_proposed"], 1
+    ):
+        db.transition(
+            ref,
+            state,
+            expected_version=version,
+            tenant_id=tenant,
+            patch={"diagnosis": _stored_payload()[1]} if version == 3 else None,
+        )
+    posts = []
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def send(request):
+        posts.append(request.url.path)
+        if fail_second and len(posts) == 2:
+            return httpx.Response(503)
+        if len(posts) == 1:
+            entered.set()
+            await asyncio.wait_for(release.wait(), 5)
+        return httpx.Response(200, json={"snapshot_id": "fixture", "decision_id": "candidate"})
+
+    monkeypatch.setattr(
+        httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(send))
+    )
+    monkeypatch.setattr(main, "_verify_claims", lambda token: {"tenant_id": tenant})
+    monkeypatch.setattr(main, "_tenant_from_claims", lambda claims: tenant)
+    monkeypatch.setattr(diagnoses, "_store", AnomalyStoreFacade(db))
+    monkeypatch.setattr(diagnoses, "_bridge", DecisionBridge(base_url="http://decision.test"))
+
+    async def call(version):
+        request = diagnoses.ReferralRequest(
+            expected_version=version, field_state_ref="urn:sahool:field-state:1"
+        )
+        return await diagnoses.refer_to_decision(ref, request, authorization="", token="fixture")
+
+    return call, posts, entered, release
+
+
+def test_stale_referral_writes_nothing(monkeypatch, tmp_path):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+    release.set()
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(call(3))
+    assert err.value.status_code == 409
+    assert posts == []
+
+
+def test_concurrent_referrals_only_winner_posts(monkeypatch, tmp_path):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    async def race():
+        call, posts, entered, release = _referral_race(monkeypatch, tmp_path)
+        first = asyncio.create_task(call(4))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            with pytest.raises(HTTPException) as err:
+                await call(4)
+            assert err.value.status_code == 409
+            assert posts == ["/v1/evidence/vegetation-snapshots"]
+        finally:
+            release.set()
+            result = await asyncio.gather(first, return_exceptions=True)
+        assert result[0]["anomaly"]["status"] == "decision_referred"
+        assert posts == ["/v1/evidence/vegetation-snapshots", "/v1/decisions/record"]
+
+    asyncio.run(race())
+
+
+def test_referral_failure_requires_fresh_version_for_retry(monkeypatch, tmp_path):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    async def retry():
+        call, posts, _, release = _referral_race(monkeypatch, tmp_path, fail_second=True)
+        release.set()
+        for version, status in [(4, 424), (4, 409)]:
+            with pytest.raises(HTTPException) as err:
+                await call(version)
+            assert err.value.status_code == status
+            assert len(posts) == 2
+        result = await call(6)
+        assert result["anomaly"]["aggregate_version"] == 8
+        assert result["anomaly"]["status"] == "decision_referred"
+        assert posts[2:] == posts[:2]
+
+    asyncio.run(retry())
