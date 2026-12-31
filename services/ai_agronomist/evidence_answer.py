@@ -561,10 +561,12 @@ _STRUCK_DOWN = (
     r"|\b[وف]?(?:اغمي|مغمي|مغشي|غاب عن (?:ال)?وعي|فاقد|[يت]?نزف|[ايت]?رتجف|[يت]رجف|[ايت]رتعش)(?:[هةت]|وا)?\b"
     r"|(?:ما|لا|لم) [يت](?:رد|تحرك|تنفس|صحي|تكلم)\b|\bفي (?:يد|رجل|راس|صدر|وجه|ظهر)(?:ي|ه|ها|هم)\b"
     r"|\bالعلاج\b|علاج(?:ه|ها|هم|ي|نا)\b|علاج (?:ال)?(?:حرق|حروق|صعق|عامل)|\bمحتاج علاج\s*(?:$|[،,.؟!])"
-    # «القمح يحتاج علاج» is a crop's: here he who was struck needs it.
-    r"|(?:^\s*|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:ه[وي] )?(?:محتاج[هة]?|[ايت]حتاج) علاج"
-    r"\s*(?:$|[،,.؟!]|\sو(?:كم |بكم )?(?:ال)?(?:فاتور|سعر|تكلف|مبلغ))"
     r"|(?:ما|لا|لم) اتنفس\b|مستشفي|اسعاف|طبيب|دكتور|دفن"
+)
+#: «القمح يحتاج علاج» is a crop's: here he who was struck needs it.
+_NEEDS_TREATMENT = (
+    r"(?:^\s*|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:ه[وي] )?(?:محتاج[هة]?|[ايت]حتاج) علاج"
+    r"\s*(?:$|[،,.؟!]|\sو(?:كم |بكم )?(?:ال)?(?:فاتور|سعر|تكلف|مبلغ))"
 )
 _BURNS = (
     r"(?:ال)?حروق\b(?! (?:(?:في|علي) |ب)?(?:ال)?(?:(?:حواف|اطراف) (?:ال)?(?:نبات|شجر|زرع|ورق|اوراق|ثمر|ثمار|شتل)"
@@ -607,21 +609,20 @@ _CALLS_OUT = (
 #: Where a sentence about somebody begins. A call for help before it hid the shock:
 #: «الحقوني العامل ضربته الكهرباء».
 _OPENS = rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)|(?:^|\s){_CALLS_OUT}\s|^{_GREETED}\s)"
-_NOT_HAPPENED = "".join(
+#: «ان» asks «what if» only where a sentence begins, for «اظن ان ضربني سلك» tells of a shock; so does
+#: «ممكن ضربني سلك ويدي تنمل», and «لا ضربني السلك» may be a «no» without its comma.
+_NOT_HAPPENED = r"(?<!^ان )(?<!، ان )(?<!, ان )(?<!\. ان )" + "".join(
     rf"(?<!\b{lead}{word} )"
     for word in (
         "ما",
-        "لا",
-        "لم",
         "لو",
         "اذا",
-        "ان",
-        "ممكن",
         "كاد",
         "لو كان",
         "اذا كان",
         "ما كان",
         "هل كان",
+        "هل ممكن",
         "ما قد",
     )
     for lead in ("", "و", "ف")
@@ -653,8 +654,10 @@ def _without_the_crops(rest, q):
 
 
 def _befell_him(rest, q):
-    """What the words after the shock tell of his harm, the crop's treatment left out."""
-    return re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", _without_the_crops(rest, q))
+    """What the words after the shock tell of his harm. Only «يحتاج علاج» may be the crop's."""
+    return re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", rest) or re.search(
+        _NEEDS_TREATMENT, _without_the_crops(rest, q)
+    )
 
 
 def _the_current_struck(opens, current, did, q):
@@ -725,14 +728,16 @@ def _struck_by_power(q):
             for start, end in zip(starts, starts[1:], strict=False)
         )
     if told := re.search(rf"{really}\bضربتني {current}", q):
-        rest = _without_the_crops(q[told.end() :], q)
+        rest = q[told.end() :]
+        hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
+        needs = _without_the_crops(rest, q)
         if re.search(rf"{_PRICED}|دينار", q) and not re.search(
-            rf"{_TOLD_OF}|{_HIS_BURN_OR_FRIEND}", rest
+            rf"{_TOLD_OF}|{_HIS_BURN_OR_FRIEND}", needs
         ):
             # Beside a bill «ويحتاج علاج» is something else's, for of himself he says «احتاج».
             # With no price it may be anybody's.
-            rest = re.sub(r"\b[وف]?[يت]حتاج علاج\b", " ", rest)
-        hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
+            needs = re.sub(r"\b[وف]?[يت]حتاج علاج\b", " ", needs)
+        hurt = hurt or re.search(_NEEDS_TREATMENT, needs)
         if other := re.search(_TOLD_OF, rest):
             hurt = hurt or re.search(_HURT_IN_HIM, rest[other.end() :])
         return hurt is not None or bool(re.fullmatch(_ASKS_FOR_HELP, rest))
@@ -745,6 +750,9 @@ def _tells_of_a_hurt_person(q):
         _somebody_is_hurt(q)
         or _a_clause_tells_of_a_hurt_person(q)
         or _struck_by_power(q)
+        # No herd is named here, so «العامل وابني مسكهم سلك» and «الطفل ضربها سلك» are of people.
+        or re.search(rf"{_OPENS}{_TOLD_OF} (?:ضرب|مسك|نتل|كهرب)ت?(?:ها|هم) {_A_WIRE}", q)
+        is not None
         or re.search(_AN_ACCIDENT, q) is not None
     )
 
@@ -945,7 +953,7 @@ _AN_ACCIDENT = (
     r"(?:استنشق|شم|تنفس)(?:ت|وا)? (?:(?:ال)?(?:غاز|ريح[هة]|رائح[هة]|دخان|بخار|حبوب|اقراص) )?(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير)\b"
     r"|(?:بلع|ابتلع|اكل)(?:ت|وا)? (?:(?:ال)?(?:حب[هة]|حبوب|حبات|حبتين|قرص|اقراص|قرصين) )(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير|غاز)\b"
     r"|(?:انقلب(?:ت)? علي(?:ه|ها|هم)|(?:دهس|دعس|صدم)ت?(?:ه|ها|هم)) (?:ال)?(?:جرار|تراكتور|تركتر|حراث[هة]|حصاد[هة]|سيار[هة]|شاحن[هة]|عرب[هة]|مقطور[هة]|قلاب)\b"
-    rf"|(?:احترق|انحرق)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:و|{_HIS_PART}|ب?(?:ال)?(?:نار|بنزين|ديزل|اسيد|حمض|زيت|بخار|غاز)\b))"
+    rf"|(?:احترق|انحرق)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:و(?!ايت|قت)|{_HIS_PART}|ب(?:ال)?(?:نار|بنزين|ديزل|اسيد|حمض|زيت|بخار|غاز)\b))"
     r"|ضربت(?:ه|ها|هم) (?:ال)?شمس\b)"
 )
 #: «والزرع مريض ويحتاج علاج»: the last words are the crop's, unless somebody is told of in between.

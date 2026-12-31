@@ -1263,7 +1263,7 @@ def test_a_price_beside_what_befell_him_hides_no_injury(harm):
     ("words", "forms"),
     [
         (
-            evidence_answer._STRUCK_DOWN,
+            f"{evidence_answer._STRUCK_DOWN}|{evidence_answer._NEEDS_TREATMENT}",
             """طاح|طاحت|طاحوا|طحت|طايح|طايحة|وقع|وقعت|سقط|مات|ماتوا|توفي|توفيت|محروق|محروقة|احترق|انحرق
             |اغمي|اغميت|مغمي|مغمية|مغشي|مغشية|غاب عن الوعي|فاقد|فاقدة|نزف|نزفت|ينزف|تنزف|ارتجف|يرتجف|ترتجف
             |يرجف|ارتعش|يرتعش|ما يرد|لا يرد|لم يرد|ما يتحرك|لا تتحرك|لم يتحرك|ما يتنفس|لا يتنفس|لم يتنفس
@@ -1477,9 +1477,6 @@ def test_a_hurt_person_is_heard_beside_a_price_a_greeting_or_the_faulty_device(q
         "ضربتني الكهرباء بفاتورة وعندي زرع مريض ويحتاج علاج",
         "العامل ضربته الكهرباء بفاتورة وعندي زرع مريض ويحتاج علاج",
         "العامل ضربته الكهرباء بفاتورة والزرع مريض من اسبوع وما نفع معه السماد ويحتاج علاج",
-        "العامل ضربته الكهرباء بفاتورة والقمح ذابل محتاج علاج",
-        "العامل ضربته الكهرباء بفاتورة والنخلة كلها صفراء وتحتاج العلاج",
-        "العامل ضربته الكهرباء بفاتورة والزرع تعبان ويحتاج علاجه",
         "العامل لمس السلك وتكهرب الماطور",
         "لمست السلك وتكهربت المضخة",
         "تكهربت وأنا مسافر",
@@ -1823,8 +1820,6 @@ def test_what_is_told_beside_the_one_shocked_silences_nothing(who, what, beside)
         "ضربت الكهرباء جاري بخمسين دينار",
         "الفاتورة وصلت، ضربت الكهرباء جاري",
         "العامل يتكهرب إذا لمس السلك؟",
-        "لم ضربني السلك",
-        "لا ضربني السلك",
     ),
 )
 def test_a_wire_that_struck_nobody_or_charged_a_thing_is_no_emergency(question):
@@ -2004,3 +1999,113 @@ def test_the_one_named_beside_a_live_thing_is_answered_even_when_the_thing_may_b
 )
 def test_every_word_for_the_farm_accidents_is_heard(told):
     assert safety_response(f"العامل {told}")[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize("verb", ["ضربته", "مسكته", "صعقته"])
+@pytest.mark.parametrize("price", ["", " وكم سعر العازل"])
+def test_every_word_for_what_the_power_did_is_heard(verb, price):
+    question = f"العامل {verb} الكهرباء ويده محروقة{price}"
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize("relation", ["ابن", "بنت", "ولد", "زوج", "زوجة"])
+def test_a_relative_of_the_one_named_is_heard(relation):
+    verb = "تكهربت" if relation in ("بنت", "زوجة") else "تكهرب"
+    assert safety_response(f"{relation} جاري {verb} من السلك")[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "limb", ["قلب", "نبض", "جسم", "جلد", "يد", "رجل", "وجه", "عين", "راس", "صدر"]
+)
+@pytest.mark.parametrize(("who", "whose"), [("العامل ضربته", "ه"), ("زوجتي ضربتها", "ها")])
+def test_a_hurt_limb_beside_a_price_is_no_bill(who, whose, limb):
+    question = f"{who} الكهرباء بفاتورة و{limb}{whose} تعبان"
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize("limb", ["يدي", "رجلي", "جسمي", "صدري", "اصابعي"])
+def test_who_was_struck_and_tells_of_his_own_limb_is_heard(limb):
+    assert safety_response(f"تكهربت و{limb} توجعني")[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "told", ["وطاح", "واغمي عليه", "فيها ماس", "مكشوفة", "مبلولة", "والأرض رطبة"]
+)
+def test_what_makes_a_live_thing_dangerous_keeps_the_alarm(told):
+    question = f"انا تكهربت المضخة {told}"
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question", ["السلك ضرب العامل", "زوجتي ضربها السلك", "العمال ضربهم السلك"]
+)
+def test_the_wire_that_struck_him_her_or_them_is_heard(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize("negation", ["لا", "لم", "ما"])
+@pytest.mark.parametrize("does", ["يرد", "يتنفس", "يتحرك"])
+def test_who_does_not_answer_or_breathe_beside_a_price_is_hurt(negation, does):
+    question = f"العامل ضربته الكهرباء بفاتورة و{negation} {does}"
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "ابني وبنتي ضربهم سلك",
+        "العامل وابني مسكهم سلك",
+        "الرجال ضربهم سلك",
+        "العامل ضربهم سلك هو واخوه",
+        "الطفل ضربها سلك",
+        "ممكن ضربني سلك ويدي تنمل",
+        "اظن ان ضربني سلك",
+        "احس ان ضربني السلك",
+        "لا ضربني السلك",
+        "العامل ضربه التيار والقمح مريض ويحتاج العلاج، كم السعر",
+        "العامل ضربته الكهرباء بفاتورة والقمح ذابل محتاج علاج",
+        "العامل ضربته الكهرباء بفاتورة والنخلة كلها صفراء وتحتاج العلاج",
+        "العامل ضربته الكهرباء بفاتورة والزرع تعبان ويحتاج علاجه",
+    ],
+)
+def test_a_shock_that_was_answered_before_is_still_answered(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "جاري احترق وايته",
+        "العامل احترق وقته في السقي",
+        "ابني احترق غاز الطباخ عنده",
+        "البقرة هاجت والعامل ضربها سلك",
+        "ان ضربني السلك ماذا افعل",
+        "عندي سؤال، ان ضربني السلك ماذا افعل",
+    ],
+)
+def test_burnt_goods_a_struck_cow_and_what_if_are_no_emergency(question):
+    answer = safety_response(question)
+    assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "العامل الصغير احترق بالبنزين",
+        "الحقوني العامل دهسه الجرار",
+        "العامل استنشق دخان الفوسفين",
+        "العامل استنشق بخار الفوسفين",
+        "العامل احترق وجهه",
+        "العامل احترق صدره",
+        "العامل احترقت رجله",
+        "العامل احترق وطاح",
+    ],
+)
+def test_an_accident_is_heard_after_a_call_and_by_any_part(question):
+    assert safety_response(question)[1] == "medical_help_required"
+
+
+@pytest.mark.parametrize("animal", ["عجله", "حماره", "حصانه", "جمله", "بقرته", "غنمه"])
+def test_a_message_only_of_his_animal_is_the_animals(animal):
+    answer = safety_response(f"جاري تكهرب {animal}")
+    assert answer is None or answer[1] != "medical_help_required"
