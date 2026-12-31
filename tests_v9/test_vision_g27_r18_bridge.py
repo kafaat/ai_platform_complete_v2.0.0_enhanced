@@ -166,11 +166,28 @@ def test_project_catalog_survives_json_and_rejects_divergence():
         bridge.verify_snapshot(json.dumps(saved), graph)
 
 
-def test_external_r18_preserves_catalog():
-    sdk = pytest.importorskip("architecture_twin_sdk").create_default_sdk()
+def test_catalog_resolves_without_extra_top_level_fields():
+    model = sample()
+    graph = bridge.convert_g27_to_r18(model)
+    retained = ("project", "nodes", "edges", "apis", "tables", "events", "workflows")
+    _assert_catalog({key: graph[key] for key in retained}, model)
+
+
+def check_external_r18_import():
+    """Explicit SDK qualification. Missing SDK is an error in this run."""
+    from architecture_twin_sdk import create_default_sdk
+
+    sdk = create_default_sdk()
     root = Path(__file__).resolve().parents[1]
     model = bridge.build_model(REV, lambda rev, path: (root / path).read_bytes())
     graph = bridge.convert_g27_to_r18(model)
     imported = sdk.run("import.project", json.loads(json.dumps(graph)))
     assert (len(imported["nodes"]), len(imported["edges"])) == (13, 17)
     _assert_catalog(imported, model)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("SDK qualification requires enabled assertions")
+    check_external_r18_import()
+    print("PASS external R18 import and catalog resolution")
