@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 // الذي يفشل في vitest بـ«URL must be of scheme file»).
 const hooks = readFileSync(resolve(__dirname, '../hooks/useApi.ts'), 'utf8');
 const apiClient = readFileSync(resolve(__dirname, '../services/api/client.ts'), 'utf8');
+const satellitePage = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
 
 describe('Satellite runtime fixes', () => {
   it('تحليل الآن يستخدم imagery refresh القانوني لا vegetation /v1/analyze بمعرّف fld_*', () => {
@@ -24,5 +25,18 @@ describe('Satellite runtime fixes', () => {
     const page = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
     expect(page).toContain('{changeThresholdNote(change.thresholds)}');
     expect(page).toMatch(/change\?\.available\s+&& changeThresholdNote/);
+  });
+});
+
+describe('SatellitePage unreadable images', () => {
+  it('names those of the farm chart too', () => {
+    const analytics = readFileSync(resolve(__dirname, './AnalyticsPage.tsx'), 'utf8');
+    expect(analytics).toContain('<UnreadableImages dates={tsQ.data?.unreadable_dates} />');
+  });
+
+  it('names those of the drawn series, and of the vegetation series for NDVI alone', () => {
+    expect(satellitePage).toContain(
+      "<UnreadableImages dates={[rasterTs?.unreadable_dates, gridIndex === 'ndvi' && tsData?.unreadable_dates]} drawn={approvedPoints} />",
+    );
   });
 });

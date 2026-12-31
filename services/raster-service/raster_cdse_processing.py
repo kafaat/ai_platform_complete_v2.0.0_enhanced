@@ -232,7 +232,7 @@ def run_cdse_processing(ctx: Any, job_id: str, field_id: str, req: Any) -> None:
             if not tiff:
                 failed[ind] = "empty_response"
                 continue
-            tif_path = os.path.join(ctx.UPLOAD_DIR, f"cdse_{ind}_{uuid.uuid4().hex[:8]}.tif")
+            tif_path = os.path.join(ctx.UPLOAD_DIR, f"cdse_{ind}_{uuid.uuid4().hex}.tif")
             with open(tif_path, "wb") as fh:
                 fh.write(tiff)
             preq = ctx.ProcessRequest(

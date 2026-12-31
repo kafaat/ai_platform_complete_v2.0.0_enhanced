@@ -266,7 +266,7 @@ phenology_observations,v224_canonical_phenology_state.sql,221,True,True,True,Tru
 plugin_permission_audit,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 point_in_time_snapshots_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,1,1
 prescription_maps,v115_precision_agriculture_phase6.sql,121,True,True,True,True,True,,1,1,1,True,False,0,0
-prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,1,2
+prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,2,2
 processed_events,v93_processed_events.sql,98,False,False,False,False,False,,0,0,0,False,False,1,1
 processing_jobs,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,3,4
 raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,26,19

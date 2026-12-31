@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
-const st = vi.hoisted(() => ({ ts: undefined as unknown, grid: undefined as unknown, compared: [] as string[][] }));
+const st = vi.hoisted(() => ({ ts: undefined as unknown, timeline: undefined as unknown, grid: undefined as unknown, compared: [] as string[][] }));
 const idle = { data: undefined, isLoading: false, isError: false, refetch: () => {} };
 const mutation = { mutate: () => {}, mutateAsync: async () => ({}), isPending: false };
 
@@ -16,7 +16,7 @@ vi.mock('../hooks/useApi', () => ({
   useAnalyzeVegetation: () => mutation,
   useCurrentNDVI: () => idle,
   useFieldPrescription: () => idle,
-  useFieldImageryTimeline: () => idle,
+  useFieldImageryTimeline: () => ({ ...idle, data: st.timeline }),
   useIndicatorsCatalog: () => idle,
   useSeasons: () => idle,
   useFieldRecommendations: () => idle,
@@ -68,8 +68,8 @@ const grid = (quality_gate_passed?: boolean) => ({
   stats: { mean: 0.21, min: 0.21, max: 0.21 }, bbox: [44, 15, 44.1, 15.1], indicator_product: { quality_gate_passed },
 });
 const drawn = () => screen.getAllByTestId('chart')
-  .flatMap((c) => JSON.parse(c.getAttribute('data-series') ?? '[]') as { value?: number; ndvi?: number }[])
-  .map((p) => p.value ?? p.ndvi);
+  .flatMap((c) => JSON.parse(c.getAttribute('data-series') ?? '[]') as { value?: number | null; ndvi?: number }[])
+  .map((p) => (p.value === undefined ? p.ndvi : p.value));
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -78,7 +78,7 @@ beforeAll(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 });
-beforeEach(() => { st.ts = undefined; st.grid = undefined; st.compared = []; });
+beforeEach(() => { st.ts = undefined; st.timeline = undefined; st.grid = undefined; st.compared = []; });
 afterEach(cleanup);
 
 const show = async (page: React.ReactElement) => {
@@ -109,6 +109,22 @@ describe('SatellitePage', () => {
     expect(screen.getByText(/2 للعرض فقط في الشريط/)).toBeInTheDocument();
     expect(st.compared.slice(-1)[0]).toEqual(['2026-01-10', '2026-02-10']);
     expect(screen.queryByRole('option', { name: '2026-03-10' })).not.toBeInTheDocument();
+  });
+
+  it('names an unreadable day that stands on the axis without a value, and no day with one', async () => {
+    st.ts = {
+      ...series(point('1-10', 0.4), point('3-10', 0.6)), unreadable_dates: ['2026-02-10', '2026-03-10'],
+    };
+    // The catalogue lists its images without opening them, so the unreadable day is among them.
+    st.timeline = {
+      items: ['2026-01-10', '2026-02-10', '2026-03-10'].map((date) => (
+        { date, acquisition_datetime: `${date}T10:00:00Z`, cloud_pct: 3, thumbnail_url: null })),
+    };
+    await show(<SatellitePage />);
+    expect(drawn()).toEqual([0.4, null, 0.6]);
+    const note = screen.getByTestId('unreadable-images').textContent;
+    expect(note).toContain('2026-02-10');
+    expect(note).not.toContain('2026-03-10');
   });
 
   it('keeps the chosen dates while another series loads', async () => {

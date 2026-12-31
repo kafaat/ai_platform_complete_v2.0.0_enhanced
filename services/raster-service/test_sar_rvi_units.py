@@ -295,7 +295,7 @@ def test_a_radar_mean_needs_the_share_every_index_needs(
         assert result["observed_at"] == NEW
 
 
-async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):
+async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi", unread=()):
     """/v1/indices with a good NDVI, an NDRE over a fifth of the field, and this radar image."""
     from routers import observability
 
@@ -314,6 +314,8 @@ async def _with_ndvi(monkeypatch, radar, *, indices="ndvi,ndre,rvi"):
         return {**optical, "sar": radar}.get(index)
 
     def grid(layer, *_a):
+        if layer["cog_url"] in unread:
+            raise layer_lookup.CogReadFailure("synthetic")
         return {"stats": {"mean": {"ndvi": 0.6, "ndre": 0.3}[layer["cog_url"]]}, "grid": [[0.6]]}
 
     monkeypatch.setattr(observability, "AGENT_TOKEN", "test-token")
@@ -344,3 +346,12 @@ async def test_an_image_that_gives_no_mean_is_not_called_absent(monkeypatch, tmp
     assert result["note"].startswith("evidence_insufficient") and "withheld_values" not in result
     absent = await _with_ndvi(monkeypatch, None, indices="rvi")
     assert absent["evidence_sufficient"] is None and "COG" in absent["note"]
+
+
+async def test_an_unread_index_leaves_the_evidence_of_the_request_insufficient(monkeypatch):
+    """The other index is approved, and it says nothing about the one that could not be read."""
+    result = await _with_ndvi(monkeypatch, None, indices="ndvi,ndre", unread=("ndre",))
+    assert result["ndvi"] == 0.6 and result["ndre"] is None
+    assert result["evidence"]["ndvi"]["sufficient"] is True and "ndre" not in result["evidence"]
+    assert result["evidence_sufficient"] is False
+    assert result["evidence_insufficient_reasons"] == ["raster_image_unreadable"]
