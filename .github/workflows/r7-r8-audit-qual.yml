@@ -2,6 +2,9 @@ name: R7 R8 isolated audit materialization
 on:
   push:
     branches: [codex/wbi-erp-eco-r8-audit-only-qual-20261231]
+concurrency:
+  group: isolated-audit-r7AuditTmp
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -11,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1f1aeafe0e3af77f6b8439ec8f38aa54e1e6d6e8
+          ref: 04a56b384add34d2f89fdb2784f40a705a035cd7
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -22,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "1f1aeafe0e3af77f6b8439ec8f38aa54e1e6d6e8"
+          test "$(git rev-parse HEAD)" = "04a56b384add34d2f89fdb2784f40a705a035cd7"
           python scripts/ci/verify_all_generated.py --fix
           mkdir -p "$RUNNER_TEMP/audit-result"
           cp "execution-audit/generated/execution_dependency_audit.json" "$RUNNER_TEMP/audit-result/audit.json"
