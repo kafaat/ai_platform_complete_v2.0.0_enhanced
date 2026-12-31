@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2250d1ae4083940cdd1c29cac3d5635b2408195a4f99049786be47486e7b3249"
+          "content": "e976c5d03e3bb07f866ec5e58acd64fe0f3fdec6c3b6c52426c5accbec43ff39"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -4525,7 +4525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3efa7238b58e1edac06105bafb9d054b300a022ab6cdabe071af04b5fe987a68"
+          "content": "8917927dad42fde86f2b25f80c07322ee0356a6cbf44e5ae4c91acadb3dd347b"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.test.ts",
@@ -4535,7 +4535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dba4abb6135784f0c5b55de7509efdbf8692ade878feae9d4b5a35c160c5a55f"
+          "content": "8653e363f83a314864ea2c6886edd803b9b9926430ca9ab1fac11cfe8a143730"
         }
       ],
       "name": "frontend/src/hooks/useFeatureRegistry.ts",
@@ -27085,7 +27085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ad37c7cd26df9a0a62b3c33f97f03acd1b0c41f6374dfebdb5dc462ee08c0bb"
+          "content": "ffc4c43c47f1d048e30ea577718a104b36d74fca969b280321666e823b5220c5"
         }
       ],
       "name": "services/model-registry-adapter/tests/test_claim_recovery.py",
@@ -27095,7 +27095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39aef079eb307b4f1d1cbdfb8d761406b391eaa23bd9365f84e181b2de0b71fd"
+          "content": "2161753fdaf3448b05428d1bf49e250e1e2863f77a3c1fa9d7225b084d826e2c"
         }
       ],
       "name": "services/model-registry-adapter/tests/test_runtime.py",
