@@ -91,15 +91,25 @@ def _platform_headers() -> list[str]:
 def client():
     from starlette.applications import Starlette
     from starlette.middleware.cors import CORSMiddleware
+    from starlette.responses import Response
+    from starlette.routing import Route
     from starlette.testclient import TestClient
 
-    app = Starlette()
+    async def download(request):
+        headers = {"X-Package-SHA256": "a" * 64, "X-Private": "hidden"}
+        if not request.query_params.get("artifact_id"):
+            headers["X-Artifact-Id"] = "existing"
+        return Response(b"fixture", media_type="application/zip", headers=headers)
+
+    app = Starlette(routes=[Route("/export", download)])
+    config = {kw.arg: kw.value for kw in _cors_call().keywords}
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[ALLOWED],
         allow_credentials=True,
         allow_methods=_declared_methods(),
         allow_headers=_platform_headers(),
+        expose_headers=ast.literal_eval(config["expose_headers"]),
     )
     return TestClient(app)
 
@@ -154,3 +164,19 @@ def test_disallowed_origin_preflight_is_refused(client, method):
 def test_unlisted_header_is_still_refused(client):
     r = _preflight(client, ALLOWED, "GET", headers="authorization,x-forwarded-user")
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/export", "/export?artifact_id=existing"])
+def test_package_response_exposes_only_receipt_headers_to_allowed_web_client(client, path):
+    response = client.get(path, headers={"Origin": ALLOWED})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ALLOWED
+    assert response.headers["access-control-allow-credentials"] == "true"
+    exposed = {
+        h.strip().lower() for h in response.headers["access-control-expose-headers"].split(",")
+    }
+    assert exposed == {"x-artifact-id", "x-package-sha256"}
+    assert response.headers["x-package-sha256"] == "a" * 64
+    assert ("x-artifact-id" in response.headers) == ("?" not in path)
+    # The browser blocks the entire response without an allowed origin.
+    assert "access-control-allow-origin" not in client.get(path, headers={"Origin": DENIED}).headers

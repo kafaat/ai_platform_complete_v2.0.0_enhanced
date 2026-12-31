@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "file": "services/sahool-platform/api/main.py",
-  "total_lines": 1568,
+  "total_lines": 1569,
   "import_lines": 187,
   "top_level_symbols": 19,
   "direct_route_decorators": 0,
@@ -51,7 +51,7 @@
   },
   "embedded_business_logic_loc": 265,
   "categorized_symbol_loc": 508,
-  "uncategorized_residual_loc_estimate": 873,
+  "uncategorized_residual_loc_estimate": 874,
   "items": [
     {
       "name": "_PlatformMainModule",
@@ -166,8 +166,8 @@
     {
       "name": "_rate_client_key",
       "kind": "FunctionDef",
-      "line_start": 640,
-      "line_end": 643,
+      "line_start": 641,
+      "line_end": 644,
       "loc": 4,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -175,8 +175,8 @@
     {
       "name": "_prune_rate_buckets",
       "kind": "FunctionDef",
-      "line_start": 646,
-      "line_end": 649,
+      "line_start": 647,
+      "line_end": 650,
       "loc": 4,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -184,8 +184,8 @@
     {
       "name": "_build_rate_redis",
       "kind": "FunctionDef",
-      "line_start": 652,
-      "line_end": 672,
+      "line_start": 653,
+      "line_end": 673,
       "loc": 21,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -193,8 +193,8 @@
     {
       "name": "_rate_check_redis",
       "kind": "FunctionDef",
-      "line_start": 678,
-      "line_end": 695,
+      "line_start": 679,
+      "line_end": 696,
       "loc": 18,
       "category": "misc_bootstrap_compatibility",
       "decorators": []
@@ -202,8 +202,8 @@
     {
       "name": "rate_limit_middleware",
       "kind": "AsyncFunctionDef",
-      "line_start": 699,
-      "line_end": 739,
+      "line_start": 700,
+      "line_end": 740,
       "loc": 41,
       "category": "middleware_and_rate_limit",
       "decorators": [
@@ -213,8 +213,8 @@
     {
       "name": "_centroid_from_bbox",
       "kind": "FunctionDef",
-      "line_start": 870,
-      "line_end": 882,
+      "line_start": 871,
+      "line_end": 883,
       "loc": 13,
       "category": "parsers_mappers_serializers",
       "decorators": []
@@ -222,8 +222,8 @@
     {
       "name": "_rebuild_pydantic_models",
       "kind": "FunctionDef",
-      "line_start": 1530,
-      "line_end": 1540,
+      "line_start": 1531,
+      "line_end": 1541,
       "loc": 11,
       "category": "workflow_compatibility",
       "decorators": []

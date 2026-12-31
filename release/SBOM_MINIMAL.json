@@ -625,7 +625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eb5672f1e4585bc038f7e53b7a4161d14c1531537e2cd4b633bb4c5042dc6a92"
+          "content": "219795883fbb19d50a15a9d6feaa4f40361b6088b32c45255a86420a18a52e48"
         }
       ],
       "name": "frontend/package-lock.json",
@@ -33065,7 +33065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d734107783fcfc1ea9ce1b625f154a64c0aea8fc532ed7453cfd5c3aa1e0578"
+          "content": "7fec3ae0d5754537c0d6837d990bacefd61f03ba1d2b5254eb3c7e1c64c09d35"
         }
       ],
       "name": "services/sahool-platform/api/main.py",
@@ -43925,7 +43925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7d46444388f032e1181f6275c8e88a62d3f688a624838993ae47030153d950e"
+          "content": "0030a422fed194666236410249e9a05fd4fec9fce19c64688d0cd55b6de20a45"
         }
       ],
       "name": "services/sahool-platform/tests/test_prescriptions_router.py",
