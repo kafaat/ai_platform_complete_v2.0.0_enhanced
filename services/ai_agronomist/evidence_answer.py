@@ -1142,7 +1142,7 @@ _ANIMAL_DISEASE = (
 _HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b)"
 # A livestock location can intervene between a named patient and loss of consciousness.
 # Keep that link explicit: a witness reporting an animal's symptoms is not the patient.
-_LIVESTOCK_LOCATION_EN = (
+_LIVESTOCK_CONTEXT_EN = (
     rf"(?:near|beside|by|next to|tending|milking|feeding|herding|handling) "
     rf"(?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
 )
@@ -1151,9 +1151,11 @@ _PERSON_LOST_CONSCIOUSNESS = re.compile(
     rf"(?: (?:(?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين)|(?:في|داخل) (?:ال)?(?:حظير[هة]|عنبر)) (?:{_ANIMAL}))?"
     r" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها)))\b"
     rf"|\bفقدت? {_HUMAN} (?:الوعي|وعي(?:ه|ها))\b"
-    rf"|(?:{_PERSON}|\b(?:someone|somebody|co-?worker|colleague|helper)\b)"
-    rf"(?: (?:who|has|had|just|suddenly))*(?: {_LIVESTOCK_LOCATION_EN})? lost consciousness\b"
-    rf"|^\s*(?:he|she) (?:just )?lost consciousness (?:while |after )?{_LIVESTOCK_LOCATION_EN}"
+    rf"|\bغابت? {_HUMAN} عن (?:ال)?وعي\b"
+    rf"|{_HUMAN} سقطت? (?:فاقد(?:ا|[هة])? للوعي|مغميا عليه(?:ا)?)\b"
+    rf"|(?:{_PERSON}|\b(?:someone|somebody|co-?worker|colleague|helper|farmhand)\b)"
+    rf"(?: (?:who|has|had|just|suddenly))*(?: {_LIVESTOCK_CONTEXT_EN})? lost consciousness\b"
+    rf"|^\s*(?:he|she) (?:just )?lost consciousness (?:while |after )?{_LIVESTOCK_CONTEXT_EN}"
 )
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
 LIVESTOCK = (
