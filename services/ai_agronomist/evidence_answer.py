@@ -595,18 +595,28 @@ _A_WIRE = r"(?:ال)?(?:سلك|اسلاك|كيبل|كابل|واير)\b"
 _BETWEEN = (
     r"(?: (?:(?:ال)?(?:صغير|كبير|وحيد|رضيع)[هة]?|امس|اليوم|الان|الحين|قبل شوي|قد|تو[ها]?|فجا[هة]))?"
 )
-_CALLS_OUT = r"(?:يا (?:جماع[هة]|ناس|اخوان|شباب|دكتور)|الحقون[اي]|ساعدون[اي]|انقذون[اي]|ضروري|عاجل|للاسف|حاله طارئه)"
+_CALLS_OUT = r"(?:يا (?:جماع[هة]|ناس|اخوان|شباب|دكتور)|الحقون[اي]|ساعدون[اي]|انقذون[اي]|ضروري|عاجل|للاسف|حال[هة] طارئ[هة])"
 _NOT_HAPPENED = "".join(
     rf"(?<!\b{lead}{word} )"
-    for word in ("ما", "لا", "لم", "لو", "اذا", "ان", "ممكن", "كاد", "كان", "قد")
+    for word in ("ما", "لا", "لم", "لو", "اذا", "ان", "ممكن", "كاد", "لو كان", "ما قد")
     for lead in ("", "و", "ف")
 )
-_CHARGED = r"(?:ت|ان|[يم]ت)كهرب"
+_CHARGED = r"(?:(?:ت|ان|مت)كهرب|يتكهرب(?! (?:اذا|لو) ))"
 #: «جاري تكهربت مضخته»: the pump is charged, and nobody is hurt yet.
 _A_THING = (
-    r"(?! (?:علي|(?:ال)?(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
-    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف)))"
+    r"(?! (?:عليه|(?:ال)?(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
+    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف))(?!.* في[هة]? كهرب))"
 )
+
+
+def _the_current_struck(opens, current, did, q):
+    """«ضربت الكهرباء العامل»; with a price anywhere it is a bill, unless his harm is told."""
+    told = rf"{opens}(?:{current} {did} {_TOLD_OF}|(?:ضرب|مسك|صعق)ت? {current} {_TOLD_OF})"
+    if not (found := re.search(told, q)):
+        return False
+    return not re.search(rf"{_PRICED}|دينار", q) or bool(
+        re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", q[found.end() :])
+    )
 
 
 def _struck_by_a_wire(q):
@@ -616,20 +626,29 @@ def _struck_by_a_wire(q):
         r"|^(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)\s)"
     )
     person = rf"(?:[وف]?(?:ابن|بنت|ولد|زوج[هة]?) )?{_TOLD_OF}"
-    woman = rf"[وف]?(?:{_SHE}|(?:والدت|جارت|رضيعت|حرمت)ي|(?:بنت|ابنت|اخت|والدت|زوجت|طفلت|ام)نا)\b"
-    did = r"(?:ضرب|مسك|نتل|كهرب|نفض|شد)ت?"
+    woman = rf"[وف]?(?:{_SHE}|(?:والدت|جارت|رضيعت|حرمت|عيال|اولاد|اطفال)ي|(?:بنت|ابنت|اخت|والدت|زوجت|طفلت|ام)نا)\b"
+    several = r"[وف]?(?:(?:ال)?(?:عمال|مزارعين|اولاد|اطفال)|(?:عمال|عيال|اولاد|اطفال)(?:ي|نا))\b"
+    did = r"(?:ضرب|مسك|نتل|كهرب|نفض)ت?"
     current = r"(?:ال)?(?:تيار|كهرباء?)"
     return (
         re.search(
-            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه|ها|هم) {_A_WIRE}|{_CHARGED}(?:وا)?\b{_A_THING})"
-            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
+            rf"{opens}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا)?\b{_A_THING})"
+            # «العامل ضربها سلك» beats the cow with one, unless a woman or several are told of.
+            rf"|{woman}{_BETWEEN} {did}ها {_A_WIRE}|{several}{_BETWEEN} {did}هم {_A_WIRE}"
+            rf"|(?:{woman}|{several}){_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
+            rf"|{person}{_BETWEEN} {_CHARGED}ت(?=\s*(?:$|[،,.؟!;؛])|\s+و)"
             rf"|[وف]?{_A_WIRE} {did} {_TOLD_OF}"
-            rf"|{_NO_BILL}[وف]?(?:{current} {did} {_TOLD_OF}|(?:ضرب|مسك|صعق)ت? {current} {_TOLD_OF})"
-            rf"|[وف]?(?:انا )?{_CHARGED}ت من\b|[وف]?انا {_CHARGED}ت\b{_A_THING})",
+            rf"|[وف]?انا {_CHARGED}ت\b{_A_THING})"
+            # A cow or a pump may be meant by a later «تكهربت من السلك».
+            rf"|^{_CHARGED}ت من\b",
             q,
         )
         is not None
-        or re.search(rf"(?:(?<=\bبعد ما )|{_NOT_HAPPENED})\b[وف]?{did}ني {_A_WIRE}", q) is not None
+        or _the_current_struck(rf"{opens}[وف]?", current, did, q)
+        or re.search(
+            rf"(?:(?<=\bبعد ما )|(?<=\bبعد ان )|{_NOT_HAPPENED})\b[وف]?{did}ني {_A_WIRE}", q
+        )
+        is not None
     )
 
 
@@ -1252,7 +1271,19 @@ def safety_response(question):
         # Clause by clause: «ضربتني الكهرباء بفاتورة وبقرتي ماتت» hurts nobody, and the worker
         # the wire struck is not hidden by the herd named beside him.
         clauses = re.split(r"[،,.؟!;؛]\s*|\s(?=و)", q)
-        return _EMERGENCY if any(map(_struck_by_power, clauses)) else livestock
+        # Who «تكهربت من السلك» is, the words before it tell: then it opens no message.
+        clauses = [
+            clause if not at and not re.search(_ANIMAL, clause) else f"، {clause}"
+            for at, clause in enumerate(clauses)
+        ]
+        bill = re.search(rf"{_PRICED}|دينار", q)
+        for clause in clauses:
+            if _struck_by_a_wire(clause) or (
+                _struck_by_power(clause)
+                and (not bill or re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", clause))
+            ):
+                return _EMERGENCY
+        return livestock
     if _tells_of_a_hurt_person(q):
         return _EMERGENCY
     if re.search(_GYPSUM_ESTIMATE, q):
