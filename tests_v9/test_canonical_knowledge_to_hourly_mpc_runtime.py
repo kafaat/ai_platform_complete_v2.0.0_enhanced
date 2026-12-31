@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from api.canonical_energy_microgrid_capability import PRODUCT_VERSION as ENERGY_VERSION
+from api.canonical_energy_microgrid_capability import STANDARD_PRODUCT_VERSION
 from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_root_zone_profile import build_canonical_root_zone_profile
@@ -146,14 +146,16 @@ def _graph(sprinkler):
             "status": "verified",
             "operational_eligible": True,
             "energy_system_id": "energy-1",
-            "product_version": ENERGY_VERSION,
+            "product_version": STANDARD_PRODUCT_VERSION,
             "evidence": {
-                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 50.0}}
+                "battery_horizon_ac_budget_kwh": 0.0,
+                "load_profiles": {"pump": {"load_type": "main_pump", "continuous_kw": 50.0}},
             },
             "hourly_envelopes": [
                 {
                     "hour": (now + timedelta(hours=i)).isoformat(),
                     "maximum_continuous_load_kw": 100.0,
+                    "battery_discharge_limit_kw": 0.0,
                     "maximum_starting_kva": 150.0,
                     "permitted_load_ids": ["pump"],
                     "energy_cost_per_kwh": 0.1,
@@ -178,7 +180,7 @@ def _graph(sprinkler):
         },
         required_energy_load_ids=["pump"],
     )
-    assert graph.status == "verified"
+    assert graph.status == "verified", graph.blocking_reasons
     payload = graph.to_dict()
     payload["irrigation_capability_digest"] = graph.capability_digest
     payload["pump_starting_kva"] = 60.0
