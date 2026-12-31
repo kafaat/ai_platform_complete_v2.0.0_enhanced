@@ -44,6 +44,9 @@ One advisory transaction lock per tenant and field:
   edit takes its source and assignment rows `NOWAIT` for the same reason.
   Registering a new source takes no field lock; as before, it may wait up to 2 s for another
   registration on the same farm.
+  One wait remains, as before this lock: an approval holds its own execution's row while it asks the
+  activation gate, so a cancellation of that same execution can wait for the call (up to 5 s).
+  Nothing is approved or running then.
 - **Only an automatic opening waits**, holding nothing a stop needs: up to `LOCK_WAIT_S` (2 s) for
   each field, then 503 `AQUIFER_FIELD_SOURCE_BEING_CHANGED`, because that route reports any other
   503 as decision-service being down.
@@ -51,7 +54,9 @@ One advisory transaction lock per tenant and field:
   and the opening first read, without the lock, whether the field is on a well; if so they ask the
   gate (`ask_before_locking`), take the lock and read again. The answer is applied where the
   reservation asks for it, in the same transaction. If the field became a well field between the two
-  reads, the gate was not asked, and nothing is reserved: 503, try again.
+  reads, the gate was not asked, and nothing is reserved: 503, try again. An opening's retry that
+  reuses water already held asks the gate too and ignores the answer, so it can take up to 5 s longer
+  while the gate is down.
 - **A deadlock is "try again".** SQLSTATE 40P01 and 55P03 answer 503 `write_in_progress` in the
   manual transition and in the edit; an automatic opening answers 503
   `AQUIFER_RESERVATION_UNAVAILABLE`.

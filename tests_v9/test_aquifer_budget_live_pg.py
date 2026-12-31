@@ -1796,6 +1796,7 @@ async def test_governed_reservation_rechecks_field_binding_after_activation(live
             target,
             live["source"],
             VALID_FROM,
+            timeout=10,  # asked under the field's lock, this would wait for ever
         )
         return {"enforced": True, "gate_state": "enabled"}
 
@@ -1828,6 +1829,7 @@ async def _assign_well_while_activating(live, monkeypatch, target, valid_from):
             target,
             live["source"],
             valid_from,
+            timeout=10,  # asked under the field's lock, this would wait for ever
         )
         return {"enforced": True, "gate_state": "enabled"}
 
