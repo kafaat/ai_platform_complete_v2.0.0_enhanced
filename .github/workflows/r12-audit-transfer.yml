@@ -1,0 +1,55 @@
+name: WBI ERP R12 audit qualification transfer
+on:
+  push:
+    branches:
+      - codex/qual-2300-audit-20261231
+    paths:
+      - '.github/workflows/r12-audit-transfer.yml'
+permissions: {}
+jobs:
+  audit-transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact R12 source for reproduction
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2ff885697626d802f340ba5ff681380f42ad3044
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Reproduce audit on the source-only tree
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2ff885697626d802f340ba5ff681380f42ad3044
+          python scripts/ci/execution_dependency_audit.py --generate
+          printf '%s  %s\n' '1afb169e476894f297d11781b2453a33272ae9dc0e08676322ec01ef92462fc9' 'execution-audit/generated/execution_dependency_audit.json' | sha256sum -c -
+          test "$(git hash-object execution-audit/generated/execution_dependency_audit.json)" = 4f56d7782260f1aa24768f17a6890e6d4be98920
+      - name: Checkout isolated destination
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          path: delivery
+      - name: Store verified audit only on qualification branch
+        working-directory: delivery
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin refs/heads/codex/qual-2300-audit-20261231 | cut -f1)" = "$EXPECTED_HEAD"
+          cp ../source/execution-audit/generated/execution_dependency_audit.json execution-audit/generated/execution_dependency_audit.json
+          test "$(git hash-object execution-audit/generated/execution_dependency_audit.json)" = 4f56d7782260f1aa24768f17a6890e6d4be98920
+          git add -- execution-audit/generated/execution_dependency_audit.json
+          test "$(git diff --cached --name-only)" = execution-audit/generated/execution_dependency_audit.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: store verified R12 execution audit on isolated qualification branch'
+          git push origin HEAD:refs/heads/codex/qual-2300-audit-20261231
