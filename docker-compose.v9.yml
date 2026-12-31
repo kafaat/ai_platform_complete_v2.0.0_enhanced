@@ -2343,6 +2343,9 @@ services:
       DECISION_SERVICE_URL: http://sahool-decision-service:8160
       # Same shared bearer the decision-service token guard validates (single source).
       DECISION_SERVICE_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
+      # Keep claim proofs stable across bearer rotation and across all replicas of this adapter.
+      # Before changing the effective secret (including the first override), drain pending claims.
+      REGISTRY_DELIVERY_TOKEN_SECRET: ${REGISTRY_DELIVERY_TOKEN_SECRET:-}
       REGISTRY_ADAPTER_ID: ${REGISTRY_ADAPTER_ID:-}
       # WORKER-IDENTITY-BINDING: when set, the adapter signs an X-Worker-Assertion binding its
       # REGISTRY_ADAPTER_ID (subject) to each worker-driven GET. Must MATCH the decision-service
