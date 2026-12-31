@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from shared.contracts.decision_identity import candidate_decision_id
 from shared.contracts.remote_sensing import DiagnosisDecisionReferralV1, DiagnosisHypothesisV1
 from shared.contracts.remote_sensing.decision_referral_v1 import (
     FieldContextRefV1,
@@ -36,10 +37,6 @@ def _read_receipt(response: httpx.Response, operation: str) -> dict[str, Any]:
     return receipt
 
 
-def _has_receipt_id(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
 class DecisionBridge:
     def __init__(self, base_url: str | None = None, timeout_s: float = 8.0) -> None:
         self.base_url = (base_url or os.getenv("DECISION_SERVICE_URL", "")).rstrip("/")
@@ -64,9 +61,10 @@ class DecisionBridge:
             "idmp_rs8_decision_"
             + hashlib.sha256(f"{diagnosis.diagnosis_ref}|{snapshot_hash}".encode()).hexdigest()
         )
+        tenant = str(diagnosis.tenant_id)
         headers = {
             **decision_service_auth_headers(),
-            "X-Tenant-Id": str(diagnosis.tenant_id),
+            "X-Tenant-Id": tenant,
             "Content-Type": "application/json",
             "Idempotency-Key": snapshot_idempotency,
         }
@@ -122,9 +120,11 @@ class DecisionBridge:
             if (
                 snapshot.get("persisted") is not True
                 or snapshot.get("snapshot_hash") != snapshot_hash
-                or not _has_receipt_id(snapshot_id)
+                or not isinstance(snapshot_id, str)
+                or not snapshot_id.strip()
             ):
                 raise RuntimeError("decision_snapshot_receipt_unconfirmed")
+            lineage = candidate_lineage_id(diagnosis.diagnosis_ref, snapshot_hash)
             decision_payload = {
                 "field_id": diagnosis.field_id,
                 "season_id": diagnosis.season_id,
@@ -137,9 +137,7 @@ class DecisionBridge:
                     "approval_required": True,
                     # Deterministic content identity: decision-service derives the decision_id
                     # from tenant + this lineage, so a retry replays instead of duplicating.
-                    "candidate_lineage_id": candidate_lineage_id(
-                        diagnosis.diagnosis_ref, snapshot_hash
-                    ),
+                    "candidate_lineage_id": lineage,
                     "diagnosis_ref": diagnosis.diagnosis_ref,
                     "suspected_condition": diagnosis.suspected_condition,
                     # The referral is a hypothesis among alternatives (pest/disease
@@ -169,9 +167,9 @@ class DecisionBridge:
                 result.get("accepted") is not True
                 or result.get("authoritative") is not True
                 or result.get("persisted") is not True
-                or result.get("tenant_id") != str(diagnosis.tenant_id)
+                or result.get("tenant_id") != tenant
                 or result.get("stage") != decision_payload["stage"]
-                or not _has_receipt_id(result.get("decision_id"))
+                or result.get("decision_id") != candidate_decision_id(tenant, lineage)
             ):
                 raise RuntimeError("decision_referral_receipt_unconfirmed")
 

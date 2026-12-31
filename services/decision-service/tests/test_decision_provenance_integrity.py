@@ -134,10 +134,10 @@ def _payload(**over):
 def test_candidate_without_id_derives_it_from_tenant_and_lineage():
     from main import derive_decision_id
 
-    cand = _payload(stage="candidate", decision_value={"candidate_lineage_id": "rs8_abc"})
+    cand = _payload(stage="candidate", decision_value={"candidate_lineage_id": "  rs8_abc  "})
     first = derive_decision_id(tenant_id=TENANT, payload=cand, idempotency_key=None)
     retry = derive_decision_id(tenant_id=TENANT, payload=cand, idempotency_key="other-key")
-    assert first == retry and first.startswith("dec_")
+    assert first == retry == "dec_4484cb35f4f532f86a58b3ae"
     assert derive_decision_id(tenant_id=OTHER, payload=cand, idempotency_key=None) != first
 
 
@@ -169,7 +169,8 @@ def test_a_candidate_retry_reaches_persistence_under_the_same_id(client, monkeyp
         )
         assert result.status_code == 200, result.text
         ids.append(writer.call_args.kwargs["decision_id"])
-    assert ids[0] == ids[1]
+        assert result.json()["decision_id"] == ids[-1]
+    assert ids == ["dec_40a66b5fa7eebd25d6aebfbc"] * 2
 
 
 # ── F2: typed provenance persisted inside decision_value ───────────────────────────────────

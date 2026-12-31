@@ -4,6 +4,8 @@ from uuid import UUID
 import pytest
 from diagnosis_engine import build_diagnosis
 
+from shared.contracts.decision_identity import candidate_decision_id
+
 
 def confirmed_record():
     return {
@@ -351,7 +353,9 @@ def _referral_race(
                 "persisted": True,
                 "tenant_id": tenant,
                 "stage": body["stage"],
-                "decision_id": "dec_candidate",
+                "decision_id": candidate_decision_id(
+                    tenant, body["decision_value"]["candidate_lineage_id"]
+                ),
             }
         if first_receipts and path in first_receipts:
             return first_receipts.pop(path)(receipt)
@@ -443,6 +447,12 @@ def test_referral_failure_requires_fresh_version_for_retry(monkeypatch, tmp_path
         ("decision", 200, {"persisted": "true"}),
         ("decision", 200, {"accepted": False}),
         ("decision", 200, {"decision_id": ""}),
+        pytest.param(
+            "decision",
+            200,
+            {"decision_id": "dec_2662caa50c4e5965e9299b35"},
+            id="same-tenant-other-candidate",
+        ),
         ("decision", 200, {"tenant_id": "other-tenant"}),
         ("decision", 200, {"stage": "recommendation"}),
         ("decision", 302, {}),
