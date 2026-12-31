@@ -210,7 +210,9 @@ async def test_live_v352_atomic_hold_scope_refresh_and_rollback():
                 is None
             )
             assert await db.fetchval("SELECT 1") == 1
-        await db.execute((root / "v352_shared_battery_reservation_ledger.sql").read_text())
+        await db.execute(
+            (root / "v352_shared_battery_reservation_ledger.sql").read_text(encoding="utf-8")
+        )
         # Unique physical identity applies globally, including a different RLS tenant.
         duplicate = copy.deepcopy(row)
         duplicate["evidence"]["bms_observation"].update(
@@ -448,7 +450,11 @@ async def test_live_v352_atomic_hold_scope_refresh_and_rollback():
             receipt["idempotency_key"]: receipt,
         }
         with pytest.raises(asyncpg.PostgresError, match="BATTERY_RESERVATION_LEDGER_NOT_EMPTY"):
-            await db.execute((root / "v352_shared_battery_reservation_ledger.down.sql").read_text())
+            await db.execute(
+                (root / "v352_shared_battery_reservation_ledger.down.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
         await db.execute("ROLLBACK")
     finally:
         if peer is not None:
