@@ -27145,7 +27145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "06e66cbb64d8efc2c9c3d5aab91c00ac58f2bd6cb720867576ea6ea2279d94ad"
+          "content": "ba1e3c04e802aba24bbd38cd6dea4f296d6fd41dc1120fb9eb6b061371d80c6b"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -39025,7 +39025,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "589f3fe8f1044f802d1deb70b031bdf6f8b197b3fe230658e6d615b90a108a60"
+          "content": "b2649a467d802f7ea65194dc4cb07497650e51ec92d2668dfa75888ec5a665a5"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -46005,7 +46005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c919b4ed5e9a1470fa565a7cf764b97b9e520888fd8b56a5fb3782dc45bf369"
+          "content": "36150c7499ccab7ea58e2ca778bd3c7c2703958a01097d781b6a1bfb48395cdb"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
