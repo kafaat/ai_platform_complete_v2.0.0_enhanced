@@ -1,0 +1,40 @@
+name: GEO R16 distributed Dask process qualification
+on:
+  push:
+    branches:
+      - codex/geo-r16-distributed-ci-20261231
+permissions:
+  contents: read
+jobs:
+  distributed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install isolated qualification dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/geo-r16-distributed"
+          git rev-parse HEAD HEAD^{tree} > "$RUNNER_TEMP/geo-r16-distributed/source.txt"
+          test -z "$(git status --porcelain)"
+          python -m pip install -r tools/eo_acceptance/requirements-zarr.txt -r services/raster-service/requirements.txt 'distributed==2026.11.0'
+          python -m pip check
+          python -m pip freeze > "$RUNNER_TEMP/geo-r16-distributed/versions.txt"
+      - name: Run two process workers against verified fixture
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:services/raster-service:tools/eo_acceptance/geo_r15_perf
+          python tools/eo_acceptance/geo_r15_perf/create_fixture.py
+          python tools/eo_acceptance/geo_r15_perf/bench_distributed_read.py --qualifier tools/eo_acceptance/qualify_raster_zarr.py --qualifier-blob "$(git rev-parse HEAD:tools/eo_acceptance/qualify_raster_zarr.py)" --source-sha "$(git rev-parse HEAD)" --bundle "$RUNNER_TEMP/geo-r15-perf-fixture/bundle" --manifest-sha256 "$(cat "$RUNNER_TEMP/geo-r15-perf-fixture/manifest.sha256")" --cog "$RUNNER_TEMP/geo-r15-perf-fixture/source.tif" --expected-cog-sha256 bd53ae4ab080049577a171fe61ac8ed8b1b99e57b7da407193c5401d5168bff3 --repeats 20 --output "$RUNNER_TEMP/geo-r16-distributed/distributed.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r16-distributed-qualification
+          path: ${{ runner.temp }}/geo-r16-distributed
+          retention-days: 3
+          if-no-files-found: error
