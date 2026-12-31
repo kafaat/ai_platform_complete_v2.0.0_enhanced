@@ -3044,6 +3044,7 @@ SAT-009,test,tests_v9/test_v25_seed_and_raster_quality.py,3,applied
 SAT-009,test,tests_v9/test_vegetation_raster_ndvi.py,3,applied
 SAT-009,test,tests_v9/test_w1_01_soil_raster_tenant_contract.py,3,applied
 SAT-009,test,tests_v9/test_w1_21_ndvi_raster_readers.py,3,applied
+SAT-009,test,tools/eo_acceptance/tests/test_qualify_raster_zarr.py,3,applied
 SEC-001,service,services/field-management-service/main.py,10,applied
 SEC-001,test,scripts_v9/test_tenant_isolation.sql,3,applied
 SEC-001,test,services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py,3,applied

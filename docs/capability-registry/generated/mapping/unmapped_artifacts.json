@@ -17252,6 +17252,10 @@
     "kind": "tests"
   },
   {
+    "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+    "kind": "tests"
+  },
+  {
     "path": "tools/sahool_qa/tests/test_geo.py",
     "kind": "tests"
   },

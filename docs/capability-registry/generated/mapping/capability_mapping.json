@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9100,
+    "files_scanned": 9102,
     "files_by_kind": {
       "backend": 1408,
       "database": 466,
       "governance": 92,
       "mobile": 442,
-      "other": 2511,
-      "tests": 3363,
+      "other": 2512,
+      "tests": 3364,
       "web": 818
     },
-    "unmapped_artifacts": 4321,
+    "unmapped_artifacts": 4322,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5013,
+      "python_functional": 5015,
       "raw": 4087
     },
-    "test_dependency_files": 2639,
-    "test_dependency_edges": 9829,
+    "test_dependency_files": 2640,
+    "test_dependency_edges": 9833,
     "test_dependency_bounded_files": 1463,
     "test_dependency_unresolved_relations": 48
   },
@@ -11651,23 +11651,23 @@
       ],
       "database": [
         {
-          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:879",
+          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:1040",
           "score": 18
         },
         {
-          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:993",
+          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:916",
           "score": 18
         },
         {
-          "value": "procurement_order_items @ tests_v9/test_odoo_bridge_tenant_honesty.py:990",
+          "value": "procurement_order_items @ tests_v9/test_odoo_bridge_tenant_honesty.py:1037",
           "score": 18
         },
         {
-          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:875",
+          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:1032",
           "score": 18
         },
         {
-          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:985",
+          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:911",
           "score": 18
         },
         {
@@ -11715,15 +11715,19 @@
       ],
       "events": [
         {
-          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1294",
+          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1351",
           "score": 18
         },
         {
-          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:699",
+          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:761",
           "score": 18
         },
         {
-          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:709",
+          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:772",
+          "score": 18
+        },
+        {
+          "value": "sahool.erp_purchase_order_attempt.v1 @ tests_v9/test_odoo_bridge_tenant_honesty.py:1304",
           "score": 18
         }
       ],
@@ -11903,7 +11907,7 @@
         "backend": 9,
         "routes": 19,
         "database": 13,
-        "events": 3,
+        "events": 4,
         "web": 1,
         "mobile": 4,
         "tests": 9,
@@ -12171,15 +12175,15 @@
       ],
       "events": [
         {
-          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1294",
+          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1351",
           "score": 17
         },
         {
-          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:699",
+          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:761",
           "score": 17
         },
         {
-          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:709",
+          "value": "sahool.erp_purchase_order_attempt.v1 @ services/odoo-bridge/erp_runtime.py:772",
           "score": 17
         },
         {
@@ -57672,6 +57676,10 @@
     },
     {
       "path": "tools/eo_acceptance/tests/test_experiments.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
       "kind": "tests"
     },
     {
@@ -122234,12 +122242,12 @@
         {
           "source": "services/odoo-bridge/erp_runtime.py",
           "kind": "loader",
-          "line": 422
+          "line": 458
         },
         {
           "source": "services/odoo-bridge/erp_runtime.py",
           "kind": "source_read",
-          "line": 421
+          "line": 457
         },
         {
           "source": "services/odoo-bridge/main.py",
@@ -139155,7 +139163,7 @@
         {
           "source": "services/sahool-platform/api/routers/tasks.py",
           "kind": "import",
-          "line": 218
+          "line": 236
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
@@ -139906,6 +139914,37 @@
           "source": "tools/eo_acceptance/stac.py",
           "kind": "import",
           "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/cog_writer.py",
+          "kind": "import",
+          "line": 198
+        },
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 309
+        },
+        {
+          "source": "services/raster-service/object_store.py",
+          "kind": "import",
+          "line": 199
+        },
+        {
+          "source": "tools/eo_acceptance/qualify_raster_zarr.py",
+          "kind": "import",
+          "line": 15
         }
       ],
       "unresolved": []

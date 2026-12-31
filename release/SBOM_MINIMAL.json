@@ -27175,7 +27175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba1e3c04e802aba24bbd38cd6dea4f296d6fd41dc1120fb9eb6b061371d80c6b"
+          "content": "911b49bf4fd20ea3c8dedf8c690b30d71e7319a223b04122a4e5d08a8c5cc9b5"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "36150c7499ccab7ea58e2ca778bd3c7c2703958a01097d781b6a1bfb48395cdb"
+          "content": "efd2bc9b291ee7ac26c5d4e49925361a1c46aaba00ea22defadb5dea82327640"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",

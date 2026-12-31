@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9100**
+- Files scanned: **9102**
 - Ambiguous artifacts queued: **362**
-- Unmapped artifacts queued: **4321**
+- Unmapped artifacts queued: **4322**
 
 ## Capability coverage
 
@@ -36,7 +36,7 @@
 | FM-004 | farm_management | 37 | 87 | 86 | 54 | 26 | 21 | 85 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
-| FM-007 | farm_management | 9 | 19 | 13 | 3 | 1 | 4 | 9 | 7 |
+| FM-007 | farm_management | 9 | 19 | 13 | 4 | 1 | 4 | 9 | 7 |
 | FM-008 | farm_management | 12 | 32 | 5 | 5 | 0 | 0 | 10 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
