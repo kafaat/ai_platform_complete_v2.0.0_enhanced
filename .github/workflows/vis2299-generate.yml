@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 7982fe7360db9eb05a69db85220e3de8b920717a
+          ref: 18812a823a1108141e9b0574d2493e5d8fae23ef
           fetch-depth: 1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -23,7 +23,7 @@ jobs:
       - name: Generate from the clean pinned source and validate
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "7982fe7360db9eb05a69db85220e3de8b920717a"
+          test "$(git rev-parse HEAD)" = "18812a823a1108141e9b0574d2493e5d8fae23ef"
           test ! -e .github/workflows/vis2299-generate.yml
           python -u scripts/ci/verify_all_generated.py --fix
           python scripts/release/validate_release_package.py
@@ -44,5 +44,5 @@ jobs:
           PY
           git diff --cached --name-only -z | xargs -0 sha256sum
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "chore(vision): regenerate source governance and release evidence"
-          git push origin HEAD:refs/heads/codex/qual-vis2299-09b2a9da2-generated-v8
+          git push origin HEAD:refs/heads/codex/qual-vis2299-09b2a9da2-generated-v9
           git rev-parse HEAD
