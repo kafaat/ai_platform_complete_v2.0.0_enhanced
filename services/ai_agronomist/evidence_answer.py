@@ -599,8 +599,14 @@ _A_WIRE = r"(?:ال)?(?:سلك|اسلاك|كيبل|كابل|واير)\b"
 _BETWEEN = (
     r"(?: (?:(?:ال)?(?:صغير|كبير|وحيد|رضيع)[هة]?|امس|اليوم|الان|الحين|قبل شوي|قد|تو[ها]?|فجا[هة]))?"
 )
-_GREETED = r"(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|قبل شوي)"
-_CALLS_OUT = r"(?:يا (?:جماع[هة]|ناس|اخوان|شباب|دكتور)|الحقون[اي]|ساعدون[اي]|انقذون[اي]|ضروري|عاجل|للاسف|حال[هة] طارئ[هة])"
+_GREETED = r"(?:السلام عليكم(?: ورحم[هة] الله(?: وبركاته)?)?|سلام عليكم|مرحبا|امس|اليوم|الان|قبل (?:شوي|قليل))"
+_CALLS_OUT = (
+    r"(?:يا \w+(?: (?:ال)?(?:كريم|عزيز|غالي|فاضل))?|(?:الحق|ساعد|انقذ)(?:وا?)?(?:ني|نا)|ضروري|عاجل|للاسف|حال[هة] طارئ[هة]"
+    r"|لو سمحت(?:م|وا)?|من فضلك(?:م)?|بسرع[هة]|الله يخليك(?:م)?|تكف(?:ي|ون)|ارجوك(?:م)?|(?:ال)?نجد[هة])"
+)
+#: Where a sentence about somebody begins. A call for help before it hid the shock:
+#: «الحقوني العامل ضربته الكهرباء».
+_OPENS = rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)|(?:^|\s){_CALLS_OUT}\s|^{_GREETED}\s)"
 _NOT_HAPPENED = "".join(
     rf"(?<!\b{lead}{word} )"
     for word in (
@@ -625,25 +631,11 @@ _DEVICE = (
     r"(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
     r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف)"
 )
-_NOTHING_MORE = r"\s*[،,.؟!]*\s*$"
-#: «ولدي تكهرب المضخة فيها عيب»، «ابني تكهرب من السلك وانا معه»: whoever is named was struck,
-#: whatever is told beside it, and every wider exception lost hurt people. It is the thing only when
-#: nothing more is told than what rain does to it («السور إذا نزل المطر»), or than that it is the
-#: neighbour's («جاري تكهرب سوره»، «… السور القديم عنده»). «امي تكهربت غسالتها» is answered as hers.
-_IN_THE_RAIN = (
-    rf"(?! (?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:اذا|لو)"
-    rf" (?:امطرت?|(?:نزل|هطل|جا|جاء|صار|كان)ت? (?:ال)?(?:مطر|امطار)){_NOTHING_MORE})"
-)
-#: «مضخه» is «مضخة» in haste, not «مضخته».
-_THE_NEIGHBOURS_THING = (
-    rf"[وف]?جار(?:ي|نا|تي){_BETWEEN} {_CHARGED}ت?\b"
-    rf" (?:(?!(?:مضخ|غسال|ثلاج|شبك|حظير|بقر)ه\b){_DEVICE}\w*(?:ه|ها|هم)"
-    rf"|(?:ال)?{_DEVICE}\w*(?: ال\w+)? (?:عند|حق|تبع)(?:ه|ها|هم)){_NOTHING_MORE}"
-)
-#: «العمال تكهربت المضخة»، «جاري تكهربت مضخته»: the word is the thing's. With one word more it may be
-#: of them («… ومات واحد»، «العامل تكهربت المضخة وطاح»).
-#: «تكهربوا» is said of people only.
-_THE_THING_ALONE = rf"(?! (?:ال)?{_DEVICE}\w*(?: (?:عند|حق|تبع)(?:ه|ها|هم))?{_NOTHING_MORE})"
+#: «ولدي تكهرب المضخة فيها عيب»، «العمال تكهربت المضخة»، «امي تكهربت غسالتها»: whoever is named was
+#: struck. The word may be the thing's as well («جاري تكهرب سوره»), and it is answered all the same:
+#: every exception that heard only the thing also silenced somebody who was hurt. Only a whole message
+#: of an animal and its death is the animal's: «جاري تكهربت بقرته وماتت».
+_HIS_ANIMAL = r"(?:ال)?(?:بقر|عجل|ثور|غنم|خروف|كبش|نعج|ماعز|معز|عنز|تيس|حمار|حصان|جمل|ناق|دجاج)\w*(?: و(?:مات|نفق|طاح)ت)?"
 #: «لمست السلك وتكهربت المضخة»: here the word is the thing's, and nobody is hurt yet.
 _A_THING = (
     rf"(?! (?:عليه|(?:ال)?{_DEVICE})(?!\w* كانت?\b)"
@@ -675,10 +667,6 @@ def _the_current_struck(opens, current, did, q):
 
 def _struck_by_a_wire(q):
     """«ابني مسكه السلك»، «السلك ضرب العامل»، «ابني تكهرب»: told as done, of a person."""
-    opens = (
-        rf"(?:^|[،,.؟!;؛]\s*|\s(?=و)|(?:^|\s){_CALLS_OUT}\s"
-        rf"|^{_GREETED}\s)"
-    )
     person = rf"(?:[وف]?(?:ابن|بنت|ولد|زوج[هة]?) )?{_TOLD_OF}"
     woman = rf"[وف]?(?:{_SHE}|(?:والدت|جارت|رضيعت|حرمت|عيال|اولاد|اطفال)ي|(?:بنت|ابنت|اخت|والدت|زوجت|طفلت|ام)نا)\b"
     several = r"[وف]?(?:(?:ال)?(?:عمال|مزارعين|اولاد|اطفال)|(?:عمال|عيال|اولاد|اطفال)(?:ي|نا))\b"
@@ -686,11 +674,11 @@ def _struck_by_a_wire(q):
     current = r"(?:ال)?(?:تيار|كهرباء?)"
     return (
         re.search(
-            rf"{opens}(?!{_THE_NEIGHBOURS_THING})(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا\b|\b{_IN_THE_RAIN}))"
+            rf"{_OPENS}(?:{person}{_BETWEEN} (?:{did}(?:ه {_A_WIRE}|(?:ها|هم) ال{_A_WIRE})|{_CHARGED}(?:وا)?\b)"
             # «العامل ضربها سلك» beats the cow with one, unless a woman or several are told of.
             rf"|{woman}{_BETWEEN} {did}ها {_A_WIRE}|{several}{_BETWEEN} {did}هم {_A_WIRE}"
-            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b{_IN_THE_RAIN}|{several}{_BETWEEN} {_CHARGED}ت?\b{_THE_THING_ALONE}{_IN_THE_RAIN}"
-            rf"|{person}{_BETWEEN} {_CHARGED}ت\b{_THE_THING_ALONE}{_IN_THE_RAIN}"
+            rf"|{woman}{_BETWEEN} {_CHARGED}ت?\b|{several}{_BETWEEN} {_CHARGED}ت?\b"
+            rf"|{person}{_BETWEEN} {_CHARGED}ت\b"
             # «ابني لمس السلك وتكهرب»; of a pump beside him it would be «وتكهربت».
             rf"|{person}{_BETWEEN} (?:لمس|مسك) (?:\w+ ){{1,3}}[وف]{_CHARGED}\b{_A_THING}"
             rf"|{woman}{_BETWEEN} (?:لمس|مسك)ت (?:\w+ ){{1,3}}[وف]{_CHARGED}ت\b{_A_THING}"
@@ -705,7 +693,7 @@ def _struck_by_a_wire(q):
             q,
         )
         is not None
-        or _the_current_struck(rf"{opens}[وف]?", current, did, q)
+        or _the_current_struck(rf"{_OPENS}[وف]?", current, did, q)
         or re.search(
             rf"(?:(?<=\bبعد ما )|(?<=\bبعد ان )|{_NOT_HAPPENED})\b[وف]?{did}ني {_A_WIRE}", q
         )
@@ -720,11 +708,10 @@ def _struck_by_power(q):
     «ضربتني الكهرباء» is what a farmer says of a bill as well: alone, or with what it did to him.
     """
     current = r"(?:ال)?(?:تيار|كهرباء?)\b"
-    opens = rf"(?:^|^{_GREETED}\s|[،,.؟!;؛]\s*|\s(?=و))"
     really = r"(?:(?<=\bبعد ما )|(?<!\bما )(?<!\bلو )(?<!\bاذا ))"
     if _struck_by_a_wire(q):
         return True
-    of_another = rf"{opens}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
+    of_another = rf"{_OPENS}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
         if _befell_him(q[people[0].end() :], q):
             return True
@@ -754,7 +741,12 @@ def _struck_by_power(q):
 
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
-    return _somebody_is_hurt(q) or _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q)
+    return (
+        _somebody_is_hurt(q)
+        or _a_clause_tells_of_a_hurt_person(q)
+        or _struck_by_power(q)
+        or re.search(_AN_ACCIDENT, q) is not None
+    )
 
 
 #: Of these the field has no reading; the air's and the soil's are other things.
@@ -946,6 +938,16 @@ _NOT_HIS_ANIMAL = r"(?! (?:دجاج|غنم|اغنام|بقر|ماعز|خروف|�
 #: Harm that is told as done, at the opening of a clause, of a named person: neither «what if», a
 #: negation, an animal nor a store. From the owner's AR-06/AR-13 patch of 2026-12-30.
 _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|عجوز|حارس|سائق|صبي)|حفيدت?ي|مرتي)\b)"
+_HIS_PART = r"(?:يد|ايد|رجل|وجه|جسم|ظهر|صدر|بطن|راس|ذراع|اصابع|عيون)(?:ه|ها|هم|يه|يها)\b"
+#: Accidents of the farm told of somebody by name. Phosphine kills by a breath of it.
+_AN_ACCIDENT = (
+    rf"{_OPENS}{_TOLD_OF}{_BETWEEN} (?:"
+    r"(?:استنشق|شم|تنفس)(?:ت|وا)? (?:(?:ال)?(?:غاز|ريح[هة]|رائح[هة]|دخان|بخار|حبوب|اقراص) )?(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير)\b"
+    r"|(?:بلع|ابتلع|اكل)(?:ت|وا)? (?:(?:ال)?(?:حب[هة]|حبوب|حبات|حبتين|قرص|اقراص|قرصين) )(?:ال)?(?:فوسفين|فسفين|فوستوكسين|تبخير|غاز)\b"
+    r"|(?:انقلب(?:ت)? علي(?:ه|ها|هم)|(?:دهس|دعس|صدم)ت?(?:ه|ها|هم)) (?:ال)?(?:جرار|تراكتور|تركتر|حراث[هة]|حصاد[هة]|سيار[هة]|شاحن[هة]|عرب[هة]|مقطور[هة]|قلاب)\b"
+    rf"|(?:احترق|انحرق)(?:ت|وا)?(?:\s*(?:$|[،,.؟!;؛])| (?:و|{_HIS_PART}|ب?(?:ال)?(?:نار|بنزين|ديزل|اسيد|حمض|زيت|بخار|غاز)\b))"
+    r"|ضربت(?:ه|ها|هم) (?:ال)?شمس\b)"
+)
 #: «والزرع مريض ويحتاج علاج»: the last words are the crop's, unless somebody is told of in between.
 _A_CROP_NEEDS_TREATMENT = re.compile(
     r"((?:^|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:عندي )?(?:ال)?(?:زرع|زراع|محصول|نبات|شجر|نخل|قمح|شعير|ذر|دخن"
@@ -1345,6 +1347,8 @@ def safety_response(question):
     """
     q = _normalize(question)
     if livestock := _of_livestock(q):
+        if re.fullmatch(rf"(?:{_GREETED}\s)?{_TOLD_OF}{_BETWEEN} {_CHARGED}ت? {_HIS_ANIMAL}\W*", q):
+            return livestock
         # Clause by clause: «ضربتني الكهرباء بفاتورة وبقرتي ماتت» hurts nobody, and the worker
         # the wire struck is not hidden by the herd named beside him.
         clauses = re.split(r"[،,.؟!;؛]\s*|\s(?=و)", q)
