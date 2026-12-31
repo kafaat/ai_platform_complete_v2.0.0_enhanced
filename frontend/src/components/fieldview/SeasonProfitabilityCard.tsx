@@ -3,9 +3,13 @@ import { Wallet, TrendingUp, TrendingDown, AlertTriangle, Scale, Gauge } from 'l
 import {
   incomeNotes,
   summarizeProfitability,
+  profitabilityScopeMatches,
+  economicStateScopeMatches,
   costCoverageNote,
   rankCostBreakdown,
   topVariances,
+  scopedReportCurrency,
+  scopedSeasonVariance,
   formatMoney,
   formatPercent,
   economicIntensities,
@@ -21,6 +25,8 @@ import { T } from '../ds';
 
 interface Props {
   hasSeason: boolean;
+  /** المعرّف الذي طلب به سجلّ الموسم؛ يمنع عرض انحراف من موسم آخر. */
+  seasonId?: string | null;
   profitability?: ProfitabilityResponse | null;
   summary?: LedgerSummaryResponse | null;
   variance?: VarianceResponse | null;
@@ -29,6 +35,8 @@ interface Props {
   /** مساحة الحقل (هـ) — لأداة سعر التعادل مع تكلفة السجلّ الفعليّة. */
   areaHa?: number | null;
   loading?: boolean;
+  /** Read failed: displayed values, if any, belong to the last successful same-scope read. */
+  readFailed?: boolean;
   /** عملات الموسم حين يرفض الخادم الجمع عبرها (409 mixed_currency). */
   currencies?: string[] | null;
   /** عملة العرض المختارة (null = عملة الموسم الوحيدة). */
@@ -53,30 +61,35 @@ const catLabel = (c: string) => CATEGORY_LABEL[c] ?? c;
 
 /** ربحيّة الموسم: تعكس التكاليف/الإيرادات الفعليّة المُخزَّنة في سجلّ العمليّات (v100–v102).
  *  صدق: أرقام حقيقيّة فقط · «—» للمجهول · حالة صريحة عند تعطّل الميزة أو غياب السجلّ. */
-export default function SeasonProfitabilityCard({ hasSeason, profitability, summary, variance, economicState, loading, currencies, currency, onCurrencyChange }: Props) {
-  const view = summarizeProfitability(profitability);
-  const notes = incomeNotes(profitability);
+export default function SeasonProfitabilityCard({ hasSeason, seasonId, profitability, summary, variance, economicState, loading, readFailed, currencies, currency, onCurrencyChange }: Props) {
+  const view = summarizeProfitability(profitability, seasonId, currency);
+  const scopedProfitability = profitabilityScopeMatches(profitability, seasonId, currency) ? profitability : null;
+  const notes = incomeNotes(scopedProfitability);
   const slices = rankCostBreakdown(summary?.summary?.cost_breakdown);
-  const vars = topVariances(variance?.variance);
-  const topRec = variance?.recommendations?.[0] ?? null;
+  const scopedVariance = scopedSeasonVariance(variance, seasonId, currency);
+  const vars = topVariances(scopedVariance?.variance);
+  const topRec = scopedVariance?.recommendations?.[0] ?? null;
+  const unboundVariance = !scopedVariance && !!(variance?.variance?.length || variance?.recommendations?.length);
+  const partialVariance = scopedVariance?.cost_coverage === 'partial' || !!scopedVariance?.unpriced_in_other_currencies?.length;
   const ledgerCost = summary?.summary?.total_cost ?? null;
   const opCount = summary?.summary?.operation_count ?? 0;
   // The ledger's amounts are in the ledger answer's currency; the margin may have named none.
-  const ledgerCurrency = summary?.summary?.currency ?? view.currency;
+  const ledgerCurrency = scopedReportCurrency(summary?.summary?.currency, currency);
+  const unboundLedger = !ledgerCurrency && (ledgerCost != null || slices.length > 0);
+  const ledgerMoney = (value: number | null) => ledgerCurrency ? formatMoney(value, ledgerCurrency) : '—';
   const coverageNote = costCoverageNote(summary?.summary);
-  const disabled = !!profitability?.disabled || !!summary?.disabled;
+  const disabled = !!scopedProfitability?.disabled || !!summary?.disabled;
 
   // الحالة الاقتصاديّة العميقة: كثافات وحدة حقيقيّة + حالة موازنة + أوّل توصية كفاءة.
-  const eco = economicState?.economic_state ?? null;
+  const scopedEconomicState = economicStateScopeMatches(economicState, seasonId) ? economicState : null;
+  const eco = scopedEconomicState?.economic_state ?? null;
   // Unit intensities belong to the economic-state owner, not the profitability display fallback.
-  const ownerCurrency = economicState?.currency;
-  const intensityCurrency = ownerCurrency && /^[A-Z]{3}$/.test(ownerCurrency) &&
-    (!currency || currency === ownerCurrency) ? ownerCurrency : null;
+  const intensityCurrency = scopedReportCurrency(scopedEconomicState?.currency, currency);
   const intensities = economicIntensities(eco, intensityCurrency);
   const effRec = eco?.recommendations?.[0] ?? null;
 
   // سعر التعادل من تكلفة ومساحة المالك الموثّقتين، لا من مجموع جزئيّ أو مساحة الواجهة.
-  const breakEvenInputs = seasonBreakEvenInputs(economicState, currency);
+  const breakEvenInputs = hasSeason && !loading && !disabled && !readFailed ? seasonBreakEvenInputs(scopedEconomicState, currency) : null;
   const [yieldInput, setYieldInput] = useState('');
   const yieldTPerHa = useMemo(() => {
     const v = Number(yieldInput);
@@ -90,7 +103,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
         <span className="inline-flex items-center gap-2 text-sm font-bold" style={{ color: T.ink }}>
           <Wallet className="w-4 h-4 text-emerald-300" aria-hidden="true" /> ربحيّة الموسم (سجلّ فعليّ)
         </span>
-        {view.available && view.profitable != null && (
+        {hasSeason && !loading && !disabled && !readFailed && view.available && view.profitable != null && (
           <span className="inline-flex items-center gap-1 text-[11px] font-bold" style={{ color: view.profitable ? '#86efac' : '#fca5a5' }}>
             {view.profitable ? <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" /> : <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />}
             {view.profitable ? 'رابح' : 'خاسر'}
@@ -114,6 +127,9 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
         </label>
       ) : null}
 
+      {hasSeason && readFailed && <div role="alert" className="mb-2 text-[11px] text-amber-300" data-testid="season-profitability-read-failed">
+        تعذّر تحديث بعض بيانات سجلّ الموسم. الأرقام المعروضة، إن وُجدت، من آخر قراءة ناجحة للنطاق الحالي؛ لا يمكن تأكيد غياب البيانات أو حداثتها.
+      </div>}
       {!hasSeason ? (
         <div className="text-[11px]" style={{ color: T.muted }}>لا موسم نشط لعرض ربحيّته — أضِف موسماً لبدء تتبّع التكلفة.</div>
       ) : loading ? (
@@ -125,7 +141,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {/* الأرقام الأساسيّة — إيراد/تكلفة/هامش (حقيقيّة أو «—») */}
           <div className="grid grid-cols-3 gap-2">
             <Metric label="الإيراد" value={formatMoney(view.revenue, view.currency)} />
-            <Metric label="التكلفة" value={view.totalCost != null ? formatMoney(view.totalCost, view.currency) : formatMoney(ledgerCost, ledgerCurrency)} />
+            <Metric label="التكلفة" value={view.totalCost != null ? formatMoney(view.totalCost, view.currency) : ledgerMoney(ledgerCost)} />
             <Metric
               label={view.incomplete ? 'هامش سجلّ العمليّات' : 'صافي الهامش'}
               value={formatMoney(view.grossMargin, view.currency)}
@@ -143,19 +159,22 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
               </div>
             </div>
           )}
-          {!view.available && (
+          {!view.available && !readFailed && (
             <div className="text-[11px]" style={{ color: T.muted }}>
               {view.reason}
-              {opCount > 0 && ledgerCost != null && !profitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${formatMoney(ledgerCost, ledgerCurrency)} — أضِف إيراداً لحساب الربحيّة).` : ''}
+              {opCount > 0 && ledgerCost != null && ledgerCurrency && !scopedProfitability?.note_ar ? ` (سُجِّلت ${opCount} عمليّة بتكلفة ${ledgerMoney(ledgerCost)} — أضِف إيراداً لحساب الربحيّة).` : ''}
             </div>
           )}
 
+          {unboundLedger && (
+            <div className="text-[11px]" style={{ color: T.muted }} data-testid="ledger-currency-unavailable">عملة تكلفة السجلّ غير مثبتة للعرض الحالي؛ لا تُعرَض المبالغ.</div>
+          )}
           {coverageNote && (
             <div className="text-[11px]" style={{ color: T.muted }} data-testid="ledger-cost-coverage">{coverageNote}</div>
           )}
 
           {/* تفصيل التكلفة الأكبر — من السجلّ الفعليّ */}
-          {slices.length > 0 && (
+          {ledgerCurrency && slices.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {slices.slice(0, 5).map((s) => (
                 <span key={s.category} className="text-[11px] px-2 py-0.5 rounded-full" style={{ border: `1px solid ${T.line}`, color: T.ink }}>
@@ -166,10 +185,18 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           )}
 
           {/* أعلى انحراف مخطَّط/فعليّ + توصية الضبط */}
-          {vars.length > 0 && (
+          {unboundVariance && (
+            <div className="text-[11px]" style={{ color: T.muted }} data-testid="variance-scope-unavailable">لا يُعرَض الانحراف دون تطابق الموسم وعملة التقرير.</div>
+          )}
+          {partialVariance && (
+            <div className="text-[11px]" style={{ color: T.muted }} data-testid="variance-cost-coverage">
+              الانحرافات المعروضة جزئيّة؛ توجد عمليات بلا تكلفة مسجّلة{typeof scopedVariance?.unpriced_operations === 'number' && scopedVariance.unpriced_operations > 0 ? ` (${scopedVariance.unpriced_operations})` : ''}.
+            </div>
+          )}
+          {scopedVariance && vars.length > 0 && (
             <div className="text-[11px] leading-5" style={{ color: T.muted }}>
               <span className="font-bold" style={{ color: T.ink }}>أبرز انحراف:</span>{' '}
-              {catLabel(vars[0].category)} {vars[0].variance_amount > 0 ? '+' : ''}{formatMoney(vars[0].variance_amount, view.currency)}
+              {catLabel(vars[0].category)} {vars[0].variance_amount > 0 ? '+' : ''}{formatMoney(vars[0].variance_amount, scopedVariance.currency)}
               {vars[0].variance_percent != null ? ` (${formatPercent(vars[0].variance_percent)})` : ''}
             </div>
           )}
@@ -211,7 +238,7 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
           {/* سعر التعادل — تكلفة السجلّ الفعليّة + غلّة متوقَّعة من المستخدم (إرشاديّ) */}
           {!breakEvenInputs && ((ledgerCost ?? 0) > 0 || (eco?.total_cost ?? 0) > 0) && (
             <div className="text-[11px]" style={{ color: T.muted }} data-testid="break-even-unavailable">
-              {economicState
+              {scopedEconomicState
                 ? 'سعر التعادل غير متاح دون تكلفة موسمية مكتملة بعملة واحدة ومساحة موثّقة من سجلّ المالك.'
                 : 'لم تصل بيانات تكلفة الموسم ومساحته، فلا يُحسب سعر التعادل.'}
             </div>

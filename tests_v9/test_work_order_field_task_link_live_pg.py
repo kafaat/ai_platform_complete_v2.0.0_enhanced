@@ -493,6 +493,17 @@ def test_chemical_work_order_needs_the_tenants_stored_delivered_recommendation(m
         assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
             "a", _chemical_body(w, "a", irrigation_rec)
         )
+        # The explicit type cannot override a stored instruction not to act, and an invalid
+        # explicit type cannot be rescued by free-text classification.
+        for contradictory, requested_type in (
+            ({"wo_type": "spraying", "title": "لا ترش قبل تأكيد التشخيص"}, "spraying"),
+            ({"wo_type": "fertilization", "title": "Don’t apply fertilizer"}, "fertilization"),
+            ({"wo_type": "unknown", "action": "spray"}, "spraying"),
+        ):
+            conflict = await _stored_recommendation(w, "a", recommendation=contradictory)
+            assert "RECOMMENDATION_DOES_NOT_AUTHORIZE_WO_TYPE" in await refused(
+                "a", _chemical_body(w, "a", conflict, wo_type=requested_type)
+            )
         # a delivered spraying recommendation stored with no field authorizes no field
         unbound = await _stored_recommendation(w, "a", field_bound=False)
         assert "RECOMMENDATION_FIELD_UNBOUND" in await refused("a", _chemical_body(w, "a", unbound))
