@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a5bd640a0cfb87439e9ec741665ea9a6114eff488defe38f07b579c159266baf"
+          "content": "e54d6962ba123a823101940bec5aac12bb8b7ee3a2c00dfe61c5d67264c3bf9c"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0da401ebf40e4181c26006735d6709f97027a9fbb67828d460e4a1c0cdcf5979"
+          "content": "b48b5465e0edc019a824e7c691f1aa589b99f11bc91c60509c4ecf6ca42612fe"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8085,7 +8085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "236ea76ae9d2b205d5412da317d8f42dc599ba7c38b6dae882e8ee360d6bb242"
+          "content": "08a9ad5a28daf0578621210c3326fcc132d9e2fe89cf790a1b009add2375f807"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
@@ -8095,7 +8095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73958efa77fe667257c0c11a9d336b091819a875a8660d1dd0c4658f9dcff93d"
+          "content": "126b83ca1d508518068bf2b7a87b0d3dd8a607994fe1b408476e27932f487e21"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.tsx",
@@ -10595,7 +10595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bcf29d94eb14ee4c6e16d5e7799ffdcd2f83c0ef4872dc1e19aee25f0d96f728"
+          "content": "049d040e965cc694b1aa00c8341361a02385acd4bc11b3729d24010f1107b079"
         }
       ],
       "name": "frontend/src/services/api/extensionImpact.ts",
@@ -32345,7 +32345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "96c9b735cf43857556428b7635e6ca96f709b89e73f32ab06b8b3899a14b0a72"
+          "content": "9da81434d7b31b406030836eb63d357dba06f232899ac958d97ead8fba25bed9"
         }
       ],
       "name": "services/sahool-platform/api/execution_feedback.py",
@@ -32385,7 +32385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0ccf131017fd98a5f22e378ad00a07649174958d5603d00a08d7d6b3350c519d"
+          "content": "ddd146e414c90ff6639daef569e2e6e6cb6b2658dd0ad18f44bb1a90906a25a9"
         }
       ],
       "name": "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -35545,7 +35545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd0f9823255f226d53a37be009efd3f9fad3b92d8c2ee8ba6109e612ef53692a"
+          "content": "0f8f2e3303b79c99545a86be3a786a84e7f696121db6d6dcb48956dc8ef60069"
         }
       ],
       "name": "services/sahool-platform/api/task_irrigation_observations.py",
@@ -38115,7 +38115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2421cd4ac759ec429a0cdce6fc433b630b1dec6b53bc616492754521ad1adafd"
+          "content": "ee6fc389c9d1c8978f6cd039f3095a4168a6bccdfdc923908ab68a7988d7d643"
         }
       ],
       "name": "services/sahool-platform/core/impact_measurement.py",
@@ -41585,7 +41585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a5b42cb3ef189c1ad2259d80edbf43b8176f57c340e94276fdd37946fb3a575"
+          "content": "9e83a847cd58239585cabe59c3899413431a5209a8c0d40bb066572f87330c70"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_impact.py",
@@ -41595,7 +41595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7db3a7539e7ea7cb43a151c47ad080851e8e911ad5df6c6934f3f76447f5d7c2"
+          "content": "6d2fa553cccfbbed31f5461b3f8d087207da23152840d10dd98074c518b63503"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_measurement_contract.py",
@@ -41605,7 +41605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7a194ec0f53578ba66ca3c02133f246e5024d304e5f3698589be2d7c39cc3fd"
+          "content": "fce2faae544d5f046e7e901c5c6edaf177e59c6097578629602ec3098208f7f5"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_observations.py",
@@ -41615,7 +41615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a1f74fa20089622e0ee722deaa5db299722a6367bd06beefcc8edfa5d40f250b"
+          "content": "9cb6181a3f0b17ebaec2105cf391f55bc15714bdb22aca7a8cbf977c6629a156"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_program.py",

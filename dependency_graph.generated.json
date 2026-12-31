@@ -1,5 +1,5 @@
 {
-  "edge_count": 1816,
+  "edge_count": 1820,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -4722,6 +4722,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/task_irrigation_observations.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_access_grants",
+      "to": "db://farm_access_grants",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_program.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_access_grants",
+      "to": "db://farm_access_grants",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4823,6 +4843,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_ledger_entries",
+      "to": "db://farm_ledger_entries",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_extension_measurement_contract.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -15142,6 +15172,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_extension_observations.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://farm_access_grants",
+      "to": "db://farm_access_grants",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_extension_program.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -18180,9 +18220,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1091,
+    "READS": 1094,
     "ROUTES_TO": 89,
-    "WRITES": 561
+    "WRITES": 562
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -18197,8 +18237,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1655,
-      "resolved": 1652,
+      "observed": 1659,
+      "resolved": 1656,
       "unresolved_component_paths": 0
     }
   }

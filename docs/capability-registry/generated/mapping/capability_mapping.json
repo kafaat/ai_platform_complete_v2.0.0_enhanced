@@ -32,7 +32,7 @@
       "raw": 4085
     },
     "test_dependency_files": 2637,
-    "test_dependency_edges": 9828,
+    "test_dependency_edges": 9833,
     "test_dependency_bounded_files": 1462,
     "test_dependency_unresolved_relations": 48
   },
@@ -4161,6 +4161,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/task_irrigation_observations.py",
+          "score": 11,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/core/canonical_schemas.py",
           "score": 11,
           "signals": [
@@ -4186,14 +4194,6 @@
         },
         {
           "path": "services/sahool-platform/api/routers/regional_bulletin.py",
-          "score": 10,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/api/task_irrigation_observations.py",
           "score": 10,
           "signals": [
             "content:farm",
@@ -5257,6 +5257,10 @@
           "score": 11
         },
         {
+          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:47",
+          "score": 11
+        },
+        {
           "value": "fieldOperating.ts @ services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py:44",
           "score": 10
         },
@@ -5310,10 +5314,6 @@
         },
         {
           "value": "sahool.regional_bulletin @ services/sahool-platform/api/routers/regional_bulletin.py:30",
-          "score": 10
-        },
-        {
-          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:36",
           "score": 10
         },
         {
@@ -6508,6 +6508,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_extension_observations.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_extension_program.py",
           "score": 12,
           "signals": [
@@ -6693,14 +6701,6 @@
         },
         {
           "path": "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
-          "score": 11,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/tests/test_extension_observations.py",
           "score": 11,
           "signals": [
             "content:farm",
@@ -17681,7 +17681,7 @@
           "score": 9
         },
         {
-          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:36",
+          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:47",
           "score": 9
         }
       ],
@@ -19751,7 +19751,7 @@
           "score": 8
         },
         {
-          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:36",
+          "value": "task.irrigation_observation.v1 @ services/sahool-platform/api/task_irrigation_observations.py:47",
           "score": 8
         }
       ],
@@ -20186,14 +20186,6 @@
           ]
         },
         {
-          "path": "services/sahool-platform/tests/test_extension_observations.py",
-          "score": 8,
-          "signals": [
-            "content:Scouting",
-            "dedup:Scouting=scouting"
-          ]
-        },
-        {
           "path": "services/sahool-platform/tests/test_yield_server_features.py",
           "score": 8,
           "signals": [
@@ -20315,7 +20307,7 @@
         "events": 20,
         "web": 8,
         "mobile": 18,
-        "tests": 30,
+        "tests": 29,
         "governance": 0,
         "other_evidence": 6
       },
@@ -63959,7 +63951,7 @@
       "candidates": [
         {
           "capability_id": "FM-002",
-          "score": 10,
+          "score": 11,
           "signals": [
             "content:farm",
             "content:farms"
@@ -64536,7 +64528,7 @@
       "candidates": [
         {
           "capability_id": "FM-002",
-          "score": 11,
+          "score": 12,
           "signals": [
             "content:farm",
             "content:farms"
@@ -64548,14 +64540,6 @@
           "signals": [
             "content:as applied irrigation",
             "content:irrigation receipt"
-          ]
-        },
-        {
-          "capability_id": "OPS-003",
-          "score": 8,
-          "signals": [
-            "content:Scouting",
-            "dedup:Scouting=scouting"
           ]
         }
       ]
@@ -80643,7 +80627,7 @@
         {
           "source": "services/sahool-platform/api/farm_ledger_amounts.py",
           "kind": "import",
-          "line": 165
+          "line": 193
         },
         {
           "source": "services/sahool-platform/api/harvest_models.py",
@@ -80689,6 +80673,11 @@
           "line": 14
         },
         {
+          "source": "services/sahool-platform/api/idempotency.py",
+          "kind": "import",
+          "line": 825
+        },
+        {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
           "line": 15
@@ -80697,6 +80686,11 @@
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
           "kind": "import",
           "line": 16
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 827
         }
       ],
       "unresolved": []
@@ -80747,9 +80741,24 @@
           "line": 25
         },
         {
+          "source": "services/sahool-platform/api/task_irrigation_observations.py",
+          "kind": "import",
+          "line": 636
+        },
+        {
+          "source": "services/sahool-platform/core/__init__.py",
+          "kind": "import",
+          "line": 1123
+        },
+        {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 26
+        },
+        {
+          "source": "services/sahool-platform/core/impact_measurement.py",
+          "kind": "import",
+          "line": 1123
         },
         {
           "source": "services/sahool-platform/core/recommendation_engine.py",

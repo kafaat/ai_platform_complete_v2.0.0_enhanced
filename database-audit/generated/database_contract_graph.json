@@ -15707,12 +15707,15 @@
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/execution_feedback.py",
-        "services/sahool-platform/api/farm_scope.py"
+        "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/task_irrigation_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
         "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py"
       ],
@@ -16036,7 +16039,8 @@
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/simple_farm_book.py",

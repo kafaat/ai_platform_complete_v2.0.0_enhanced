@@ -7811,7 +7811,6 @@
       },
       "integration_test_paths": [
         "frontend/e2e/maphub-webgl.spec.ts",
-        "services/sahool-platform/tests/test_extension_observations.py",
         "services/scout-ingest-service/tests/test_media_live.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
         "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
@@ -7889,11 +7888,6 @@
           "evidence_type": "unit",
           "path": "services/field-management-service/tests/test_scouting_tasks_unit.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "services/sahool-platform/tests/test_extension_observations.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",

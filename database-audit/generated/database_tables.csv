@@ -86,7 +86,7 @@ extension_events,v350_extension_events.sql,326,True,True,True,True,True,,1,1,1,T
 external_field_observations,v199_external_field_observations.sql,204,True,True,True,True,True,,0,0,0,False,False,2,1
 external_ingest_sources,v198_external_ingest_sources.sql,203,True,True,True,True,True,,0,0,0,False,False,1,1
 external_submissions,v197_external_submissions_ingest.sql,202,True,True,True,True,True,,0,0,0,False,False,2,3
-farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5,5,True,False,4,5
+farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5,5,True,False,6,6
 farm_asset_revisions,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
 farm_assets,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,3,1
 farm_business_units,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -97,7 +97,7 @@ farm_indirect_cost_pools,v101_farm_budget_costing.sql,106,True,True,True,True,Tr
 farm_input_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_labor_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_ledger_economic_snapshots,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
-farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,3,3
+farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,4,3
 farm_ledger_erp_projection_outbox,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_ledger_inventory_projections,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_ledger_parties,v211_simple_farm_book.sql,215,True,True,True,True,True,,1,1,1,True,False,1,1
