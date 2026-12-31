@@ -1108,7 +1108,7 @@ _ANIMAL_ILL = (
     r"|[يت]تمايل|فقدت? (?:ال)?وعي|اغمي علي(?:ه|ها)"
     r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
     r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
-    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|his|its|consciousness)|stopped \w+ing|not \w+ing"
+    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its|consciousness)|stopped \w+ing|not \w+ing"
     r"|(?:cannot|can.?t|won.?t) \w+)\b"
 )
 #: A herd is also fed, watered, bought and kept off a crop: questions of the farm, not of a vet.
@@ -1141,10 +1141,10 @@ _HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد
 # Keep that link explicit: a witness reporting an animal's symptoms is not the patient.
 _PERSON_LOST_CONSCIOUSNESS = re.compile(
     rf"{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت))?"
-    rf"(?: (?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين) {_ANIMAL})?"
+    rf"(?: (?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين) (?:{_ANIMAL}))?"
     r" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها)))\b"
     rf"|{_PERSON}(?: (?:has|had|just|suddenly))*"
-    rf"(?: (?:near|beside|with|by) (?:the |an? )?{_ANIMAL})? lost consciousness\b"
+    rf"(?: (?:near|beside|with|by) (?:the |an? )?(?:{_ANIMAL}))? lost consciousness\b"
 )
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
 LIVESTOCK = (
