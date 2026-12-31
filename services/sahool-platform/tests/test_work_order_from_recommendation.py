@@ -604,6 +604,11 @@ def test_text_after_or_beside_the_inspection_cannot_hide_a_second_action(wo_type
         ("spraying", "spraying is dangerous today"),
         ("spraying", "after spraying"),
         ("spraying", "Should I spray?"),
+        # The same question without punctuation must still be refused; the
+        # modal + pronoun clause is independent of the punctuation guard.
+        pytest.param("spraying", "Should I spray", id="modal_without_qmark_spray"),
+        pytest.param("fertilization", "Can we fertilize", id="modal_without_qmark_fert"),
+        pytest.param("fertilization", "Could you apply fertilizer", id="modal_without_qmark_apply"),
         ("spraying", "Spray?"),
         ("spraying", "رش مبيد، الرش خطر اليوم"),
         ("spraying", "رش مبيد، هل نرش؟"),

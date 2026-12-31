@@ -94,6 +94,7 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
             "evidence": {
                 "energy_capability_digest": "a" * 64,
                 "energy_product_version": ENERGY_VERSION,
+                "battery_energy_evidence": {"battery_horizon_ac_budget_kwh": 0},
                 "hydraulic_capability_digest": "a" * 64,
                 "hydraulic_product_version": HYDRAULIC_VERSION,
             },

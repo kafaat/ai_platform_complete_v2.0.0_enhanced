@@ -57,6 +57,7 @@ RELAY_FLAG = "FEATURE_RESERVATION_DISPATCH_RELAY"
 # in compose must exceed IDLE_BEAT_SECONDS.
 WORKER_NAME = "reservation-dispatch-relay"
 IDLE_BEAT_SECONDS = 60.0
+INITIAL_CONNECT_TIMEOUT_SECONDS = 10.0
 INGEST_PATH = "/v1/reservation-dispatch-intents"
 # Subjects the outbox publishes reservation dispatch events on (sahool.events.<event_type>).
 DEFAULT_SUBJECTS = tuple(f"sahool.events.{e}" for e in sorted(SUPPORTED_DISPATCH_EVENTS))
@@ -485,7 +486,19 @@ async def run_relay(
     import nats  # type: ignore
     from shared.broker_url import redact_broker_url
 
-    nc = await nats.connect(nats_url, max_reconnect_attempts=-1, inbox_prefix=INBOX_PREFIX)
+    # nats-py also applies unlimited reconnects to the first connection. Bound only
+    # startup and let Compose restart a failed worker. Established links keep retrying.
+    try:
+        nc = await asyncio.wait_for(
+            nats.connect(nats_url, max_reconnect_attempts=-1, inbox_prefix=INBOX_PREFIX),
+            timeout=INITIAL_CONNECT_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:
+        # A broker exception may contain a credential-bearing URL.
+        reason = f"NATS initial connection failed ({type(exc).__name__})"
+        beat.mark_error(reason)
+        beat.write()
+        raise RuntimeError(reason) from None
     js = nc.jetstream()
     # `NATS_URL` صار يحمل الاعتماد — يُطبَع مُنقّى (NATS-BROKER-HAS-NO-AUTHENTICATION-…-01).
     logger.info("reservation dispatch relay connected to NATS at %s", redact_broker_url(nats_url))

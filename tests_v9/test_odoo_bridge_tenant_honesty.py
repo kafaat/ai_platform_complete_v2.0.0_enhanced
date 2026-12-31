@@ -142,6 +142,7 @@ class FakeConn:
         self.status = "pending"
         self.executes: list[tuple[str, tuple]] = []
         self.attempts = {}
+        self.history = []
         self.db_lock = asyncio.Lock()
 
     def transaction(self):
@@ -153,7 +154,19 @@ class FakeConn:
                 return []
             if "status='approved'" in query:
                 # Model the caller's selection predicate, not PostgreSQL enforcement.
-                return [row for row in self._orders if row.get("status") == "approved"]
+                return [
+                    {
+                        **row,
+                        "odoo_sync_status": self.status,
+                        "odoo_document_id": row.get("odoo_document_id"),
+                        "attempt_count": len(self.history),
+                        "uncertain_count": sum(
+                            status != "preflight_failed" for status in self.history
+                        ),
+                    }
+                    for row in self._orders
+                    if row.get("status") == "approved"
+                ]
             return list(self._orders)
         if "FROM procurement_order_items" in query:
             return list(self.items)
@@ -163,7 +176,25 @@ class FakeConn:
             raise AssertionError(query)
         return []
 
+    async def fetchval(self, query, *args):
+        if "pg_try_advisory_lock" in query:
+            if self.db_lock.locked():
+                return False
+            await self.db_lock.acquire()
+            return True
+        raise AssertionError(query)
+
     async def fetchrow(self, query, *args):
+        if "FROM procurement_orders" in query:
+            return (
+                {
+                    **self.order,
+                    "odoo_sync_status": self.status,
+                    "odoo_document_id": self.order.get("odoo_document_id"),
+                }
+                if self.order is not None
+                else None
+            )
         if "INSERT INTO odoo_sync_log" in query and "purchase_order_attempt" in query:
             assert args[0] not in self.attempts, "duplicate send intent"
             record = {
@@ -191,7 +222,7 @@ class FakeConn:
             if "odoo_sync_status='failed'" in query:
                 self.status = "failed"
                 self.error = args[0]
-                return
+                return "UPDATE 1"
             if "odoo_sync_status='synced'" in query:
                 self.status = "synced"
                 self.document_id = args[0]
@@ -230,7 +261,12 @@ def _wire(mod, monkeypatch, *, conn, odoo):
 
     monkeypatch.setattr(mod, "get_pool", _get_pool)
     monkeypatch.setattr(mod, "get_odoo", lambda: odoo)
-    monkeypatch.setattr(mod, "log_sync_record", AsyncMock())
+
+    async def log(direction, entity, odoo_id, sahool_id, status, details="", **kwargs):
+        if entity == "purchase.order" and direction == "sahool_to_odoo":
+            conn.history.append(status)
+
+    monkeypatch.setattr(mod, "log_sync_record", AsyncMock(side_effect=log))
     monkeypatch.setattr(mod, "set_last_sync", _noop)
     monkeypatch.setattr(mod, "get_last_sync", _noop)
 
@@ -874,32 +910,34 @@ async def test_procurement_queue_interleaves_new_and_retry_orders_without_starva
     db.executescript("""
         CREATE TABLE procurement_orders (
             order_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT,
-            notes TEXT, created_at INTEGER, odoo_sync_status TEXT, odoo_sync_error TEXT
+            notes TEXT, created_at INTEGER, odoo_sync_status TEXT, odoo_sync_error TEXT,
+            odoo_document_id TEXT
         );
         CREATE TABLE odoo_sync_log (
-            direction TEXT, entity TEXT, sahool_id TEXT, status TEXT, created_at INTEGER
+            direction TEXT, entity TEXT, sahool_id TEXT, status TEXT, created_at INTEGER,
+            id INTEGER, details TEXT
         );
     """)
     # Older permanently failing orders would have occupied every slot of the old query.
     for index in range(60):
         db.execute(
-            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'failed', NULL)",
+            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'failed', NULL, NULL)",
             (f"old-{index:02}", "tenant", index),
         )
         db.execute(
-            "INSERT INTO odoo_sync_log VALUES ('sahool_to_odoo', 'purchase.order', ?, 'failed', ?)",
+            "INSERT INTO odoo_sync_log(direction,entity,sahool_id,status,created_at) VALUES ('sahool_to_odoo', 'purchase.order', ?, 'failed', ?)",
             (f"old-{index:02}", index),
         )
     for index in range(30):
         db.execute(
-            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'pending', NULL)",
+            "INSERT INTO procurement_orders VALUES (?,?, 'approved', '', ?, 'pending', NULL, NULL)",
             (f"new-{index:02}", "tenant", 100 + index),
         )
     db.execute(
-        "INSERT INTO procurement_orders VALUES ('retry-new','tenant','approved','',500,'failed',NULL)"
+        "INSERT INTO procurement_orders VALUES ('retry-new','tenant','approved','',500,'failed',NULL,NULL)"
     )
     db.execute(
-        "INSERT INTO procurement_orders VALUES ('draft','tenant','draft','',0,'pending',NULL)"
+        "INSERT INTO procurement_orders VALUES ('draft','tenant','draft','',0,'pending',NULL,NULL)"
     )
     selected: list[list[str]] = []
     clock = 1000
@@ -909,19 +947,28 @@ async def test_procurement_queue_interleaves_new_and_retry_orders_without_starva
             if "procurement_order_items" in query:
                 return []  # Unexportable on each attempt; must not occupy future batches forever.
             rows = [dict(row) for row in db.execute(query, args)]
-            selected.append([row["order_id"] for row in rows])
+            if "FROM procurement_orders" in query:
+                selected.append([row["order_id"] for row in rows])
             return rows
+
+        def transaction(self):
+            return FakeAcquire(self)
+
+        async def fetchval(self, query, *args):
+            assert "pg_try_advisory_lock" in query
+            return True
 
         async def execute(self, query, *args):
             if "pg_advisory_" in query:
                 return "SELECT 1"  # SQLite fixture cannot exercise PostgreSQL locks.
-            db.execute(query, {str(index): arg for index, arg in enumerate(args, 1)})
+            cursor = db.execute(query, {str(index): arg for index, arg in enumerate(args, 1)})
+            return f"UPDATE {cursor.rowcount}"
 
     async def log(direction, entity, odoo_id, sahool_id, status, details="", *, connection=None):
         nonlocal clock
         clock += 1
         db.execute(
-            "INSERT INTO odoo_sync_log VALUES (?,?,?,?,?)",
+            "INSERT INTO odoo_sync_log(direction,entity,sahool_id,status,created_at) VALUES (?,?,?,?,?)",
             (direction, entity, sahool_id, status, clock),
         )
 
@@ -1006,7 +1053,12 @@ async def test_procurement_preserves_nonzero_prices_and_persists_provider_docume
 
     class Conn:
         async def fetch(self, query, *args):
-            rows = [dict(row) for row in db.execute(query, parameters(args))]
+            rows = [
+                dict(row)
+                for row in db.execute(
+                    query.replace(" FOR SHARE", "").replace(" FOR UPDATE", ""), parameters(args)
+                )
+            ]
             for row in rows:
                 if "created_at" in row:
                     row["created_at"] = datetime.fromisoformat(row["created_at"])
@@ -1015,14 +1067,22 @@ async def test_procurement_preserves_nonzero_prices_and_persists_provider_docume
         def transaction(self):
             return FakeAcquire(self)  # SQLite-only witness, not atomicity proof.
 
+        async def fetchval(self, query, *args):
+            assert "pg_try_advisory_lock" in query
+            return True
+
         async def fetchrow(self, query, *args):
-            row = db.execute(query, parameters(args)).fetchone()
+            row = db.execute(
+                query.replace(" FOR SHARE", "").replace(" FOR UPDATE", ""), parameters(args)
+            ).fetchone()
             return dict(row) if row is not None else None
 
         async def execute(self, query, *args):
             if "pg_advisory_" in query:
                 return "SELECT 1"
-            cursor = db.execute(query, parameters(args))
+            cursor = db.execute(
+                query.replace(" FOR SHARE", "").replace(" FOR UPDATE", ""), parameters(args)
+            )
             return f"UPDATE {cursor.rowcount}"
 
     monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=FakePool(Conn())))
@@ -1154,3 +1214,351 @@ async def test_r12_send_intent_write_failure_prevents_provider_create(monkeypatc
     monkeypatch.setattr(local, "fetchrow", unavailable)
     assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
     assert not provider.created and local.status == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "state,history", [("failed", []), ("failed", ["failed"]), ("pending", ["failed"])]
+)
+async def test_r13_legacy_ambiguous_history_never_resends_even_empty_origin(
+    monkeypatch, state, history
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.status = state
+    local.history = history
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.status == "failed"
+    assert "reconciliation_required" in local.error
+    assert not provider.created
+    assert not local.attempts
+
+
+@pytest.mark.asyncio
+async def test_r13_duplicate_product_resolution_is_one_lookup_per_order(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append({**local.items[0], "quantity": 2})
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert len(provider.lines) == 2
+    assert [call[0] for call in provider.calls].count("product.product") == 1
+
+
+@pytest.mark.asyncio
+async def test_r13_corrected_preflight_failure_can_retry_with_audited_no_send(monkeypatch):
+    provider = _procurement_provider(products=0)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.status == "failed" and local.history == ["preflight_failed"]
+    assert not local.attempts and not provider.created
+    provider._products = [{"id": 100, "name": "Urea"}]
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert local.status == "synced" and local.history == ["preflight_failed", "success"]
+    assert len(provider.heads) == len(provider.lines) == 1
+
+
+@pytest.mark.asyncio
+async def test_r13_disappearing_unrecorded_origin_still_cannot_authorize_retry(monkeypatch):
+    provider = _procurement_provider(existing=1)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.history == ["failed"]
+    provider.heads.clear()
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "legacy send history" in local.error
+    assert not provider.created and not local.attempts
+
+
+@pytest.mark.asyncio
+async def test_r13_local_receipt_without_send_intent_is_not_safe_to_resend(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["odoo_document_id"] = "123"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "legacy send history" in local.error
+    assert not provider.calls and not provider.created
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [("created_at", 5), ("notes", 9)])
+async def test_r13_invalid_order_payload_is_a_preflight_failure(monkeypatch, field, value):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order[field] = value
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.history == ["preflight_failed"] and not provider.created
+    assert not local.attempts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt_error", ["duplicate", "unreadable", "wrong_status", "wrong_id"])
+async def test_r13_invalid_durable_intent_history_never_reaches_provider(
+    monkeypatch, receipt_error
+):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = local.fetch
+    intent = {
+        "id": 1,
+        "status": "reconciliation_required",
+        "details": '{"schema":"sahool.erp_purchase_order_attempt.v1","order_id":"PO-1"}',
+    }
+    if receipt_error == "unreadable":
+        intent["details"] = "not json"
+    elif receipt_error == "wrong_status":
+        intent["status"] = "other"
+    elif receipt_error == "wrong_id":
+        intent["id"] = True
+
+    async def fetch(query, *args):
+        if "purchase_order_attempt" in query:
+            return [intent, intent] if receipt_error == "duplicate" else [intent]
+        return await original(query, *args)
+
+    monkeypatch.setattr(local, "fetch", fetch)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "reconciliation_required" in local.error
+    assert local.history == ["failed"] and not provider.calls
+
+
+@pytest.mark.asyncio
+async def test_r13_missing_durable_intent_receipt_blocks_every_retry(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    monkeypatch.setattr(local, "fetchrow", AsyncMock(return_value=None))
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "missing send intent receipt" in local.error
+    assert local.history == ["failed"]
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert not provider.created
+
+
+@pytest.mark.asyncio
+async def test_r13_reconcile_many2one_provider_receipts_without_recreates(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original_create, original_search = provider.create, provider.search_read
+
+    async def lose_final(model, vals):
+        receipt = await original_create(model, vals)
+        if model == "purchase.order.line":
+            raise RuntimeError("synthetic lost receipt")
+        return receipt
+
+    async def many2one(model, *args, **kwargs):
+        rows = await original_search(model, *args, **kwargs)
+        if model == "purchase.order":
+            return [{**row, "partner_id": [row["partner_id"], "Acme"]} for row in rows]
+        if model == "purchase.order.line":
+            return [
+                {
+                    **row,
+                    "order_id": [row["order_id"], "PO"],
+                    "product_id": [row["product_id"], "Urea"],
+                }
+                for row in rows
+            ]
+        return rows
+
+    monkeypatch.setattr(provider, "create", lose_final)
+    monkeypatch.setattr(provider, "search_read", many2one)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert local.status == "synced" and len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_r13_known_receipt_cannot_change_after_local_reset(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    local.status = "failed"  # a reset cannot make another provider ID valid
+    provider.heads[0]["id"] = 99
+    provider.lines[0]["order_id"] = 99
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "confirmed receipt changed" in local.error
+    assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["local", "intent"])
+async def test_r13_changed_status_during_receipt_commit_is_explicit_failure(monkeypatch, changed):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = local.execute
+
+    async def changed_update(query, *args):
+        if changed == "local" and "odoo_sync_status='synced'" in query:
+            return "UPDATE 0"
+        if changed == "intent" and "UPDATE odoo_sync_log" in query:
+            return "UPDATE 0"
+        return await original(query, *args)
+
+    monkeypatch.setattr(local, "execute", changed_update)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert f"{changed if changed == 'intent' else 'local order'} changed" in local.error
+    assert len(provider.created) == 2
+    # FakeConn does not prove atomic rollback; the live PG test owns that claim.
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+@pytest.mark.asyncio
+async def test_r13_secondary_log_failure_does_not_regress_committed_receipt(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    monkeypatch.setattr(mod, "log_sync_record", AsyncMock(side_effect=RuntimeError("unavailable")))
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert local.status == "synced" and len(provider.created) == 2
+    assert local.attempts["PO-1"]["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_r13_log_sync_record_uses_supplied_connection_only(monkeypatch):
+    mod = _load_main(monkeypatch)
+    conn = FakeConn(orders=[], items=[])
+    get_pool = AsyncMock(return_value=FakePool(conn))
+    monkeypatch.setattr(mod, "get_pool", get_pool)
+    await mod.log_sync_record(
+        "sahool_to_odoo", "purchase.order", None, "PO-1", "preflight_failed", connection=conn
+    )
+    get_pool.assert_not_awaited()
+    await mod.log_sync_record("sahool_to_odoo", "purchase.order", None, "PO-2", "failed")
+    assert [args[3] for query, args in conn.executes if "INSERT INTO odoo_sync_log" in query] == [
+        "PO-1",
+        "PO-2",
+    ]
+    monkeypatch.setattr(mod, "get_pool", AsyncMock(return_value=None))
+    await mod.log_sync_record("sahool_to_odoo", "purchase.order", None, "PO-3", "failed")
+    assert len(conn.executes) == 2
+
+
+@pytest.mark.asyncio
+async def test_r13_waiting_worker_releases_pool_slot_before_backoff(monkeypatch):
+    mod = _load_main(monkeypatch)
+    conn = FakeConn(orders=[], items=[])
+    released = asyncio.Event()
+    entered = asyncio.Event()
+    await conn.db_lock.acquire()
+
+    class Acquire(FakeAcquire):
+        async def __aexit__(self, *args):
+            released.set()
+            return False
+
+    class Pool(FakePool):
+        def acquire(self):
+            return Acquire(self._conn)
+
+    async def waiter():
+        async with mod._procurement_connection(Pool(conn)):
+            entered.set()
+
+    task = asyncio.create_task(waiter())
+    try:
+        await asyncio.wait_for(released.wait(), 1)
+        assert not entered.is_set() and not task.done()
+        conn.db_lock.release()
+        await asyncio.wait_for(task, 1)
+        assert entered.is_set() and not conn.db_lock.locked()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_r13_local_receipt_conflict_cannot_be_overwritten_by_reconciliation(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = provider.create
+
+    async def lose_line(model, vals):
+        receipt = await original(model, vals)
+        if model == "purchase.order.line":
+            raise RuntimeError("lost receipt")
+        return receipt
+
+    monkeypatch.setattr(provider, "create", lose_line)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    local.order["odoo_document_id"] = "99"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "local document receipt differs" in local.error
+    assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_r13_preflight_failure_must_not_record_proof_after_local_cas_lost(monkeypatch):
+    provider = _procurement_provider(products=0)
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = local.execute
+
+    async def changed_update(query, *args):
+        if "odoo_sync_status='failed'" in query:
+            return "UPDATE 0"
+        return await original(query, *args)
+
+    monkeypatch.setattr(local, "execute", changed_update)
+    with pytest.raises(RuntimeError, match="local failure state changed"):
+        await mod.sync_procurement_orders_to_odoo()
+    assert not local.history and not local.attempts and not provider.created
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ["quantity", "notes", "added", "invalid", "invalid_notes", "missing", "unchanged"]
+)
+async def test_r13_receipt_rechecks_local_business_snapshot(monkeypatch, change):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = provider.create
+
+    async def mutate_after_line(model, vals):
+        receipt = await original(model, vals)
+        if model == "purchase.order.line":
+            if change == "quantity":
+                local.items[0]["quantity"] = 99
+            elif change == "notes":
+                local.order["notes"] = "Changed after send"
+            elif change == "invalid_notes":
+                local.order["notes"] = 42
+            elif change == "added":
+                local.items.append(dict(local.items[0]))
+            elif change == "invalid":
+                local.items[0]["quantity"] = None
+            elif change == "missing":
+                local.items.clear()
+            else:
+                local.items[0]["supplier"] = local.items[0]["supplier"].lower()
+        return receipt
+
+    monkeypatch.setattr(provider, "create", mutate_after_line)
+    result = await mod.sync_procurement_orders_to_odoo()
+    if change == "unchanged":
+        assert result.failed_rows == 0
+        assert local.status == "synced"
+    else:
+        assert result.failed_rows == 1
+        assert local.status == "failed"
+        assert "local business payload changed" in local.error
+        assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+        assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_r13_receipt_rejects_local_document_change_before_commit(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    original = provider.create
+
+    async def change_receipt(model, vals):
+        receipt = await original(model, vals)
+        if model == "purchase.order.line":
+            local.order["odoo_document_id"] = "different"
+        return receipt
+
+    monkeypatch.setattr(provider, "create", change_receipt)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "local order changed" in local.error
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+    assert len(provider.created) == 2

@@ -30,7 +30,7 @@ export default function FieldWorkspaceOperationsPanel({ fieldId, seasonId }: Fie
         <FieldWorkspaceTasksPanel fieldId={fieldId} />
       </div>
       {/* FieldServiceTools checks server evidence before reporting a persisted change. */}
-      <FieldServicesGate key={JSON.stringify([fieldId, seasonId])} fieldId={fieldId} />
+      <FieldServicesGate fieldId={fieldId} seasonId={seasonId} />
     </section>
   );
 }

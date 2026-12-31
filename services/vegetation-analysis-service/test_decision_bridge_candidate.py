@@ -103,6 +103,21 @@ def test_referral_is_recorded_as_a_reviewable_candidate(monkeypatch):
     assert value["status"] == "pending_approval" and value["approval_required"] is True
     assert value["candidate_lineage_id"].startswith("rs8_")
 
+    assert "confidence" not in body
+    assert value["confidence"] == 0.78
+    assert value["confidence_is_probability"] is False
+
+
+def test_referral_preserves_the_scored_model_confidence(monkeypatch):
+    monkeypatch.delenv("DECISION_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("SAHOOL_ENV", raising=False)
+    hypothesis = _diagnosis()
+    diagnosis = type(hypothesis).model_validate(
+        {**hypothesis.model_dump(), "confidence_method": "bayesian_fusion_v1"}
+    )
+    body = _refer(monkeypatch, diagnosis)
+    assert body["confidence"] == body["decision_value"]["confidence"] == 0.78
+
 
 def test_a_retry_of_the_same_diagnosis_carries_the_same_lineage(monkeypatch):
     monkeypatch.delenv("DECISION_SERVICE_TOKEN", raising=False)

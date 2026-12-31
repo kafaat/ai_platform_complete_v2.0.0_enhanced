@@ -8,11 +8,37 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import actuator_runtime as main
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
 from router_registry import require_all_routers_loaded
 
 router = APIRouter()
+
+
+class SafetyStatus(BaseModel):
+    """Only the mode and feature switches are public. No connection or tenant details."""
+
+    actuator_mode: Literal["real", "simulation", "disabled"]
+    physical_execution_enabled: bool
+    dispatch_bridge_enabled: bool
+    automation_rules_enabled: bool
+    manual_command_enabled: bool
+    warning: str | None = None
+
+
+@router.get("/safety-status", response_model=SafetyStatus, response_model_exclude_none=True)
+async def safety_status(response: Response):
+    """Report configured execution paths. This does not authorize a command or probe a device."""
+    response.headers["Cache-Control"] = "no-store"
+    return main._safety_status(
+        main.ACTUATOR_MODE,
+        main._dispatch_consumer_enabled(main.FEATURE_DISPATCH_ACTUATOR),
+        main._automation_actuation_enabled(main.FEATURE_AUTOMATION_RULES_ACTUATION),
+        main._manual_commands_enabled(main.FEATURE_MANUAL_ACTUATOR_COMMANDS),
+    )
 
 
 @router.get("/healthz")

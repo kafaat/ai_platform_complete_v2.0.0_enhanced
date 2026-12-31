@@ -14,6 +14,8 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 if "asyncpg" not in sys.modules:
     _asyncpg_stub = types.ModuleType("asyncpg")
     _asyncpg_stub.Pool = object
@@ -134,6 +136,57 @@ def test_safety_status_exposes_no_secrets():
         assert leak not in blob
 
 
+@pytest.mark.parametrize(
+    "mode,flags,expected",
+    [
+        ("simulation", (None, None, None), (False, False, False)),
+        ("disabled", ("off", "0", "unexpected"), (False, False, False)),
+        ("simulation", (" YES ", "false", "no"), (True, False, False)),
+        ("real", (None, "1", "false"), (False, True, False)),
+        ("real", ("false", "0", " On "), (False, False, True)),
+        ("real", (None, None, None), (False, False, False)),
+    ],
+)
+def test_mounted_safety_status_reports_runtime_flags_only(monkeypatch, mode, flags, expected):
+    from fastapi.testclient import TestClient
+
+    def unexpected_io(*args, **kwargs):
+        pytest.fail("The configuration probe must not contact a database or a device")
+
+    runtime = main._runtime
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", mode)
+    monkeypatch.setattr(runtime, "FEATURE_DISPATCH_ACTUATOR", flags[0])
+    monkeypatch.setattr(runtime, "FEATURE_AUTOMATION_RULES_ACTUATION", flags[1])
+    monkeypatch.setattr(runtime, "FEATURE_MANUAL_ACTUATOR_COMMANDS", flags[2])
+    monkeypatch.setattr(runtime, "MQTT_BROKER_URL", "mqtt://private.invalid")
+    monkeypatch.setattr(runtime, "ACTUATOR_END_CLOSE_TENANT_IDS", "private-tenant")
+    monkeypatch.setattr(runtime, "_db", unexpected_io)
+    monkeypatch.setattr(runtime, "send_mqtt_command", unexpected_io)
+    # Never run the service lifespan or start MQTT tasks when simulating real mode.
+    response = TestClient(main.app).get("/safety-status")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    if mode == "real":
+        assert (
+            body.pop("warning") == "⚠️ PHYSICAL ACTUATION ENABLED — REAL MQTT COMMANDS MAY BE SENT ⚠️"
+        )
+    assert body == {
+        "actuator_mode": mode,
+        "physical_execution_enabled": mode == "real",
+        "dispatch_bridge_enabled": expected[0],
+        "automation_rules_enabled": expected[1],
+        "manual_command_enabled": expected[2],
+    }
+
+
+def test_safety_status_is_read_only():
+    from fastapi.testclient import TestClient
+
+    assert set(main.app.openapi()["paths"]["/safety-status"]) == {"get"}
+    assert TestClient(main.app).post("/safety-status").status_code == 405
+
+
 def test_health_does_not_expose_mqtt_broker_url():
     """/health يعلن أن MQTT مُهيّأ فقط، ولا يكشف broker URL."""
     import asyncio
@@ -171,6 +224,4 @@ def test_command_endpoint_flag_off_returns_explicit_safety_403():
 
 
 if __name__ == "__main__":
-    import pytest
-
     raise SystemExit(pytest.main([__file__, "-v"]))

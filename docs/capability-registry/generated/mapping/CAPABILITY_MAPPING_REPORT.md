@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9085**
+- Files scanned: **9095**
 - Ambiguous artifacts queued: **362**
-- Unmapped artifacts queued: **4313**
+- Unmapped artifacts queued: **4320**
 
 ## Capability coverage
 
@@ -31,13 +31,13 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 50 | 6 |
-| FM-002 | farm_management | 55 | 63 | 100 | 80 | 36 | 36 | 100 | 7 |
+| FM-002 | farm_management | 55 | 63 | 100 | 83 | 37 | 36 | 100 | 7 |
 | FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
-| FM-004 | farm_management | 36 | 82 | 86 | 54 | 26 | 21 | 85 | 7 |
+| FM-004 | farm_management | 37 | 87 | 86 | 54 | 26 | 21 | 85 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |
 | FM-006 | farm_management | 1 | 0 | 0 | 2 | 3 | 0 | 2 | 4 |
-| FM-007 | farm_management | 9 | 19 | 13 | 3 | 1 | 4 | 9 | 7 |
-| FM-008 | farm_management | 12 | 32 | 5 | 5 | 0 | 0 | 10 | 5 |
+| FM-007 | farm_management | 9 | 19 | 13 | 1 | 1 | 4 | 9 | 7 |
+| FM-008 | farm_management | 12 | 32 | 5 | 3 | 0 | 0 | 10 | 5 |
 | GIS-001 | gis | 0 | 0 | 1 | 0 | 1 | 0 | 1 | 3 |
 | GIS-002 | gis | 2 | 4 | 0 | 0 | 4 | 0 | 2 | 4 |
 | GIS-003 | gis | 38 | 100 | 11 | 59 | 22 | 5 | 52 | 7 |

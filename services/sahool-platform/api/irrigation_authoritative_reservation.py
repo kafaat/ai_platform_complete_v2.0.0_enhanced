@@ -436,3 +436,523 @@ async def settle_measured_use(
         "overrun_m3": str(max(Decimal(0), volume - reserved)),
         "flags": flags,
     }
+
+
+# Shared battery holds extend the same platform reservation authority. This is
+# an internal recommendation-only transaction; it has no dispatcher or route.
+# The caller supplies owner-approved requests (not an API/client request body).
+# v352 preserves all receipts across observations, preventing stale-refresh
+# reclamation until a separately qualified metered settlement policy exists.
+class SharedBatteryReservationUnavailable(ValueError):
+    """The owner-scoped energy hold cannot be proved; no reservation granted."""
+
+
+_SHARED_BATTERY_LIMIT = 128
+_SHARED_BATTERY_WRITE_LOCK_SQL = """
+SELECT b.id, p.field_id, p.season_id,
+       to_jsonb(b)->'shared_energy_reservation_ledger' AS ledger
+  FROM irrigation_battery_systems b
+  JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id
+  JOIN irrigation_projects p ON p.tenant_id=e.tenant_id AND p.id=e.project_id
+  JOIN fields f ON f.field_id=p.field_id AND f.tenant_id=p.tenant_id
+  JOIN seasons s ON s.season_id=p.season_id AND s.field_id=f.field_id
+    AND s.tenant_id=p.tenant_id AND s.status='active'
+ WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3
+   AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text
+   AND (current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on'
+        OR current_setting('app.current_role', true) = 'owner' OR f.farm_id IS NOT NULL)
+ ORDER BY b.id LIMIT 2 FOR UPDATE OF b, e FOR SHARE OF p, f, s
+"""
+_SHARED_BATTERY_READ_LOCK_SQL = """
+SELECT b.id, p.field_id, p.season_id,
+       to_jsonb(b)->'shared_energy_reservation_ledger' AS ledger
+  FROM irrigation_battery_systems b
+  JOIN irrigation_energy_systems e ON e.tenant_id=b.tenant_id AND e.id=b.energy_system_id
+  JOIN irrigation_projects p ON p.tenant_id=e.tenant_id AND p.id=e.project_id
+  JOIN fields f ON f.field_id=p.field_id AND f.tenant_id=p.tenant_id
+  JOIN seasons s ON s.season_id=p.season_id AND s.field_id=f.field_id
+    AND s.tenant_id=p.tenant_id AND s.status='active'
+ WHERE b.tenant_id=$1 AND e.project_id=$2 AND b.energy_system_id=$3
+   AND NULLIF(current_setting('app.current_tenant', true), '')=$1::text
+   AND (current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on'
+        OR current_setting('app.current_role', true) = 'owner' OR f.farm_id IS NOT NULL)
+ ORDER BY b.id LIMIT 2 FOR SHARE OF b, e, p, f, s
+"""
+_SHARED_BATTERY_CAPABILITY_SQL = """
+SELECT payload, capability_digest, status, operational_eligible
+  FROM canonical_energy_capabilities
+ WHERE tenant_id=$1 AND project_id=$2 AND energy_system_id=$3
+ ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+"""
+_SHARED_BATTERY_APPEND_SQL = """
+UPDATE irrigation_battery_systems
+   SET shared_energy_reservation_ledger = shared_energy_reservation_ledger || $4::jsonb
+ WHERE tenant_id=$1 AND energy_system_id=$2 AND id=$3
+   AND shared_energy_reservation_ledger=$5::jsonb
+ RETURNING id
+"""
+
+
+def _energy_hold_digest(value: Any) -> str:
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def _energy_hold_object(value: Any) -> dict[str, Any]:
+    import json
+
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, dict):
+        raise SharedBatteryReservationUnavailable("energy_hold_ledger_or_payload_required")
+    return value
+
+
+def _energy_hold_time(value: Any) -> datetime:
+    from datetime import UTC
+
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        raise SharedBatteryReservationUnavailable("energy_hold_timezone_required")
+    return value.astimezone(UTC)
+
+
+def _energy_hold_units(value: Any) -> int:
+    if isinstance(value, bool):
+        raise SharedBatteryReservationUnavailable("energy_hold_invalid_amount")
+    amount = Decimal(str(value)) * 1_000_000
+    if not amount.is_finite() or amount < 0 or amount != amount.to_integral_value():
+        raise SharedBatteryReservationUnavailable("energy_hold_micro_kwh_required")
+    return int(amount)
+
+
+def _energy_hold_valid_key(key: Any) -> bool:
+    return isinstance(key, str) and bool(key.strip()) and len(key) <= 128 and "\x00" not in key
+
+
+def _energy_hold_validate_ledger(ledger: dict[str, Any], scope: dict[str, str]) -> int:
+    """Return exact lifetime charged micro-kWh, not merely active grants."""
+    from datetime import timedelta
+
+    if len(ledger) > _SHARED_BATTERY_LIMIT:
+        raise SharedBatteryReservationUnavailable("energy_hold_ledger_limit")
+    total = 0
+    for key, receipt in ledger.items():
+        if (
+            not _energy_hold_valid_key(key)
+            or not isinstance(receipt, dict)
+            or receipt.get("idempotency_key") != key
+            or receipt.get("status") != "held"
+            or receipt.get("execution_allowed") is not False
+            or receipt.get("recommendation_only") is not True
+            or any(receipt.get(k) != v for k, v in scope.items())
+            or receipt.get("reservation_digest")
+            != _energy_hold_digest({k: v for k, v in receipt.items() if k != "reservation_digest"})
+        ):
+            raise SharedBatteryReservationUnavailable("energy_hold_ledger_invalid_receipt")
+        charge = receipt.get("reserved_micro_kwh")
+        expiry = _energy_hold_time(receipt.get("valid_until"))
+        actions = receipt.get("actions")
+        if (
+            type(charge) is not int
+            or charge <= 0
+            or _energy_hold_units(receipt.get("reserved_kwh")) != charge
+            or type(receipt.get("minimum_off_minutes")) is not int
+            or receipt["minimum_off_minutes"] < 0
+        ):
+            raise SharedBatteryReservationUnavailable("energy_hold_ledger_invalid_charge")
+        if not isinstance(actions, list) or not 1 <= len(actions) <= 8:
+            raise SharedBatteryReservationUnavailable("energy_hold_ledger_invalid_actions")
+        action_units = 0
+        seen = set()
+        for action in actions:
+            if (
+                not isinstance(action, dict)
+                or action.get("field_id") != scope["field_id"]
+                or action.get("season_id") != scope["season_id"]
+                or not _energy_hold_valid_key(action.get("request_id"))
+                or action["request_id"] in seen
+                or type(action.get("runtime_minutes")) is not int
+                or not 1 <= action["runtime_minutes"] <= 60
+                or _energy_hold_time(action["hour"]) + timedelta(minutes=action["runtime_minutes"])
+                > expiry
+                or not isinstance(action.get("required_load_ids"), list)
+                or not action["required_load_ids"]
+            ):
+                raise SharedBatteryReservationUnavailable("energy_hold_ledger_invalid_action")
+            seen.add(action["request_id"])
+            units = _energy_hold_units(action.get("battery_energy_kwh"))
+            if units <= 0:
+                raise SharedBatteryReservationUnavailable("energy_hold_invalid_action_energy")
+            action_units += units
+        if action_units != charge:
+            raise SharedBatteryReservationUnavailable("energy_hold_ledger_amount_mismatch")
+        total += charge
+    return total
+
+
+async def _shared_battery_current_owner(
+    conn: Any,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    energy_system_id: UUID,
+    battery_id: UUID,
+    field_id: str,
+    season_id: str,
+    energy_capability_digest: str,
+    battery_observation_digest: str,
+    write: bool,
+    now: datetime | None = None,
+) -> tuple[dict[str, str], dict[str, Any], dict[str, Any], dict[str, Any], datetime]:
+    """Resolve source under its owner row lock; never choose an older snapshot."""
+    from api.canonical_energy_microgrid_capability import PRODUCT_VERSION, energy_matches_loads
+    from api.persisted_canonical_repositories import (
+        CapabilityInputsUnavailable,
+        load_certified_battery_observation,
+        load_certified_energy_loads,
+    )
+    from shared.owner_calls import required as owner_calls_required
+
+    if owner_calls_required():
+        raise SharedBatteryReservationUnavailable("energy_hold_fixed_owner_routines_required")
+    if not conn.is_in_transaction():
+        raise SharedBatteryReservationUnavailable("energy_hold_tenant_transaction_required")
+    tenant_id, project_id, energy_system_id, battery_id = (
+        UUID(str(value)) for value in (tenant_id, project_id, energy_system_id, battery_id)
+    )
+    db = conn
+    # The system lock prevents a new row/parent-key reference from slipping past
+    # the single-battery ownership check during an append. Lock the owner, not
+    # the observation digest or per-project request key. Use a constant query.
+    if write:
+        rows = await db.fetch(
+            _SHARED_BATTERY_WRITE_LOCK_SQL, tenant_id, project_id, energy_system_id
+        )
+    else:
+        rows = await db.fetch(
+            _SHARED_BATTERY_READ_LOCK_SQL, tenant_id, project_id, energy_system_id
+        )
+    if len(rows) != 1 or str(rows[0]["id"]) != str(battery_id):
+        raise SharedBatteryReservationUnavailable("energy_hold_single_physical_owner_required")
+    row = rows[0]
+    if (
+        not field_id
+        or not season_id
+        or str(row["field_id"]) != str(field_id)
+        or str(row["season_id"]) != str(season_id)
+    ):
+        raise SharedBatteryReservationUnavailable("energy_hold_field_season_scope_mismatch")
+    ledger = _energy_hold_object(row["ledger"])  # Missing v352 column is fail-closed.
+    # Clock must be evaluated after the potentially blocking row lock. An input
+    # clock may only move this boundary forward, never revive an expired hold.
+    clock = _energy_hold_time(await db.fetchval("SELECT clock_timestamp()"))
+    if now is not None:
+        clock = max(clock, _energy_hold_time(now))
+    try:
+        source = await load_certified_battery_observation(
+            conn,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            energy_system_id=energy_system_id,
+            now=clock,
+        )
+        loads = await load_certified_energy_loads(
+            conn,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            energy_system_id=energy_system_id,
+        )
+    except CapabilityInputsUnavailable as exc:
+        raise SharedBatteryReservationUnavailable(
+            "energy_hold_current_owner_evidence_required"
+        ) from exc
+    obs = source["canonical_observation"]
+    cap_row = await db.fetchrow(
+        _SHARED_BATTERY_CAPABILITY_SQL, tenant_id, project_id, energy_system_id
+    )
+    if cap_row is None or cap_row["status"] != "verified" or not cap_row["operational_eligible"]:
+        raise SharedBatteryReservationUnavailable("energy_hold_latest_verified_energy_required")
+    payload = _energy_hold_object(cap_row["payload"])
+    evidence = payload.get("evidence")
+    if (
+        str(cap_row["capability_digest"]) != energy_capability_digest
+        or payload.get("product_version") != PRODUCT_VERSION
+        or payload.get("capability_digest") != energy_capability_digest
+        or payload.get("tenant_id") != str(tenant_id)
+        or payload.get("project_id") != str(project_id)
+        or payload.get("energy_system_id") != str(energy_system_id)
+        or not isinstance(evidence, dict)
+        or source["exclusive_project_id"] != str(project_id)
+        or source["battery_observation_digest"] != battery_observation_digest
+        or evidence.get("battery_observation_digest") != battery_observation_digest
+        or evidence.get("battery_observation") != obs
+        or evidence.get("battery_digest") != source["source_observation_digest"]
+        or obs.get("battery_id") != str(battery_id)
+        or not energy_matches_loads(payload, loads, now=clock)
+    ):
+        raise SharedBatteryReservationUnavailable("energy_hold_current_capability_mismatch")
+    scope = {
+        "tenant_id": str(tenant_id),
+        "project_id": str(project_id),
+        "field_id": str(field_id),
+        "season_id": str(season_id),
+        "energy_system_id": str(energy_system_id),
+        "battery_id": str(battery_id),
+        "physical_identity_digest": source["physical_identity_digest"],
+    }
+    _energy_hold_validate_ledger(ledger, scope)
+    return scope, ledger, source, payload, clock
+
+
+def _energy_hold_current(
+    receipt: dict[str, Any],
+    source: dict[str, Any],
+    payload: dict[str, Any],
+    clock: datetime,
+) -> bool:
+    return (
+        receipt.get("energy_capability_digest") == payload.get("capability_digest")
+        and receipt.get("battery_observation_digest") == source["battery_observation_digest"]
+        and receipt.get("battery_evidence_digest") == source["source_observation_digest"]
+        and clock
+        < _energy_hold_time(receipt["valid_until"])
+        <= _energy_hold_time(source["canonical_observation"]["valid_until"])
+    )
+
+
+def _energy_hold_cooldown(actions, profiles, ledger):
+    """Match v352: each receipt owns its rest, pairs use the longer of the two."""
+    import math
+    from datetime import timedelta
+
+    rest = max(
+        math.ceil(profiles[i]["minimum_off_minutes"])
+        for action in actions
+        for i in action["required_load_ids"]
+    )
+    first = min(_energy_hold_time(a["hour"]) for a in actions)
+    for receipt in ledger.values():
+        gap = max(rest, receipt["minimum_off_minutes"])
+        for previous in receipt["actions"]:
+            end = _energy_hold_time(previous["hour"]) + timedelta(
+                minutes=previous["runtime_minutes"]
+            )
+            if first < end + timedelta(minutes=gap):
+                raise SharedBatteryReservationUnavailable("energy_hold_shared_pump_rest_conflict")
+    return rest
+
+
+async def reserve_shared_battery_energy(
+    conn: Any,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    energy_system_id: UUID,
+    battery_id: UUID,
+    idempotency_key: str,
+    energy_capability_digest: str,
+    battery_observation_digest: str,
+    plan_digest: str,
+    requested_kwh: Any,
+    valid_until: datetime | str,
+    field_id: str,
+    season_id: str,
+    plan: dict[str, Any],
+    owner_requests: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Hold an entire owner-approved replayed recommendation atomically.
+
+    Candidate/internal only: there is no qualified approved-request producer or
+    route for this entry point. The caller must supply the complete approved
+    request set in the same tenant transaction; tenant scope alone is NOT proof
+    of demand approval. Do not bind a client payload to this parameter. The first held plan exclusively
+    owns the physical source until its expiry (including inter-window rest).
+    Prior receipts stay charged after expiry/refresh, even without measured use.
+    Idempotency returns the exact active receipt only; it never extends expiry.
+    """
+    import json
+    from datetime import timedelta
+
+    from api.canonical_energy_microgrid_capability import (
+        reproduce_shared_battery_recommendation,
+    )
+    from shared.owner_calls import owner_db
+
+    try:
+        if not _energy_hold_valid_key(idempotency_key) or not isinstance(plan, dict):
+            raise SharedBatteryReservationUnavailable("energy_hold_idempotency_or_plan_required")
+        scope, ledger, source, payload, clock = await _shared_battery_current_owner(
+            conn,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            energy_system_id=energy_system_id,
+            battery_id=battery_id,
+            field_id=field_id,
+            season_id=season_id,
+            energy_capability_digest=energy_capability_digest,
+            battery_observation_digest=battery_observation_digest,
+            write=True,
+        )
+        expiry = _energy_hold_time(valid_until)
+        charge = _energy_hold_units(requested_kwh)
+        prior = ledger.get(idempotency_key)
+        # Active replay can arrive after the plan's first window started; replay
+        # the original solver clock, but always check CURRENT BMS and capability.
+        replay_clock = _energy_hold_time(prior["created_at"]) if prior else clock
+        replay = reproduce_shared_battery_recommendation(payload, owner_requests, now=replay_clock)
+        if (
+            replay.get("status") != "available"
+            or replay != plan
+            or replay.get("plan_digest") != plan_digest
+            or _energy_hold_units(replay.get("battery_energy_kwh")) != charge
+            or charge <= 0
+            or replay.get("battery_id") != scope["battery_id"]
+            or replay.get("battery_observation_digest") != battery_observation_digest
+            or replay.get("energy_capability_digest") != energy_capability_digest
+            or not clock
+            < expiry
+            <= _energy_hold_time(source["canonical_observation"]["valid_until"])
+        ):
+            raise SharedBatteryReservationUnavailable("energy_hold_reproduced_plan_mismatch")
+        if prior:
+            # The pure reference solver can take time; recheck the DB clock even
+            # on a no-write retry (the append trigger cannot protect this path).
+            clock = max(
+                clock, _energy_hold_time(await owner_db(conn).fetchval("SELECT clock_timestamp()"))
+            )
+            if (
+                _energy_hold_current(prior, source, payload, clock)
+                and prior["plan_digest"] == plan_digest
+                and prior["request_set_digest"] == replay["request_set_digest"]
+                and prior["reserved_micro_kwh"] == charge
+                and _energy_hold_time(prior["valid_until"]) == expiry
+            ):
+                return prior
+            raise SharedBatteryReservationUnavailable("energy_hold_idempotency_conflict_or_stale")
+        if len(ledger) >= _SHARED_BATTERY_LIMIT:
+            raise SharedBatteryReservationUnavailable("energy_hold_ledger_limit")
+        # A second simultaneous held plan cannot safely re-use the shared pump,
+        # even if nominal kWh remain. It must be jointly optimized in one plan.
+        # The old plan remains exclusive after a BMS refresh until its expiry.
+        if any(_energy_hold_time(r["valid_until"]) > clock for r in ledger.values()):
+            raise SharedBatteryReservationUnavailable("energy_hold_physical_plan_conflict")
+        actions = [
+            dict(action, field_id=scope["field_id"], season_id=scope["season_id"])
+            for action in replay["actions"]
+        ]
+        if not actions or any(
+            not clock <= _energy_hold_time(a["hour"])
+            or _energy_hold_time(a["hour"]) + timedelta(minutes=a["runtime_minutes"]) > expiry
+            for a in actions
+        ):
+            raise SharedBatteryReservationUnavailable("energy_hold_action_outside_validity")
+        # Enforce cross-plan request uniqueness, and a conservative cooldown
+        # based on today's complete certified owner load set.
+        old_actions = [a for r in ledger.values() for a in r["actions"]]
+        old_ids = {a["request_id"] for a in old_actions}
+        if any(a["request_id"] in old_ids for a in actions):
+            raise SharedBatteryReservationUnavailable("energy_hold_request_already_charged")
+        rest = _energy_hold_cooldown(actions, payload["evidence"]["load_profiles"], ledger)
+        total = _energy_hold_validate_ledger(ledger, scope)
+        budget = min(
+            _energy_hold_units(source["canonical_observation"]["available_discharge_energy_kwh"]),
+            _energy_hold_units(payload["evidence"]["battery_horizon_ac_budget_kwh"]),
+        )
+        if total + charge > budget:
+            raise SharedBatteryReservationUnavailable("energy_hold_budget_exceeded")
+        receipt = {
+            **scope,
+            "status": "held",
+            "schema_version": "shared_battery_reservation.v1",
+            "recommendation_only": True,
+            "execution_allowed": False,
+            "idempotency_key": idempotency_key,
+            "energy_capability_digest": energy_capability_digest,
+            "battery_observation_digest": battery_observation_digest,
+            "battery_evidence_digest": source["source_observation_digest"],
+            "plan_digest": plan_digest,
+            "request_set_digest": replay["request_set_digest"],
+            "reserved_kwh": charge / 1_000_000,
+            "reserved_micro_kwh": charge,
+            "minimum_off_minutes": rest,
+            "created_at": clock.isoformat(),
+            "valid_until": expiry.isoformat(),
+            "actions": actions,
+        }
+        receipt["reservation_digest"] = _energy_hold_digest(receipt)
+        _energy_hold_validate_ledger({**ledger, idempotency_key: receipt}, scope)
+        saved = await owner_db(conn).fetchval(
+            _SHARED_BATTERY_APPEND_SQL,
+            UUID(scope["tenant_id"]),
+            UUID(scope["energy_system_id"]),
+            UUID(scope["battery_id"]),
+            json.dumps({idempotency_key: receipt}, allow_nan=False),
+            json.dumps(ledger, allow_nan=False),
+        )
+        if str(saved) != scope["battery_id"]:
+            raise SharedBatteryReservationUnavailable("energy_hold_atomic_append_failed")
+        return receipt
+    except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, SharedBatteryReservationUnavailable):
+            raise
+        raise SharedBatteryReservationUnavailable("energy_hold_invalid_input_or_evidence") from exc
+
+
+async def read_shared_battery_reservation(
+    conn: Any,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    energy_system_id: UUID,
+    battery_id: UUID,
+    field_id: str,
+    season_id: str,
+    energy_capability_digest: str,
+    battery_observation_digest: str,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Read a unique, current owner receipt; never trusts a caller-supplied receipt.
+
+    A lock and a DB clock are required; an ambiguous, stale or malformed hold
+    provides no battery authorization. Read-only recommendation, not dispatch.
+    """
+    from shared.owner_calls import owner_db
+
+    try:
+        scope, ledger, source, payload, clock = await _shared_battery_current_owner(
+            conn,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            energy_system_id=energy_system_id,
+            battery_id=battery_id,
+            field_id=field_id,
+            season_id=season_id,
+            energy_capability_digest=energy_capability_digest,
+            battery_observation_digest=battery_observation_digest,
+            write=False,
+            now=now,
+        )
+        budget = min(
+            _energy_hold_units(source["canonical_observation"]["available_discharge_energy_kwh"]),
+            _energy_hold_units(payload["evidence"]["battery_horizon_ac_budget_kwh"]),
+        )
+        if _energy_hold_validate_ledger(ledger, scope) > budget:
+            return None
+        clock = max(
+            clock, _energy_hold_time(await owner_db(conn).fetchval("SELECT clock_timestamp()"))
+        )
+        active = [r for r in ledger.values() if _energy_hold_current(r, source, payload, clock)]
+        if len(active) != 1 or (
+            idempotency_key is not None and active[0]["idempotency_key"] != idempotency_key
+        ):
+            return None
+        return active[0]
+    except (ArithmeticError, KeyError, TypeError, ValueError):
+        return None

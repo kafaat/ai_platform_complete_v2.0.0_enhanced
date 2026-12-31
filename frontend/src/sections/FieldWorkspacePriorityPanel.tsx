@@ -19,7 +19,13 @@ function PriorityState({ error, onRetry }: { error: unknown; onRetry: () => void
 
 export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: string }) {
   const { query, enabled } = useFieldPriorityQueue(fieldId);
-  const data = enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined;
+  const current = enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined;
+  // Only a transient failure fetching the next page can retain confirmed rows.
+  // Never fall back to an earlier field, revoked access, or an unconfirmed page.
+  const failedPage = enabled && !query.isPlaceholderData && query.isFetchNextPageError
+    && [502, 503, 504].includes(apiStatus(query.error) ?? 0) && !!query.data;
+  const retained = failedPage ? query.data : undefined;
+  const data = query.isPaused ? undefined : current ?? retained;
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5" dir="rtl" aria-label="أولوية الحقل">
@@ -31,7 +37,8 @@ export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: stri
 
       {!enabled && <EmptyState title="أولوية الحقل غير متاحة" hint="تحقّق من الجلسة والحقل المحدد." />}
       {query.isLoading && <LoadingState message="جارٍ تحميل أولوية الحقل…" />}
-      {enabled && query.isError && <PriorityState error={query.error} onRetry={() => query.refetch()} />}
+      {enabled && query.isPaused && <p role="status">الاتصال متوقف. ستُحدّث أولويات الحقل عند عودته.</p>}
+      {enabled && query.isError && !query.isPaused && !failedPage && <PriorityState error={query.error} onRetry={() => query.refetch()} />}
       {data && (
         <div className="space-y-3">
           {data.degraded && <DegradedState title="أولوية الحقل متدهورة" detail={data.warning_ar ?? 'الخادم أعاد حالة متدهورة.'} />}
@@ -50,10 +57,11 @@ export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: stri
           ) : data.degraded ? null : (
             <EmptyState title="لا توجد أولويات محفوظة" hint="لا يتم إنشاء قائمة أولويات وهمية داخل مساحة العمل." />
           )}
+          {failedPage && <p role="alert">تعذّر تحميل المزيد. تظهر فقط الأولويات التي جُلبت سابقًا.</p>}
           {query.hasNextPage && (
             <button type="button" className="rounded-xl border px-4 py-2 text-sm text-slate-100"
               disabled={query.isFetching} onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>
-              {query.isFetchingNextPage ? 'جارٍ تحميل الأولويات…' : 'عرض المزيد من الأولويات'}
+              {query.isFetchingNextPage ? 'جارٍ تحميل الأولويات…' : failedPage ? 'إعادة تحميل الصفحة التالية' : 'عرض المزيد من الأولويات'}
             </button>
           )}
         </div>
