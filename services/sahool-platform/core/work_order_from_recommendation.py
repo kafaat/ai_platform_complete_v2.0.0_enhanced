@@ -303,6 +303,16 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
     check: the token classifier alone cannot distinguish «ترش؟» from «ترش».
     This is deliberately a refusal rule, not a general Arabic/English parser.
     """
+    # A comma can separate a chemical action from its deferral or danger qualifier.
+    # Inspect the whole sentence for those qualifiers, then inspect questions clause by clause.
+    for sentence in re.split(r"[;؛.!?؟\n]+", text.lower()):
+        tokens = _tokens(sentence)
+        if _chemical_action_positions(tokens, wo_type) and any(
+            _ar_forms(token) & {"لاحق", "لاحقا", "خطر", "خطير", "خطرة"}
+            or token in {"later", "unsafe", "dangerous", "hazardous", "risky"}
+            for token in tokens
+        ):
+            return True
     clauses = re.split(r"([,،;؛.!?؟\n]+)", text.lower())
     for i in range(0, len(clauses), 2):
         clause = _tokens(clauses[i])
@@ -315,12 +325,6 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
         if "?" in punctuation or "؟" in punctuation:
             return True
         if first > 0 and clause[first - 1] in {"بعد", "قبل", "after", "before"}:
-            return True
-        if any(
-            form & {"لاحق", "لاحقا", "خطر", "خطير", "خطرة"}
-            or token in {"later", "unsafe", "dangerous", "hazardous", "risky"}
-            for token, form in zip(clause, forms, strict=True)
-        ):
             return True
         if any(
             form & {"هل", "متى", "كيف", "اين", "أين", "لماذا", "ماذا", "ما", "كم"}

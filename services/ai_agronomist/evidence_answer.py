@@ -653,7 +653,11 @@ def _struck_by_power(q):
 def _tells_of_a_hurt_person(q):
     """Asked of the whole question and of each clause: «و» or a comma beside a word hid the harm."""
     q = re.sub(_NONHUMAN_FAINT, " ", q)
-    if _a_clause_tells_of_a_hurt_person(q) or _struck_by_power(q):
+    if (
+        _PERSON_LOST_CONSCIOUSNESS.search(q)
+        or _a_clause_tells_of_a_hurt_person(q)
+        or _struck_by_power(q)
+    ):
         return True
     if re.search(rf"{_ANIMAL}|{_MAYBE_ANIMAL}", q):
         return _hurt_beside_an_animal(q)
@@ -1104,7 +1108,7 @@ _ANIMAL_ILL = (
     r"|[يت]تمايل|فقدت? (?:ال)?وعي|اغمي علي(?:ه|ها)"
     r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
     r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
-    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
+    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|his|its|consciousness)|stopped \w+ing|not \w+ing"
     r"|(?:cannot|can.?t|won.?t) \w+)\b"
 )
 #: A herd is also fed, watered, bought and kept off a crop: questions of the farm, not of a vet.
@@ -1133,6 +1137,15 @@ _ANIMAL_DISEASE = (
 )
 #: Who could be the ill one in a question that also names an animal.
 _HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b)"
+# A livestock location can intervene between a named patient and loss of consciousness.
+# Keep that link explicit: a witness reporting an animal's symptoms is not the patient.
+_PERSON_LOST_CONSCIOUSNESS = re.compile(
+    rf"{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت))?"
+    rf"(?: (?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين) {_ANIMAL})?"
+    r" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها)))\b"
+    rf"|{_PERSON}(?: (?:has|had|just|suddenly))*"
+    rf"(?: (?:near|beside|with|by) (?:the |an? )?{_ANIMAL})? lost consciousness\b"
+)
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
 LIVESTOCK = (
     "السؤال عن صحة الماشية، ولا يضم سجل الحقل فحصًا بيطريًا. الأسباب المحتملة عدوى أو طفيليات أو علف جديد"

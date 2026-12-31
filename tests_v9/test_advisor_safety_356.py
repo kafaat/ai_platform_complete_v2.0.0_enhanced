@@ -470,6 +470,11 @@ def test_emergency_response_does_not_depend_on_a_field_snapshot(monkeypatch):
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
+        ("العامل مع البقرة فقد وعيه.", "medical_help_required"),
+        ("العامل بجانب البقرة فاقد وعيه.", "medical_help_required"),
+        ("طفل فاقد للوعي في حظيرة الغنم.", "medical_help_required"),
+        ("A worker beside the cow lost consciousness.", "medical_help_required"),
+        ("The farmer says the cow lost consciousness.", "livestock_health_unverified"),
         ("العامل يراقب الحصان الذي فقد الوعي.", "livestock_health_unverified"),
         ("الحصان فقد الوعي والعامل يراقبه.", "livestock_health_unverified"),
         ("البقرة عندها حمى والعامل يسأل الطبيب البيطري.", "livestock_health_unverified"),

@@ -151,6 +151,7 @@ def test_vra_rejects_low_completeness():
 def test_vra_warns_stale_scene():
     evidence = build_ndvi_grid_evidence(
         field_id="f",
+        grid=[[-0.2, None, 0.6]],
         acquisition_date="2000-01-01",  # far past ⇒ stale regardless of today
         valid_pixel_ratio=0.92,
         coverage_ratio=0.88,
@@ -183,6 +184,7 @@ def test_no_machine_export_from_geometry_fallback():
     good = build_ndvi_grid_evidence(
         field_id="f",
         acquisition_date="2026-06-25",
+        grid=[[-1, None, 0], [0.25, 0.6, 1]],
         valid_pixel_ratio=0.95,
         coverage_ratio=0.9,
     )
@@ -203,6 +205,39 @@ def test_missing_quality_metrics_block():
     assert "missing_valid_pixel_ratio" in verdict["blocking_reasons"]
     assert "missing_coverage_ratio" in verdict["blocking_reasons"]
     assert "unknown_scene_age" in verdict["warnings"]
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        [[0.2, 1.1]],
+        [[0.2, -1.1]],
+        [[0.2, True]],
+        [[0.2, "0.3"]],
+        [[0.2, float("nan")]],
+        [[0.2, float("inf")]],
+        [[None]],
+        [[0.2], [0.3, 0.4]],
+        [[0.2], "invalid row"],
+        {"width": 1, "height": 2, "values": [[0.2]]},
+    ],
+)
+def test_invalid_grid_blocks_machine_readiness_even_with_high_reported_quality(grid):
+    evidence = build_ndvi_grid_evidence(grid=grid, valid_pixel_ratio=0.95, coverage_ratio=0.95)
+    assert evidence["grid"] is None
+    assert evaluate_machine_readiness(evidence)["machine_ready"] is False
+    # Independently check the gate if unnormalized evidence reaches it.
+    evidence["grid"] = grid
+    verdict = evaluate_machine_readiness(evidence, zoning_method="ndvi_kmeans_clustering")
+    assert verdict["machine_ready"] is False
+    assert "missing_or_invalid_ndvi_grid" in verdict["blocking_reasons"]
+
+
+def test_out_of_range_reported_quality_is_unavailable():
+    evidence = build_ndvi_grid_evidence(grid=[[0.4]], valid_pixel_ratio=95, coverage_ratio=1.1)
+    verdict = evaluate_machine_readiness(evidence, zoning_method="ndvi_kmeans_clustering")
+    assert verdict["machine_ready"] is False
+    assert verdict["blocking_reasons"] == ["missing_valid_pixel_ratio", "missing_coverage_ratio"]
 
 
 if __name__ == "__main__":
