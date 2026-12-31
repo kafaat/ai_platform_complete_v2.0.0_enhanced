@@ -31665,7 +31665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f1eedfa34f68a02ce86b22989f69572ef777ae4e811385793c1a9fc4e298cc24"
+          "content": "7b591fcee16befde7bd6fdd26a13feb1d887276fc6a969b3983873c168d8fa3d"
         }
       ],
       "name": "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
