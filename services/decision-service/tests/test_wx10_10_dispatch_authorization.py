@@ -1994,3 +1994,245 @@ def test_e01_e02_http_contract_from_plan_to_live_claim(monkeypatch):
                 sock.close()
 
     _run(run())
+
+
+@_requires_platform
+@pytest.mark.skipif(
+    not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
+)
+@pytest.mark.parametrize("fault", ["lost_receipt", "lost_ack", "revoked_before_delivery"])
+def test_human_task_inbox_recovery_after_revocation(monkeypatch, fault):
+    """A real, separate provider stream stores at most one notice despite lost returns."""
+    import task_recipient
+    import task_relay
+    from nats.js.api import ConsumerConfig, DiscardPolicy
+    from persistence import claim_execution_request
+
+    import nats
+
+    async def run():
+        tenant = str(uuid4())
+        monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+        name, inbox = "POINTER_" + uuid4().hex, "INBOX_" + uuid4().hex
+        key = uuid4().hex
+        for k, v in {
+            "DECISION_SERVICE_SOR_ENABLED": "true",
+            "DECISION_TASK_RECIPIENT_ENABLED": "1",
+            "DECISION_TASK_TENANT": tenant,
+            "DECISION_TASK_STREAM": name,
+            "DECISION_TASK_INBOX": inbox,
+            "DECISION_TASK_CONSUMER": "human",
+            "DECISION_TASK_DELIVERY_KEY": key,
+            "NATS_URL": os.environ["TEST_NATS_URL"],
+        }.items():
+            monkeypatch.setenv(k, v)
+        recipient = task_recipient.Recipient(
+            tenant,
+            "human-provider",
+            name,
+            "human",
+            inbox,
+            key.encode(),
+        )
+        async with AsyncExitStack() as cleanup:
+            client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+            cleanup.push_async_callback(client.close)
+            js = client.jetstream()
+            topic = task_relay.subject(tenant)
+            await js.add_stream(name=name, subjects=[topic])
+            cleanup.push_async_callback(js.delete_stream, name)
+            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=topic))
+            await js.add_stream(
+                name=inbox,
+                subjects=[recipient.prefix + "*"],
+                max_msgs_per_subject=1,
+                discard=DiscardPolicy.NEW,
+                discard_new_per_subject=True,
+                deny_delete=True,
+                deny_purge=True,
+            )
+            cleanup.push_async_callback(js.delete_stream, inbox)
+            sub = await recipient.bind(js)
+            async with _live_platform(monkeypatch) as (admin, field, actors, specialty):
+                delivery = await _prepared_task(monkeypatch, admin, field, actors, "inbox")
+                rid = delivery["execution_request_id"]
+
+                async def attempts():
+                    conn = await _connect()
+                    try:
+                        async with conn.transaction(readonly=True):
+                            await conn.execute(
+                                "SELECT set_config('app.current_tenant',$1,true)", tenant
+                            )
+                            return await conn.fetch(
+                                """SELECT receipt_id, receipt_status, receipt_payload
+                                   FROM decision_execution_delivery_attempts
+                                   WHERE tenant_id=$1::uuid AND execution_request_id=$2""",
+                                tenant,
+                                rid,
+                            )
+                    finally:
+                        await conn.close()
+
+                assert await task_relay.publish_one(js, tenant, name)
+                (msg,) = await sub.fetch(1, timeout=2)
+                if fault == "revoked_before_delivery":
+                    import hmac
+
+                    delivery["delivery_token"] = hmac.digest(
+                        recipient.key, (recipient.prefix + rid).encode(), "sha256"
+                    ).hex()
+                    # Crash after a valid claim but before creating any provider notice.
+                    first = await claim_execution_request(**delivery)
+                    assert first["status"] == "ok" and first["plan_window_remaining_s"] > 0
+                    await specialty("revoke")
+                    assert not await recipient.deliver(js, msg)
+                    assert (await js.stream_info(inbox)).state.messages == 0
+                    assert (await attempts())[0]["receipt_id"] is None
+                    assert (await sub.consumer_info()).num_ack_pending == 1
+                    return
+                if fault == "lost_receipt":
+
+                    async def unavailable(**kwargs):
+                        raise TimeoutError("provider committed before the receipt store recovered")
+
+                    with monkeypatch.context() as patch:
+                        patch.setattr(task_recipient, "record_execution_receipt", unavailable)
+                        with pytest.raises(TimeoutError):
+                            await recipient.deliver(js, msg)
+                    assert (await attempts())[0]["receipt_id"] is None
+                else:
+                    assert await recipient.deliver(js, msg)
+                    assert (await attempts())[0]["receipt_id"]
+                notice = await js.get_last_msg(inbox, recipient.prefix + rid)
+                assert json.loads(notice.data)["field_id"] == field
+                assert (await sub.consumer_info()).num_ack_pending == 1
+                # The process restarts with the same credential, after the reviewer lost authority.
+                await specialty("revoke")
+                await msg.nak()
+                assert await task_recipient.run_batch() == {"accepted": 1, "deferred": 0}
+                assert (await sub.consumer_info()).num_ack_pending == 0
+                assert (await js.stream_info(inbox)).state.messages == 1
+                (receipt,) = await attempts()
+                assert receipt["receipt_status"] == "accepted"
+                assert json.loads(receipt["receipt_payload"]) == {
+                    "provider_task_id": recipient.prefix + rid,
+                    "stream": inbox,
+                    "sequence": notice.seq,
+                }
+
+    _run(run())
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
+)
+def test_task_recipient_refuses_replaceable_or_cross_tenant_inbox():
+    import task_recipient
+    import task_relay
+    from nats.js.api import ConsumerConfig
+
+    import nats
+
+    async def run():
+        tenant = str(uuid4())
+        name, inbox = "POINTER_" + uuid4().hex, "INBOX_" + uuid4().hex
+        recipient = task_recipient.Recipient(
+            tenant, "human-provider", name, "human", inbox, uuid4().hex.encode()
+        )
+        async with AsyncExitStack() as cleanup:
+            client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+            cleanup.push_async_callback(client.close)
+            js = client.jetstream()
+            topic = task_relay.subject(tenant)
+            other = task_relay.subject(str(uuid4()))
+            await js.add_stream(name=name, subjects=[topic, other])
+            cleanup.push_async_callback(js.delete_stream, name)
+            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=other))
+            with pytest.raises(RuntimeError, match="tenant-scoped"):
+                await recipient.bind(js)
+            await js.delete_consumer(name, "human")
+            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=topic))
+            await js.add_stream(name=inbox, subjects=[recipient.prefix + "*"])
+            cleanup.push_async_callback(js.delete_stream, inbox)
+            with pytest.raises(RuntimeError, match="immutable"):
+                await recipient.bind(js)
+            assert (await js.stream_info(inbox)).state.messages == 0
+
+    _run(run())
+
+
+@_requires_platform
+@pytest.mark.skipif(
+    not os.getenv("TEST_NATS_URL", "").strip(), reason="requires disposable JetStream"
+)
+def test_human_task_inbox_reads_past_full_batch_of_refused_pointers(monkeypatch):
+    """Regression from lab 2289-v1: one valid notice behind 25 refusals."""
+    import task_recipient
+    import task_relay
+    from nats.js.api import ConsumerConfig, DiscardPolicy
+
+    import nats
+
+    async def run():
+        tenant = str(uuid4())
+        monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+        name, inbox = "POINTER_" + uuid4().hex, "INBOX_" + uuid4().hex
+        key = uuid4().hex
+        for k, v in {
+            "DECISION_SERVICE_SOR_ENABLED": "true",
+            "DECISION_TASK_RECIPIENT_ENABLED": "1",
+            "DECISION_TASK_TENANT": tenant,
+            "DECISION_TASK_STREAM": name,
+            "DECISION_TASK_INBOX": inbox,
+            "DECISION_TASK_CONSUMER": "human",
+            "DECISION_TASK_DELIVERY_KEY": key,
+            "NATS_URL": os.environ["TEST_NATS_URL"],
+        }.items():
+            monkeypatch.setenv(k, v)
+        recipient = task_recipient.Recipient(
+            tenant, "human-provider", name, "human", inbox, key.encode()
+        )
+        async with AsyncExitStack() as cleanup:
+            client = await nats.connect(os.environ["TEST_NATS_URL"], allow_reconnect=False)
+            cleanup.push_async_callback(client.close)
+            js = client.jetstream()
+            topic = task_relay.subject(tenant)
+            await js.add_stream(name=name, subjects=[topic])
+            cleanup.push_async_callback(js.delete_stream, name)
+            await js.add_consumer(name, ConsumerConfig(durable_name="human", filter_subject=topic))
+            await js.add_stream(
+                name=inbox,
+                subjects=[recipient.prefix + "*"],
+                max_msgs_per_subject=1,
+                discard=DiscardPolicy.NEW,
+                discard_new_per_subject=True,
+                deny_delete=True,
+                deny_purge=True,
+            )
+            cleanup.push_async_callback(js.delete_stream, inbox)
+            async with _live_platform(monkeypatch) as (admin, field, actors, _specialty):
+                for _ in range(25):
+                    await js.publish(
+                        topic,
+                        json.dumps(
+                            {
+                                "tenant_id": tenant,
+                                "execution_request_id": "exec_" + uuid4().hex[:20],
+                            }
+                        ).encode(),
+                        headers={"Nats-Msg-Id": uuid4().hex},
+                    )
+                delivery = await _prepared_task(monkeypatch, admin, field, actors, "inbox")
+                rid = delivery["execution_request_id"]
+                assert await task_relay.publish_one(js, tenant, name)
+                assert await task_recipient.run_batch() == {"accepted": 1, "deferred": 25}
+                state = (await js.stream_info(inbox)).state
+                assert state.messages == 1
+                saved = await js.get_last_msg(inbox, recipient.prefix + rid)
+                assert json.loads(saved.data)["execution_request_id"] == rid
+                consumer = await js.consumer_info(name, "human")
+                assert consumer.num_pending == 0
+                assert consumer.num_ack_pending == 25
+
+    _run(run())

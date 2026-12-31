@@ -14,7 +14,7 @@ class TestEndToEndWorkflow:
     """End-to-end tests simulating real farmer interactions"""
 
     async def test_farmer_daily_checkup(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
+        self, http_client: AsyncClient, scoped_farmer_token, mock_field_data: dict
     ):
         """TC-E2E-001: Farmer asks 'How is my field?' — full pipeline."""
         # Step 1: Farmer sends query to Supervisor
@@ -28,7 +28,7 @@ class TestEndToEndWorkflow:
         response = await http_client.post(
             "http://localhost:8096/v1/agent/query",
             json=query_payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {scoped_farmer_token('satellite:read')}"},
         )
         assert response.status_code == 200
         data = response.json()
@@ -41,6 +41,9 @@ class TestEndToEndWorkflow:
 
         # Verify Arabic content
         assert any("\u0600" <= c <= "\u06ff" for c in data["response_ar"])
+
+        assert -1 <= data["structured_data"]["mean"] <= 1
+        assert not data["actions_triggered"]
 
     async def test_irrigation_decision_with_guardrails(
         self,
@@ -166,9 +169,9 @@ class TestEndToEndWorkflow:
         assert len(data["trade_off_explanation"]) > 50
 
     async def test_market_and_contract_workflow(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
+        self, http_client: AsyncClient, scoped_farmer_token, mock_field_data: dict
     ):
-        """TC-E2E-005: Farmer checks price → creates forward contract."""
+        """TC-E2E-005: Observed pricing cannot create an unimplemented forward contract."""
         # Step 1: Check market price
         query_payload = {
             "query": "كم سعر القمح؟",
@@ -179,13 +182,18 @@ class TestEndToEndWorkflow:
         response = await http_client.post(
             "http://localhost:8096/v1/agent/query",
             json=query_payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {scoped_farmer_token('market:read')}"},
         )
         assert response.status_code == 200
         price_data = response.json()
         assert "response_ar" in price_data
 
-        # Step 2: Create forward contract (via MCP directly for test)
+        assert price_data["sources"] and not price_data["actions_triggered"]
+        assert price_data["structured_data"]["currency"] == "USD"
+        assert price_data["structured_data"]["price_usd"] > 0
+        assert price_data["structured_data"]["unit"] is None
+
+        # Verify both boundaries without performing a financial transaction.
         contract_payload = {
             "name": "create_forward_contract",
             "arguments": {
@@ -199,13 +207,21 @@ class TestEndToEndWorkflow:
         contract_response = await http_client.post(
             "http://localhost:8094/v1/mcp/tools/call",
             json=contract_payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {scoped_farmer_token('market:read')}"},
         )
-        assert contract_response.status_code == 200
-        contract_data = contract_response.json()
-        content = __import__("json").loads(contract_data["content"][0]["text"])
-        assert "contract_id" in content
-        assert "total_contract_value_yer" in content
+        assert contract_response.status_code == 403
+        assert "market:write" in contract_response.text
+        authorized = await http_client.post(
+            "http://localhost:8094/v1/mcp/tools/call",
+            json=contract_payload,
+            headers={"Authorization": f"Bearer {scoped_farmer_token('market:read market:write')}"},
+        )
+        assert authorized.status_code == 501
+        assert "العقود الآجلة" in authorized.json()["detail"]
+        for result in (contract_response, authorized):
+            assert "contract_id" not in result.text
+            assert "total_contract_value_yer" not in result.text
+            assert "agreed_price" not in result.text
 
     async def test_full_pipeline_performance(
         self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict

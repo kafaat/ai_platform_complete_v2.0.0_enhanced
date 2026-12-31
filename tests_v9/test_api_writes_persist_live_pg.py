@@ -535,3 +535,139 @@ def test_notification_preferences_are_saved_and_then_updated_in_place(monkeypatc
         assert [r["email_address"] for r in rows] == ["b@example.org"]
 
     _run(case)
+
+
+# ── ISOXML packages: one stored package for requests that arrive together ──
+
+
+def test_three_exports_at_once_store_one_package(monkeypatch):
+    """The table is held against inserts until every request waits, so the race is not left to luck.
+
+    Without the lock in ``export_prescription`` all three read «no package yet» and then wait to
+    insert their own; with it one waits to insert and the others wait for that one.
+    A later change of profile must produce a distinct immutable package (lab K5).
+    """
+    main, *_ = _platform()
+    from api.routers import prescriptions
+
+    waiting = """
+        WITH RECURSIVE held(pid) AS (
+            SELECT pg_backend_pid()
+            UNION
+            SELECT l.pid FROM pg_locks l, held h
+            WHERE NOT l.granted AND h.pid = ANY(pg_blocking_pids(l.pid))
+        ) SELECT count(*) - 1 FROM held
+    """
+
+    async def case(live):
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        user = _user(live.tenant_a)
+        profile, prescription = f"tc-{uuid.uuid4().hex[:12]}", f"rx-{uuid.uuid4().hex[:12]}"
+        zone = {"geometry": FIELD_GEOMETRY, "rate": 25.0, "unit": "kg/ha"}
+        zone |= {"rate_basis": "product", "product_ref": "Urea 46"}
+        await live.owner.execute(
+            "INSERT INTO machine_control_profiles (profile_id, tenant_id, vendor, controller_model,"
+            " task_controller_version, supported_units, created_by)"
+            " VALUES ($1, $2::uuid, 'V', 'M', '4', '[\"kg/ha\"]', 'test')",
+            profile,
+            live.tenant_a,
+        )
+        await live.owner.execute(
+            "INSERT INTO prescriptions (prescription_id, tenant_id, field_id, name, product_type,"
+            " zones, created_by) VALUES ($1, $2::uuid, $3, 'r', 'fertility', $4::jsonb, 'test')",
+            prescription,
+            live.tenant_a,
+            live.field_id,
+            json.dumps([zone]),
+        )
+
+        def export():
+            return prescriptions.export_prescription(
+                field_id=live.field_id,
+                prescription_id=prescription,
+                fmt="isoxml",
+                machine_profile_id=profile,
+                artifact_id=None,
+                crop=None,
+                user=user,
+            )
+
+        requests = []
+        try:
+            async with live.owner.transaction():
+                await live.owner.execute(
+                    "LOCK TABLE machinery_export_artifacts IN SHARE ROW EXCLUSIVE MODE"
+                )
+                requests = [asyncio.create_task(export()) for _ in range(3)]
+                for _ in range(200):
+                    if await live.owner.fetchval(waiting) == 3 or any(r.done() for r in requests):
+                        break
+                    await asyncio.sleep(0.05)
+                assert await live.owner.fetchval(waiting) == 3
+            answers = await asyncio.wait_for(asyncio.gather(*requests), 30)
+            stored = await live.owner.fetch(
+                "SELECT artifact_id::text AS id FROM machinery_export_artifacts"
+                " WHERE prescription_id = $1",
+                prescription,
+            )
+            assert len(stored) == 1
+            assert {a.headers["x-artifact-id"] for a in answers} == {stored[0]["id"]}
+
+            # K5: a changed controller profile produces new content, not a
+            # second alias for the original immutable package.
+            first = answers[0]
+            await live.owner.execute(
+                "UPDATE machine_control_profiles SET controller_model = 'M2' WHERE profile_id = $1",
+                profile,
+            )
+            second = await export()
+            assert first.status_code == second.status_code == 200
+            assert first.headers["x-package-sha256"] != second.headers["x-package-sha256"]
+            assert first.headers["x-artifact-id"] != second.headers["x-artifact-id"]
+            assert first.body != second.body
+            stored = await live.owner.fetch(
+                "SELECT artifact_id::text AS id, package_sha256, package_bytes"
+                " FROM machinery_export_artifacts WHERE prescription_id = $1",
+                prescription,
+            )
+            assert len(stored) == 2
+            by_id = {row["id"]: row for row in stored}
+            for answer in (first, second):
+                artifact_id = answer.headers["x-artifact-id"]
+                assert by_id[artifact_id]["package_sha256"] == answer.headers["x-package-sha256"]
+                assert bytes(by_id[artifact_id]["package_bytes"]) == answer.body
+                downloaded = await prescriptions.export_prescription(
+                    field_id=live.field_id,
+                    prescription_id=prescription,
+                    fmt="isoxml",
+                    machine_profile_id=None,
+                    artifact_id=artifact_id,
+                    crop=None,
+                    user=user,
+                )
+                assert downloaded.status_code == 200
+                assert downloaded.headers["x-package-sha256"] == answer.headers["x-package-sha256"]
+                assert downloaded.body == answer.body
+            repeated = await export()
+            assert repeated.headers["x-artifact-id"] == second.headers["x-artifact-id"]
+            assert repeated.body == second.body
+            package_count = await live.owner.fetchval(
+                "SELECT count(*) FROM machinery_export_artifacts WHERE prescription_id = $1",
+                prescription,
+            )
+            assert package_count == 2
+        finally:
+            await asyncio.gather(*requests, return_exceptions=True)
+            async with live.owner.transaction():
+                # The packages are immutable, so their trigger is off for the test's own rows.
+                await live.owner.execute("SET LOCAL session_replication_role = replica")
+                for table in (
+                    "machinery_export_artifacts",
+                    "prescriptions",
+                    "machine_control_profiles",
+                ):
+                    await live.owner.execute(
+                        f"DELETE FROM {table} WHERE tenant_id = $1::uuid", live.tenant_a
+                    )
+
+    _run(case)

@@ -10,6 +10,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from core.canonical_field_state import compose_canonical_field_state
 
@@ -138,3 +141,88 @@ async def test_transport_failure_on_the_master_index_is_absence_not_an_exception
 
     monkeypatch.setattr("api.raster_service_client.get_indicator_grid", _boom)
     assert await mod.resolve_canonical_spectral_state(tenant_id="t1", field_id="f1") is None
+
+
+_REPLY = Path(__file__).resolve().parents[3] / "tests_v9/fixtures/raster_indicator_grid_reply.json"
+
+
+def _reply(index, *, mean=0.5, product=None, named=None, **more):
+    """raster-service's recorded reply. Its own test_clip_grid compares it with the live one."""
+    body = json.loads(_REPLY.read_text(encoding="utf-8"))
+    body |= {
+        "field_id": "f1",
+        "index": named or index,
+        "stats": {"min": mean, "max": mean, "mean": mean},
+    }
+    body["indicator_product"].update(product or {})
+    return body | more
+
+
+async def _resolved(monkeypatch, **case):
+    mod, _ = _patch_grid(monkeypatch, {"ndvi": _reply("ndvi", **case)})
+    return await mod.resolve_canonical_spectral_state(tenant_id="t1", field_id="f1")
+
+
+@pytest.mark.asyncio
+async def test_an_image_that_passed_rasters_gate_is_validated_and_says_by_what(monkeypatch):
+    product = await _resolved(monkeypatch)
+    assert "quality_status" not in _reply("ndvi"), "raster-service sends no such field"
+    assert product["quality_status"] == "validated" and product["status"] == "available"
+    record = product["index_provenance"]["ndvi"]
+    assert record["quality_status"] == "validated"
+    assert record["quality_basis"] == "raster_quality_gate"
+    assert product["limitations"] == ["spectral_water_confirmation_unavailable"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"product": {"quality_gate_passed": None}},
+        {"product": {"quality_gate_passed": "true"}},
+        {"product": {"estimated": True}},
+        {"named": "ndmi"},
+        {"field_id": None},
+        {"indicator_product": None},
+        {"quality_status": "degraded"},
+    ],
+)
+async def test_nothing_less_than_the_gate_validates_an_image(monkeypatch, case):
+    product = await _resolved(monkeypatch, **case)
+    assert product["quality_status"] == "unknown"
+    assert "quality_basis" not in product["index_provenance"]["ndvi"]
+    assert "spectral_quality_not_eligible_for_confirmation" in product["limitations"]
+
+
+@pytest.mark.asyncio
+async def test_an_image_raster_refused_is_no_state_at_all(monkeypatch):
+    assert await _resolved(monkeypatch, product={"quality_gate_passed": False}) is None
+
+
+@pytest.mark.asyncio
+async def test_the_gate_of_two_images_confirms_no_water_stress(monkeypatch):
+    """ADR-0069 shows the index. Whether it may raise an irrigation alarm is not decided there."""
+    from datetime import date
+
+    from api.canonical_water_stress import canonical_water_stress, water_stress_spectral_inputs
+
+    dry = {"ndvi": 0.5, "ndre": 0.2, "ndmi": -0.3, "msi": 1.9}
+    mod, _ = _patch_grid(monkeypatch, {ix: _reply(ix, mean=v) for ix, v in dry.items()})
+    product = await mod.resolve_canonical_spectral_state(tenant_id="t1", field_id="f1")
+    assert product["quality_status"] == "validated"
+    inputs = water_stress_spectral_inputs(product)
+    assert inputs["ndmi"] == -0.3 and inputs["quality_status"] == "unknown"
+    row = {"depletion_mm": 95.0, "taw_mm": 100.0, "depletion_confidence": 0.9}
+    told = canonical_water_stress(
+        {**row, **inputs}, as_of=date(2026, 5, 2), max_spectral_age_days=12
+    )
+    assert told["water_stress_class"] == "critical"
+    assert told["spectral_confirmation_available"] is False
+    assert told["escalation_eligible"] is False
+    # The same reading with a quality its owner declared: the pair is what the gate leaves open.
+    declared = canonical_water_stress(
+        {**row, **inputs, "quality_status": "validated"},
+        as_of=date(2026, 5, 2),
+        max_spectral_age_days=12,
+    )
+    assert declared["escalation_eligible"] is True

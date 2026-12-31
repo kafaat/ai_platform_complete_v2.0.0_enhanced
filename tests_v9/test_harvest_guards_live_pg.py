@@ -653,6 +653,17 @@ async def test_a_lot_that_failed_its_check_is_never_sold_after_being_moved(
             "UPDATE harvest_lots SET status='in_transit' WHERE harvest_lot_id=$1", lot
         )
         await offer(lot)
+        # No new event has repaired the old active offer yet. The reader
+        # must withhold it without mutating the owner's reservation.
+        from services.mcp_servers.market_db_authz import SALE_VISIBLE_SQL
+
+        visible = await world.db.fetch(
+            f"""SELECT harvest_lot_id FROM market_sales_listings sale
+                WHERE sale.tenant_id=$1::uuid AND ({SALE_VISIBLE_SQL})""",
+            world.tenant,
+        )
+        assert {row["harvest_lot_id"] for row in visible} == {sound}
+        assert "active" in await offers(lot)
     await event("quality_check", 5, details={"passed": True})
     # The next event gives a lot moved before the fix its verdict back.
     assert await status() == "rejected" and "active" not in await offers(lot)

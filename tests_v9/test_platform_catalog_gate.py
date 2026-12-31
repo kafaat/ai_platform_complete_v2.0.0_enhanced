@@ -325,7 +325,7 @@ def test_u4_ui_waivers_governed() -> None:
     """U4: كلّ الإعفاءات محكومة — مالك (مكوّن كتالوج فعليّ) + انتهاء صالح
     + تتبّع؛ ومالك إعفاءات break-glass مُشتقّ من مصدر مساره لا من الافتراض الأعمى.
 
-    بعد ربط الإجراءات الـ17 على الويب والجوال بقي 37 إعفاءً آليًا أو إداريًا.
+    بعد ربط الإجراءات الـ17 على الويب والجوال بقي 37 إعفاءً. رُبطت 13 منها بأدوات الحقل والأمان فبقي 24.
     2026-12-23: العدد 55 (كان 54): إعفاء `backlog-ui` مؤقّت لـ`POST /api/v1/irrigation/water-sources/{source_id}/quality-samples`
     (كاتب WAT-11، #2001؛ يتتبّعه `WAT-11-WATER-QUALITY-ENTRY-UI`، وينقضي 2027-03-31).
     2026-12-06: العدد 54 (كان 53): إعفاء `backlog-ui` مؤقّت لـ`POST /api/v1/calibration/fields/{field_id}/irrigation-raw`
@@ -358,8 +358,8 @@ def test_u4_ui_waivers_governed() -> None:
     (مستوى بيانات خلفيّ/مكتبيّ بلا شاشة مستخدم نهائيّ)."""
     cat = _catalog()
     waivers = cat["ui_waiver_governance"]
-    # The last eleven UI paths are now mandatory clients, including two native device actions.
-    assert len(waivers) == cat["counts"]["ui_waivers"] == 37
+    # Farm tools and security checks removed thirteen additional waivers.
+    assert len(waivers) == cat["counts"]["ui_waivers"] == 24
     component_ids = {c["component_id"] for c in cat["components"]}
     from datetime import date
 
@@ -370,7 +370,6 @@ def test_u4_ui_waivers_governed() -> None:
     # خرج مسار طلب المهمة من إعفاءات 2026-11-23 بعد ربطه بشاشة الموافقات.
     # نثبت هوية كل إعفاء متبقٍّ حتى لا يحل مسار جديد محل مسار آخر بصمت.
     assert permanent == {
-        "/api/v1/auth/me",
         "/api/v1/learning/activation-commands/{activation_command_id}/claim",
         "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
         "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
@@ -385,8 +384,25 @@ def test_u4_ui_waivers_governed() -> None:
         "/api/v1/weather/tile-cache/stats",
         "/api/v1/weather/wind-source-selftest",
         "/v1/auth/edge-sign",
+    }
+    promoted = {
+        "/api/v1/auth/me",
+        "/api/v1/automation/imagery/register-field",
+        "/api/v1/automation/imagery/status",
+        "/api/v1/automation/weather/cached",
+        "/api/v1/automation/weather/register",
+        "/api/v1/automation/weather/status",
+        "/api/v1/cameras/register",
+        "/api/v1/irrigation/executions/reconcile",
+        "/api/v1/irrigation/mpc/plan",
+        "/api/v1/irrigation/mpc/simulate",
+        "/api/v1/notifications/ws",
+        "/api/v1/weather/alerts/notify",
         "/v1/auth/me",
     }
+    core = json.loads((ROOT / "config/endpoint_ui_coverage.json").read_text(encoding="utf-8"))
+    assert promoted <= {entry["endpoint"] for entry in core["core_endpoints"]}
+    assert promoted.isdisjoint(s["endpoint"] for s in source["waivers"])
     execute = "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute"
     assert execute not in {s["endpoint"] for s in source["waivers"]}
     operations = json.loads(

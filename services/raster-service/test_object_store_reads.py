@@ -1,9 +1,13 @@
 """Read real GeoTIFFs through a loopback S3 endpoint, with warm and concurrent readers."""
 
 import inspect
+import logging
 import os
 import re
+import subprocess
+import sys
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -12,6 +16,8 @@ import numpy as np
 import object_store
 import pytest
 import rasterio
+from fastapi import HTTPException
+from raster_security_context import safe_raster_source
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
@@ -374,3 +380,159 @@ def test_the_bucket_check_refuses_when_the_store_does(monkeypatch, answers):
         object_store.require_image_bucket("s3://fields/a.tif")
     assert "private" not in str(exc.value)
     assert exc.value.__cause__ is None
+
+
+@pytest.mark.parametrize("reader", ["grid", "batch"])
+def test_an_outage_is_not_called_a_damaged_image(store, reader):
+    """A damaged image is named and passed over; a silent store says nothing about the image."""
+    import layer_lookup
+    import ndvi_batch
+
+    layer = {"field_id": "f", "cog_url": store.uri, "acquisition_date": "2026-01-03"}
+    layer["_report_cog_io_failure"] = True
+
+    def read():
+        if reader == "grid":
+            return layer_lookup.grid_from_cog(layer, "ndvi", "2026-01-03", 4, object_store)
+        return ndvi_batch.read_stats(layer, "ndvi", "2026-01-03", 4)
+
+    store.head = 503
+    with pytest.raises(object_store.StoreUnavailable):
+        read()
+    store.head = 404
+    with pytest.raises(layer_lookup.CogReadFailure):
+        read()
+
+
+@pytest.mark.parametrize("kind", ["pipe", "directory"])
+def test_what_is_not_a_file_is_refused_before_gdal(tmp_path, monkeypatch, kind):
+    path = tmp_path / "field.tif"
+    os.mkfifo(path) if kind == "pipe" else path.mkdir()
+    monkeypatch.setattr(rasterio, "open", lambda *a, **k: pytest.fail("reached GDAL"))
+    for name in (path, f"file://{path}"):
+        with pytest.raises(OSError, match="not a file"), object_store.open_image(name):
+            pass
+    with pytest.raises(HTTPException) as refused:
+        safe_raster_source(f"file://{path}", str(tmp_path), set())
+    assert refused.value.status_code == 400
+    assert not object_store.exists_locally(str(path))
+    assert not object_store.exists_locally(f"file://{path}")
+
+
+def test_gdal_takes_the_operators_certificates(tmp_path, monkeypatch):
+    first, second = tmp_path / "curl.pem", tmp_path / "ssl.pem"
+    empty = tmp_path / "empty.pem"
+    first.write_text("curl")
+    second.write_text("ssl")
+    empty.touch()
+    for curl, ssl, named, used in (
+        (first, second, None, first),
+        ("", second, None, second),
+        (tmp_path / "gone.pem", second, None, second),
+        (empty, second, None, second),
+        (first, second, "explicit.pem", "explicit.pem"),
+        ("", tmp_path / "gone.pem", None, None),
+    ):
+        monkeypatch.setenv("CURL_CA_BUNDLE", str(curl))
+        monkeypatch.setenv("SSL_CERT_FILE", str(ssl))
+        monkeypatch.delenv("GDAL_CURL_CA_BUNDLE", raising=False)
+        if named:
+            monkeypatch.setenv("GDAL_CURL_CA_BUNDLE", named)
+        object_store.gdal_http_defaults()
+        assert os.environ.get("GDAL_CURL_CA_BUNDLE") == (str(used) if used else None)
+
+
+def test_the_started_service_uses_the_operators_certificates():
+    """Rasterio names its own bundle on import, so the service has to name the operator's first."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = {k: v for k, v in os.environ.items() if not k.endswith("CA_BUNDLE")}
+    env |= {"SSL_CERT_FILE": os.path.abspath(__file__), "PYTHONPATH": os.pathsep.join(sys.path)}
+    said = subprocess.run(
+        [sys.executable, "-c", "import main, os; print(os.environ['GDAL_CURL_CA_BUNDLE'])"],
+        cwd=here,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert said.stdout.splitlines()[-1:] == [env["SSL_CERT_FILE"]], said.stderr[-2000:]
+
+
+async def test_the_file_check_opens_the_files_of_the_service_alone(tmp_path, monkeypatch):
+    from routers import analysis
+
+    folder = tmp_path / "rasters"
+    folder.mkdir()
+    (folder / "a.tif").write_bytes(image(17))
+    (tmp_path / "outside.tif").write_bytes(image(17))
+    os.mkfifo(folder / "pipe.tif")
+    monkeypatch.setattr(analysis, "UPLOAD_DIR", str(folder))
+    monkeypatch.setattr(analysis, "AGENT_TOKEN", "service")
+
+    async def check(path):
+        return await analysis.cog_validate(str(path), x_agent_token="service")
+
+    assert (await check(folder / "a.tif"))["tiled"] is True
+    assert (await check(folder / "gone.tif"))["valid"] is False
+
+    import cog_writer
+
+    reader = []
+    monkeypatch.setattr(cog_writer, "validate_cog", lambda _: reader.append(threading.get_ident()))
+    await check(folder / "a.tif")
+    assert reader and reader != [threading.get_ident()], "the file was read on the event loop"
+    for path in (tmp_path / "outside.tif", folder / "../outside.tif", folder / "pipe.tif", "/etc"):
+        with pytest.raises(HTTPException) as refused:
+            await check(path)
+        assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["direct", "backfill"])
+def test_two_downloads_never_share_a_file(tmp_path, monkeypatch, path):
+    """The two identifiers differ after their first eight digits only: a shortened name collides."""
+    import cdse_client
+    import imagery_source_gate
+    import raster_backfill_scene_processing as backfill
+    import raster_cdse_processing as direct
+    from raster_api_models import ProcessCdseRequest
+    from raster_runtime_state import JOBS
+
+    module = direct if path == "direct" else backfill
+    names = iter(uuid.UUID(int=(0xABCD1234 << 96) + n) for n in (1, 2))
+    monkeypatch.setattr(module, "uuid", SimpleNamespace(uuid4=lambda: next(names)))
+    monkeypatch.setattr(imagery_source_gate, "enforce_enabled", lambda: False)
+    monkeypatch.setattr(cdse_client, "is_configured", lambda: True)
+    sent = iter((b"first", b"second"))
+    monkeypatch.setattr(
+        cdse_client, "get_client", lambda: SimpleNamespace(process_index=lambda **_: next(sent))
+    )
+    written = []
+
+    def process(job, request):
+        written.append(request.raster_url)
+        JOBS.set(job, {"status": "completed", "result": {"layer_id": job, "persisted": True}})
+
+    ctx = SimpleNamespace(
+        _jobs=JOBS,
+        JobStatus=SimpleNamespace(
+            pending="pending", processing="processing", completed="completed", failed="failed"
+        ),
+        UPLOAD_DIR=str(tmp_path),
+        ProcessRequest=lambda **kw: SimpleNamespace(**kw),
+        IndicatorKind=str,
+        SourceFormat=SimpleNamespace(sentinel2_l2a="sentinel2_l2a"),
+        BandMapping=lambda: None,
+        _run_processing=process,
+        logger=logging.getLogger("download-names"),
+    )
+    bbox = [44, 15, 44.001, 15.001]
+    for job in ("names-1", "names-2"):
+        if path == "direct":
+            request = ProcessCdseRequest(
+                tenant_id="t", bbox=bbox, indicators=["ndvi"], date_from="2026-10-01"
+            )
+            direct.run_cdse_processing(ctx, job, "field-1", request)
+        else:
+            scene = {"item_id": "s", "datetime": "2026-10-01T07:00:00Z", "bbox": bbox}
+            backfill.process_backfill_scene_cdse(ctx, scene, "ndvi", "f", "t", None, None, job)
+    assert [open(name, "rb").read() for name in written] == [b"first", b"second"]

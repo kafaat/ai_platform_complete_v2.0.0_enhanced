@@ -3104,7 +3104,7 @@ jobs:
             services/sahool-platform/tests/test_extension_program.py \
             services/sahool-platform/tests/test_extension_rules.py \
             services/sahool-platform/tests/test_extension_withdrawals.py \
-            -p tests_v9.required_passes --required-passes 392 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            -p tests_v9.required_passes --required-passes 411 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           TEST_ADMIN_URL="$TEST_DATABASE_ADMIN_URL" pytest -v -m integration -rs \
             services/scout-ingest-service/tests/test_media_live.py \
             services/scout-ingest-service/tests/test_evidence_ledgers_live.py \
@@ -3138,7 +3138,11 @@ jobs:
             tests_v9/test_recommendation_writer_boundary_live_pg.py \
             tests_v9/test_selected_dispatch_handoff_live_pg.py \
             tests_v9/test_embedded_writer_commands.py \
-            -p tests_v9.required_passes --required-passes 157 \
+            tests_v9/test_admin_reviewed_requeue_live_pg.py \
+            tests_v9/test_camera_owner_registration.py \
+            tests_v9/test_field_priority_queue_paging_live_pg.py \
+            tests_v9/test_notification_delivery_operator.py \
+            -p tests_v9.required_passes --required-passes 161 \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
@@ -3347,6 +3351,9 @@ jobs:
           tests/test_outcome_reconcile_order_live_pg.py
           tests/test_s5_exec_01_outcome_record_idempotency.py
           tests/test_snapshot_id_validation.py
+      - name: Task recipient batch scheduling tests
+        working-directory: services/decision-service
+        run: pytest tests/test_task_recipient_batch.py -q -p no:cacheprovider
       # IRR-F01 Gate B-delivery (thin inbox, real Postgres): a delivered reservation dispatch
       # INTENT is recorded idempotently (dedup on tenant+source_event_id), a corrupted redelivery
       # is rejected, the receipt is append-preserving, the consumer heartbeat advances — and a
@@ -4230,12 +4237,39 @@ jobs:
       # تفكّ ترميز PNG الناتج للتحقّق منه، ولا يستوردها أيّ ملفّ إنتاجيّ في الخدمة —
       # فموضعها هنا لا في requirements.txt كي لا تُثقَل صورة الإنتاج بما لا تستعمله.
       - name: Install raster test dependencies
-        run: pip install -r services/raster-service/requirements.txt pytest pytest-asyncio Pillow
+        run: pip install -r services/raster-service/requirements.txt pytest pytest-asyncio "pytest-cov>=5.0.0" Pillow
       - name: Raster service unit/runtime contracts
         working-directory: services/raster-service
         env:
           PYTHONPATH: .
-        run: pytest -q -p no:cacheprovider test_*.py
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage.raster-service
+        run: >-
+          pytest -q -p no:cacheprovider test_*.py
+          --cov="$GITHUB_WORKSPACE/services/raster-service"
+          --cov-config="$GITHUB_WORKSPACE/config/coverage-live-integration.rc"
+          --cov-report=
+      # These tests run in this job only: without a report Codecov reads the lines they reach as unhit.
+      - name: Export raster-service coverage with Git-relative paths
+        run: >-
+          python -m coverage xml
+          --rcfile=config/coverage-live-integration.rc
+          --data-file=.coverage.raster-service
+          --include=services/raster-service/*
+          --omit=*/tests/*,*/test_*.py
+          -o coverage-raster-service.xml
+      - name: Verify raster-service Codecov report paths
+        run: >-
+          python scripts/ci/codecov_coverage_guard.py
+          --report coverage-raster-service.xml
+          --prefix services/raster-service
+          --require-file services/raster-service/object_store.py
+          --require-file services/raster-service/raster_cdse_processing.py
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
+        with:
+          files: coverage-raster-service.xml
+          flags: raster-service-tests
+          disable_search: true
+          fail_ci_if_error: false
       # S3 endpoint policy (#1244) against a real store: disposable digest-pinned MinIO
       # on loopback (tmpfs, no volumes), real boto3 SigV4 path-style + GDAL /vsis3/ COG
       # read. Same deps as the step above. No Docker ⇒ the runner exits 3 ⇒ red, never

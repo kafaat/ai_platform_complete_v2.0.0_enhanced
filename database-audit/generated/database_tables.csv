@@ -56,10 +56,10 @@ crop_rotations,v26_master_data.sql,30,True,True,False,False,True,,0,0,0,False,Tr
 crop_stages,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 crop_stress_events,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,3,1
 crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,1,1
-custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,3,1
+custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,4,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,2,1
-decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,29,28
+decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,30,28
 detection_provenance,v239_detection_provenance.sql,236,True,True,True,True,True,,1,1,1,True,False,3,3
 device_commands_log,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,5,2
 device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,8,2
@@ -107,7 +107,7 @@ farm_revenue_records,v101_farm_budget_costing.sql,106,True,True,True,True,True,,
 farm_season_budget_lines,v101_farm_budget_costing.sql,106,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_season_projects,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,5,0
 farm_water_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,6,0
-farms,v19_farms.sql,23,True,True,False,False,True,,2,2,2,True,True,14,8
+farms,v19_farms.sql,23,True,True,False,False,True,,2,2,2,True,True,15,8
 feature_definitions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
 feature_lineage_registry,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 feature_set_specs,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,0
@@ -133,7 +133,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,19,7
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,4,2
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,134,26
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,136,26
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -142,7 +142,7 @@ global_gis_release_gate,v117_global_scale_phase8.sql,123,True,True,True,True,Tru
 global_gis_topology,v117_global_scale_phase8.sql,123,True,True,True,True,True,,1,1,1,False,False,0,0
 governed_model_promotion_candidates,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 guardrails_log,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
-harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,6,5
+harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,7,5
 harvest_outcome_links,v332_harvest_outcome_links.sql,309,True,True,True,True,True,,1,1,1,True,False,1,1
 historical_weather_daily,v209_historical_weather_sor.sql,213,True,True,True,True,True,,1,1,1,True,False,4,2
 hourly_energy_envelopes,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -156,7 +156,7 @@ inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,T
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
-iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,18,2
+iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,19,2
 irrigation_battery_systems,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -212,7 +212,7 @@ irrigation_well_measurements,v170_water_source_well_digital_twin.sql,175,True,Tr
 irrigation_well_pumping_tests,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,4,1
 lab_sample_custody_events,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
-lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,3
+lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,4
 learning_drift_reports,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 lifecycle_temporal_rejections,v9_lifecycle_occurred_at.sql,13,True,True,True,True,True,,1,1,1,False,False,0,1
 lineage_link,v82_lineage_link.sql,87,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -266,7 +266,7 @@ phenology_observations,v224_canonical_phenology_state.sql,221,True,True,True,Tru
 plugin_permission_audit,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 point_in_time_snapshots_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,1,1
 prescription_maps,v115_precision_agriculture_phase6.sql,121,True,True,True,True,True,,1,1,1,True,False,0,0
-prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,1,2
+prescriptions,v95_prescriptions.sql,100,True,True,True,True,True,,1,2,2,True,False,2,2
 processed_events,v93_processed_events.sql,98,False,False,False,False,False,,0,0,0,False,False,1,1
 processing_jobs,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,3,4
 raster_assets,v14_imagery_storage.sql,17,True,True,True,False,True,,1,1,1,False,True,26,19
@@ -323,7 +323,7 @@ soil_drainage_assessments,v163_soil_p3_assessment_products.sql,168,True,True,Fal
 soil_execution_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,5
 soil_field_validations,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,1,1
 soil_hydraulic_profiles,v161_soil_p1_products.sql,166,True,True,False,False,True,,0,0,0,False,True,1,1
-soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,2
+soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,3
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2

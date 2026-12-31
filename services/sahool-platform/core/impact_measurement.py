@@ -257,8 +257,6 @@ def _validate_pairing(
         if (left.period_id or left.season_id) != (right.period_id or right.season_id):
             raise ValueError("matched_periods_required")
 
-    seen: set[str] = set()
-    factors: dict[str, float] = {}
     for row in (before, after, previous, control):
         if row.tenant_id != tenant_id:
             raise ValueError("report_scope_mismatch")
@@ -268,12 +266,20 @@ def _validate_pairing(
             after.irrigation_method,
         ):
             raise ValueError("matched_crop_soil_irrigation_required")
+    validate_period_references(before, after, previous, control)
+
+
+def validate_period_references(*rows: ImpactObservation) -> None:
+    """Reject conflicting report identities before baseline lock and during replay."""
+    seen: set[str] = set()
+    factors: dict[str, float] = {}
+    for row in rows:
         references = {_identity(v) for v in (row.evidence_id, row.meter_ref, row.energy_ref) if v}
         if seen & references:
             raise ValueError("reused_observation")
         seen.update(references)
         if row.factor_ref and row.grid_kg_co2e_per_kwh is not None:
-            factor = factors.setdefault(row.factor_ref, row.grid_kg_co2e_per_kwh)
+            factor = factors.setdefault(_identity(row.factor_ref), row.grid_kg_co2e_per_kwh)
             if factor != row.grid_kg_co2e_per_kwh:
                 raise ValueError("inconsistent_emissions_factor")
 

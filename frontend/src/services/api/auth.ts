@@ -3,6 +3,8 @@
 // Low-risk extraction from services/api.ts. Keep api.ts as compatibility facade.
 // ═══════════════════════════════════════════════════════════════
 
+import axios from 'axios';
+import { ENDPOINTS } from '../../config/endpoints';
 import { MOCK_MODE, tryReal, authApi, authEnrollmentApi, kongApi } from './client';
 
 // ══════════════════════════════════════════════════════════════════
@@ -153,7 +155,18 @@ export const logout = (accessToken?: string | null) =>
           withCredentials: true,
           ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
         })
-        .then(r => r.data),
+        .then(r => r.data)
+        .catch(async (reason: unknown) => {
+          // Best effort to revoke the captured bearer on the platform. Never substitute
+          // a newer login or claim the refresh cookie was cleared by this request.
+          if (accessToken) {
+            await axios.post('/api/v1/auth/logout', {}, {
+              baseURL: ENDPOINTS.kong, timeout: LOGOUT_TIMEOUT_MS,
+              headers: { Authorization: `Bearer ${accessToken}` },
+            }).catch(() => undefined);
+          }
+          throw reason;
+        }),
     () => ({ status:'ok' }),
   );
 

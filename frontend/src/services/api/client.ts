@@ -81,6 +81,10 @@ function makeClient(baseURL: string): AxiosInstance {
     // التوكن المنتهي محلياً فنُنظّف الجلسة ونُطلق حدث الخروج (يُسقطه App على شاشة
     // الدخول) ونمنع إطلاق طلب محكوم بالفشل. وضع التجريب مُستثنى (isAccessTokenExpired
     // يعيد false لتوكن التجريب) فلا يُكسَر. fail-closed: توكن مشوّه ⇒ يُعدّ منتهياً.
+    if (config.url === '/auth/logout' && config.headers.Authorization && token &&
+        config.headers.Authorization !== `Bearer ${token}`) {
+      return Promise.reject(new Error('session changed before logout'));
+    }
     if (token && isAccessTokenExpired(token)) {
       clearAccessToken();
       if (typeof window !== 'undefined') {

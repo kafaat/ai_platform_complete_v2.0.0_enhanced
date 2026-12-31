@@ -56,6 +56,7 @@ import SeasonCommandCard from '../components/fieldview/SeasonCommandCard';
 import TraceabilityCard from '../components/fieldview/TraceabilityCard';
 import FieldObjectivePanel from '../components/fieldview/FieldObjectivePanel';
 import SeasonProfitabilityCard from '../components/fieldview/SeasonProfitabilityCard';
+import { financialQueryData } from '../lib/fieldProfitability';
 import CropKnowledgeCard from '../components/fieldview/CropKnowledgeCard';
 import HarvestTraceabilityCard from '../components/fieldview/HarvestTraceabilityCard';
 import BoundaryReviewCard from '../components/fieldview/BoundaryReviewCard';
@@ -1572,8 +1573,13 @@ function MapHubCore() {
     reportCurrency,
   );
   // بعد الاختيار لا يعود 409، فتبقى قائمة العملات المحفوظة للتبديل بينها.
-  const seasonCurrencies = profitabilityQ.data?.mixed_currency ?? varianceQ.data?.mixed_currency
-    ?? economicStateQ.data?.mixed_currency ?? (pickedForSeason ? ledgerCurrency.currencies : null);
+  const profitabilityData = financialQueryData(profitabilityQ);
+  const ledgerSummaryData = financialQueryData(ledgerSummaryQ);
+  const varianceData = financialQueryData(varianceQ);
+  const economicStateData = financialQueryData(economicStateQ);
+  const financialReadFailed = [profitabilityQ, ledgerSummaryQ, varianceQ, economicStateQ].some(q => q.isError);
+  const seasonCurrencies = profitabilityData?.mixed_currency ?? varianceData?.mixed_currency
+    ?? economicStateData?.mixed_currency ?? (pickedForSeason ? ledgerCurrency.currencies : null);
   // Activities are owner-recorded evidence; completed tasks may still only have a recommendation date.
   const activitiesQ = useActivities(expertMode ? (fieldId ?? undefined) : undefined);
   const completedOps = seasonCompletedOperations(
@@ -3092,12 +3098,14 @@ function MapHubCore() {
       {selected && fieldMode === 'expert' && (
         <SeasonProfitabilityCard
           hasSeason={!!activeSeasonId}
-          profitability={profitabilityQ.data ?? null}
-          summary={ledgerSummaryQ.data ?? null}
-          variance={varianceQ.data ?? null}
-          economicState={economicStateQ.data ?? null}
+          seasonId={activeSeasonId}
+          profitability={profitabilityData}
+          summary={ledgerSummaryData}
+          variance={varianceData}
+          economicState={economicStateData}
           areaHa={typeof selected.area === 'number' ? selected.area : null}
           loading={profitabilityQ.isLoading || ledgerSummaryQ.isLoading}
+          readFailed={financialReadFailed}
           currencies={seasonCurrencies}
           currency={reportCurrency}
           onCurrencyChange={(c) => setLedgerCurrency({ season: activeSeasonId, currency: c, currencies: seasonCurrencies })}

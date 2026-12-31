@@ -15,7 +15,7 @@ const ROLE_ALIASES: Record<string, Role> = {
   viewer: 'viewer',
 };
 
-function knownTenantRole(role?: string | null): Role | undefined {
+export function knownTenantRole(role?: string | null): Role | undefined {
   const key = typeof role === 'string' ? role.toLowerCase() : '';
   return Object.prototype.hasOwnProperty.call(ROLE_ALIASES, key) ? ROLE_ALIASES[key] : undefined;
 }

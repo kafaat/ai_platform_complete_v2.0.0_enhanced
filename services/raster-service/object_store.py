@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import shutil
+import time
 from contextlib import closing, contextmanager
 from functools import lru_cache
 from tempfile import TemporaryDirectory
@@ -126,12 +127,57 @@ GDAL_HTTP_DEFAULTS = {
 
 def gdal_http_defaults() -> None:
     """Bound every GDAL HTTP read; an operator-set variable of the same name wins."""
+    # Importing Rasterio names its own certificates here unless some are named already, and the
+    # sources of an operator behind a private authority were then refused. As in curl, the file
+    # replaces the public authorities: it has to hold them too where public sources are read.
+    for name in ("CURL_CA_BUNDLE", "SSL_CERT_FILE"):
+        bundle = os.getenv(name, "")
+        if os.path.isfile(bundle) and os.path.getsize(bundle):
+            os.environ.setdefault("GDAL_CURL_CA_BUNDLE", bundle)
+            break
     for key, value in GDAL_HTTP_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
 
 class ObjectStoreUploadError(RuntimeError):
     """رفع COG إلى S3 المُهيّأة فشل — fail-closed (لا تدهور صامت إلى file://)."""
+
+
+# Protect the full UUID names used by new NDVI uploads and the legacy short names.
+_WRITTEN_ONCE = re.compile(r"ndvi_(?:[0-9a-f]{32}|[0-9a-f]{8})\.tif")
+_BUSY_WAITS = (0.2, 0.5, 1.0)
+
+
+def _write_once(client, local_path: str, key: str) -> None:
+    """One conditional write; a lost response is safe only if the bytes match."""
+    for wait in (*_BUSY_WAITS, None):
+        try:
+            with open(local_path, "rb") as body:
+                client.put_object(Bucket=S3_BUCKET, Key=key, Body=body, IfNoneMatch="*")
+            return
+        except Exception as exc:  # noqa: BLE001 — inspect status, not SDK text
+            response = getattr(exc, "response", {}) or {}
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status == 409 and wait is not None:
+                time.sleep(wait)
+                continue
+            if status != 412:
+                raise
+            # A previous write may have succeeded while its response was lost. A
+            # single GET is compared in bounded blocks; never overwrite on mismatch.
+            with (
+                open(local_path, "rb") as body,
+                closing(client.get_object(Bucket=S3_BUCKET, Key=key)["Body"]) as remote,
+            ):
+                while True:
+                    chunk = remote.read(1024 * 1024)
+                    if not chunk:
+                        if not body.read(1):
+                            return
+                        break
+                    if chunk != body.read(len(chunk)):
+                        break
+            raise ObjectStoreUploadError("NDVI object already holds different bytes") from None
 
 
 def upload_cog(local_path: str, key: str) -> str:
@@ -169,7 +215,10 @@ def upload_cog(local_path: str, key: str) -> str:
                 client.create_bucket(Bucket=S3_BUCKET)
             except Exception as _ce:  # noqa: BLE001 — قد يكون موجوداً (سباق) أو لا صلاحية
                 logger.warning("S3 create_bucket failed (continuing): %s", type(_ce).__name__)
-        client.upload_file(local_path, S3_BUCKET, key)
+        if _WRITTEN_ONCE.fullmatch(key.rpartition("/")[2]):
+            _write_once(client, local_path, key)
+        else:
+            client.upload_file(local_path, S3_BUCKET, key)
         return f"s3://{S3_BUCKET}/{key}"
     except Exception as exc:  # noqa: BLE001 — SDK messages can include credentials or URLs
         kind = type(exc).__name__
@@ -270,7 +319,10 @@ def _read_client():
             or os.getenv("SSL_CERT_FILE", "")
             or os.getenv("GDAL_CURL_CA_BUNDLE", "")
             or None,
-            os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
+            os.getenv(
+                "GDAL_HTTP_CONNECTTIMEOUT",
+                GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"],
+            ),
             os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
             os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
         )
@@ -319,6 +371,10 @@ def open_image(path, **options):
 
     name = os.fspath(path)
     if not name.startswith(("s3://", "/vsis3/")):
+        local = to_gdal_path(name)
+        if os.path.exists(local) and not os.path.isfile(local):
+            # GDAL waits on a pipe for ever, and holds one of the few image threads.
+            raise OSError("image is not a file")
         with rasterio.open(path, **options) as src:
             yield src
         return
@@ -436,11 +492,11 @@ def exists_locally(uri: str) -> bool:
     """فحص التوافر: لـ`file://` نفحص القرص؛ لـ`s3://`/`/vsis3` نُرجِع True
     (نؤجّل التحقّق من الوجود إلى rasterio — لا نستعلم عن الكائن هنا)."""
     if uri.startswith("file://"):
-        return os.path.exists(uri[len("file://") :])
+        return os.path.isfile(uri[len("file://") :])
     if uri.startswith("s3://") or uri.startswith("/vsis3"):
         return True
     # مسار قرص خام (بلا scheme) — افحصه كما هو.
-    return os.path.exists(uri)
+    return os.path.isfile(uri)
 
 
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).

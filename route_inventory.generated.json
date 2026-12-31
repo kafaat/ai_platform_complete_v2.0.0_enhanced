@@ -1810,7 +1810,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 762,
+    "line": 763,
     "method": "GET",
     "path": "/v1/mcp/tools",
     "function": "mcp_tools_list"
@@ -1818,7 +1818,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 762,
+    "line": 763,
     "method": "GET",
     "path": "/v1/mcp/tools/list",
     "function": "mcp_tools_list"
@@ -1826,7 +1826,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 816,
+    "line": 817,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "function": "mcp_tools_call"
@@ -1834,7 +1834,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 869,
+    "line": 870,
     "method": "GET",
     "path": "/v1/products",
     "function": "api_search_products"
@@ -1842,7 +1842,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 881,
+    "line": 882,
     "method": "GET",
     "path": "/v1/suppliers/{supplier_id}",
     "function": "api_get_supplier"
@@ -1850,7 +1850,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 886,
+    "line": 887,
     "method": "POST",
     "path": "/v1/procurement",
     "function": "api_create_procurement"
@@ -1858,7 +1858,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 894,
+    "line": 895,
     "method": "GET",
     "path": "/v1/procurement/{order_id}",
     "function": "api_get_procurement"
@@ -1866,7 +1866,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 901,
+    "line": 902,
     "method": "POST",
     "path": "/v1/sales",
     "function": "api_create_sales"
@@ -1874,7 +1874,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 907,
+    "line": 908,
     "method": "GET",
     "path": "/v1/sales",
     "function": "api_search_sales"
@@ -1882,7 +1882,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 924,
+    "line": 925,
     "method": "GET",
     "path": "/v1/price-history/{category}",
     "function": "api_price_history"
@@ -1890,7 +1890,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 931,
+    "line": 932,
     "method": "GET",
     "path": "/v1/analytics/{tenant_id}",
     "function": "api_analytics"
@@ -1898,7 +1898,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 938,
+    "line": 939,
     "method": "GET",
     "path": "/healthz",
     "function": "health"
@@ -1906,7 +1906,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 938,
+    "line": 939,
     "method": "GET",
     "path": "/health",
     "function": "health"
@@ -1914,7 +1914,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 951,
+    "line": 952,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -3474,7 +3474,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/admin.py",
-    "line": 33,
+    "line": 45,
     "method": "GET",
     "path": "/api/v1/admin/events/dead-letter",
     "function": "admin_events_dead_letter"
@@ -3482,7 +3482,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/admin.py",
-    "line": 82,
+    "line": 96,
     "method": "POST",
     "path": "/api/v1/admin/events/dead-letter/{outbox_id}/requeue",
     "function": "admin_requeue_dead_letter"
@@ -3490,7 +3490,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/admin.py",
-    "line": 101,
+    "line": 115,
     "method": "POST",
     "path": "/api/v1/admin/events/dead-letter/requeue-all",
     "function": "admin_requeue_all_dead_letter"
@@ -3498,7 +3498,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/admin.py",
-    "line": 123,
+    "line": 160,
     "method": "GET",
     "path": "/api/v1/admin/outbox/dead-letter",
     "function": "admin_outbox_dead_letter"
@@ -3506,7 +3506,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/admin.py",
-    "line": 161,
+    "line": 198,
     "method": "POST",
     "path": "/api/v1/admin/outbox/dead-letter/requeue",
     "function": "admin_outbox_requeue_dead_letter"
@@ -4026,7 +4026,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/cameras.py",
-    "line": 34,
+    "line": 91,
     "method": "POST",
     "path": "/api/v1/cameras/register",
     "function": "cameras_register"
@@ -4034,7 +4034,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/cameras.py",
-    "line": 55,
+    "line": 125,
     "method": "POST",
     "path": "/api/v1/cameras/snapshot-evidence",
     "function": "cameras_snapshot_evidence"
@@ -5194,7 +5194,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_priority_queue.py",
-    "line": 119,
+    "line": 163,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/priority-queue",
     "function": "field_priority_queue"
@@ -5202,7 +5202,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_priority_queue.py",
-    "line": 181,
+    "line": 211,
     "method": "GET",
     "path": "/api/v1/farms/{farm_id}/priority-queue",
     "function": "farm_priority_queue"
@@ -6450,7 +6450,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_mpc.py",
-    "line": 772,
+    "line": 766,
     "method": "POST",
     "path": "/api/v1/irrigation/executions/reconcile",
     "function": "reconcile_irrigation_execution"
@@ -6690,7 +6690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 575,
+    "line": 576,
     "method": "WEBSOCKET",
     "path": "/api/v1/notifications/ws",
     "function": "notifications_ws"
@@ -6698,7 +6698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nutrients.py",
-    "line": 29,
+    "line": 32,
     "method": "POST",
     "path": "/api/v1/nutrients/4r-plan",
     "function": "nutrient_4r_plan"
@@ -7834,7 +7834,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1768,
+    "line": 1772,
     "method": "GET",
     "path": "/api/v1/weather/health",
     "function": "weather_health"
@@ -7842,7 +7842,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1785,
+    "line": 1789,
     "method": "GET",
     "path": "/api/v1/weather/readyz",
     "function": "weather_readyz"
@@ -7850,7 +7850,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1799,
+    "line": 1803,
     "method": "GET",
     "path": "/api/v1/weather/self-test",
     "function": "weather_self_test"
@@ -7858,7 +7858,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1809,
+    "line": 1813,
     "method": "GET",
     "path": "/api/v1/weather/wind-source-selftest",
     "function": "weather_wind_source_selftest"
@@ -7866,7 +7866,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1866,
+    "line": 1870,
     "method": "GET",
     "path": "/api/v1/weather/runtime-contract",
     "function": "weather_runtime_contract"
@@ -7874,7 +7874,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1879,
+    "line": 1883,
     "method": "GET",
     "path": "/api/v1/weather/env-doctor",
     "function": "weather_env_doctor"
@@ -7882,7 +7882,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1892,
+    "line": 1896,
     "method": "GET",
     "path": "/api/v1/weather/runtime-smoke-plan",
     "function": "weather_runtime_smoke_plan"
@@ -7890,7 +7890,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1900,
+    "line": 1904,
     "method": "GET",
     "path": "/api/v1/weather/current",
     "function": "weather_current"
@@ -7898,7 +7898,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1906,
+    "line": 1910,
     "method": "GET",
     "path": "/api/v1/weather/forecast",
     "function": "weather_forecast"
@@ -7906,7 +7906,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1912,
+    "line": 1916,
     "method": "GET",
     "path": "/api/v1/weather/historical",
     "function": "weather_historical"
@@ -7914,7 +7914,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 1923,
+    "line": 1927,
     "method": "GET",
     "path": "/api/v1/weather/layers",
     "function": "weather_layers_manifest"
@@ -7922,7 +7922,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2102,
+    "line": 2106,
     "method": "GET",
     "path": "/api/v1/weather/tile-cache/backend",
     "function": "weather_tile_cache_backend"
@@ -7930,7 +7930,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2109,
+    "line": 2113,
     "method": "GET",
     "path": "/api/v1/weather/rate-limit/backend",
     "function": "weather_rate_limit_backend"
@@ -7938,7 +7938,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2116,
+    "line": 2120,
     "method": "GET",
     "path": "/api/v1/weather/tile-cache/stats",
     "function": "weather_tile_cache_stats"
@@ -7946,7 +7946,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2122,
+    "line": 2126,
     "method": "GET",
     "path": "/api/v1/weather/observability",
     "function": "weather_observability"
@@ -7954,7 +7954,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2153,
+    "line": 2157,
     "method": "GET",
     "path": "/api/v1/weather/metrics.prom",
     "function": "weather_metrics_prometheus"
@@ -7962,7 +7962,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2169,
+    "line": 2173,
     "method": "POST",
     "path": "/api/v1/weather/tile-cache/prune",
     "function": "weather_tile_cache_prune"
@@ -7970,7 +7970,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2207,
+    "line": 2211,
     "method": "GET",
     "path": "/api/v1/weather/tile-data/{z}/{x}/{y}",
     "function": "weather_tile_data"
@@ -7978,7 +7978,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2231,
+    "line": 2235,
     "method": "GET",
     "path": "/api/v1/weather/operation-tile-data/{z}/{x}/{y}",
     "function": "weather_operation_tile_data"
@@ -7986,7 +7986,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2247,
+    "line": 2251,
     "method": "GET",
     "path": "/api/v1/weather/probe",
     "function": "weather_probe"
@@ -7994,7 +7994,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2282,
+    "line": 2286,
     "method": "GET",
     "path": "/api/v1/weather/operation-window",
     "function": "weather_operation_window"
@@ -8002,7 +8002,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2297,
+    "line": 2301,
     "method": "GET",
     "path": "/api/v1/weather/field-weather-summary",
     "function": "weather_field_summary"
@@ -8010,7 +8010,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2340,
+    "line": 2344,
     "method": "GET",
     "path": "/api/v1/weather/operation-plan",
     "function": "weather_operation_plan"
@@ -8018,7 +8018,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2355,
+    "line": 2359,
     "method": "GET",
     "path": "/api/v1/weather/action-recommendation",
     "function": "weather_action_recommendation"
@@ -8026,7 +8026,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2420,
+    "line": 2424,
     "method": "GET",
     "path": "/api/v1/weather/alerts",
     "function": "weather_alerts"
@@ -8034,7 +8034,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2486,
+    "line": 2470,
     "method": "POST",
     "path": "/api/v1/weather/alerts/notify",
     "function": "weather_alerts_notify"

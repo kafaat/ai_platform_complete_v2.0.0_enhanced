@@ -106,7 +106,7 @@ def _geoparquet_dependencies():
 
 
 @pytest.mark.parametrize("include_assets", [False, True])
-@pytest.mark.parametrize("missing_geometry", [False, True])
+@pytest.mark.parametrize("missing_geometry", [False, True, "legacy-empty-object"])
 def test_route_serializes_every_row(route, monkeypatch, include_assets, missing_geometry):
     gpd, pq, shapely = _geoparquet_dependencies()
     fields, db_persist = route
@@ -119,7 +119,7 @@ def test_route_serializes_every_row(route, monkeypatch, include_assets, missing_
         for i, polygon in enumerate(polygons)
     ]
     if missing_geometry:
-        rows[1]["geometry"] = None
+        rows[1]["geometry"] = {} if missing_geometry == "legacy-empty-object" else None
     if include_assets:
         rows[0]["cog_uri"] = "s3://probe/own.tif"
         rows[1]["cog_uri"] = None

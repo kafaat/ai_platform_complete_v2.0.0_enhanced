@@ -3130,6 +3130,93 @@
         "agronomist"
       ],
       "permission": "IRRIGATION_MANAGE"
+    },
+    {
+      "endpoint": "/api/v1/auth/me",
+      "audience": "farmer",
+      "evidence": "/api/v1/auth/me",
+      "method": "GET",
+      "client_file": "frontend/src/sections/SessionHealth.tsx"
+    },
+    {
+      "endpoint": "/api/v1/automation/imagery/register-field",
+      "audience": "admin",
+      "evidence": "/api/v1/automation/imagery/register-field",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/automation/imagery/status",
+      "audience": "admin",
+      "evidence": "/api/v1/automation/imagery/status",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/automation/weather/cached",
+      "audience": "admin",
+      "evidence": "/api/v1/automation/weather/cached",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/automation/weather/register",
+      "audience": "admin",
+      "evidence": "/api/v1/automation/weather/register",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/automation/weather/status",
+      "audience": "admin",
+      "evidence": "/api/v1/automation/weather/status",
+      "method": "GET",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/cameras/register",
+      "audience": "manager",
+      "evidence": "/api/v1/cameras/register",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/executions/reconcile",
+      "audience": "farmer",
+      "evidence": "/api/v1/irrigation/executions/reconcile",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/mpc/plan",
+      "audience": "farmer",
+      "evidence": "/api/v1/irrigation/mpc/plan",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/mpc/simulate",
+      "audience": "farmer",
+      "evidence": "/api/v1/irrigation/mpc/simulate",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/api/v1/notifications/ws",
+      "audience": "farmer",
+      "evidence": "/api/v1/notifications/ws"
+    },
+    {
+      "endpoint": "/api/v1/weather/alerts/notify",
+      "audience": "farmer",
+      "evidence": "/api/v1/weather/alerts/notify",
+      "method": "POST",
+      "client_file": "frontend/src/services/api/fieldServiceTools.ts"
+    },
+    {
+      "endpoint": "/v1/auth/me",
+      "audience": "farmer",
+      "evidence": "/auth/me"
     }
   ]
 }

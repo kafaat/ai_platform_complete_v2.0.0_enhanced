@@ -37,8 +37,12 @@ integration-late under the same rules.
 Integration General Run, the shared live run, records --cov=services through PYTEST_ADDOPTS, so
 its command stays as the lab runner matches it, and uploads with flag integration-general.
 
+Raster Service Tests runs the raster service's own tests, which no other lane runs. It exports
+coverage-raster-service.xml without test files and uploads with flag raster-service-tests.
+
 The uploads are flagged unit-tests / platform-unit-tests / decision-service-tests /
-integration-auth / integration-late / integration-general / decision-033-pg16 / notification-nats,
+integration-auth / integration-late / integration-general / decision-033-pg16 / notification-nats /
+raster-service-tests,
 using the pre-existing pinned Codecov action and no implicit report search.
 scripts/ci/codecov_coverage_guard.py fails closed if generated XML has missing,
 duplicate, untracked, unmeasured, or out-of-scope source paths. Codecov merges

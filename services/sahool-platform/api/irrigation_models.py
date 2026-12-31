@@ -294,9 +294,14 @@ class ReconcileIrrigationRunRequest(BaseModel):
 
     run_id: str | None = Field(default=None, min_length=36, max_length=36)
     held_water: HeldWaterStatement | None = None
+    expected_field_id: str | None = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def _one_of_the_two(self) -> ReconcileIrrigationRunRequest:
         if (self.run_id is None) == (self.held_water is None):
             raise ValueError("send run_id or held_water, not both")
+        if self.expected_field_id is not None and (
+            not self.expected_field_id.strip() or self.held_water is not None
+        ):
+            raise ValueError("expected_field_id requires a measured run and a non-blank field")
         return self

@@ -1,4 +1,4 @@
-name: DOK R7 isolated audit materialization
+name: DOK impact 2298 isolated audit materialization
 on:
   push:
     branches: [codex/dok-r4-audit-only-qual-20261231]
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 2f71fcbe4d81f8d93dea52dfc382efbd503d94e9
+          ref: 40796d5be0f6f6841120862f6f515044febc55a0
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "2f71fcbe4d81f8d93dea52dfc382efbd503d94e9"
+          test "$(git rev-parse HEAD)" = "40796d5be0f6f6841120862f6f515044febc55a0"
           python scripts/ci/verify_all_generated.py --fix
           mkdir -p "$RUNNER_TEMP/audit-result"
           cp "execution-audit/generated/execution_dependency_audit.json" "$RUNNER_TEMP/audit-result/audit.json"
@@ -79,7 +79,7 @@ jobs:
           test "$(git diff --cached --name-only)" = "execution-audit/generated/execution_dependency_audit.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: materialize exact DOK R7 audit only"
+          git commit -m "chore: materialize exact DOK impact #2298 audit only"
           git push origin HEAD:refs/heads/codex/dok-r4-audit-only-qual-20261231
           git rev-parse HEAD
           git rev-parse HEAD:"execution-audit/generated/execution_dependency_audit.json"

@@ -849,6 +849,37 @@ class RegisterCameraRequest(BaseModel):
     lon: float | None = None
     capture_interval_min: int | None = None
     note_ar: str = ""
+    persist: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_request(cls, data):
+        if isinstance(data, dict) and data.get("persist") is True:
+            if set(data).difference(cls.model_fields):
+                raise ValueError("حقول إضافية غير معتمدة لتسجيل الكاميرا")
+            interval = data.get("capture_interval_min")
+            if interval is not None and (type(interval) is not int or interval < 1):
+                raise ValueError("فترة الالتقاط عدد صحيح موجب")
+        return data
+
+    @model_validator(mode="after")
+    def _stored_camera(self):
+        if self.persist:
+            for value, limit in ((self.camera_id, 64), (self.field_id, 50), (self.name_ar, 120)):
+                if (
+                    not value
+                    or value != value.strip()
+                    or not value.isprintable()
+                    or len(value) > limit
+                ):
+                    raise ValueError("معرّف الكاميرا أو الحقل أو الاسم غير صالح")
+            if self.lat is not None and not -90 <= self.lat <= 90:
+                raise ValueError("خط العرض غير صالح")
+            if self.lon is not None and not -180 <= self.lon <= 180:
+                raise ValueError("خط الطول غير صالح")
+            if "\x00" in self.note_ar:
+                raise ValueError("ملاحظة غير صالحة")
+        return self
 
 
 class SnapshotEvidenceRequest(BaseModel):

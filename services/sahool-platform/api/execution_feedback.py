@@ -30,7 +30,12 @@ from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole
-from core.impact_measurement import ImpactObservation, ImpactStudy, evaluate_impact
+from core.impact_measurement import (
+    ImpactObservation,
+    ImpactStudy,
+    evaluate_impact,
+    validate_period_references,
+)
 from core.work_order_from_recommendation import OUTCOME_RESULTS, classify_recommendation
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints
@@ -981,6 +986,7 @@ async def _decide(conn, user, scope, field, events, cmd, now):
 
         from api.task_irrigation_observations import validate_periods, validate_yield_reports
 
+        validate_period_references(left, right)
         resolve_report_currency([left.currency, right.currency], None)
         prior = await _match_row(conn, user, left, field["farm_id"])
         prior_control = await _match_row(conn, user, right, field["farm_id"])

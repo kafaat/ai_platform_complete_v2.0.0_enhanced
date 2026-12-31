@@ -75,6 +75,8 @@ _PROXIED = (
     "^~ /api/agent/",
     "^~ /api/guardrails/",
     "^~ /api/segmentation/",
+    # The exact session upgrade keeps the same client-address pair as /api/.
+    "= /api/v1/notifications/ws",
     "/api/",
     "/auth/",
     "= /runtime-identity",

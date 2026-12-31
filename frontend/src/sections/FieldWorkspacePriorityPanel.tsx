@@ -50,6 +50,12 @@ export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: stri
           ) : data.degraded ? null : (
             <EmptyState title="لا توجد أولويات محفوظة" hint="لا يتم إنشاء قائمة أولويات وهمية داخل مساحة العمل." />
           )}
+          {query.hasNextPage && (
+            <button type="button" className="rounded-xl border px-4 py-2 text-sm text-slate-100"
+              disabled={query.isFetching} onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>
+              {query.isFetchingNextPage ? 'جارٍ تحميل الأولويات…' : 'عرض المزيد من الأولويات'}
+            </button>
+          )}
         </div>
       )}
     </section>

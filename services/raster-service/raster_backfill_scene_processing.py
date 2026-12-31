@@ -50,7 +50,7 @@ def process_backfill_scene_cdse(
         tiff = native_product.tiff
     if not tiff:
         raise RuntimeError("CDSE process_index أرجع استجابة فارغة")
-    tif_path = os.path.join(ctx.UPLOAD_DIR, f"cdse_bf_{index}_{uuid.uuid4().hex[:8]}.tif")
+    tif_path = os.path.join(ctx.UPLOAD_DIR, f"cdse_bf_{index}_{uuid.uuid4().hex}.tif")
     with open(tif_path, "wb") as fh:
         fh.write(tiff)
     preq = ctx.ProcessRequest(

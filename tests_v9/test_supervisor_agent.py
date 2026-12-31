@@ -20,7 +20,7 @@ class TestSupervisorAgent:
         assert response.status_code in (200, 503)
 
     async def test_ndvi_query(
-        self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict
+        self, http_client: AsyncClient, scoped_farmer_token, mock_field_data: dict
     ):
         """TC-SUP-002: NDVI query routes to RemoteSensing skill."""
         payload = {
@@ -33,13 +33,36 @@ class TestSupervisorAgent:
         response = await http_client.post(
             "http://localhost:8096/v1/agent/query",
             json=payload,
-            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+            headers={"Authorization": f"Bearer {scoped_farmer_token('satellite:read')}"},
         )
         assert response.status_code == 200
         data = response.json()
         assert "response_ar" in data
         assert data["intent_confidence"] > 0
         assert any("ndvi" in s.lower() for s in data.get("sources", []))
+
+        assert -1 <= data["structured_data"]["mean"] <= 1
+        assert not data["actions_triggered"]
+
+    async def test_ndvi_query_without_read_scope(
+        self, http_client, mock_jwt_token, mock_field_data
+    ):
+        """A reachable supervisor must not cite a protected image on a scope denial."""
+        response = await http_client.post(
+            "http://localhost:8096/v1/agent/query",
+            json={
+                "query": "ما هو NDVI لحقلي اليوم؟",
+                "field_id": mock_field_data["field_id"],
+                "user_id": "1",
+                "tenant_id": mock_field_data["tenant_id"],
+                "context": {"date": "2026-05-18"},
+            },
+            headers={"Authorization": f"Bearer {mock_jwt_token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert not data["sources"] and not data["actions_triggered"]
+        assert "mean" not in (data.get("structured_data") or {})
 
     async def test_irrigation_advice_query(
         self, http_client: AsyncClient, mock_jwt_token: str, mock_field_data: dict

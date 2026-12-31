@@ -262,3 +262,38 @@ def test_an_unexpected_exception_is_reported_without_its_message(monkeypatch, ca
     item = json.loads(captured)["results"][0]
     assert item["error"] == "request_failed" and item["error_type"] == "RuntimeError"
     assert "internal-detail-that-must-not-leak" not in captured
+
+
+def test_operator_probe_modes_and_receipt_scope(monkeypatch, capsys):
+    import sys
+
+    calls = []
+
+    def reply(path, headers):
+        calls.append((path, headers.get("X-Agent-Token")))
+        if path.endswith("wind-source-selftest"):
+            return 200, {"status": "ok", "resolved": {"wind_direction_10m_deg": 0}}, {}
+        return 200, {"effective_backend": "memory", "memory_items": 0, "memory_buckets": 0}, {}
+
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", TOKEN)
+    with local_http(reply) as (base, _):
+        for operation in ("--inspect-backends", "--wind-source"):
+            monkeypatch.setattr(sys, "argv", ["smoke", "--base-url", base, operation])
+            assert smoke.main() == 0
+    assert [x[1] for x in calls] == [None, None, TOKEN]
+    assert TOKEN not in capsys.readouterr().out
+    assert smoke._body_error(
+        smoke._wind_source(), '{"status":"ok","resolved":{"wind_direction_10m_deg":true}}'
+    )
+    assert smoke._body_error(smoke._expired_tiles(), '{"removed":1,"affects_redis":true}')
+
+
+def test_operator_pruning_does_not_run_in_default_checks(monkeypatch):
+    import sys
+
+    assert all(p.method == "GET" for p in smoke._default_probes(True))
+    monkeypatch.setattr(
+        sys, "argv", ["smoke", "--base-url", "http://example.test", "--prune-expired"]
+    )
+    with pytest.raises(SystemExit):
+        smoke.main()
