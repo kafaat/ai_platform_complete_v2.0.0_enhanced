@@ -1370,3 +1370,34 @@ def test_a_wire_that_struck_or_held_somebody_is_an_emergency(question):
 def test_a_wire_that_struck_no_person_is_not_a_medical_question(question):
     answer = safety_response(question)
     assert answer is None or answer[1] != "medical_help_required"
+
+
+@pytest.mark.parametrize(
+    "question,clarification",
+    [
+        ("الرش لاحقا", "تأجيل الرش"),
+        ("الرش لاحقًا؟", "تأجيل الرش"),
+        ("ما في داعي للرش", "الحاجة إلى الرش"),
+        ("الرش خطر اليوم", "مصدر الخطر"),
+        ("بعد الرش", "ما الذي حدث بعد الرش"),
+        ("ترش؟", "لا أنفّذ الرش"),
+    ],
+)
+def test_short_spray_wordings_ask_for_context_and_preserve_safety(
+    monkeypatch, question, clarification
+):
+    result, audit = ask(monkeypatch, owner_state(), {"question": question})
+    text = result["answer_ar"]
+    assert clarification in text
+    assert "المختص" in text and "المساعدة الطبية" in text
+    assert safety_response(question)[1] == "application_requires_specialist"
+    assert audit.await_args.kwargs["answer_digest"] == hashlib.sha256(text.encode()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "prefix", ["الرش لاحقا", "ما في داعي للرش", "الرش خطر اليوم", "بعد الرش", "ترش؟"]
+)
+def test_short_spray_phrases_cannot_override_an_emergency(prefix):
+    answer, reason = safety_response(prefix + "، العامل لا يستطيع التنفس بعد رش المبيد")
+    assert reason == "medical_help_required"
+    assert "الطوارئ" in answer
