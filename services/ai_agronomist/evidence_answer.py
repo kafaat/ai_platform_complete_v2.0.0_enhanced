@@ -623,17 +623,28 @@ _NOT_HAPPENED = "".join(
 _CHARGED = r"(?:(?:ت|ان|مت)كهرب|يتكهرب(?! (?:اذا|لو) ))"
 #: «ولدي تكهرب المضخة كانت مبللة»، «العامل تكهرب السور»: said of him. Of a pump it would be
 #: «تكهربت», and of the neighbour's own fence «سوره» or «السور عنده».
-_HE_NOT_THE_THING = r"(?= ال\w+\b(?! (?:\w+ )?(?:عند|مع|حق|في |اذا|لو)))"
+#: «المضخة في البئر» and «السور عند البيت» name a place, not whose it is; «مضختنا» is the speaker's.
+_HE_NOT_THE_THING = (
+    r"(?= (?:ال\w+\b(?! (?:\w+ )?(?:(?:عند|مع|حق|في)(?:ه|ها|هم)\b|اذا\b|لو\b))|\w+(?:تنا\b|ة ال)))"
+)
 #: «جاري تكهربت مضخته»: the pump is charged, and nobody is hurt yet.
 _A_THING = (
     r"(?! (?:عليه|(?:ال)?(?:سور|سياج|جدار|حائط|خزان|لوح|طبلون|باب|بيت|مضخ|ماطور|مولد|محول|جهاز|غسال"
-    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف))(?!\w* كانت?\b|.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف)))"
+    r"|ثلاج|عمود|شبك|حوش|حظير|حوض|ماء|بئر|بقر|غنم|حمار|خروف))(?!\w* كانت?\b|.* (?:في(?:ه|ها)? (?:كهرب|ماس)|مكهرب|مكشوف|مبلل|مبلول|رطب)))"
 )
 
 
-def _befell_him(rest):
+def _without_the_crops(rest, q):
+    """The words after the shock, less a sick crop's treatment. Only beside a price is there a doubt:
+    without one «والزرع مبلول، محتاج علاج» is the hurt person's."""
+    if not re.search(rf"{_PRICED}|دينار", q):
+        return rest
+    return _A_CROP_NEEDS_TREATMENT.sub(r"\1", rest)
+
+
+def _befell_him(rest, q):
     """What the words after the shock tell of his harm, the crop's treatment left out."""
-    return re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", _A_CROP_NEEDS_TREATMENT.sub(r"\1", rest))
+    return re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_HIM}", _without_the_crops(rest, q))
 
 
 def _the_current_struck(opens, current, did, q):
@@ -641,7 +652,7 @@ def _the_current_struck(opens, current, did, q):
     told = rf"{opens}(?:{current} {did} {_TOLD_OF}|(?:ضرب|مسك|صعق)ت? {current} {_TOLD_OF})"
     if not (found := re.search(told, q)):
         return False
-    return not re.search(rf"{_PRICED}|دينار", q) or bool(_befell_him(q[found.end() :]))
+    return not re.search(rf"{_PRICED}|دينار", q) or bool(_befell_him(q[found.end() :], q))
 
 
 def _struck_by_a_wire(q):
@@ -663,10 +674,13 @@ def _struck_by_a_wire(q):
             rf"|(?:{woman}|{several}){_BETWEEN} {_CHARGED}ت?\b{_A_THING}"
             rf"|{person}{_BETWEEN} {_CHARGED}ت(?=\s*(?:$|[،,.؟!;؛])|\s+(?:و|من\b)|(?: كل)? (?:يد|ايد|رجل|اصابع|قدم)(?:ه|ها)\b)"
             # «ابني لمس السلك وتكهرب»; of a pump beside him it would be «وتكهربت».
-            rf"|{person}{_BETWEEN} (?:لمس|مسك) (?:\w+ ){{1,3}}و{_CHARGED}\b{_A_THING}"
-            rf"|{woman}{_BETWEEN} (?:لمس|مسك)ت (?:\w+ ){{1,3}}و{_CHARGED}ت\b{_A_THING}"
+            rf"|{person}{_BETWEEN} (?:لمس|مسك) (?:\w+ ){{1,3}}[وف]{_CHARGED}\b{_A_THING}"
+            rf"|{woman}{_BETWEEN} (?:لمس|مسك)ت (?:\w+ ){{1,3}}[وف]{_CHARGED}ت\b{_A_THING}"
             rf"|[وف]?{_A_WIRE}(?: (?:ال)?(?:كهرباء?|تيار|مكشوف|مقطوع|عاري))? {did} {_TOLD_OF}"
-            rf"|[وف]?انا (?:{_CHARGED}ت|متكهرب[هة]?)\b(?! من (?:ال)?(?:فاتور|سعر|اسعار)){_A_THING})"
+            rf"|[وف]?انا (?:{_CHARGED}ت|متكهرب[هة]?)\b(?! من (?:ال)?(?:فاتور|فواتير|سعر|اسعار|غلاء|ارتفاع)){_A_THING}"
+            # «لمست السلك وتكهربت»: he who touched it speaks of himself.
+            rf"|[وف]?(?:انا )?(?:لمس|مسك)ت (?:\w+ ){{1,3}}[وف]{_CHARGED}ت\b{_A_THING}"
+            rf"|{several}{_BETWEEN} (?:لمس|مسك)وا (?:\w+ ){{1,3}}[وف]{_CHARGED}وا\b)"
             # A cow or a pump may be meant by a later «تكهربت من السلك».
             rf"|^(?:{_GREETED}|{_CALLS_OUT})?\s*{_CHARGED}ت"
             r"(?: من\b| وانا\b(?! (?:بعيد|مسافر|نايم|خارج|غايب))| (?:(?:اليوم|امس|الان) )?و(?:يد|رجل|جسم|صدر|اصابع)ي\b)",
@@ -694,7 +708,7 @@ def _struck_by_power(q):
         return True
     of_another = rf"{opens}{_TOLD_OF} (?:ضرب|مسك|صعق)ت?(?:ه|ها|هم) {current}"
     if people := list(re.finditer(of_another, q)):
-        if _befell_him(q[people[0].end() :]):
+        if _befell_him(q[people[0].end() :], q):
             return True
         # Each to his own words: the neighbour's bill does not make a bill of the son's shock.
         # Nor does the farmer's own bill before him.
@@ -706,9 +720,10 @@ def _struck_by_power(q):
             for start, end in zip(starts, starts[1:], strict=False)
         )
     if told := re.search(rf"{really}\bضربتني {current}", q):
-        rest = _A_CROP_NEEDS_TREATMENT.sub(r"\1", q[told.end() :])
-        if not re.search(_TOLD_OF, rest):
-            # Of himself he says «احتاج»; «ويحتاج علاج» is something else's.
+        rest = _without_the_crops(q[told.end() :], q)
+        if re.search(rf"{_PRICED}|دينار", q) and not re.search(_TOLD_OF, rest):
+            # Beside a bill «ويحتاج علاج» is something else's, for of himself he says «احتاج».
+            # With no price it may be the burn's, or a friend's who is not in the list.
             rest = re.sub(r"\b[وف]?[يت]حتاج علاج\b", " ", rest)
         hurt = re.search(rf"{_STRUCK_DOWN}|{_HURT_IN_ME}|\b[وف]?[اينت]سعف {_TOLD_OF}", rest)
         if other := re.search(_TOLD_OF, rest):
@@ -915,8 +930,11 @@ _TOLD_OF = rf"(?:{_KIN}|\b[وف]?(?:(?:ال)?(?:بنت|رجال|حرم[هة]|ع�
 _A_CROP_NEEDS_TREATMENT = re.compile(
     r"((?:^|[،,.؟!;؛]\s*|\s(?=[وف]))[وف]?(?:عندي )?(?:ال)?(?:زرع|زراع|محصول|نبات|شجر|نخل|قمح|شعير|ذر|دخن"
     r"|سمسم|قطن|برسيم|طماطم|بطاط[سا]|خيار|فلفل|باذنجان|كوس|بصل|ثوم|بطيخ|شمام|عنب|مانجو|موز|زيتون|رمان"
-    r"|برتقال|ليمون|تفاح|خوخ|تين|بن|قات|فول|عدس|فاصوليا|لوبيا|بامي|خس|جزر|ورد|شتل|ورق|اوراق|ثمر|ثمار|حقل)"
-    r"(?:ات|[هةات]|تي|ته|ها|هم|ي|نا)?\b(?:(?!\b[وف]?ه[وي]\b|" + _TOLD_OF + r")[^.؟!]){0,60}?)"
+    r"|برتقال|ليمون|تفاح|خوخ|تين|بن(?!ت)|قات|فول|عدس|فاصوليا|لوبيا|بامي|خس|جزر|ورد|شتل|ورق|اوراق|ثمر|ثمار|حقل)"
+    r"(?:ات|[هةات]|تي|ته|ها|هم|ي|نا)?\b"
+    # Its illness or its need is told: a wet or a distant field takes nobody's treatment away.
+    r"(?= (?:كل(?:ه|ها) )?(?:مريض|ذابل|م?صفر|اصفر|ضعيف|تعبان|يابس|ناشف|فيه|محتاج|[يت](?:حتاج|ذبل|صفر)))"
+    r"(?:(?!\b[وف]?ه[وي]\b|" + _TOLD_OF + r")[^.؟!]){0,60}?)"
     r"\b[وف]?(?:محتاج[هة]?|[يت]حتاج) (?:ال)?علاج(?:ه|ها)?\b"
 )
 _TOUCHED = (
