@@ -293,6 +293,32 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
             data = remote.indicator.compute(scheduler="threads", num_workers=2).values
             _need(np.array_equal(data, values, equal_nan=True), "remote_generation_mismatch")
             mean = float(np.nanmean(data, dtype="float64"))
+            # Synthetic read-only comparison on the same open session. Alternate
+            # order to avoid assigning the first read to the same backend.
+            from time import perf_counter
+
+            import dask
+
+            rows, cols = data.shape
+            windows = [
+                (slice(i * 13 % rows, i * 13 % rows + 16), slice(i * 17 % cols, i * 17 % cols + 16))
+                for i in range(100)
+            ]
+            reads = [remote.indicator.data[r, c] for r, c in windows]
+            timings = {"serial_ms": [], "batch_ms": []}
+            with dask.config.set(scheduler="threads", num_workers=2):
+                for trial in range(6):
+                    for batch in (bool(trial % 2), not bool(trial % 2)):
+                        start = perf_counter()
+                        results = dask.compute(*reads) if batch else [x.compute() for x in reads]
+                        timings["batch_ms" if batch else "serial_ms"].append(
+                            round((perf_counter() - start) * 1000, 3)
+                        )
+                        for actual, (r, c) in zip(results, windows, strict=True):
+                            _need(
+                                np.array_equal(actual, values[r, c], equal_nan=True),
+                                "window_mismatch",
+                            )
         raster.require_zarr_generation(s3, identity, anchor)
         _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "changed_during_read")
         version = _owner_bytes(s3, bucket, key, manifest["source_cog_sha256"])
@@ -433,6 +459,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor, exercise_faults, r
         _need(_remote_receipt(s3, bucket, prefix, anchor) == before, "zarr_objects_changed")
     evidence.update(
         result="PASS_SCOPED",
+        synthetic_100_windows=timings,
         committed_remote_zarr_reference=True,
         readonly_pg=True,
         readonly_s3=True,
@@ -568,6 +595,30 @@ async def _platform_consumer(mean, uri, identity, mode):
     _measure(fact.get("value"), mean)
     rendered = measurements_ar(snapshot, field_id=field, permitted={"spectral"}, now=now)
     _need("NDVI" in rendered and day in rendered, "adviser_reading_not_rendered")
+    # Mirror only an already validated observation in a separate lab snapshot.
+    # Never let the shadow supply missing lineage or rescue a refused COG.
+    shadow = {
+        **canonical,
+        "indices": {**canonical["indices"], "ndvi": mean},
+        "index_provenance": {
+            **canonical["index_provenance"],
+            "ndvi": {**record, "value": mean},
+        },
+    }
+    comparison = compose_canonical_field_state(
+        tenant_id=tenant,
+        field_id=field,
+        season_id=None,
+        as_of_time=now.isoformat(),
+        spectral=shadow,
+    ).to_dict()
+    _need(comparison.get("operational_eligible") is False, "shadow_decision")
+    shadow_fact = fact_catalog(comparison, field_id=field)["/spectral/indices/ndvi"]
+    _measure(shadow_fact.get("value"), mean)
+    _need(
+        measurements_ar(comparison, field_id=field, permitted={"spectral"}, now=now) == rendered,
+        "shadow_render_mismatch",
+    )
     points = await client.latest_index_points(field, tenant_id=tenant, index="ndvi", count=1)
     _need(isinstance(points, list) and len(points) == 1, "latest_point_missing")
     point = points[0]
@@ -583,6 +634,7 @@ async def _platform_consumer(mean, uri, identity, mode):
         score == 1.0 and 0 <= (now.date() - date.fromisoformat(day)).days <= 5, "freshness_mismatch"
     )
     return {
+        "zarr_shadow_render_equal": True,
         "actual_http": True,
         "canonical_value_confirmed": True,
         "typed_adviser_renderer_confirmed": True,
