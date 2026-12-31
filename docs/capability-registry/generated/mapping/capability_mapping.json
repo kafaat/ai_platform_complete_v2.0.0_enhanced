@@ -25423,6 +25423,14 @@
           ]
         },
         {
+          "path": "docs/architecture/blocking_surface_additions.json",
+          "score": 10,
+          "signals": [
+            "content:cdse",
+            "content:stac"
+          ]
+        },
+        {
           "path": "docs/architecture/db_read_review.json",
           "score": 10,
           "signals": [
@@ -25695,7 +25703,7 @@
         "mobile": 0,
         "tests": 77,
         "governance": 0,
-        "other_evidence": 99
+        "other_evidence": 100
       },
       "coverage_dimensions": 6,
       "mapped": true
