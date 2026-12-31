@@ -204,7 +204,7 @@ def _matches_optimization_scope(context, tenant_id, field_id, simulation, quote)
         "season_id": context.get("season_id"),
         "market": context.get("market"),
     }
-    for record in (simulation, quote, quote.get("structured")):
+    for record in (simulation, simulation.get("structured"), quote, quote.get("structured")):
         if record is not None and (
             not isinstance(record, dict)
             or any(record[k] != value for k, value in expected.items() if k in record)

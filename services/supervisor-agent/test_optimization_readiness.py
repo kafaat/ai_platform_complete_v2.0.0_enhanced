@@ -159,6 +159,14 @@ def test_day_count_alone_does_not_prove_complete_weather(days):
         ({"tenant_id": "foreign"}, "economics_inconsistent", "تطابق"),
         ({"structured": {"market": "other"}}, "economics_inconsistent", "تطابق"),
         ({"season_id": "old"}, "economics_inconsistent", "تطابق"),
+        ({"status": "stale"}, "market_price_unavailable", "كيلوغرام"),
+        ({"structured": {"status": "expired"}}, "market_price_unavailable", "كيلوغرام"),
+        ({"structured": {"stale": True}}, "market_price_unavailable", "كيلوغرام"),
+        ({"valid_until": "2020-01-01T12:00:00+03:00"}, "market_price_unavailable", "كيلوغرام"),
+        ({"valid_until": "invalid"}, "market_price_unavailable", "كيلوغرام"),
+        ({"structured": {"expires_at": None}}, "market_price_unavailable", "كيلوغرام"),
+        ({"observed_at": "2999-01-01T00:00:00Z"}, "market_price_unavailable", "كيلوغرام"),
+        ({"valid_until": "2999-01-01T00:00:00"}, "market_price_unavailable", "كيلوغرام"),
         ({"currency": "USD"}, "market_price_unavailable", "كيلوغرام"),
         ({"structured": {"unit": None}}, "market_price_unavailable", "كيلوغرام"),
         ({"unit": "box"}, "market_price_unavailable", "كيلوغرام"),
@@ -226,3 +234,20 @@ def test_inconsistent_plan_is_not_costed(monkeypatch, case):
     )
     result = asyncio.run(plan_economics({"crop": "wheat", "weather": {"gdd": 1000}}, 250))
     assert result["reason"] == "economics_inconsistent" and "best" not in result
+
+
+def test_quote_with_explicit_current_window_can_be_used():
+    quote = {
+        "price_yer_kg": 270,
+        "observed_at": "2000-01-01T00:00:00Z",
+        "structured": {"valid_until": "2999-12-25T20:00:00+03:00"},
+    }
+    assert main._observed_price_yer_kg(quote) == 270
+
+
+def test_nested_crop_mismatch_blocks_optimization():
+    from routers.agent import _matches_optimization_scope
+
+    assert not _matches_optimization_scope(
+        {"crop": "wheat"}, "tenant1", "field1", {"structured": {"crop": "barley"}}, {}
+    )

@@ -580,6 +580,27 @@ async def _plan_economics(context: dict, price_yer_kg: float) -> dict:
     return await plan_economics(context, price_yer_kg)
 
 
+def _quote_window_allows(record: dict, now: datetime) -> bool:
+    """Respect explicit supplier validity. Never infer a time zone or extend an expiry."""
+    if record.get("stale", False) is not False or record.get("expired", False) is not False:
+        return False
+    for key in ("observed_at", "valid_from", "valid_until", "expires_at"):
+        if key not in record:
+            continue
+        try:
+            instant = datetime.fromisoformat(record[key])
+        except (ValueError, TypeError, OverflowError):
+            return False
+        if instant.tzinfo is None:
+            return False
+        if key in ("observed_at", "valid_from"):
+            if instant > now:
+                return False
+        elif instant <= now:
+            return False
+    return True
+
+
 def _observed_price_yer_kg(mk: dict) -> float | None:
     """The market's observed YER/kg price, or None; a missing price is never assumed."""
     if not isinstance(mk, dict) or mk.get("type") in ("error", "unavailable"):
@@ -589,12 +610,15 @@ def _observed_price_yer_kg(mk: dict) -> float | None:
         return None
     # Reject contradictory owner metadata. A USD quote or a missing unit in an
     # observation cannot be converted by merely adding a field named price_yer_kg.
+    now = datetime.now(UTC)
     for record in (mk, mk.get("structured", {})):
         if (
             not isinstance(record, dict)
             or ("currency" in record and record["currency"] != "YER")
             or ("unit" in record and record["unit"] != "kg")
-            or record.get("status") in ("error", "unavailable", "degraded")
+            or str(record.get("status", "")).strip().lower()
+            in ("error", "unavailable", "degraded", "stale", "expired")
+            or not _quote_window_allows(record, now)
             or any(key in record for key in ("price_usd", "current_price_usd"))
             or ("price_yer_kg" in record and _positive(record["price_yer_kg"]) != price)
         ):
