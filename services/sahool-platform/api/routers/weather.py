@@ -2521,8 +2521,11 @@ async def weather_alerts_notify(
         if req.dry_run:
             _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
             return {
-                "created": False, "dry_run": True, "would_notify": rows,
-                "alerts": derived, "preview_digest": digest,
+                "created": False,
+                "dry_run": True,
+                "would_notify": rows,
+                "alerts": derived,
+                "preview_digest": digest,
             }
         if digest != req.expected_preview_digest:
             raise HTTPException(status_code=409, detail="تغيّرت معاينة تنبيهات الطقس. راجعها مجدداً.")

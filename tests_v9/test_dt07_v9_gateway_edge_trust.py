@@ -243,7 +243,8 @@ def test_session_check_has_an_exact_platform_upgrade_without_query_credentials()
     for path, upstream in routes:
         code = _strip_comments(path.read_text(encoding="utf-8"))
         blocks = [
-            b for b in _locations(code)
+            b
+            for b in _locations(code)
             if b.strip().startswith("location = /api/v1/notifications/ws {")
         ]
         assert len(blocks) == 1, path

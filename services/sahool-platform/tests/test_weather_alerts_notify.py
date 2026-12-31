@@ -133,7 +133,9 @@ async def test_stale_weather_review_refused_before_writing(monkeypatch, change):
     user = SimpleNamespace(tenant_id="tenant", user_id="actor")
     sample = {"type": "heat", "severity": "warning"}
     monkeypatch.setattr(weather, "weather_operation_plan", AsyncMock(return_value={}))
-    monkeypatch.setattr(weather, "_get_weather_sample_cached", AsyncMock(return_value=({}, "", 0, None)))
+    monkeypatch.setattr(
+        weather, "_get_weather_sample_cached", AsyncMock(return_value=({}, "", 0, None))
+    )
     monkeypatch.setattr(weather, "derive_weather_alerts", lambda *_: [sample.copy()])
     request = weather.WeatherAlertsNotifyRequest(field_id="A", lat=15, lon=44, dry_run=True)
     preview = await weather.weather_alerts_notify(request, user)

@@ -771,7 +771,9 @@ async def irrigation_mpc_hourly_recommendation(
 @router.post("/api/v1/irrigation/executions/reconcile")
 async def reconcile_irrigation_execution(
     req: ReconcileIrrigationRunRequest,
-    user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE, strict_revocation=True)),
+    user: UserSchema = Depends(
+        require_permission(Permission.IRRIGATION_MANAGE, strict_revocation=True)
+    ),
 ) -> dict:
     """Derive measured as-applied truth and update the water ledger idempotently, or settle held
     water with what a person states (``held_water``)."""
