@@ -182,7 +182,9 @@ def test_live_minio_cog_zarr_dask_roundtrip(tmp_path, monkeypatch):
     _run_minio_roundtrip(tmp_path, monkeypatch, _mock_catalogue)
 
 
-def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
+def _run_minio_roundtrip(
+    tmp_path, monkeypatch, catalogue_fixture, *, remote_ready=False, advisor_witness=None
+):
     endpoint = _fixture_context(os.environ)  # must precede network/dependencies
     import dask
     import dask.array as da
@@ -222,14 +224,43 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
     assert client.meta.endpoint_url == endpoint
     client.create_bucket(Bucket=bucket)  # never attach to a pre-existing bucket
 
-    # The existing qualification bridge remains file-only. Both lab lanes
-    # consume the same locally created canonical COG, with separate catalogue fixtures.
+    # The baseline still uses a local READY row. The explicit remote lane
+    # creates the object first and inserts its actual URI into the READY row.
     source_dir = tmp_path / "source"
     source_dir.mkdir()
     source = source_dir / "synthetic.tif"
-    values = np.arange(70 * 73, dtype="float32").reshape(70, 73) / (70 * 73)
-    values[:3, :] = np.nan
-    values[18, 23:30] = np.nan
+    # More than one 512-wide tile removes GDAL's single-tile ambiguity in the
+    # remote layout gate. Missing pixels represent a known synthetic mask only.
+    shape = (70, 513) if remote_ready else (70, 73)
+    values = np.arange(np.prod(shape), dtype="float32").reshape(shape) / np.prod(shape)
+    values = values.astype("float32")
+    qa_evidence = None
+    if remote_ready:
+        from raster_cloud_mask_strategies import Sentinel2SCLStrategy, qa_mask_version
+
+        # Real strategy execution on a synthetic SCL band; not a real scene.
+        scl = np.full(shape, 4, dtype="uint8")
+        scl[:3, :] = 8
+        scl[18, 23:30] = 0
+        qa = Sentinel2SCLStrategy().apply(
+            np=np,
+            band_reader=lambda _index: scl,
+            band_mapping=SimpleNamespace(scl=1),
+            target_shape=shape,
+            valid_mask=np.ones(shape, dtype=bool),
+        )
+        assert qa.cloud_mask_applied and qa.mask is not None
+        values[qa.mask] = np.nan
+        assert np.array_equal(np.isnan(values), np.isin(scl, [0, 8]))
+        qa_evidence = {
+            "mask": qa_mask_version(qa.strategy, sources=qa.sources),
+            "cloud_pct": qa.cloud_pct,
+            "valid_ratio": float(np.isfinite(values).sum() / values.size),
+        }
+        assert 0 < qa_evidence["cloud_pct"] < 100
+    else:
+        values[:3, :] = np.nan
+        values[18, 23:30] = np.nan
     result = cog_writer.write_cog(
         values,
         str(source),
@@ -238,15 +269,26 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
         band_unit="unitless",
     )
     assert result["written"] and result["validation"]["valid"] is True
-    with catalogue_fixture(source, values, monkeypatch) as catalogue:
+    remote_uri = None
+    if remote_ready:
+        remote_uri = raster.upload_cog(str(source), "synthetic/indicator.tif")
+        assert remote_uri == f"s3://{bucket}/synthetic/indicator.tif"
+    fixture_args = {"remote_uri": remote_uri, "qa_evidence": qa_evidence} if remote_ready else {}
+    with catalogue_fixture(source, values, monkeypatch, **fixture_args) as catalogue:
+        # In the actual S3 lane there is deliberately no readable local COG
+        # from now on: the exact READY URI, owner range reads and bytes win.
+        if remote_ready:
+            source.unlink()
+            assert not source.exists()
         output = tmp_path / "bundle"
         args = {
             "db": catalogue.db,
             "store": raster,
             "tenant_id": catalogue.tenant,
             "field_id": catalogue.field,
-            "indicator": "ndmi",
-            "date": "2026-01-01",
+            "indicator": catalogue.indicator if remote_ready else "ndmi",
+            "date": catalogue.acquired if remote_ready else "2026-01-01",
+            **({"remote_fixture_uri": remote_uri} if remote_ready else {}),
             "fixture_root": source_dir,
             "output": output,
         }
@@ -259,11 +301,21 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
         manifest = bridge.verify_bundle(output, anchor)
         assert manifest["identity"] == proof["identity"]
         catalogue.verify(proof["identity"])
-        # Canonical COG upload and per-window ETag-pinned owner reads on real MinIO.
-        ref = raster.upload_cog(str(source), "synthetic/indicator.tif")
+        # In the old lane only, mirror local bytes; never mirror a remote row.
+        ref = (
+            remote_uri
+            if remote_ready
+            else raster.upload_cog(str(source), "synthetic/indicator.tif")
+        )
         assert ref == f"s3://{bucket}/synthetic/indicator.tif"
         version = raster.version(ref)
         assert raster.sha256(ref, version) == manifest["source_cog_sha256"]
+        if remote_ready:
+            assert proof["scope"] == bridge.REMOTE_SCOPE
+            assert proof["source_transport"] == "disposable_s3"
+            assert (
+                proof["source_object_version"] == manifest["source_object_version"] == list(version)
+            )
 
         # Generic object writes stay in the single shared blob owner. This is a
         # unique lab prefix, not an atomic production multi-key publication API.
@@ -309,9 +361,10 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
                 assert ds.indicator.attrs["crs_wkt"] == manifest["crs_wkt"]
                 assert ds.indicator.attrs["units"] == "unitless"
                 with Callback(pretask=lambda task, *_: tasks.append(task)):
-                    for y in range(0, 70, 64):
-                        for x in range(0, 73, 64):
-                            h, w = min(64, 70 - y), min(64, 73 - x)
+                    height, width = values.shape
+                    for y in range(0, height, 64):
+                        for x in range(0, width, 64):
+                            h, w = min(64, height - y), min(64, width - x)
                             remote = (
                                 ds.indicator.isel(row=slice(y, y + h), col=slice(x, x + w))
                                 .compute()
@@ -325,6 +378,13 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
         tasks_count = read_remote()
         assert _remote_receipt(client, bucket, prefix, anchor) == before
         catalogue.verify(proof["identity"])
+        if advisor_witness is not None:
+            assert remote_ready
+            advisor_witness(
+                catalogue=catalogue, bucket=bucket, prefix=prefix, output=output, anchor=anchor
+            )
+            catalogue.verify(proof["identity"])
+            assert _remote_receipt(client, bucket, prefix, anchor) == before
 
         # Corrupt only a fresh synthetic Zarr chunk: a verified reader must refuse.
         chunk = next(name for name in before if re.fullmatch(r"data.zarr/indicator/\d+\.\d+", name))
@@ -349,6 +409,34 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
         assert _remote_receipt(client, bucket, prefix, anchor) == recovered
         catalogue.verify(proof["identity"])
         catalogue.revoke(args, proof["identity"], anchor)
+        source_version_rejected = False
+        if remote_ready:
+            # Independently invalidate the actual READY source object's ETag
+            # in this disposable bucket. Old generation reads must refuse even
+            # though the restored catalogue row is READY again. Restore original
+            # bytes by conditional retrieval from the owner store, not local COG.
+            object_key = "synthetic/indicator.tif"
+            with closing(
+                client.get_object(Bucket=bucket, Key=object_key, IfMatch=version[1])["Body"]
+            ) as stream:
+                original = stream.read()
+            assert _sha(original) == manifest["source_cog_sha256"]
+            try:
+                assert blob.upload_bytes(object_key, b"synthetic changed COG", "image/tiff") == ref
+                assert raster.version(ref) != version
+                with pytest.raises(ValueError, match="source_version_changed"):
+                    bridge._read_window(ref, version, raster, 0, 0, 1, 1)
+                source_version_rejected = True
+                # The active catalogued URI contains changed bytes and no longer
+                # has an eligible COG layout. A qualification cannot publish.
+                corrupt_output = output.parent / "corrupt-source"
+                with pytest.raises((ValueError, OSError)):
+                    asyncio.run(bridge.qualify_ready_asset(**dict(args, output=corrupt_output)))
+                assert not corrupt_output.exists()
+            finally:
+                assert blob.upload_bytes(object_key, original, "image/tiff") == ref
+            restored_version = raster.version(ref)
+            assert raster.sha256(ref, restored_version) == manifest["source_cog_sha256"]
         # No credentials, URLs or customer data in evidence.
         report = {
             "result": "PASS_SCOPED",
@@ -361,6 +449,10 @@ def _run_minio_roundtrip(tmp_path, monkeypatch, catalogue_fixture):
             "recovery_dask_executed_tasks": recovery_tasks,
             "tampered_chunk_recovered_and_reread": True,
             "source_etag_checked": True,
+            "actual_remote_ready_asset": remote_ready,
+            "source_local_copy_removed": remote_ready and not source.exists(),
+            "source_object_version": list(version),
+            "changed_source_version_rejected": source_version_rejected,
             "tampered_chunk_rejected": True,
             "production_activation": False,
             "atomic_multi_object_publication": False,

@@ -1,15 +1,18 @@
 """Single disposable restricted PG16/PostGIS + MinIO identity witness.
 
-The canonical bridge remains file-only. One real local READY source row and its
-version anchor the same COG bytes and derived Zarr in the existing S3 lab.
-No production publication, remote source row, or scheduler is asserted.
+The default lane retains its local READY row and S3 mirror. An opt-in lane
+instead binds the actual disposable remote READY row, proves no local copy can
+substitute, and anchors the exact owner version to the Zarr receipt. Neither
+lane publishes a production generation or grants decision authority.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from contextlib import contextmanager
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -52,7 +55,7 @@ def test_unified_pg_requires_exact_disposable_fixture():
 
 
 @contextmanager
-def _restricted_catalogue(source, _values, monkeypatch):
+def _restricted_catalogue(source, values, monkeypatch, *, remote_uri=None, qa_evidence=None):
     dsn = _disposable_dsn(os.environ)
     import asyncpg
     import db_persist as db
@@ -65,10 +68,29 @@ def _restricted_catalogue(source, _values, monkeypatch):
     tenant, foreign = str(uuid4()), str(uuid4())
     field = "fld_" + uuid4().hex
     scene = "scene-" + uuid4().hex
-    # NoData from the COG is not proof of cloud QA; the owner intentionally
-    # suppresses qa_mask_version when cloud masking was not performed.
-    algorithm, mask = "synthetic-v1", None
-    identity = ProductIdentity(tenant, field, scene, "ndmi", algorithm, mask, field_id=field)
+    # For the remote NDVI fixture the explicitly constructed synthetic mask
+    # is applied to the pixels; this is not remotely sensed cloud-classification
+    # evidence. The old NDMI fixture retains its absence of cloud QA.
+    remote = remote_uri is not None
+    indicator = "ndvi" if remote else "ndmi"
+    acquired = datetime.now(UTC).date().isoformat() if remote else "2026-01-01"
+    algorithm, mask = "synthetic-v1", qa_evidence["mask"] if remote else None
+    source_uri = remote_uri if remote else source.as_uri()
+    import numpy as np
+
+    valid_ratio = float(np.isfinite(values).sum() / values.size) if remote else 1.0
+    if remote:
+        assert valid_ratio == qa_evidence["valid_ratio"] and mask == "sentinel2_scl/1"
+    provenance = json.dumps(
+        {
+            "stats": {"cloud_mask_applied": True, "synthetic_fixture": True},
+            "field_coverage": {"valid_pixel_ratio": valid_ratio},
+        }
+        if remote
+        else {}
+    )
+    cloud_pct = qa_evidence["cloud_pct"] if remote else None
+    identity = ProductIdentity(tenant, field, scene, indicator, algorithm, mask, field_id=field)
     product_key = identity.key()
     with rasterio.open(source) as src:
         lonlat = transform_bounds(src.crs, "EPSG:4326", *src.bounds)
@@ -107,18 +129,24 @@ def _restricted_catalogue(source, _values, monkeypatch):
                     """INSERT INTO raster_assets(field_id,tenant_id,scene_id,acquisition_date,
                       index_name,cog_uri,algorithm_version,asset_status,product_identity_key,
                       quality_score,valid_pixel_ratio,coverage_ratio,geometry_revision,
-                      field_geometry_hash,qa_mask_version,footprint)
-                    VALUES ($1::text,$2::uuid,$3,DATE '2026-01-01','ndmi',$4,$5,'ready',$6,
-                      95,1,1,1,$1,$7,ST_MakeEnvelope($8,$9,$10,$11,4326))
+                      field_geometry_hash,qa_mask_version,footprint,provenance,cloud_pct)
+                    VALUES ($1::text,$2::uuid,$3,$8::date,$9,$4,$5,'ready',$6,
+                      $17,$10,1,1,$1,$7,ST_MakeEnvelope($11,$12,$13,$14,4326),$15::jsonb,$16)
                     RETURNING id,xmin::text AS row_version""",
                     field,
                     tenant,
                     scene,
-                    source.as_uri(),
+                    source_uri,
                     algorithm,
                     product_key,
                     mask,
+                    date.fromisoformat(acquired),
+                    indicator,
+                    valid_ratio,
                     *lonlat,
+                    provenance,
+                    cloud_pct,
+                    0.95 if remote else 95.0,
                 )
                 # Independent proof that the other tenant cannot read even this exact ID.
                 await conn.execute("SELECT set_config('app.current_tenant',$1,false)", foreign)
@@ -136,8 +164,8 @@ def _restricted_catalogue(source, _values, monkeypatch):
     expected_identity = {
         "tenant_id": tenant,
         "field_id": field,
-        "indicator": "ndmi",
-        "acquisition_date": "2026-01-01",
+        "indicator": indicator,
+        "acquisition_date": acquired,
         "asset_id": inserted["id"],
         "row_version": inserted["row_version"],
         "scene_id": scene,
@@ -150,17 +178,17 @@ def _restricted_catalogue(source, _values, monkeypatch):
     async def current_row():
         assert await db.field_owner_tenant(field) == tenant
         layer = await db.fetch_latest_asset(
-            field, "ndmi", date="2026-01-01", tenant_id=tenant, required=True
+            field, indicator, date=acquired, tenant_id=tenant, required=True
         )
         assert layer is not None and layer["asset_status"] == "ready"
-        return dict(layer, tenant_id=tenant, field_id=field, index="ndmi")
+        return dict(layer, tenant_id=tenant, field_id=field, index=indicator)
 
     async def verify(derived_identity):
         assert derived_identity == expected_identity
         layer = await current_row()
         assert layer["_catalogue_version"] == (inserted["id"], inserted["row_version"])
-        assert layer["cog_url"] == source.as_uri()
-        await db.confirm_asset_versions([(layer, "2026-01-01")])
+        assert layer["cog_url"] == source_uri
+        await db.confirm_asset_versions([(layer, acquired)])
         conn = await open_scoped()
         try:
             row = await conn.fetchrow(
@@ -200,7 +228,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
         old_layer = await current_row()
         await change_status("stale")
         with pytest.raises(ConnectionError, match="raster_publication_changed"):
-            await db.confirm_asset_versions([(old_layer, "2026-01-01")])
+            await db.confirm_asset_versions([(old_layer, acquired)])
         stale_output = args["output"].parent / "stale"
         with pytest.raises(ValueError, match="ready_asset_required"):
             await bridge.qualify_ready_asset(**dict(args, output=stale_output))
@@ -210,7 +238,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
         # altering bytes. Old generation is still bound to obsolete xmin.
         await change_status("ready")
         with pytest.raises(ConnectionError, match="raster_publication_changed"):
-            await db.confirm_asset_versions([(old_layer, "2026-01-01")])
+            await db.confirm_asset_versions([(old_layer, acquired)])
         fresh = await bridge.qualify_ready_asset(
             **dict(args, output=args["output"].parent / "fresh")
         )
@@ -251,12 +279,21 @@ def _restricted_catalogue(source, _values, monkeypatch):
             tenant=tenant,
             field=field,
             foreign=foreign,
+            indicator=indicator,
+            acquired=acquired,
             verify=lambda generation: asyncio.run(verify(generation)),
             revoke=lambda args, generation, anchor: asyncio.run(revoke(args, generation, anchor)),
             label="real restricted PG16/PostGIS READY row; canonical owner API",
             report=lambda: {
                 "unified_pg16_minio_identity": True,
-                "scope": "synthetic local READY COG mirrored to MinIO and bound remote Zarr; not a remote source row or production publisher",
+                "scope": (
+                    "synthetic actual S3 READY COG and remote Zarr; no production publisher"
+                    if remote
+                    else "synthetic local READY COG mirrored to MinIO and bound remote Zarr; not a remote source row or production publisher"
+                ),
+                "synthetic_qa_mask_applied": remote,
+                "catalogue_valid_ratio": valid_ratio,
+                "synthetic_cloud_pct": cloud_pct,
                 "catalogue_identity": expected_identity,
                 "product_identity_key": product_key,
                 "real_pg_checks": checked["count"],
@@ -279,4 +316,13 @@ def test_live_restricted_pg16_minio_cog_zarr_dask_identity(tmp_path, monkeypatch
     ):
         pytest.skip("requires unified disposable PG16/PostGIS and MinIO runner")
     _disposable_dsn(os.environ)  # fail before opening any object store
-    _run_minio_roundtrip(tmp_path, monkeypatch, _restricted_catalogue)
+    remote = os.getenv("GEO_R17_REMOTE_READY_LIVE_REQUIRED") == "1"
+    advisor = None
+    if os.getenv("GEO_R17_ADVISOR_LIVE_REQUIRED") == "1":
+        assert remote, "advisor requires actual remote READY asset"
+        from tools.eo_acceptance.advisor_ready_s3_witness import run_witness
+
+        advisor = run_witness
+    _run_minio_roundtrip(
+        tmp_path, monkeypatch, _restricted_catalogue, remote_ready=remote, advisor_witness=advisor
+    )
