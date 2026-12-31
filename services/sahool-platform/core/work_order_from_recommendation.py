@@ -295,6 +295,18 @@ def _chemical_action_positions(tokens: list[str], wo_type: str) -> list[int]:
     return positions
 
 
+def _chemical_warning(tokens: list[str]) -> bool:
+    return any(
+        _ar_forms(token) & {"تحذير", "تنبيه", "خطر", "خطير", "خطرة"}
+        or token in {"warning", "caution", "unsafe", "danger", "dangerous", "hazardous", "risky"}
+        for token in tokens
+    )
+
+
+def _chemical_deferral(tokens: list[str]) -> bool:
+    return any(_ar_forms(token) & {"لاحق", "لاحقا"} or token == "later" for token in tokens)
+
+
 def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
     """Recognize bounded non-orders without mistaking a separate question for one.
 
@@ -303,20 +315,13 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
     check: the token classifier alone cannot distinguish «ترش؟» from «ترش».
     This is deliberately a refusal rule, not a general Arabic/English parser.
     """
-    # A warning still qualifies the chemical action when separated by punctuation.
     lowered = text.lower()
-    if any(
-        _ar_forms(token) & {"تحذير", "تنبيه", "خطر", "خطير", "خطرة"}
-        or token in {"warning", "caution", "unsafe", "danger", "dangerous", "hazardous", "risky"}
-        for token in _tokens(lowered)
-    ):
+    if _chemical_warning(_tokens(lowered)):
         return True
     # Deferral must share the action's sentence, so delaying another activity may still be valid.
     for sentence in re.split(r"[.!?؟\n]+", lowered):
         tokens = _tokens(sentence)
-        if _chemical_action_positions(tokens, wo_type) and any(
-            _ar_forms(token) & {"لاحق", "لاحقا"} or token == "later" for token in tokens
-        ):
+        if _chemical_action_positions(tokens, wo_type) and _chemical_deferral(tokens):
             return True
     clauses = re.split(r"([,،;؛.!?؟\n]+)", lowered)
     for i in range(0, len(clauses), 2):
@@ -338,7 +343,7 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
         ):
             return True
         if any(
-            clause[j] in {"can", "could", "should", "shall", "may", "must"}
+            clause[j] in {"can", "could", "should", "shall", "may", "must", "would", "will"}
             and clause[j + 1] in {"i", "we", "you", "he", "she", "they"}
             for j in range(max(0, first - 1))
         ):
@@ -488,6 +493,9 @@ def stored_recommendation_authorizes(stored_rec, wo_type: str) -> bool:
         if _mentions_chemical(tokens) or _chemical_positions(tokens, wo_type):
             if not _positive_chemical_text(value, wo_type, declared=declared == wo_type):
                 return False
+        # A separate warning or standalone deferral qualifies the stored action too.
+        elif _chemical_warning(tokens) or _chemical_deferral(tokens):
+            return False
         elif _is_negated(tokens) or any(_keyword_type([token]) is not None for token in tokens):
             return False
     return declared == wo_type or any(_positive_chemical_text(value, wo_type) for value in texts)

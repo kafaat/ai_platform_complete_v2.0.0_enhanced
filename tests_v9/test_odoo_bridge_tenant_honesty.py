@@ -216,7 +216,9 @@ class FakeConn:
             return "SELECT 1"
         if "UPDATE odoo_sync_log" in query and "purchase_order_attempt" in query:
             match = next(record for record in self.attempts.values() if record["id"] == args[2])
-            match.update(status="success", details=args[1])
+            match.update(details=args[1])
+            if "status='success'" in query:
+                match["status"] = "success"
             return "UPDATE 1"
         if "UPDATE procurement_orders" in query:
             if "odoo_sync_status='failed'" in query:
@@ -1454,7 +1456,7 @@ async def test_r13_changed_status_during_receipt_commit_is_explicit_failure(monk
     async def changed_update(query, *args):
         if changed == "local" and "odoo_sync_status='synced'" in query:
             return "UPDATE 0"
-        if changed == "intent" and "UPDATE odoo_sync_log" in query:
+        if changed == "intent" and "UPDATE odoo_sync_log SET status='success'" in query:
             return "UPDATE 0"
         return await original(query, *args)
 
@@ -1626,6 +1628,199 @@ async def test_r13_receipt_rejects_local_document_change_before_commit(monkeypat
     assert "local order changed" in local.error
     assert local.attempts["PO-1"]["status"] == "reconciliation_required"
     assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["after_intent", "after_header"])
+async def test_approval_loss_between_provider_writes_stops_next_create(monkeypatch, boundary):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    begin, create = mod._begin_procurement_attempt, provider.create
+
+    async def start(*args):
+        attempt = await begin(*args)
+        if boundary == "after_intent":
+            local.order["status"] = "cancelled"
+        return attempt
+
+    async def send(model, vals):
+        receipt = await create(model, vals)
+        if boundary == "after_header" and model == "purchase.order":
+            local.order["status"] = "cancelled"
+        return receipt
+
+    monkeypatch.setattr(mod, "_begin_procurement_attempt", start)
+    monkeypatch.setattr(provider, "create", send)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert [model for model, _ in provider.created] == (
+        [] if boundary == "after_intent" else ["purchase.order"]
+    )
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault", ["lost_line_and_rebound", "missing_line", "different_line", "changed_value"]
+)
+async def test_confirm_actual_provider_order_and_keep_known_ids_on_retry(monkeypatch, fault):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    create = provider.create
+
+    async def send(model, vals):
+        if model == "purchase.order.line" and fault == "missing_line":
+            return 4321
+        receipt = await create(model, vals)
+        if model == "purchase.order.line":
+            if fault == "lost_line_and_rebound":
+                raise RuntimeError("lost final receipt")
+            if fault == "different_line":
+                return 4321
+            if fault == "changed_value":
+                provider.lines[0]["price_unit"] += 1
+        return receipt
+
+    monkeypatch.setattr(provider, "create", send)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.status == "failed"
+    count = len(provider.created)
+    if fault == "lost_line_and_rebound":
+        provider.heads[0]["id"] = 99
+        provider.lines[0]["order_id"] = 99
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert len(provider.created) == count
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["checkpoint", "missing_readback", "interrupted_readback"])
+async def test_procurement_unconfirmed_receipts_never_authorize_second_send(monkeypatch, fault):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    execute = local.execute
+    read = provider.search_read
+
+    async def checkpoint(query, *args):
+        if "UPDATE odoo_sync_log SET odoo_id=" in query and fault == "checkpoint":
+            return "UPDATE 0"
+        return await execute(query, *args)
+
+    async def readback(model, *args, **kwargs):
+        if provider.created and model == "purchase.order":
+            if fault == "missing_readback":
+                return []
+            if fault == "interrupted_readback":
+                return None
+        return await read(model, *args, **kwargs)
+
+    monkeypatch.setattr(local, "execute", checkpoint)
+    monkeypatch.setattr(provider, "search_read", readback)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.status == "failed"
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+    assert len(provider.created) == (1 if fault == "checkpoint" else 2)
+    monkeypatch.setattr(provider, "search_read", read)
+    retry = await mod.sync_procurement_orders_to_odoo()
+    assert retry.failed_rows == (1 if fault == "checkpoint" else 0)
+    assert len(provider.created) == (1 if fault == "checkpoint" else 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rebind", [False, True])
+async def test_lost_last_receipt_still_binds_preceding_line(monkeypatch, rebind):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append({**local.items[0], "quantity": 5})
+    create = provider.create
+
+    async def send(model, values):
+        receipt = await create(model, values)
+        if len(provider.lines) == 2:
+            raise ConnectionError("lost final response")
+        return receipt
+
+    monkeypatch.setattr(provider, "create", send)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    if rebind:
+        provider.heads[0]["order_line"][0] = 99
+        provider.lines[0]["id"] = 99
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == int(rebind)
+    assert local.status == ("failed" if rebind else "synced")
+    assert len(provider.created) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("notes", "expected"),
+    [
+        ("", "<p><br><span>Synced from SAHOOL</span></p>"),
+        (
+            "--\nNet 30",
+            "<p><span>--</span><br><span>Net 30</span><br><span>Synced from SAHOOL</span></p>",
+        ),
+        (
+            "علف <أ> & ماء\r\n٥",
+            "<p><span>علف &lt;أ&gt; &amp; ماء</span><br><span>٥</span><br><span>Synced from SAHOOL</span></p>",
+        ),
+    ],
+)
+async def test_procurement_sends_plain_terms_as_stable_odoo_html(monkeypatch, notes, expected):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["notes"] = notes
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert provider.heads[0]["notes"] == expected
+    assert local.status == "synced"
+
+
+@pytest.mark.asyncio
+async def test_changed_html_terms_stay_unconfirmed_on_readback_and_retry(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["notes"] = "Net 30"
+    create = provider.create
+
+    async def change_terms(model, values):
+        receipt = await create(model, values)
+        if model == "purchase.order":
+            provider.heads[0]["notes"] = (
+                "<p><span>Net 60</span><br><span>Synced from SAHOOL</span></p>"
+            )
+        return receipt
+
+    monkeypatch.setattr(provider, "create", change_terms)
+    for _ in range(2):
+        assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+        assert local.status == "failed"
+        assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_legacy_plain_notes_reconcile_without_resending(monkeypatch):
+    import json
+
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["notes"] = "Field A & B"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    record = local.attempts["PO-1"]
+    detail = json.loads(record["details"])
+    assert detail["schema"] == "sahool.erp_purchase_order_attempt.v2"
+    detail["schema"] = "sahool.erp_purchase_order_attempt.v1"
+    record.update(details=json.dumps(detail), status="reconciliation_required")
+    provider.heads[0]["notes"] = "Field A & B\nSynced from SAHOOL"
+    local.status = "failed"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    assert local.status == "synced" and len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+async def test_unrepresentable_purchase_terms_refused_before_send(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.order["notes"] = "Net\x0130"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert not provider.created and not local.attempts
 
 
 @pytest.mark.asyncio

@@ -369,9 +369,9 @@ def _referral_race(
     monkeypatch.setattr(diagnoses, "_store", AnomalyStoreFacade(db))
     monkeypatch.setattr(diagnoses, "_bridge", DecisionBridge(base_url="http://decision.test"))
 
-    async def call(version):
+    async def call(version, field_state_ref="urn:sahool:field-state:1"):
         request = diagnoses.ReferralRequest(
-            expected_version=version, field_state_ref="urn:sahool:field-state:1"
+            expected_version=version, field_state_ref=field_state_ref
         )
         return await diagnoses.refer_to_decision(ref, request, authorization="", token="fixture")
 
@@ -427,6 +427,10 @@ def test_referral_failure_requires_fresh_version_for_retry(monkeypatch, tmp_path
                 await call(version)
             assert err.value.status_code == status
             assert len(posts) == 2
+        with pytest.raises(HTTPException) as err:
+            await call(6, field_state_ref="urn:sahool:field-state:2")
+        assert err.value.status_code == 409 and err.value.detail == "referral_context_changed"
+        assert len(posts) == 2
         result = await call(6)
         assert result["anomaly"]["aggregate_version"] == 8
         assert result["anomaly"]["status"] == "decision_referred"
@@ -599,3 +603,176 @@ def test_cancelled_referral_settles_versioned_store_write(monkeypatch, tmp_path,
             assert record["payload"]["decision_service"]["persisted"] is True
 
     asyncio.run(cancel_at_store_boundary())
+
+
+@pytest.mark.parametrize("error", ["invalid_url", "unexpected"])
+def test_bridge_exception_settles_reservation_without_a_second_dispatch(
+    monkeypatch, tmp_path, error
+):
+    import asyncio
+
+    import httpx
+    from fastapi import HTTPException
+    from routers import diagnoses
+
+    call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+    release.set()
+    original = diagnoses._bridge.refer
+
+    async def broken(**kwargs):
+        if error == "invalid_url":
+            raise httpx.InvalidURL("unexpected endpoint")
+        raise TypeError("provider response")
+
+    monkeypatch.setattr(diagnoses._bridge, "refer", broken)
+
+    async def check():
+        with pytest.raises(HTTPException if error == "invalid_url" else TypeError) as err:
+            await call(4)
+        if error == "invalid_url":
+            assert err.value.status_code == 424
+        assert not posts
+        row = confirmed_record()
+        record = await diagnoses._store.get(row["anomaly_ref"], tenant_id=row["tenant_id"])
+        assert record["aggregate_version"] == 6
+        assert "referral_pending" not in record["payload"]
+        assert (
+            record["payload"]["referral_retry_context"]["field_state_ref"]
+            == "urn:sahool:field-state:1"
+        )
+        monkeypatch.setattr(diagnoses._bridge, "refer", original)
+        assert (await call(6))["anomaly"]["status"] == "decision_referred"
+        assert len(posts) == 2
+
+    asyncio.run(check())
+
+
+def test_vision_claim_binds_content_and_version(monkeypatch, tmp_path):
+    import asyncio
+
+    from anomaly_store import InvalidTransition
+    from routers import diagnoses
+
+    _, posts, _, _ = _referral_race(monkeypatch, tmp_path)
+    row = confirmed_record()
+    ref = row["anomaly_ref"]
+    tenant = row["tenant_id"]
+
+    async def check():
+        current = await diagnoses._store.get(ref, tenant_id=tenant)
+        assert current["aggregate_version"] == 4
+        actual = current["payload"]["diagnosis"]
+        fields = dict(
+            expected_version=4,
+            tenant_id=tenant,
+            context={"field_state_ref": "urn:sahool:field-state:1"},
+        )
+        with pytest.raises(InvalidTransition, match="referral_diagnosis_changed"):
+            await diagnoses._store.reserve_referral(
+                ref, **fields, diagnosis={**actual, "diagnosis_ref": "urn:sahool:diagnosis:changed"}
+            )
+        unchanged = await diagnoses._store.get(ref, tenant_id=tenant)
+        assert unchanged == current and not posts
+        held = await diagnoses._store.reserve_referral(ref, **fields, diagnosis=actual)
+        assert held["aggregate_version"] == held["payload"]["referral_pending"]["version"] == 5
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "boundary", ["before_commit", "lost_ack", "lost_failure_ack", "permanent", "conflict"]
+)
+def test_referral_settlement_recovery_is_version_bound(monkeypatch, tmp_path, boundary):
+    import asyncio
+
+    from fastapi import HTTPException
+    from routers import diagnoses
+
+    call, posts, _, release = _referral_race(
+        monkeypatch, tmp_path, fail_second=boundary == "lost_failure_ack"
+    )
+    release.set()
+    original = diagnoses._store.finish_referral
+    attempts = []
+
+    async def faulty(ref, **kwargs):
+        attempts.append(kwargs["reserved_version"])
+        if boundary == "permanent" or boundary == "before_commit" and len(attempts) == 1:
+            raise ConnectionError("lost connection before write")
+        if len(attempts) == 1:
+            if boundary == "conflict":
+                kwargs["result"] = None
+            await original(ref, **kwargs)
+            raise TimeoutError("lost acknowledgement")
+        return await original(ref, **kwargs)
+
+    monkeypatch.setattr(diagnoses._store, "finish_referral", faulty)
+
+    async def check():
+        if boundary in ("permanent", "conflict"):
+            with pytest.raises((ConnectionError, TimeoutError)):
+                await call(4)
+        elif boundary == "lost_failure_ack":
+            with pytest.raises(HTTPException) as exc:
+                await call(4)
+            assert exc.value.status_code == 424
+        else:
+            assert (await call(4))["anomaly"]["status"] == "decision_referred"
+        assert len(posts) == 2
+        assert attempts == ([5, 5] if boundary in ("before_commit", "permanent") else [5])
+        row = confirmed_record()
+        record = await diagnoses._store.get(row["anomaly_ref"], tenant_id=row["tenant_id"])
+        if boundary == "permanent":
+            assert (
+                record["aggregate_version"] == record["payload"]["referral_pending"]["version"] == 5
+            )
+        else:
+            assert record["aggregate_version"] == 6
+            assert "referral_pending" not in record["payload"]
+            assert ("referral_retry_context" in record["payload"]) == (
+                boundary in ("lost_failure_ack", "conflict")
+            )
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("mismatch", ["tenant", "context", "version", "receipt"])
+def test_ambiguous_store_read_never_overrides_referral_claim(monkeypatch, tmp_path, mismatch):
+    import asyncio
+
+    from routers import diagnoses
+
+    call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+    release.set()
+    write = diagnoses._store.finish_referral
+    read = diagnoses._store.get
+    attempts = []
+
+    async def lose_ack(ref, **kwargs):
+        attempts.append(kwargs["reserved_version"])
+        if mismatch in ("version", "receipt"):
+            await write(ref, **kwargs)
+        raise TimeoutError("uncertain local outcome")
+
+    async def inconsistent_read(*args, **kwargs):
+        record = await read(*args, **kwargs)
+        if attempts:
+            if mismatch == "tenant":
+                record["tenant_id"] = "other"
+            elif mismatch == "context":
+                record["payload"]["referral_pending"]["context"] = {}
+            elif mismatch == "version":
+                record["aggregate_version"] += 1
+            else:
+                record["payload"]["decision_service"]["decision_id"] = "different"
+        return record
+
+    monkeypatch.setattr(diagnoses._store, "finish_referral", lose_ack)
+    monkeypatch.setattr(diagnoses._store, "get", inconsistent_read)
+
+    async def check():
+        with pytest.raises(TimeoutError, match="uncertain local outcome"):
+            await call(4)
+        assert attempts == [5] and len(posts) == 2
+
+    asyncio.run(check())

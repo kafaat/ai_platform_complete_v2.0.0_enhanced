@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import math
@@ -717,6 +718,10 @@ def _procurement_payload(row, origin: str, supplier_id: int, resolved_lines: lis
     notes = row.get("notes")
     if notes is not None and not isinstance(notes, str):
         raise ValueError("purchase_order_notes_invalid")
+    if any(
+        (ord(char) < 32 and char not in "\r\n\t") or char in "\ufffe\uffff" for char in notes or ""
+    ):
+        raise ValueError("purchase_order_notes_invalid")
     lines = [{"product_id": prod_id, **line} for prod_id, line in resolved_lines]
     # Sorting preserves duplicate line multiplicity but ignores database row order.
     return {
@@ -727,6 +732,19 @@ def _procurement_payload(row, origin: str, supplier_id: int, resolved_lines: lis
         "date_order": _procurement_date(row["created_at"]) if row["created_at"] else None,
         "lines": sorted(lines, key=lambda line: json.dumps(line, sort_keys=True)),
     }
+
+
+def _provider_order_notes(notes: str, detail: dict) -> str:
+    # The durable business digest covers the original text, including on legacy retries.
+    if detail["schema"] == "sahool.erp_purchase_order_attempt.v1":
+        return notes
+    # Odoo 17 stores purchase.order.notes as sanitized HTML. Send literal text
+    # in a stable paragraph and verify the full value on every readback.
+    text = notes.replace("\r\n", "\n").replace("\r", "\n")
+    escaped = html.escape(text, quote=False).replace("\xa0", "&nbsp;")
+    # Odoo treats a leading "--" next to a child <br> as an email signature.
+    lines = (f"<span>{line}</span>" if line else "" for line in escaped.split("\n"))
+    return "<p>" + "<br>".join(lines) + "</p>"
 
 
 def _procurement_digest(payload: dict) -> str:
@@ -758,7 +776,8 @@ async def _procurement_attempt(conn, order_id) -> dict | None:
         ) from exc
     if (
         not isinstance(details, dict)
-        or details.get("schema") != "sahool.erp_purchase_order_attempt.v1"
+        or details.get("schema")
+        not in ("sahool.erp_purchase_order_attempt.v1", "sahool.erp_purchase_order_attempt.v2")
         or details.get("order_id") != str(order_id)
         or row["status"] not in {"reconciliation_required", "success"}
         or not _is_odoo_record_id(row["id"])
@@ -769,7 +788,7 @@ async def _procurement_attempt(conn, order_id) -> dict | None:
 
 async def _begin_procurement_attempt(conn, row, payload: dict) -> dict:
     details = {
-        "schema": "sahool.erp_purchase_order_attempt.v1",
+        "schema": "sahool.erp_purchase_order_attempt.v2",
         "order_id": str(row["order_id"]),
         "provider_identity": _procurement_provider_identity(),
         "payload_sha256": _procurement_digest(payload),
@@ -806,6 +825,52 @@ def _procurement_line_key(line: dict) -> tuple:
     )
 
 
+async def _read_procurement_orders(odoo, origin: str) -> list:
+    orders = await odoo.search_read(
+        "purchase.order",
+        [["origin", "=", origin]],
+        ["id", "origin", "partner_id", "notes", "date_order", "state", "order_line"],
+        limit=2,
+    )
+    if not isinstance(orders, list):
+        raise RuntimeError("purchase_order_origin_read_unavailable")
+    return orders
+
+
+async def _create_procurement_record(conn, odoo, row, local_snapshot, attempt, model, values):
+    """Recheck approval after intent commit and fence one provider write at a time."""
+    detail = attempt["details"]
+    async with conn.transaction():
+        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
+            return False
+        if model == "purchase.order":
+            po_id = await odoo.create(model, values)
+            if not _is_odoo_record_id(po_id):
+                raise RuntimeError("purchase_order_reconciliation_required: missing header receipt")
+            detail["receipt"] = po_id
+            detail["line_receipts"] = []
+        else:
+            po_id = detail["receipt"]
+            line_id = await odoo.create(model, {"order_id": po_id, **values})
+            if not _is_odoo_record_id(line_id):
+                raise RuntimeError("purchase_order_reconciliation_required: missing line receipt")
+            if line_id in detail["line_receipts"]:
+                raise RuntimeError("purchase_order_reconciliation_required: duplicate line receipt")
+            detail["line_receipts"].append(line_id)
+        # Retain every acknowledged ID even if the next call loses its response.
+        changed = await conn.execute(
+            """UPDATE odoo_sync_log SET odoo_id=$1, details=$2
+               WHERE id=$3 AND entity='purchase_order_attempt'
+                 AND status='reconciliation_required'""",
+            po_id,
+            json.dumps(detail, sort_keys=True),
+            attempt["id"],
+        )
+        if changed != "UPDATE 1":
+            raise RuntimeError("purchase_order_reconciliation_required: send intent changed")
+    return True
+
+
 async def _reconcile_procurement_order(odoo, existing: list, payload: dict, attempt: dict) -> int:
     """Read only: link exactly one complete order to the recorded send intent."""
     detail = attempt["details"]
@@ -824,7 +889,7 @@ async def _reconcile_procurement_order(odoo, existing: list, payload: dict, atte
         or head.get("origin") != payload["origin"]
         or _odoo_relation_id(head.get("partner_id")) != payload["partner_id"]
         or head.get("state") not in {"draft", "sent", "purchase", "done"}
-        or head.get("notes") != payload["notes"]
+        or head.get("notes") != _provider_order_notes(payload["notes"], detail)
         or _procurement_date(head.get("date_order")) != detail.get("date_order")
         or not isinstance(ids, list)
         or any(not _is_odoo_record_id(i) for i in ids)
@@ -849,8 +914,21 @@ async def _reconcile_procurement_order(odoo, existing: list, payload: dict, atte
         != Counter(_procurement_line_key(line) for line in payload["lines"])
     ):
         raise RuntimeError("purchase_order_reconciliation_required: incomplete or different lines")
-    if attempt["status"] == "success" and detail.get("receipt") != po_id:
+    if (attempt["status"] == "success" or "receipt" in detail) and (
+        not _is_odoo_record_id(detail.get("receipt")) or detail["receipt"] != po_id
+    ):
         raise RuntimeError("purchase_order_reconciliation_required: confirmed receipt changed")
+    # A lost final response can leave a subset of known IDs. Every one must
+    # still belong to this complete document, including on a read-only retry.
+    known = detail.get("line_receipts", [])
+    if (
+        not isinstance(known, list)
+        or any(not _is_odoo_record_id(i) for i in known)
+        or len(set(known)) != len(known)
+        or not set(known).issubset(ids)
+    ):
+        raise RuntimeError("purchase_order_reconciliation_required: line receipt changed")
+    detail["line_receipts"] = sorted(ids)
     return po_id
 
 
@@ -1054,27 +1132,15 @@ async def _sync_procurement_orders_to_odoo():
 
                 origin = f"SAHOOL-{row['order_id']}"
                 payload = _procurement_payload(row, origin, supplier_id, resolved_lines)
-                existing_orders = await odoo.search_read(
-                    "purchase.order",
-                    [["origin", "=", origin]],
-                    ["id", "origin", "partner_id", "notes", "date_order", "state", "order_line"],
-                    limit=2,
-                )
-                if not isinstance(existing_orders, list):
-                    raise RuntimeError("purchase_order_origin_read_unavailable")
-                if attempt is not None:
-                    # Empty/partial/changed reads do not authorize a second send.
-                    po_id = await _reconcile_procurement_order(
-                        odoo, existing_orders, payload, attempt
-                    )
-                else:
+                existing_orders = await _read_procurement_orders(odoo, origin)
+                if attempt is None:
                     if existing_orders:
                         preflight_safe = False
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: unrecorded origin"
                         )
-                    # Authorize the send and commit its intent against the same owner
-                    # state. Commit the intent before any provider write.
+                    # Commit intent before any provider write. Each write rechecks
+                    # approval in its own transaction after this one commits.
                     async with conn.transaction():
                         if not await _locked_procurement_order_matches(conn, row, local_snapshot):
                             failed_rows += 1
@@ -1089,45 +1155,25 @@ async def _sync_procurement_orders_to_odoo():
                     po_vals = {
                         "partner_id": supplier_id,
                         "origin": origin,
-                        "notes": payload["notes"],
+                        "notes": _provider_order_notes(payload["notes"], attempt["details"]),
                         "date_order": attempt["details"]["date_order"],
                     }
-                    # An owner can cancel while the intent commits. Serialize the
-                    # first create with owner updates, retaining the durable intent
-                    # for reconciliation if the provider response is lost.
-                    async with conn.transaction():
-                        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
-                            failed_rows += 1
-                            logger.warning("PO changed after intent: %s", row["order_id"])
-                            continue
-                        po_id = await odoo.create("purchase.order", po_vals)
-                    if not _is_odoo_record_id(po_id):
-                        raise RuntimeError(
-                            "purchase_order_reconciliation_required: missing header receipt"
+                    records = [("purchase.order", po_vals)]
+                    records.extend(("purchase.order.line", line) for line in payload["lines"])
+                    for model, values in records:
+                        sent = await _create_procurement_record(
+                            conn, odoo, row, local_snapshot, attempt, model, values
                         )
-                    line_receipts: set[int] = set()
-                    for line in payload["lines"]:
-                        # Keep the lock scoped to one RPC. Do not reread the full
-                        # set of items for every line of a large order.
-                        async with conn.transaction():
-                            if await _locked_approved_procurement_header(conn, row) is None:
-                                failed_rows += 1
-                                logger.warning("PO changed before line: %s", row["order_id"])
-                                break
-                            line_id = await odoo.create(
-                                "purchase.order.line", {"order_id": po_id, **line}
-                            )
-                        if not _is_odoo_record_id(line_id):
-                            raise RuntimeError(
-                                "purchase_order_reconciliation_required: missing line receipt"
-                            )
-                        if line_id in line_receipts:
-                            raise RuntimeError(
-                                "purchase_order_reconciliation_required: duplicate line receipt"
-                            )
-                        line_receipts.add(line_id)
-                    if len(line_receipts) != len(payload["lines"]):
+                        if not sent:
+                            break
+                    if not sent:
+                        failed_rows += 1
+                        logger.warning("PO approval changed before create: %s", row["order_id"])
                         continue
+                    existing_orders = await _read_procurement_orders(odoo, origin)
+                # Creation receipts alone cannot prove that the complete order
+                # exists. Apply the same read-only verification on both paths.
+                po_id = await _reconcile_procurement_order(odoo, existing_orders, payload, attempt)
                 await _finish_procurement_attempt(conn, row, attempt, po_id, local_snapshot)
                 # The durable intent now records success; a secondary log failure
                 # must never regress the already committed receipt to failed.

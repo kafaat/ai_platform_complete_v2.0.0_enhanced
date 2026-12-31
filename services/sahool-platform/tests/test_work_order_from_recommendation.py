@@ -655,3 +655,24 @@ def test_r12_affirmative_operations_keep_nonconflicting_conditions(wo_type, titl
     from core.work_order_from_recommendation import stored_recommendation_authorizes
 
     assert stored_recommendation_authorizes({"wo_type": wo_type, "title": title}, wo_type)
+
+
+@pytest.mark.parametrize(
+    ("action", "title"),
+    [
+        ("رش المبيد", "خطر اليوم"),
+        ("Spray", "Warning: unsafe today"),
+        ("تحذير", "رش المبيد"),
+        ("Would you spray", "Field A"),
+        ("رش المبيد", "لاحقاً"),
+        ("Spray", "Later"),
+        ("Spray", "Later today"),
+        ("رش المبيد", "لاحقاً اليوم"),
+    ],
+)
+def test_chemical_warning_in_another_stored_field_does_not_authorize(action, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert not stored_recommendation_authorizes(
+        {"wo_type": "spraying", "action": action, "title": title}, "spraying"
+    )

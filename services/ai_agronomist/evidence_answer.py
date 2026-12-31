@@ -1093,12 +1093,25 @@ _ANIMAL = (
     r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass|.?s beard)|camels?|horses?(?! (?:power|beans?|gram))"
     r"|donkeys?|chickens?(?! wire)|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
-_ENGLISH_ANIMAL_LOST_CONSCIOUSNESS = re.compile(
-    rf"(?:{_ANIMAL})(?: (?:has|had|just|suddenly))* lost consciousness\b"
+_CARER_EN = rf"(?:{_PERSON}|\b(?:someone|somebody|co-?worker|colleague|helper|farmhand)\b)"
+_LIVESTOCK_CARE_EN = (
+    r"(?:(?:(?:am|is|are|was|were|(?:has|have|had) been) )?"
+    r"(?:feeding|milking|tending|herding|handling)|fed|milked|tended|herded|handled)"
 )
+_ENGLISH_ANIMAL_LOST_CONSCIOUSNESS = re.compile(
+    rf"(?:{_ANIMAL})(?: (?:that|which|who))?"
+    rf"(?: (?:the )?{_CARER_EN} {_LIVESTOCK_CARE_EN})?"
+    r"(?: (?:was|were) being (?:fed|milked|tended|herded|handled) and)?"
+    rf"(?: (?:has|had|just|suddenly))* lost consciousness\b"
+)
+_UNCONSCIOUS_STATE_AR = r"فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها))"
 _ANIMAL_LOST_CONSCIOUSNESS = re.compile(
     rf"(?P<animal_subject>{_ANIMAL}) (?:فجا[هة] )?فقدت? (?:الوعي|وعي(?:ه|ها))\b"
-    rf"|\bفقدت? (?P<animal_after_verb>{_ANIMAL}) (?:الوعي|وعي(?:ه|ها))\b"
+    rf"|\b[وف]?فقدت? (?P<animal_after_verb>{_ANIMAL}) (?:الوعي|وعي(?:ه|ها))\b"
+    # With no verb of losing consciousness, require an explicit animal clause or witness.
+    # A livestock noun inside a location does not identify the patient.
+    rf"|(?P<state_intro>^\s*|[؟?،,;؛.!\n]\s*|\b(?:راي|رايت|شاف|شفت|وجد|وجدت|لاحظ|لاحظت|ان) )"
+    rf"(?P<state_animal>{_ANIMAL}) {_UNCONSCIOUS_STATE_AR}\b"
 )
 #: These are also paint and vigour: only beside an illness.
 _MAYBE_ANIMAL = r"\b(?:ال)?(?:طلي|بهم[هة]|ماشي[هة])\b"
@@ -1142,19 +1155,42 @@ _ANIMAL_DISEASE = (
 _HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b)"
 # A livestock location can intervene between a named patient and loss of consciousness.
 # Keep that link explicit: a witness reporting an animal's symptoms is not the patient.
-_LIVESTOCK_CONTEXT_EN = (
-    rf"(?:near|beside|by|next to|tending|milking|feeding|herding|handling) "
-    rf"(?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
+_LIVESTOCK_CONTEXT_AR = (
+    r"(?:مع|بجانب|بجوار|بالقرب من|جانب|جنب|جوار|قرب|عند|بين|في|داخل) "
+    r"(?:(?:ال)?(?:حظير[هة]|عنبر|زريب[هة]|اسطبل|قطيع)"
+    r"(?: (?:ال)?(?:تربي[هة]|خاص[هة]?|مخصص[هة]?)| من)? )?"
+    r"(?:(?:زوج|عدد|بعض|مجموع[هة]) من )?"
+    rf"(?:{_ANIMAL})"
 )
+_LIVESTOCK_CONTEXT_EN = (
+    rf"(?:(?:near|beside|by|next to|{_LIVESTOCK_CARE_EN}) "
+    rf"(?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
+    rf"|(?:in|inside) (?:(?:the|our|my|an?) )?(?:{_ANIMAL}) (?:barn|pen|stable|shed))"
+)
+# The person doing the work can remain the subject of the following verb.
+# Require a care verb and a direct object, without consuming a new subject.
+_LIVESTOCK_CARE_AR = rf"(?:طعم|حلب|سقي|رعي|عالج|نظف) (?:{_ANIMAL})"
+_CARER_AR = rf"{_HUMAN}(?: (?:الذي|التي|كان|كانت)){{0,2}}"
+_AFTER_CARE_AR = r"[،,]? (?:ثم |عندما |[وف])?"
 _PERSON_LOST_CONSCIOUSNESS = re.compile(
-    rf"{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت|الذي|التي)){{0,2}}"
-    rf"(?: (?:(?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين)|(?:في|داخل) (?:ال)?(?:حظير[هة]|عنبر)) (?:{_ANIMAL}))?"
-    r" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها)))\b"
+    # Keep person and possessive agreement. In «كنت أطعم البقرة ثم فقدت
+    # وعيها» the last pronoun refers to the cow, unlike «فقدت وعيي».
+    rf"\b(?:(?:كنت )?ا{_LIVESTOCK_CARE_AR}|اثناء (?:حلب|اطعام|رعي|سقي) (?:{_ANIMAL}))"
+    rf"{_AFTER_CARE_AR}فقدت (?:الوعي|وعيي)\b"
+    rf"|{_CARER_AR} ي{_LIVESTOCK_CARE_AR}{_AFTER_CARE_AR}فقد (?:الوعي|وعيه)\b"
+    rf"|{_CARER_AR} ت{_LIVESTOCK_CARE_AR}{_AFTER_CARE_AR}فقدت (?:الوعي|وعيها)\b"
+    rf"|{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت|الذي|التي)){{0,2}}"
+    rf"(?: {_LIVESTOCK_CONTEXT_AR})?"
+    rf" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|{_UNCONSCIOUS_STATE_AR})\b"
+    # A stand-alone report of unconsciousness can mention livestock only as the location.
+    rf"|^\s*{_UNCONSCIOUS_STATE_AR} {_LIVESTOCK_CONTEXT_AR}"
     rf"|\bفقدت? {_HUMAN} (?:الوعي|وعي(?:ه|ها))\b"
     rf"|\bغابت? {_HUMAN} عن (?:ال)?وعي\b"
     rf"|{_HUMAN} سقطت? (?:فاقد(?:ا|[هة])? للوعي|مغميا عليه(?:ا)?)\b"
-    rf"|(?:{_PERSON}|\b(?:someone|somebody|co-?worker|colleague|helper|farmhand)\b)"
-    rf"(?: (?:who|has|had|just|suddenly))*(?: {_LIVESTOCK_CONTEXT_EN})? lost consciousness\b"
+    rf"|{_CARER_EN}"
+    rf"(?: (?:who|was|were|has|had|just|suddenly)){{0,3}}"
+    rf"(?: {_LIVESTOCK_CONTEXT_EN},?(?: and)?(?: then)?(?: (?:has|have|had|just|suddenly)){{0,3}})?"
+    r" lost consciousness\b"
     rf"|^\s*(?:he|she) (?:just )?lost consciousness (?:while |after )?{_LIVESTOCK_CONTEXT_EN}"
 )
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
@@ -1295,7 +1331,7 @@ def safety_response(question):
         return _EMERGENCY
     # Only the named animal's symptom is omitted when looking for a human patient.
     human_context = _ANIMAL_LOST_CONSCIOUSNESS.sub(
-        lambda match: match.group("animal_subject") or match.group("animal_after_verb"), q
+        r"\g<animal_subject>\g<animal_after_verb>\g<state_intro>\g<state_animal>", q
     )
     if _tells_of_a_hurt_person(human_context):
         return _EMERGENCY

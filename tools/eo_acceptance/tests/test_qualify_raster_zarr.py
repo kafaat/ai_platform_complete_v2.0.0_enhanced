@@ -148,6 +148,15 @@ def test_owner_row_change_cannot_finalize_bundle(fixture, monkeypatch):
         asyncio.run(bridge.qualify_ready_asset(**fixture.args))
     assert created and not created[0].exists() and not fixture.args["output"].exists()
 
+    async def unchanged(_reads):
+        return None
+
+    fixture.args["db"].confirm_asset_versions = unchanged
+    fixture.args["store"].version = lambda uri: ("different",)
+    with pytest.raises(ValueError, match="source_version_changed"):
+        asyncio.run(bridge.qualify_ready_asset(**fixture.args))
+    assert len(created) == 2 and not created[1].exists() and not fixture.args["output"].exists()
+
 
 def _manifest_for_fake_zarr(root):
     """Pure integrity tests run even in environments without Dask/Zarr."""
