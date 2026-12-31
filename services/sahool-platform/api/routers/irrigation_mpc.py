@@ -56,7 +56,7 @@ from api.irrigation_source_binding import (
 )
 from api.lexicographic_irrigation_mpc import solve_lexicographic_irrigation
 from api.lexicographic_mpc_bridge import bridge_enabled, emit_mpc_candidate
-from api.platform_runtime import get_current_user, tenant_connection
+from api.platform_runtime import get_current_user, require_permission, tenant_connection
 from api.water_ledger_compute import last_entry_day
 from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
 
@@ -771,7 +771,7 @@ async def irrigation_mpc_hourly_recommendation(
 @router.post("/api/v1/irrigation/executions/reconcile")
 async def reconcile_irrigation_execution(
     req: ReconcileIrrigationRunRequest,
-    user: UserSchema = Depends(get_current_user),
+    user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE, strict_revocation=True)),
 ) -> dict:
     """Derive measured as-applied truth and update the water ledger idempotently, or settle held
     water with what a person states (``held_water``)."""
@@ -782,7 +782,9 @@ async def reconcile_irrigation_execution(
         return await settle_by_statement(user, req.held_water)
     async with tenant_connection(user) as conn:
         async with conn.transaction():
-            return await reconcile_irrigation_run_for_user(conn, run_id=req.run_id)
+            return await reconcile_irrigation_run_for_user(
+                conn, run_id=req.run_id, expected_field_id=req.expected_field_id
+            )
 
 
 async def _season_cultivar(user: UserSchema, season_id: str | None) -> str | None:

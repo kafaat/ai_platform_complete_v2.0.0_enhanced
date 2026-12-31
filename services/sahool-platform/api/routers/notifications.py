@@ -625,7 +625,7 @@ async def notifications_ws(websocket: WebSocket):
             try:
                 await asyncio.wait_for(websocket.receive_text(), timeout=_WS_RECHECK_SECONDS)
                 ping = True
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 ping = False
             current = await asyncio.to_thread(_verify_ws_token, token)
             if current is None or current.tenant_id != user.tenant_id:
