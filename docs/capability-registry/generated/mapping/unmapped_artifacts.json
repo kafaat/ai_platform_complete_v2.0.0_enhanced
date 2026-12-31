@@ -10312,10 +10312,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_eo_numeric_hardening.py",
     "kind": "tests"
   },
@@ -17249,6 +17245,14 @@
   },
   {
     "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
     "kind": "tests"
   },
   {

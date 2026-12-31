@@ -31745,7 +31745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "629f5c8832ffd759cc8f98979bda34b3073b9d99c30d143e10454312c6aa295a"
+          "content": "7a63587119748f2310e32b627ea7a428f6cfb9ed88e626da6a267451566c8b25"
         }
       ],
       "name": "services/sahool-platform/api/canonical_spectral_state.py",
@@ -33545,7 +33545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a5d0d56a1e3120419064a64775ab036e8144d468a461c9f1cc67ea54d9678c5"
+          "content": "dd82644a7659dc1002921f1cbe17d54e5ba0c15ebb1287073476fcb9ee002456"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -33975,7 +33975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "66c907a5a1ca430c77acebd95ed7379a7deb9d53aef10ab37213ef60f51b94c6"
+          "content": "caed5662d07ed07b9d1210563375d2482905d9e57a6964c23e3273d3348e370b"
         }
       ],
       "name": "services/sahool-platform/api/routers/decision_confidence.py",
@@ -40255,7 +40255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "065c3815437c899db193971f8d23539ca9b45519242052d1205dce2d94409374"
+          "content": "442d4d96f568884544a1bbe75b325c391d246aba9a42aa74045085a0e649e81e"
         }
       ],
       "name": "services/sahool-platform/tests/test_canonical_spectral_state_resolver.py",
@@ -41355,7 +41355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0a7378ae79a6224ef339f1fd10540e4c0accc82e6ff2c0c87e6d61926cb664b0"
+          "content": "88ccc033b4baa6dbb6e9fabf3c882559483fcd55349972e4e58c3d97b34a18f3"
         }
       ],
       "name": "services/sahool-platform/tests/test_eo_lineage_resolver.py",

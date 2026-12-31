@@ -15,26 +15,26 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9097,
+    "files_scanned": 9099,
     "files_by_kind": {
       "backend": 1408,
       "database": 466,
       "governance": 92,
       "mobile": 442,
       "other": 2509,
-      "tests": 3362,
+      "tests": 3364,
       "web": 818
     },
-    "unmapped_artifacts": 4321,
+    "unmapped_artifacts": 4322,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5012,
+      "python_functional": 5014,
       "raw": 4085
     },
-    "test_dependency_files": 2638,
-    "test_dependency_edges": 9829,
+    "test_dependency_files": 2640,
+    "test_dependency_edges": 9836,
     "test_dependency_bounded_files": 1462,
-    "test_dependency_unresolved_relations": 48
+    "test_dependency_unresolved_relations": 50
   },
   "capabilities": [
     {
@@ -26518,7 +26518,7 @@
           "score": 8
         },
         {
-          "value": "/api/v1/fields/{field_id}/decision-confidence @ services/sahool-platform/api/routers/decision_confidence.py:96",
+          "value": "/api/v1/fields/{field_id}/decision-confidence @ services/sahool-platform/api/routers/decision_confidence.py:101",
           "score": 8
         },
         {
@@ -28117,6 +28117,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_eo_stage_mismatch.py",
           "score": 8,
           "signals": [
@@ -28342,14 +28350,6 @@
         },
         {
           "path": "tests_v9/test_advisor_field_sync.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
-          "path": "tests_v9/test_advisor_ordinary_questions.py",
           "score": 8,
           "signals": [
             "content:NDVI",
@@ -28686,7 +28686,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 37,
-        "tests": 35
+        "tests": 36
       },
       "evidence_counts": {
         "backend": 68,
@@ -50718,10 +50718,6 @@
       "kind": "tests"
     },
     {
-      "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
-      "kind": "tests"
-    },
-    {
       "path": "services/sahool-platform/tests/test_eo_numeric_hardening.py",
       "kind": "tests"
     },
@@ -57655,6 +57651,14 @@
     },
     {
       "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
       "kind": "tests"
     },
     {
@@ -77919,7 +77923,7 @@
         {
           "source": "services/sahool-platform/api/canonical_water_stress.py",
           "kind": "import",
-          "line": 207
+          "line": 212
         },
         {
           "source": "services/sahool-platform/core/canonical_field_state.py",
@@ -137070,7 +137074,7 @@
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 177
+          "line": 212
         },
         {
           "source": "services/sahool-platform/api/raster_service_client.py",
@@ -137080,22 +137084,22 @@
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 178
+          "line": 213
         },
         {
           "source": "services/sahool-platform/api/routers/decision_confidence.py",
           "kind": "import",
-          "line": 178
+          "line": 213
         },
         {
           "source": "services/sahool-platform/api/routers/field_twin.py",
           "kind": "import",
-          "line": 178
+          "line": 213
         },
         {
           "source": "services/sahool-platform/api/routers/nl_gis.py",
           "kind": "import",
-          "line": 178
+          "line": 213
         }
       ],
       "unresolved": []
@@ -139865,22 +139869,88 @@
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 202
+          "line": 198
         },
         {
           "source": "services/raster-service/db_persist.py",
           "kind": "import",
-          "line": 313
+          "line": 309
         },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "import",
-          "line": 203
+          "line": 199
         },
         {
           "source": "tools/eo_acceptance/qualify_raster_zarr.py",
           "kind": "import",
           "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "tools/eo_acceptance/qualify_raster_zarr.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
+          "kind": "import",
+          "line": 19
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 58,
+          "import": "db_persist"
+        },
+        {
+          "line": 60,
+          "import": "indicator_product_identity"
+        }
+      ]
+    },
+    {
+      "test": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "scripts/ci/s3_minio_gdal_live_acceptance.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/raster-service/cog_writer.py",
+          "kind": "import",
+          "line": 197
+        },
+        {
+          "source": "services/raster-service/object_store.py",
+          "kind": "source_read",
+          "line": 218
+        },
+        {
+          "source": "shared/storage/blob_store.py",
+          "kind": "source_read",
+          "line": 219
+        },
+        {
+          "source": "tools/eo_acceptance/qualify_raster_zarr.py",
+          "kind": "import",
+          "line": 27
         }
       ],
       "unresolved": []

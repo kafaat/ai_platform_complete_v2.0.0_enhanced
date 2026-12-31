@@ -10750,6 +10750,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_eo_stage_mismatch.py",
           "signal": "filename:test_"
         },
@@ -10915,11 +10920,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_advisor_ordinary_questions.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_eo07_mapped_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -11038,6 +11038,7 @@
         "services/sahool-platform/tests/test_crop_twin_server_spectral.py",
         "services/sahool-platform/tests/test_data_quality.py",
         "services/sahool-platform/tests/test_eo01_fusion.py",
+        "services/sahool-platform/tests/test_eo_lineage_resolver.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
         "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
@@ -11071,7 +11072,6 @@
         "tests/test_real_data.py",
         "tests_v9/test_advisor_field_matrix.py",
         "tests_v9/test_advisor_field_sync.py",
-        "tests_v9/test_advisor_ordinary_questions.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
