@@ -117,3 +117,35 @@ it('restarts both views when priorities move across pages while a shared fetch i
   expect(ctx.get.mock.calls.map(([, options]) => options.params?.offset ?? 0))
     .toEqual([0, 20, 0, 20, 40, 60, 80, 100, 120]);
 });
+
+it('keeps confirmed priorities on a transient next-page failure and retries only the missing page', async () => {
+  const page = (id: string, next: number | null) => ({
+    data: { scope: 'field', field_id: 'a', snapshot: 'same', next_offset: next,
+      items: [{ type: 'task', id, field_id: 'a', title_ar: 'مهمة ' + id }] },
+  });
+  ctx.get.mockResolvedValueOnce(page('1', 1))
+    .mockRejectedValueOnce({ response: { status: 503 } })
+    .mockResolvedValueOnce(page('2', null));
+  mount('a');
+  const more = await screen.findAllByRole('button', { name: 'عرض المزيد من الأولويات' });
+  act(() => more[0].click());
+  const retry = await screen.findAllByRole('button', { name: 'إعادة تحميل الصفحة التالية' });
+  expect(screen.getAllByText('مهمة 1')).toHaveLength(2);
+  expect(screen.getAllByText(/تعذّر تحميل المزيد/)).toHaveLength(2);
+  act(() => retry[1].click());
+  expect(await screen.findAllByText('مهمة 2')).toHaveLength(2);
+  expect(screen.queryByText(/تعذّر تحميل المزيد/)).toBeNull();
+  expect(ctx.get.mock.calls.map(([, request]) => request.params?.offset)).toEqual([undefined, 1, 1]);
+});
+
+it('hides previous rows when loading another page reveals access was revoked', async () => {
+  ctx.get.mockResolvedValueOnce({ data: {
+    ...response('a', ['مهمة سابقة']).data, snapshot: 'before', next_offset: 1,
+  } }).mockRejectedValueOnce({ response: { status: 403 } });
+  mount('a');
+  const more = await screen.findAllByRole('button', { name: 'عرض المزيد من الأولويات' });
+  act(() => more[0].click());
+  await screen.findAllByText('لا تملك صلاحية عرض أولوية الحقل');
+  expect(screen.queryByText('مهمة سابقة')).toBeNull();
+  expect(screen.queryByText('إعادة تحميل الصفحة التالية')).toBeNull();
+});
