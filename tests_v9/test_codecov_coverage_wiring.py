@@ -43,6 +43,7 @@ _REPORTING_JOBS = (
     "decision-033-pg16-proof",
     "integration-tests",
     "integration-general",
+    "raster-service-tests",
 )
 
 
@@ -65,6 +66,7 @@ def _upload(job):
         ("integration-tests", "integration-auth", "coverage-integration-auth.xml"),
         (LATE, "integration-late", "coverage-integration-late.xml"),
         ("integration-general", "integration-general", "coverage-integration-general.xml"),
+        ("raster-service-tests", "raster-service-tests", "coverage-raster-service.xml"),
         (
             "decision-033-pg16-proof",
             "decision-033-pg16",
@@ -182,6 +184,29 @@ def test_the_live_bootstrap_job_uploads_its_coverage():
     assert steps[upload]["with"]["flags"] == "m4-bootstrap-pg16"
     assert steps[upload]["with"]["disable_search"] is True  # this report and no other
     assert steps[upload]["with"]["fail_ci_if_error"] is False
+
+
+def test_the_raster_service_tests_upload_their_coverage():
+    """The service's own tests run in this job only; unreported, the lines they reach read as unhit."""
+    job = JOBS["raster-service-tests"]
+    steps = job["steps"]
+    runs = [s.get("run") or "" for s in steps]
+    tests = next(i for i, r in enumerate(runs) if "test_*.py" in r.split())
+    export = next(i for i, r in enumerate(runs) if "-o coverage-raster-service.xml" in r)
+    guard = next(i for i, r in enumerate(runs) if "--report coverage-raster-service.xml" in r)
+    (upload,) = [i for i, s in enumerate(steps) if s.get("uses") == ACTION]
+    assert tests < export < guard < upload
+    data = steps[tests]["env"]["COVERAGE_FILE"]
+    assert data == "${{ github.workspace }}/.coverage.raster-service"
+    words = runs[tests].split()
+    assert "--cov=$GITHUB_WORKSPACE/services/raster-service" in words
+    assert "--cov-config=$GITHUB_WORKSPACE/config/coverage-live-integration.rc" in words
+    assert "--cov-report=" in words
+    assert "--data-file=.coverage.raster-service" in runs[export].split()
+    # Product lines only: a test file counted with them is always covered.
+    assert "--omit=*/tests/*,*/test_*.py" in runs[export].split()
+    assert "--require-file services/raster-service/object_store.py" in runs[guard]
+    assert any("pytest-cov" in r for r in runs[:tests])
 
 
 def _require_coverage_guard_execution(run, where):
@@ -898,7 +923,7 @@ def test_codecov_waits_for_every_report_before_notifying():
             always += sent
     assert by_path == {"m4-bootstrap-pg16.yml": 1}
     uploads = always
-    assert uploads == 8
+    assert uploads == 9
     assert options["codecov"]["notify"]["after_n_builds"] == uploads
     assert options["comment"]["after_n_builds"] == uploads
     assert "coverage" not in options
