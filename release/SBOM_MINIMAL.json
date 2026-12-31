@@ -27795,7 +27795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "22b8bd022d21230be18c063f02eb3df9815f2716251c3645511b05fc0d4bff49"
+          "content": "d9ad83942e420496b976fea0afb1bff6fe97c68887cd66803eefce06b83778c7"
         }
       ],
       "name": "services/raster-service/geo_snapshot_files.py",
@@ -29619,6 +29619,16 @@
         }
       ],
       "name": "services/raster-service/test_geo_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f22fbc326e2515555737bd83fe0a9806792f05cdceff969e9dc54f38aba987cb"
+        }
+      ],
+      "name": "services/raster-service/test_geo_snapshot_identity.py",
       "type": "file"
     },
     {
