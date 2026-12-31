@@ -4238,8 +4238,8 @@ jobs:
           COVERAGE_FILE: ${{ github.workspace }}/.coverage.raster-service
         run: >-
           pytest -q -p no:cacheprovider test_*.py
-          --cov=$GITHUB_WORKSPACE/services/raster-service
-          --cov-config=$GITHUB_WORKSPACE/config/coverage-live-integration.rc
+          --cov="$GITHUB_WORKSPACE/services/raster-service"
+          --cov-config="$GITHUB_WORKSPACE/config/coverage-live-integration.rc"
           --cov-report=
       # These tests run in this job only: without a report Codecov reads the lines they reach as unhit.
       - name: Export raster-service coverage with Git-relative paths

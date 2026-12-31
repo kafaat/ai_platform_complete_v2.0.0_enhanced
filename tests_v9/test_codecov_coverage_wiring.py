@@ -198,7 +198,7 @@ def test_the_raster_service_tests_upload_their_coverage():
     assert tests < export < guard < upload
     data = steps[tests]["env"]["COVERAGE_FILE"]
     assert data == "${{ github.workspace }}/.coverage.raster-service"
-    words = runs[tests].split()
+    words = shlex.split(runs[tests])
     assert "--cov=$GITHUB_WORKSPACE/services/raster-service" in words
     assert "--cov-config=$GITHUB_WORKSPACE/config/coverage-live-integration.rc" in words
     assert "--cov-report=" in words
