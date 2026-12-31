@@ -7,7 +7,7 @@
 //   (د) النضج/اليدويّة: شارة alpha + إعلان «يدويّ» حاضران (صدق المنهج).
 // المحاكاة في الاختبار فقط — حتميّة.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -41,6 +41,7 @@ vi.mock('../hooks/useSelectedField', () => ({
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { useAuthStore } from '../hooks/useAuth';
 import * as useApiModule from '../hooks/useApi';
 import type { PrescriptionListResponse, SeasonSummary } from '../services/api';
 import PrescriptionBuilderPage from './PrescriptionBuilderPage';
@@ -123,8 +124,29 @@ describe('PrescriptionBuilderPage', () => {
     render(<MemoryRouter><PrescriptionBuilderPage /></MemoryRouter>);
     expect(screen.getByText(/تصدير GeoJSON/)).toBeInTheDocument();
     expect(screen.getByText(/تصدير CSV/)).toBeInTheDocument();
-    // TODO صريح لصيغ المُتحكِّمات (لا ندّعي إنتاجها).
-    expect(screen.getByText(/ISOXML/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'تصدير ISOXML' })).not.toBeInTheDocument();
+  });
+
+  it('يعرض تصدير ISOXML للمالك ويسحبه فور الانتقال إلى دور المشاهد', () => {
+    stubList({ data: FULL });
+    const previous = useAuthStore.getState();
+    const user = { id: 6, email: 'owner@example.test', role: 'owner', tenant_id: 'tenant' };
+    try {
+      act(() => useAuthStore.setState({
+        token: 'fixture-token', tenantId: user.tenant_id, isAuthenticated: true, isDemoMode: false, user,
+      }));
+      render(<MemoryRouter><PrescriptionBuilderPage /></MemoryRouter>);
+      expect(screen.getByRole('region', { name: 'تصدير ISOXML' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'تحميل ملفات التحكم' })).toBeEnabled();
+
+      act(() => useAuthStore.setState({ user: { ...user, role: 'viewer' } }));
+      expect(screen.queryByRole('region', { name: 'تصدير ISOXML' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'تحميل ملفات التحكم' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /تصدير GeoJSON/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /تصدير CSV/ })).toBeInTheDocument();
+    } finally {
+      act(() => useAuthStore.setState(previous));
+    }
   });
 
   it('(د) 503: قائمة الوصفات تعرض حالة خطأ صادقة', () => {
