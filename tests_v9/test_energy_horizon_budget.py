@@ -1037,3 +1037,42 @@ def test_simulation_matches_exhaustive_hour_assignment_oracle(budget):
     assert [(a["hour"], a["request_id"]) for a in result["actions"]] == [
         (weather[h]["hour"], requests[j]["request_id"]) for h, j in best
     ]
+
+
+def test_flexible_two_pivot_simulation_48h_preserves_priority_and_budget():
+    start = datetime(2026, 7, 13, tzinfo=UTC)
+    now = start - timedelta(minutes=1)
+    weather = _hours(*[(start + timedelta(hours=i)).isoformat() for i in range(48)])
+    daylight = [100, 300, 500, 700, 900, 1000, 1000, 900, 700, 500, 300, 100]
+    for i, row in enumerate(weather):
+        row["solar_radiation_w_m2"] = ([0] * 6 + daylight + [0] * 6)[i % 24]
+    product, loads, _ = _horizon_product(
+        now=now,
+        weather_hours=weather,
+        pv_capacity_kwp=50,
+        battery_changes={"valid_until": (start + timedelta(hours=48)).isoformat()},
+        system_changes={"maximum_battery_reading_age_seconds": 48 * 3600 + 61},
+    )
+    pair = _shared_requests(weather, minutes=60)
+    requests = [{**pair[i % 2], "request_id": str(i)} for i in range(10)]
+    result = simulate_shared_energy_recommendation(product, requests, governed_loads=loads, now=now)
+    assert result["status"] == "simulated"
+    assert not result["execution_allowed"] and not result["reservation_allowed"]
+    assert result == simulate_shared_energy_recommendation(
+        product, requests[::-1], governed_loads=loads, now=now
+    )
+    assert result["battery_energy_kwh"] <= 100
+    # Independent interval DP: identical 53 kW loads, one full hour on and
+    # one off. Minimize micro-kWh for each feasible count, ignoring job IDs.
+    from decimal import Decimal
+
+    costs = [
+        53_000_000 - int(Decimal(str(w["pv_available_kw"])) * 1_000_000)
+        for w in product.hourly_envelopes
+    ]
+    prev = current = [0] + [10**12] * 10
+    for cost in costs:
+        prev, current = current, [0] + [min(current[n], prev[n - 1] + cost) for n in range(1, 11)]
+    assert max(n for n, cost in enumerate(current) if cost <= 100_000_000) == 5
+    assert result["battery_energy_kwh"] == current[5] / 1_000_000
+    assert [a["request_id"] for a in result["actions"]] == ["0", "2", "4", "6", "8"]
