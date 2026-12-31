@@ -241,6 +241,7 @@ def run_witness(*, catalogue, bucket, prefix, output, anchor):
     import numpy as np
     import xarray as xr
     from botocore.config import Config
+
     from tools.eo_acceptance import qualify_raster_zarr as bridge
     from tools.eo_acceptance.tests.test_qualify_raster_zarr_s3 import _remote_receipt
 
@@ -419,6 +420,7 @@ async def _platform_consumer(mean, uri, identity):
     from api.canonical_spectral_state import resolve_canonical_spectral_state
     from api.routers.decision_confidence import _satellite_component
     from core.canonical_field_state import compose_canonical_field_state
+
     from services.ai_agronomist.field_measurements import measurements_ar
     from shared.ai.structured_advisory import fact_catalog
 
