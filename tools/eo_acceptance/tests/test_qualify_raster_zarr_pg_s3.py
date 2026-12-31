@@ -65,10 +65,10 @@ def _restricted_catalogue(source, _values, monkeypatch):
     tenant, foreign = str(uuid4()), str(uuid4())
     field = "fld_" + uuid4().hex
     scene = "scene-" + uuid4().hex
-    algorithm, mask = "synthetic-v1", "synthetic-mask-v1"
-    identity = ProductIdentity(
-        tenant, field, scene, "ndmi", algorithm, mask, field_id=field
-    )
+    # NoData from the COG is not proof of cloud QA; the owner intentionally
+    # suppresses qa_mask_version when cloud masking was not performed.
+    algorithm, mask = "synthetic-v1", None
+    identity = ProductIdentity(tenant, field, scene, "ndmi", algorithm, mask, field_id=field)
     product_key = identity.key()
     with rasterio.open(source) as src:
         lonlat = transform_bounds(src.crs, "EPSG:4326", *src.bounds)
@@ -77,9 +77,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
     async def open_scoped():
         conn = await asyncpg.connect(dsn, statement_cache_size=0)
         try:
-            await conn.execute(
-                "SELECT set_config('app.current_tenant',$1,false)", tenant
-            )
+            await conn.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
             return conn
         except BaseException:
             await conn.close()
@@ -97,9 +95,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
                        row_security_active('raster_assets') AS asset_rls
                    FROM pg_roles WHERE rolname=current_user"""
             )
-            assert (
-                role["expected_role"] and role["restricted"] and role["pg_major"] == 16
-            )
+            assert role["expected_role"] and role["restricted"] and role["pg_major"] == 16
             assert role["postgis"] and role["field_rls"] and role["asset_rls"]
             async with conn.transaction():
                 await conn.execute(
@@ -125,9 +121,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
                     *lonlat,
                 )
                 # Independent proof that the other tenant cannot read even this exact ID.
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant',$1,false)", foreign
-                )
+                await conn.execute("SELECT set_config('app.current_tenant',$1,false)", foreign)
                 assert not await conn.fetchval(
                     "SELECT EXISTS(SELECT 1 FROM raster_assets WHERE id=$1)", row["id"]
                 )
@@ -226,9 +220,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
         assert {k: v for k, v in new_identity.items() if k != "row_version"} == {
             k: v for k, v in old_identity.items() if k != "row_version"
         }
-        manifest = bridge.verify_bundle(
-            args["output"].parent / "fresh", fresh["manifest_sha256"]
-        )
+        manifest = bridge.verify_bundle(args["output"].parent / "fresh", fresh["manifest_sha256"])
         old_manifest = bridge.verify_bundle(args["output"], old_anchor)
         assert manifest["source_cog_sha256"] == old_manifest["source_cog_sha256"]
         assert fresh["manifest_sha256"] != old_anchor
@@ -260,9 +252,7 @@ def _restricted_catalogue(source, _values, monkeypatch):
             field=field,
             foreign=foreign,
             verify=lambda generation: asyncio.run(verify(generation)),
-            revoke=lambda args, generation, anchor: asyncio.run(
-                revoke(args, generation, anchor)
-            ),
+            revoke=lambda args, generation, anchor: asyncio.run(revoke(args, generation, anchor)),
             label="real restricted PG16/PostGIS READY row; canonical owner API",
             report=lambda: {
                 "unified_pg16_minio_identity": True,
