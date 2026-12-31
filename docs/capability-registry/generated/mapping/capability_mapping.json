@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9095,
+    "files_scanned": 9097,
     "files_by_kind": {
       "backend": 1408,
       "database": 466,
       "governance": 92,
       "mobile": 442,
-      "other": 2508,
-      "tests": 3361,
+      "other": 2509,
+      "tests": 3362,
       "web": 818
     },
-    "unmapped_artifacts": 4320,
+    "unmapped_artifacts": 4321,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5010,
+      "python_functional": 5012,
       "raw": 4085
     },
-    "test_dependency_files": 2637,
-    "test_dependency_edges": 9825,
+    "test_dependency_files": 2638,
+    "test_dependency_edges": 9829,
     "test_dependency_bounded_files": 1462,
     "test_dependency_unresolved_relations": 48
   },
@@ -57651,6 +57651,10 @@
     },
     {
       "path": "tools/eo_acceptance/tests/test_experiments.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
       "kind": "tests"
     },
     {
@@ -139846,6 +139850,37 @@
           "source": "tools/eo_acceptance/stac.py",
           "kind": "import",
           "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/raster-service/cog_writer.py",
+          "kind": "import",
+          "line": 202
+        },
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 313
+        },
+        {
+          "source": "services/raster-service/object_store.py",
+          "kind": "import",
+          "line": 203
+        },
+        {
+          "source": "tools/eo_acceptance/qualify_raster_zarr.py",
+          "kind": "import",
+          "line": 15
         }
       ],
       "unresolved": []

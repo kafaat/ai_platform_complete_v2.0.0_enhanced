@@ -7455,7 +7455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fee51d5474c539ce0700537392d8c3a4c3d29df6c33bde0e4773bc3244fcc57c"
+          "content": "b6c883fbd403c9b8431a358ada9231c698aa648340fa995f53582e8341d4ec20"
         }
       ],
       "name": "frontend/src/sections/AnalyticsPage.tsx",
@@ -9755,7 +9755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5bb587b0414afb64add668c6558e96165b695e60bb95df0b528bd246631e1d3e"
+          "content": "4451ecc96bfd7ea5a9020f485e0bc89bb5388ef671e18d4fed1708bb423e93ef"
         }
       ],
       "name": "frontend/src/sections/SatellitePageRuntimeFix.static.test.ts",
