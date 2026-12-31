@@ -33,4 +33,16 @@ SELECT format('constraint %s %s %s', t.name, k.conname, md5(pg_get_constraintdef
   FROM t JOIN pg_constraint k ON k.conrelid = t.oid
 UNION ALL
 SELECT format('uniqueindex %s %s %s', t.name, i.relname, md5(pg_get_indexdef(i.oid)))
-  FROM t JOIN pg_index x ON x.indrelid = t.oid AND x.indisunique JOIN pg_class i ON i.oid = x.indexrelid;
+  FROM t JOIN pg_index x ON x.indrelid = t.oid AND x.indisunique JOIN pg_class i ON i.oid = x.indexrelid
+UNION ALL
+SELECT DISTINCT format('triggerfunction %s %s %s', t.name, g.tgfoid::regprocedure::text, md5(pg_get_functiondef(g.tgfoid)))
+  FROM t JOIN pg_trigger g ON g.tgrelid = t.oid AND NOT g.tgisinternal
+UNION ALL
+SELECT format('default %s %s %s', t.name, a.attname, md5(pg_get_expr(d.adbin, d.adrelid)))
+  FROM t JOIN pg_attrdef d ON d.adrelid = t.oid JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.adnum
+UNION ALL
+SELECT DISTINCT format('columnright %s.%s %s %s', t.name, a.attname,
+       CASE WHEN x.grantee = 0 THEN 'public' WHEN pg_get_userbyid(x.grantee)::text = r.role::text THEN r.label ELSE pg_get_userbyid(x.grantee)::text END, x.privilege_type)
+  FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN aclexplode(a.attacl) x
+  LEFT JOIN (VALUES ('%ROLE%', 'app'), ('%JOBS%', 'jobs')) r(role, label) ON pg_get_userbyid(x.grantee)::text = r.role::text;
