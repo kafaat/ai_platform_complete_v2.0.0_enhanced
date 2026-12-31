@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9095,
+    "files_scanned": 9100,
     "files_by_kind": {
       "backend": 1408,
       "database": 466,
       "governance": 92,
       "mobile": 442,
-      "other": 2508,
-      "tests": 3361,
+      "other": 2511,
+      "tests": 3363,
       "web": 818
     },
-    "unmapped_artifacts": 4320,
+    "unmapped_artifacts": 4321,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5010,
-      "raw": 4085
+      "python_functional": 5013,
+      "raw": 4087
     },
-    "test_dependency_files": 2637,
-    "test_dependency_edges": 9825,
-    "test_dependency_bounded_files": 1462,
+    "test_dependency_files": 2639,
+    "test_dependency_edges": 9831,
+    "test_dependency_bounded_files": 1463,
     "test_dependency_unresolved_relations": 48
   },
   "capabilities": [
@@ -27744,6 +27744,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_vision_ndvi_source.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_w1_21_ndvi_raster_readers.py",
           "score": 16,
           "signals": [
@@ -28347,14 +28356,6 @@
             "content:NDVI",
             "dedup:NDVI=ndvi"
           ]
-        },
-        {
-          "path": "tests_v9/test_advisor_ordinary_questions.py",
-          "score": 8,
-          "signals": [
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
         }
       ],
       "governance": [],
@@ -28686,7 +28687,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 37,
-        "tests": 35
+        "tests": 36
       },
       "evidence_counts": {
         "backend": 68,
@@ -57367,6 +57368,10 @@
     },
     {
       "path": "tests_v9/test_vis_training.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_vision_g27_r18_bridge.py",
       "kind": "tests"
     },
     {
@@ -93364,9 +93369,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/vegetation-analysis-service/anomaly_runtime.py",
+          "kind": "import",
+          "line": 299
+        },
+        {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
           "line": 111
+        },
+        {
+          "source": "services/vegetation-analysis-service/decision_bridge.py",
+          "kind": "import",
+          "line": 280
         },
         {
           "source": "services/vegetation-analysis-service/diagnosis_engine.py",
@@ -129925,6 +129940,11 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/vegetation-analysis-service/anomaly_runtime.py",
+          "kind": "import",
+          "line": 319
+        },
+        {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
           "kind": "import",
           "line": 73
@@ -136637,6 +136657,40 @@
           "source": "tools/vis_qualification/training.py",
           "kind": "import",
           "line": 15
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vision_g27_r18_bridge.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper",
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "tools/vision_twin/vision_g27_r18_bridge.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_vision_ndvi_source.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/evidence_contract.py",
+          "kind": "import",
+          "line": 5
+        },
+        {
+          "source": "services/ai_agronomist/runtime_evidence.py",
+          "kind": "import",
+          "line": 6
         }
       ],
       "unresolved": []
