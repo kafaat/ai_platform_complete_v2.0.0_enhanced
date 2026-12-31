@@ -6,6 +6,7 @@ cache and prune operation are platform-local. Automation routes live separately.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections import Counter
@@ -2477,6 +2478,7 @@ class WeatherAlertsNotifyRequest(BaseModel):
     hours: str = "0,1,3,6,12,24,48"
     min_severity: str = "warning"  # info | warning | critical
     dry_run: bool = False
+    expected_preview_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 @router.post(
@@ -2505,9 +2507,25 @@ async def weather_alerts_notify(
     derived = derive_weather_alerts(sample, plan)
     rows = weather_alert_rows_to_persist(derived, req.min_severity)
 
-    if req.dry_run:
-        _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
-        return {"created": False, "dry_run": True, "would_notify": rows, "alerts": derived}
+    # The digest detects stale reviews. Tenant authorization is always checked separately.
+    if req.dry_run or req.expected_preview_digest is not None:
+        preview = {
+            "tenant": str(user.tenant_id),
+            "actor": str(user.user_id),
+            "request": req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
+            "rows": rows,
+        }
+        digest = hashlib.sha256(
+            json.dumps(preview, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        if req.dry_run:
+            _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
+            return {
+                "created": False, "dry_run": True, "would_notify": rows,
+                "alerts": derived, "preview_digest": digest,
+            }
+        if digest != req.expected_preview_digest:
+            raise HTTPException(status_code=409, detail="تغيّرت معاينة تنبيهات الطقس. راجعها مجدداً.")
 
     from api.farm_scope import refuse_ungranted_field
     from api.platform_runtime import (
