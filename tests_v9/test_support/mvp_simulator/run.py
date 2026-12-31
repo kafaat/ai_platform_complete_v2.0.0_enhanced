@@ -31,7 +31,7 @@ def simulate():
     ]
 
     def compose(*args):
-        return subprocess.check_output(cmd + list(args), env=docker_env, text=True).strip()
+        return subprocess.check_output(cmd + list(args), env=docker_env, encoding="utf-8").strip()
 
     def exercise(module, **inputs):
         # Never inherit a deployed service's database endpoint, identity, token or key.
@@ -53,13 +53,14 @@ def simulate():
             inputs,
             PYTHONPATH=str(root) + os.pathsep + str(root / "services/sahool-platform"),
             PYTHONDONTWRITEBYTECODE="1",
+            PYTHONIOENCODING="utf-8",
             SAHOOL_ENV="test",
         )
         result = subprocess.run(
             [sys.executable, str(base / module)],
             timeout=180,
             env=env,
-            text=True,
+            encoding="utf-8",
             check=True,
             stdout=subprocess.PIPE,
         )
