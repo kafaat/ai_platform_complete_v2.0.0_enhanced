@@ -6043,3 +6043,7 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
 - **السبب:** حجزُ البطاريّة المشتركة يكتب بهذه العمليّات، والعقدُ يرفض ما لم يُسجَّل. لا يشمل القرار تشغيل الوضع الصارم ولا تطبيق v352، والطلب على HOLD.
 - **المصدر:** الالتزام الحاضن لهذا الإدخال · [#2273](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2273) · `migrations/helpers/owner_calls_v7.json:1`.
 - 2026-12-30 — **المالك: «نعم»** على إغلاق [#2094](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2094) مع إبقاء فرعه بعد دمج الحامل الخامس والعشرين والتحقّق من البنود المنقولة. السبب: أُغلق أوّلاً على معلومةٍ غير دقيقة ثمّ أُعيد فتحه، وما نُقل منه لم يكن في `main` بعد (`1c8da47b2`).
+
+### 2026-12-31 — ترتيب حامل Farm180 بعد مسودة الصور
+
+يعتمد فرع التأهيل على [#2285](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2285) عند `fb99e625a`، لأنّه أخذ تغييرات عرض الصور. يبقى فرق المسودة محصورًا في DOK R7 وحماية الكتابة الأحادية. يبقى قرار القبول على HOLD؛ مرجع الطاقة [#2273](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2273).

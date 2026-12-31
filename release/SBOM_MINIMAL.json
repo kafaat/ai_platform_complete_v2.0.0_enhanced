@@ -6655,7 +6655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "767bc4eecdaa0065781e420bbefca781f5eeadbd49ba185c6f5213971e30abca"
+          "content": "3132a33a381b85cc03c7ebd1d71828126f198305edccacdf5962fb8ad630039e"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8065,7 +8065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "64acae7c6d7301d970c211ac12e633b93300412cd4c64cb450854f678f4ee5e5"
+          "content": "58443d8d100b98d069f75d796501022db6814a380c4400ea0b269b8dd2e00050"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.test.tsx",
@@ -8075,7 +8075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bf4387ba8ca8d54ba551cb013979391e57c264a4f77782630ab3128011120da9"
+          "content": "6befb1879fe2e6166040ac6f9f94c274e473d0de552bdbada14f9a9b13753d54"
         }
       ],
       "name": "frontend/src/sections/ExtensionImpactPanel.tsx",
@@ -10485,7 +10485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99897fa30c929942ae6617f2c4b905a274abd8a7cedd0c96463d1e5b9d7e1838"
+          "content": "1e9d5c4e94a608a76516f376e113a57946a6aa804670a61d6856ad857dabb35b"
         }
       ],
       "name": "frontend/src/services/api/extensionImpact.ts",
@@ -27825,7 +27825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2041020d7e7dfbd7f015e05122c0f8ee0789293b04b39cbad8cb93308b26a98f"
+          "content": "87bb386c7ebe43861e0ed7fd15dbf31c34ffe2f3263ef442c99ae51614a1842a"
         }
       ],
       "name": "services/raster-service/object_store.py",
@@ -28315,7 +28315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3975946c9904a66db8a49deeb3965bbc8619460ad62142d27557747f8c4b8528"
+          "content": "d425998e65506587c713eada02259749cb7e524e01ba24a24e21101c40982d75"
         }
       ],
       "name": "services/raster-service/requirements.txt",
@@ -29785,7 +29785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d084845000014780d73bc71f4f1940f7a9f02110e4e9dc4b42cae411c5f6ad7b"
+          "content": "123b1ac01437a8a0d16a2def6a45b28d72817ce8630fadef2813fdbdc31192bd"
         }
       ],
       "name": "services/raster-service/test_object_store.py",
@@ -33005,7 +33005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "836e3c097b4c267d3bd17bc021a48f169fc6e7b50a7b3bfa0195af72427ec0bd"
+          "content": "bc3cf8c8f7b99136cb3aa839b9da1183a4fae636f52dce640beeb3898bcb4625"
         }
       ],
       "name": "services/sahool-platform/api/lab_store.py",
@@ -34525,7 +34525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b054013379c5fcad83fa2dc56b5b00bcf2f8cb8b0ff912663447553f78afd820"
+          "content": "f7877fad0ee99a0081c2e7f96dc7c2ba7793496d513699c6320610d40a124141"
         }
       ],
       "name": "services/sahool-platform/api/routers/nutrients.py",
@@ -35365,7 +35365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "67f1198a29dcb994cffdbf640dca81870d10b558a1859dd10d831d10934f84fd"
+          "content": "697d535f1c6c267f7ed1561dfb8400a4090a3ad1992b306898b8dc195baf9cad"
         }
       ],
       "name": "services/sahool-platform/api/task_irrigation_observations.py",
@@ -41445,7 +41445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "241f4d59b7d3ea6dc72a3490c541389f562614769f283300b06f91376ee895ea"
+          "content": "803b0b2a480d96241a640df4136be3e7b4ddc0abbf2c1154e7a412d1fb7b72c6"
         }
       ],
       "name": "services/sahool-platform/tests/test_extension_rules.py",

@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1178,
+      "evidence_count": 1179,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -581,6 +581,7 @@
         "services/sahool-platform/api/routers/irrigation_mpc.py",
         "services/sahool-platform/api/routers/irrigation_recommendation.py",
         "services/sahool-platform/api/routers/learning_summary.py",
+        "services/sahool-platform/api/routers/nutrients.py",
         "services/sahool-platform/api/routers/observations.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/outcome.py",
@@ -4552,7 +4553,7 @@
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/raster_api_models.py"
       ],
-      "source_evidence_count": 1178,
+      "source_evidence_count": 1179,
       "target_evidence_count": 735,
       "static_supported": true,
       "runtime_verified": false
@@ -5167,5 +5168,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "2888aae9e5443ce6185df136357e355ec11c37c92c177f78db90a94e7af6cd4d"
+  "content_sha256": "a8fa1e1efae552e7ee279a4bde1ec5ca52671a1f1c8ad417f269bf2f00c474de"
 }

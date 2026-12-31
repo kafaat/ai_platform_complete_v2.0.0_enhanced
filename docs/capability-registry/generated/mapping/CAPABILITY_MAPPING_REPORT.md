@@ -14,7 +14,7 @@
 - Multi-dimensional mappings: **52**
 - Files scanned: **9052**
 - Ambiguous artifacts queued: **360**
-- Unmapped artifacts queued: **4303**
+- Unmapped artifacts queued: **4301**
 
 ## Capability coverage
 
@@ -31,7 +31,7 @@
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 6 | 95 | 60 | 14 | 0 | 0 | 10 | 5 |
 | FM-001 | farm_management | 17 | 2 | 50 | 14 | 1 | 0 | 51 | 6 |
-| FM-002 | farm_management | 54 | 62 | 100 | 80 | 36 | 36 | 100 | 7 |
+| FM-002 | farm_management | 55 | 63 | 100 | 80 | 36 | 36 | 100 | 7 |
 | FM-003 | farm_management | 18 | 57 | 5 | 64 | 3 | 2 | 21 | 7 |
 | FM-004 | farm_management | 36 | 82 | 86 | 54 | 24 | 21 | 85 | 7 |
 | FM-005 | farm_management | 16 | 6 | 0 | 18 | 6 | 1 | 10 | 6 |

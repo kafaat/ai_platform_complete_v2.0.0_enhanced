@@ -7204,10 +7204,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/raster-service/test_object_store.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/raster-service/test_object_store_reads.py",
     "kind": "tests"
   },
@@ -8325,10 +8321,6 @@
   },
   {
     "path": "services/sahool-platform/api/routers/notifications.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/routers/nutrients.py",
     "kind": "backend"
   },
   {

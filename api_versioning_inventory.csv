@@ -831,7 +831,7 @@ sahool-platform,services/sahool-platform/api/routers/notifications.py,87,GET,/ap
 sahool-platform,services/sahool-platform/api/routers/notifications.py,117,PUT,/api/v1/notifications/preferences,update_notification_preferences,versioned
 sahool-platform,services/sahool-platform/api/routers/notifications.py,212,POST,/api/v1/notifications/delivery,upsert_notification_delivery,versioned
 sahool-platform,services/sahool-platform/api/routers/notifications.py,459,POST,/internal/notifications/delivery/attempts,notification_delivery_attempt,internal_s2s
-sahool-platform,services/sahool-platform/api/routers/nutrients.py,29,POST,/api/v1/nutrients/4r-plan,nutrient_4r_plan,versioned
+sahool-platform,services/sahool-platform/api/routers/nutrients.py,32,POST,/api/v1/nutrients/4r-plan,nutrient_4r_plan,versioned
 sahool-platform,services/sahool-platform/api/routers/observations.py,64,POST,/api/v1/observations,observations,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,37,GET,/api/v1/onboarding/questionnaire,onboarding_questionnaire,versioned
 sahool-platform,services/sahool-platform/api/routers/onboarding.py,48,POST,/api/v1/onboarding/responses,submit_onboarding,versioned

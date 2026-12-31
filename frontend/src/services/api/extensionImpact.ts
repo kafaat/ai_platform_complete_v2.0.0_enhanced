@@ -29,6 +29,9 @@ export type ExtensionReport = {
   advisory_only: true;
   consent_active: boolean;
   can_review: boolean;
+  /** Visible only to the owner or enrolled farmer (server permission). */
+  reviewer_id?: string | null;
+  expires_at?: string | null;
   impact: Impact | null;
   /** False once the stored comparison no longer matches the records it was made from. */
   impact_evidence_current: boolean | null;
@@ -67,6 +70,10 @@ export async function fetchExtensionReport(scope: Scope) {
     || !Number.isSafeInteger(data.revision) || data.revision < 0
     || !['unregistered', 'pending', 'reviewed', 'disputed'].includes(data.review_status)
     || typeof data.consent_active !== 'boolean' || typeof data.can_review !== 'boolean'
+    || ((data.reviewer_id != null || data.expires_at != null)
+      && (!data.consent_active || typeof data.reviewer_id !== 'string' || !data.reviewer_id.trim()
+        || /\p{Cc}/u.test(data.reviewer_id) || data.reviewer_id.length > 50
+        || typeof data.expires_at !== 'string' || !Number.isFinite(Date.parse(data.expires_at))))
     || !Array.isArray(data.events) || data.events.length !== data.revision
     || !data.events.every((event, index) =>
       event?.revision === index + 1 && typeof event.kind === 'string'
@@ -122,6 +129,17 @@ export function reviewExtensionReport(scope: Scope, revision: number, verdict: V
 }
 
 export async function submitExtension(
+  scope: Scope, revision: number, extension: FarmerAction | { kind: 'review'; verdict: Verdict; reason: string },
+) {
+  await submitExtensionReceipt(scope, revision, extension);
+}
+
+/** Owner withdrawal action: use the actual receipt revision to bound the subsequent read. */
+export function withdrawExtensionConsent(scope: Scope, revision: number, reviewer_id: string) {
+  return submitExtensionReceipt(scope, revision, { kind: 'consent', reviewer_id, purpose: 'impact_review', grant:false });
+}
+
+async function submitExtensionReceipt(
   { fieldId, seasonId, expectedAuthScope, signal }: Scope, revision: number,
   extension: FarmerAction | { kind: 'review'; verdict: Verdict; reason: string },
 ) {
@@ -137,4 +155,5 @@ export async function submitExtension(
     || !(withdrawal ? Number.isSafeInteger(saved) && saved > revision : saved === revision + 1)) {
     throw new Error('Missing extension receipt');
   }
+  return saved as number;
 }
