@@ -414,6 +414,7 @@ it('shows owner contrasts, seasonal stage amounts and separate ledger currencies
   expect(screen.getByText('100%')).toBeInTheDocument();
   const contrasts = screen.getByRole('table',{name:/متوسط الفروق/});
   expect(contrasts).toHaveTextContent('المقارنة وصفية');
+  expect(screen.getByText(/لم يُتحقّق من استخدام الأجهزة/)).toBeVisible();
   expect(Array.from(contrasts.querySelectorAll('tbody tr:first-child td'), cell => cell.textContent)).toEqual(['-10','5','15']);
   expect(screen.getByText(/تتطلب مراجعة المهندس/)).toBeInTheDocument();
   expect(screen.getByText(/البداية · 5 كجم/)).toBeInTheDocument();

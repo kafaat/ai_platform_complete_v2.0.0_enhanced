@@ -1218,7 +1218,7 @@ class _PumpRegistry(BaseModel):
     readings: dict[str, _PumpReading]
 
 
-def _pump_evidence(rows, farm_id, *, windows=None):
+def _pump_evidence(rows, farm_id, *, windows=None, meter_spans=None):
     """Deployment pins the registry bytes. The API accepts no registry or source override."""
     measured = [row for row in rows if row.energy_ref or row.factor_ref]
     if not measured:
@@ -1266,6 +1266,12 @@ def _pump_evidence(rows, farm_id, *, windows=None):
                 <= period["season_end"]
             ):
                 raise ValueError("pump_outside_season")
+            span = (meter_spans or {}).get((row.field_id, row.season_id))
+            if not span or tuple(t.astimezone(zone).date() for t in span) != (
+                reading.starts_on,
+                reading.ends_on,
+            ):
+                raise ValueError("pump_meter_window_mismatch")
         identity = (reading.device_ref, reading.starts_on, reading.ends_on)
         total = reading.end_kwh - reading.start_kwh
         grid = reading.grid_end_kwh - reading.grid_start_kwh
@@ -1291,15 +1297,29 @@ def _pump_evidence(rows, farm_id, *, windows=None):
                 and row.grid_kg_co2e_per_kwh == factor.kg_co2e_per_kwh
             ):
                 raise ValueError("grid_factor_mismatch")
-    return {"revision": registry.revision, "sha256": pin, "matched_readings": len(measured)}
+    # Pin the complete input above, but only record evidence used by this study.
+    scoped = registry.model_dump(
+        mode="json",
+        include={
+            "tenant_id": True,
+            "farm_id": True,
+            "revision": True,
+            "readings": {r.energy_ref for r in measured},
+            "factors": {r.factor_ref for r in measured if r.factor_ref},
+        },
+    )
+    digest = hashlib.sha256(
+        json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {"revision": registry.revision, "sha256": digest, "matched_readings": len(measured)}
 
 
-async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
+async def owner_economics(conn, study, farm_id, task_id, now, *, windows, meter_spans=None):
     """Task bookings only. Payments settle existing amounts and are never additional costs."""
     row = study.current
     rows = (study.baseline, study.control_baseline, row, study.control)
     periods = {(r.field_id, r.season_id): window for r, window in zip(rows, windows, strict=True)}
-    pump = _pump_evidence(rows, farm_id, windows=periods)
+    pump = _pump_evidence(rows, farm_id, windows=periods, meter_spans=meter_spans)
     entries = await conn.fetch(
         f"""SELECT e.currency,
             sum(e.amount) FILTER (WHERE e.entry_type='income') AS income,
@@ -1310,7 +1330,7 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
             FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
             WHERE e.tenant_id=$1::uuid AND e.farm_id=$2 AND {BOOK_ENTRY_FIELD}=$3
               AND e.season_id=$4 AND {BOOK_ENTRY_TASK}=$5::uuid
-              AND e.occurred_on <= $6::date AND e.entry_type IN ('income','expense')
+              AND e.occurred_on BETWEEN $7::date AND $6::date AND e.entry_type IN ('income','expense')
               AND e.sync_status='synced' AND e.reverses_entry_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
                   WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
@@ -1323,6 +1343,7 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
         row.season_id,
         UUID(str(task_id)),
         min(now, row.observed_at).astimezone(ZoneInfo(windows[2]["timezone"])).date(),
+        windows[2]["sowing_date"],
     )
     if not entries and not pump:
         raise ValueError("owner_evidence_required")

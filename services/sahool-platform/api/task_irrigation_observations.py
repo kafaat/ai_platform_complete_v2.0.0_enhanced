@@ -706,17 +706,22 @@ def meter_bundle_ref(run_ids: Iterable[str | UUID]) -> str:
     return ids[0] if len(ids) == 1 else "bundle:" + request_digest({"run_ids": ids})
 
 
-async def validate_withdrawals(conn, study: ImpactStudy, *, now: datetime) -> None:
+async def validate_withdrawals(
+    conn, study: ImpactStudy, *, now: datetime
+) -> dict[tuple[str, str], tuple[datetime, datetime]]:
     """Fail closed before saving measured-period ratios or independently reviewing them."""
-    await validate_periods(
+    return await validate_periods(
         conn, (study.baseline, study.current, study.control_baseline, study.control), now=now
     )
 
 
-async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: datetime) -> None:
+async def validate_periods(
+    conn, rows: Iterable[ImpactObservation], *, now: datetime
+) -> dict[tuple[str, str], tuple[datetime, datetime]]:
     if now.utcoffset() is None:
         raise ValueError("aware_clock_required")
     seen: set[str] = set()
+    spans = {}
     for row in rows:
         if row.metered_m3 is None:
             continue
@@ -767,6 +772,8 @@ async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: date
             raise ValueError("invalid_meter_total") from exc
         if not math.isclose(total, row.metered_m3, rel_tol=1e-12):
             raise ValueError("meter_total_mismatch")
+        spans[(row.field_id, row.season_id)] = (min(windows)[0], max(windows)[1])
+    return spans
 
 
 async def validate_yield_reports(conn, user, rows: Iterable[ImpactObservation]) -> None:

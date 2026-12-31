@@ -376,6 +376,10 @@ def test_cohort_refuses_scope_mismatch(cohort, scope):
 def test_cohort_refuses_duplicate_membership_and_cross_tenant_reports(cohort):
     with pytest.raises(ValueError, match="duplicate_cohort_registration"):
         _cohort([*cohort, cohort[0]])
+    registration = cohort[1]["events"][0]
+    registration["trial_arm"] = "unknown"
+    assert _cohort(cohort)["comparison"]["reason"] == "invalid_arm"
+    registration["trial_arm"] = "B"
     cohort[1]["events"][-2]["control"]["tenant_id"] = "other"
     with pytest.raises(ValueError, match="cohort_scope_mismatch"):
         _cohort(cohort)
@@ -435,3 +439,5 @@ def test_cohort_blocks_instead_of_skipping_incompatible_pair(cohort, change, rea
 def test_same_period_label_cannot_override_disjoint_calendar(cohort, index):
     cohort[-1]["calendar"][index] = (500, 600)
     assert _cohort(cohort)["comparison"]["reason"] == "non_overlapping_seasons"
+    del cohort[-1]["calendar"]
+    assert _cohort(cohort)["comparison"]["reason"] == "season_calendar_required"

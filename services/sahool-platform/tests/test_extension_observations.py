@@ -724,6 +724,11 @@ async def test_shared_probe_needs_same_farm_contiguous_surveys_and_target_review
     assert result["covered"] and result["source_field_id"] == "source"
     assert result["scope"] == "target_point" and not result["execution_authorized"]
     if change == "farm":
+        survey["verified"] = False
+        await install()
+        with pytest.raises(ValueError, match="sensor_not_found"):
+            await read(_SENSOR)
+        survey["verified"] = True
         await conn.execute("UPDATE fields SET farm_id='other' WHERE field_id='source'")
     elif change == "season":
         review["season_id"] = "other"
@@ -747,7 +752,9 @@ async def test_shared_probe_needs_same_farm_contiguous_surveys_and_target_review
 @pytest.mark.integration
 @_LIVE
 @pytest.mark.parametrize("duplicate", [False, True])
-async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(owners, duplicate):
+async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(
+    owners, duplicate, monkeypatch
+):
     _, read = owners
     line = dict(
         nutrient_basis="N",
@@ -769,6 +776,8 @@ async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(owners, 
                 seasonal_budget=dict(budget, lines=[dict(line, supply_reference="lab\nreceipt")]),
             )
         )
+    with pytest.raises(ValueError, match="season_crop_and_lab_evidence_required"):
+        await read(dict(_SOIL, seasonal_budget=dict(budget, crop="maize")))
     assert "seasonal_budget" not in await read(_SOIL)
     result = await read(dict(_SOIL, seasonal_budget=budget))
     plan = result["seasonal_plan"]
@@ -780,3 +789,10 @@ async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(owners, 
     assert balance["product_kg_ha"] == 250
     stages = balance["uptake_curve"]["stages"]
     assert sum(stage["budget_product_kg_ha"] for stage in stages) == pytest.approx(250)
+    # A truncated crop curve must not silently drop part of the seasonal budget.
+    monkeypatch.setattr(
+        "api.nutrient_4r.nutrient_uptake",
+        lambda *args, **kwargs: {"stages": [{"cumulative_fraction": 0.75}]},
+    )
+    with pytest.raises(ValueError, match="incomplete_uptake_curve"):
+        await read(dict(_SOIL, seasonal_budget=budget))

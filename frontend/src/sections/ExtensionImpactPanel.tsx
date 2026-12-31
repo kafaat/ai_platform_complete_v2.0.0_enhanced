@@ -68,6 +68,8 @@ function ImpactTable({ impact }: { impact: Impact }) {
 }
 
 const blockedReasons = new Map(Object.entries({
+  season_calendar_required: 'لم تكتمل تواريخ المواسم.',
+  non_overlapping_seasons: 'لا تتداخل مواسم الحقول المقارنة.',
   insufficient_replication: 'لم يكتمل الحد الأدنى من الأزواج في كل مجموعة.',
   current_reviewed_pairs_required: 'تحتاج بعض الأزواج إلى أدلة سارية ومراجعة مكتملة.',
   distinct_fields_and_farmers_required: 'تكرّر حقل أو مزارع في العينة.',
@@ -98,7 +100,7 @@ function CohortView({ cohort }: { cohort: Cohort }) {
     {comparison.status === 'blocked' ? <p className="text-amber-200">المقارنة معلّقة.{' '}
       {blockedReasons.get(comparison.reason ?? '') ?? 'تحقّق من بيانات المجموعة.'}</p> :
       <div className="overflow-x-auto">
-        <p>المجموعة A للحقول الضابطة، وB للأجهزة والمعلومات، وC للإرشاد والمتابعة مع الأجهزة.</p>
+        <p>A حقول ضابطة. يصف الرمزان B وC المجموعة المسجّلة فقط. لم يُتحقّق من استخدام الأجهزة أو اختلاف الإرشاد بين المجموعتين.</p>
         <table className="w-full tabular-nums">
           <caption className="text-start text-slate-300">متوسط الفروق بين التغيّرات لكل زوج بحسب المجموعة المسجّلة.
             {' '}المقارنة وصفية ولا تثبت السببية. الشرطة تعني نقص القياسات.</caption>
@@ -147,7 +149,7 @@ const stages = new Map(Object.entries({ initial: 'البداية', development: 
 function Nutrition({ plan }: { plan: SeasonalPlan }) {
   return <section className="space-y-2 border-t border-slate-800 pt-3">
     <h3 className="font-bold">خطة التسميد الموسمية · <bdi>{plan.crop}</bdi></h3>
-    <p>الغلة المستهدفة {format.format(plan.target_yield_t_ha)} طن/هكتار. الخطة تقديرية وتتطلب مراجعة المهندس الزراعي قبل التنفيذ.</p>
+    <p>هذه نسخة تاريخية ولا تؤكد صلاحية التحليل اليوم. الغلة المستهدفة {format.format(plan.target_yield_t_ha)} طن/هكتار. الخطة تقديرية وتتطلب مراجعة المهندس الزراعي قبل التنفيذ.</p>
     {plan.balances.map(({ assumptions, product_kg_ha, uptake_curve }) =>
       <details key={assumptions.nutrient_basis}>
         <summary className="cursor-pointer">

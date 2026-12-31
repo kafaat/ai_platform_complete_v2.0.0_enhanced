@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -225,11 +225,45 @@ def test_owner_pump_registry(monkeypatch, case):
                     }
                 },
             )
-        assert _pump_evidence([row], "farm-a") == {
-            "revision": "v1",
-            "sha256": pin,
-            "matched_readings": 1,
-        }
+        key = ("f1", "s1")
+        start = datetime.fromisoformat("2025-12-31T22:00:00+00:00")
+        end = datetime.fromisoformat("2026-05-01T10:00:00+00:00")
+        windows = {key: dict(timezone="Asia/Aden", sowing_date=start.date(), season_end=end.date())}
+        for spans in (
+            None,
+            {key: (start + timedelta(days=1), end)},
+            {key: (start, end - timedelta(days=1))},
+        ):
+            with pytest.raises(ValueError, match="pump_meter_window_mismatch"):
+                _pump_evidence([row], "farm-a", windows=windows, meter_spans=spans)
+        original = _pump_evidence([row], "farm-a", windows=windows, meter_spans={key: (start, end)})
+        assert original["matched_readings"] == 1 and original["revision"] == "v1"
+        assert len(original["sha256"]) == 64 and original["sha256"] != pin
+        for changed, same in [
+            (json.loads(raw) + [dict(json.loads(raw)[0], farm_id="other")], True),
+            (json.loads(raw.replace("pump-1", "pump-2")), False),
+        ]:
+            updated = json.dumps(changed)
+            monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_JSON", updated)
+            monkeypatch.setenv(
+                "SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(updated.encode()).hexdigest()
+            )
+            assert (_pump_evidence([row], "farm-a") == original) is same
+        # Even a valid pin must not select an ambiguous or malformed registry.
+        for payload, reason in (
+            (
+                raw.replace('"revision":', '"revision": "shadow", "revision":'),
+                "invalid_pump_registry",
+            ),
+            (json.dumps(json.loads(raw) * 2), "unique_pump_registry_required"),
+            ("[]", "unique_pump_registry_required"),
+        ):
+            monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_JSON", payload)
+            monkeypatch.setenv(
+                "SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(payload.encode()).hexdigest()
+            )
+            with pytest.raises(ValueError, match=f"^{reason}$"):
+                _pump_evidence([row], "farm-a")
     else:
         with pytest.raises(ValueError, match="pump_|grid_factor"):
             _pump_evidence([row], "farm-a")
@@ -274,9 +308,18 @@ async def test_owner_task_bookings_scope_currencies_and_reversals():
         await conn.execute(
             "INSERT INTO task_expense_links VALUES($1,'cost','f1',$2)", _TENANT, task
         )
-        result = await owner_economics(
-            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
+        # Only the trial window bounds task postings. Include the sowing day
+        # itself, and exclude an otherwise valid booking one day earlier.
+        windows = [{"timezone": "Asia/Aden", "sowing_date": date(2026, 6, 1)} for _ in range(4)]
+        windows[2]["sowing_date"] = date(2026, 7, 1)
+        await conn.execute(
+            """INSERT INTO farm_ledger_entries(
+                tenant_id,entry_id,task_id,field_id,farm_id,season_id,entry_type,amount,currency,occurred_on)
+               VALUES ($1,'early',$2,'f1','farm-a','s1','expense',40,'USD','2026-06-30')""",
+            _TENANT,
+            task,
         )
+        result = await owner_economics(conn, study, "farm-a", task, _NOW, windows=windows)
         usd, yer = result["task_bookings"]
         assert usd["currency"] == "USD" and usd["booked_margin"] == "75.00"
         assert yer["cost"] == "30.00" and yer["booked_margin"] is None
@@ -285,13 +328,9 @@ async def test_owner_task_bookings_scope_currencies_and_reversals():
         # retroactively cancel a cost at the observation cutoff.
         await conn.execute("""UPDATE farm_ledger_entries SET occurred_on='2026-09-16' WHERE entry_id='sale';
             UPDATE farm_ledger_entries SET occurred_on='2026-09-17' WHERE entry_id='undo'""")
-        revised = await owner_economics(
-            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
-        )
+        revised = await owner_economics(conn, study, "farm-a", task, _NOW, windows=windows)
         assert revised["task_bookings"][0]["booked_margin"] == "65.00"
         with pytest.raises(ValueError, match="owner_evidence_required"):
-            await owner_economics(
-                conn, study, "farm-b", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
-            )
+            await owner_economics(conn, study, "farm-b", task, _NOW, windows=windows)
     finally:
         await conn.close()

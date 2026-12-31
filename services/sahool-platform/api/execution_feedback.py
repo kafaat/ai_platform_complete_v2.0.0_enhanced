@@ -44,7 +44,7 @@ from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 from api.feature_registry import is_enabled
 from api.idempotency import request_digest, take_lock
 from api.platform_runtime import _db_unavailable, tenant_connection
-from api.task_irrigation_observations import Observation, PestVisit, resolve_observation
+from api.task_irrigation_observations import Observation, PestVisit, SoilPlan, resolve_observation
 from shared.farm_clock import farm_zone
 
 _LOOP_AR = {
@@ -725,7 +725,7 @@ async def _study(conn, user, events, scope, field, after, now, *, calendar=None)
         and request_digest(json.loads(task["outcome"] or "{}")) == verification["outcome_digest"],
         "stale_execution_evidence",
     )
-    await validate_withdrawals(conn, study, now=now)
+    spans = await validate_withdrawals(conn, study, now=now)
     await validate_yield_reports(
         conn, user, (study.baseline, study.control_baseline, study.current, study.control)
     )
@@ -733,7 +733,13 @@ async def _study(conn, user, events, scope, field, after, now, *, calendar=None)
         from api.farm_ledger_amounts import owner_economics
 
         result["owner_economics"] = await owner_economics(
-            conn, study, field["farm_id"], selected["task_id"], now, windows=windows
+            conn,
+            study,
+            field["farm_id"],
+            selected["task_id"],
+            now,
+            windows=windows,
+            meter_spans=spans,
         )
     return result
 
@@ -1322,7 +1328,23 @@ async def read_extension(user, field_id, season_id):
                     )
                 soil = _last(events, "soil_plan")
                 if soil and soil.get("seasonal_plan"):
-                    private["seasonal_plan"] = soil["seasonal_plan"]
+                    # Preserve the historical event, but only serve a still-supported plan.
+                    try:
+                        reference = SoilPlan.model_validate(
+                            {key: soil[key] for key in SoilPlan.model_fields if key in soil}
+                        )
+                        latest = await resolve_observation(
+                            conn,
+                            reference,
+                            tenant_id=scope[0],
+                            field_id=field_id,
+                            season_id=season_id,
+                            now=now,
+                        )
+                    except ValueError:
+                        latest = None
+                    if latest and all(soil.get(key) == value for key, value in latest.items()):
+                        private["seasonal_plan"] = soil["seasonal_plan"]
             elif public_result:
                 public_result.pop("owner_economics", None)
             return {
