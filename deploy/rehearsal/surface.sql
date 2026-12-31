@@ -1,0 +1,27 @@
+-- What the copy lets happen, one line each: names, types and digests, never a value from a row.
+-- Compared before and after the migrations; %ROLE% is the application, %JOBS% the background jobs.
+WITH t AS (SELECT c.oid, n.nspname || '.' || c.relname AS name, c.relrowsecurity, c.relforcerowsecurity
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'))
+SELECT format('column %s %s %s', t.name, a.attname, replace(format_type(a.atttypid, a.atttypmod), ' ', '_'))
+  FROM t JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+UNION ALL
+SELECT format('trigger %s %s %s', t.name, g.tgname, md5(pg_get_triggerdef(g.oid) || g.tgenabled::text))
+  FROM t JOIN pg_trigger g ON g.tgrelid = t.oid AND NOT g.tgisinternal
+UNION ALL
+SELECT format('policy %s %s %s', t.name, p.polname, md5(concat_ws('|', p.polcmd, p.polpermissive,
+         (SELECT string_agg(coalesce(r.rolname, 'public'), ',' ORDER BY r.rolname) FROM unnest(p.polroles) x LEFT JOIN pg_roles r ON r.oid = x),
+         pg_get_expr(p.polqual, p.polrelid), '|', pg_get_expr(p.polwithcheck, p.polrelid))))
+  FROM t JOIN pg_policy p ON p.polrelid = t.oid
+UNION ALL  -- a function a policy asks decides as much as the policy
+SELECT DISTINCT format('policyfunction %s %s', f.oid::regprocedure::text, md5(pg_get_functiondef(f.oid)))
+  FROM pg_depend d JOIN pg_proc f ON f.oid = d.refobjid
+ WHERE d.classid = 'pg_policy'::regclass AND d.refclassid = 'pg_proc'::regclass AND f.oid >= 16384 AND f.prokind = 'f'
+UNION ALL
+SELECT format('rowsecurity %s enabled=%s forced=%s', t.name, t.relrowsecurity, t.relforcerowsecurity) FROM t
+UNION ALL
+SELECT format('right %s %s %s', r.label, t.name, v.p)
+  FROM t CROSS JOIN (VALUES ('app', '%ROLE%'), ('jobs', '%JOBS%')) r(label, role)
+         CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) v(p)
+ WHERE has_table_privilege(r.role, t.oid, v.p);

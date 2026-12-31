@@ -1,12 +1,12 @@
 -- One row for each of two tenants in every new table, then read as the restricted role. Triggers and
 -- foreign keys are off and value checks dropped inside this transaction only: the question here is
--- the row policy. Everything is rolled back.
+-- the row policy, for reading and for writing. Everything is rolled back.
 BEGIN;
 SET LOCAL session_replication_role = replica;
 CREATE TEMP TABLE seed_out(line text) ON COMMIT DROP;
 DO $$
 DECLARE tab text; c record; cols text; vals text; t uuid; tenants uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid()];
-  own bigint; other bigint; none bigint; verdict text; gucs text[] := ARRAY['app.current_tenant', 'app.current_tenant_id', 'app.tenant_id'];
+  own bigint; other bigint; none bigint; moved bigint; verdict text; gucs text[] := ARRAY['app.current_tenant', 'app.current_tenant_id', 'app.tenant_id'];
 BEGIN
   PERFORM set_config('app.current_role', 'owner', true);  -- the widest reader inside a tenant
   FOREACH tab IN ARRAY ARRAY['auth_audit_log', 'field_task_event_outbox', 'user_specialty_events', 'corrective_findings',
@@ -50,6 +50,26 @@ BEGIN
       EXECUTE format('SELECT count(*) FROM public.%I', tab) INTO none;
       IF none > 0 THEN verdict := 'LEAK'; END IF;
     EXCEPTION WHEN insufficient_privilege OR invalid_text_representation THEN NULL;
+    END;
+    RESET ROLE;
+    -- writing: with every right given, the role may not store a row of the other tenant nor move its own to it
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE ON public.' || quote_ident(tab) || ' TO %ROLE%';
+    PERFORM set_config(g, tenants[1]::text, true) FROM unnest(gucs) g;
+    BEGIN
+      SET LOCAL ROLE %ROLE%;
+      EXECUTE format('INSERT INTO public.%I (%s) VALUES (%s)', tab, cols, vals);  -- cols and vals are of tenants[2]
+      verdict := 'LEAK-WRITE';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;  -- 42501 is the row policy's refusal here
+      WHEN OTHERS THEN verdict := 'UNKNOWN-' || SQLSTATE;
+    END;
+    RESET ROLE;
+    BEGIN
+      SET LOCAL ROLE %ROLE%;
+      EXECUTE format('UPDATE public.%I SET tenant_id = $1', tab) USING tenants[2];
+      GET DIAGNOSTICS moved = ROW_COUNT;
+      IF moved > 0 THEN verdict := 'LEAK-MOVE'; END IF;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+      WHEN OTHERS THEN verdict := 'UNKNOWN-' || SQLSTATE;
     END;
     RESET ROLE;
     INSERT INTO seed_out VALUES (format('seeded %s %s', verdict, tab));

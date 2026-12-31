@@ -138,7 +138,30 @@ isolation() { # as the restricted role: nothing without a tenant, nothing of ano
 state() { loc -c "SELECT '$1 invalid indexes: '||count(*) FROM pg_index WHERE NOT indisvalid" -c "SELECT '$1 constraints not validated: '||count(*) FROM pg_constraint WHERE NOT convalidated"; }
 schema() { pg_dump -h "$T" -p "$LPORT" -U "$SRC_USER" -d rehearsal --schema-only | grep -vE '^(\\(un)?restrict|--|$)' > "$1"; [ -s "$1" ] || stop "empty schema dump"; }
 
+surface() { sed "s/%ROLE%/$ROLE/g; s/%JOBS%/$JOBS/g" "$KIT/surface.sql" > "$T/surf.sql"; loc -f "$T/surf.sql" 2> "$T/err" | sort > "$1" || stop "surface: $(errline "$T/err")"; [ "$(wc -l < "$1")" -ge "$MIN_READ" ] || stop "the surface was not read"; }
+content() { { echo "SET row_security=off; SET timezone='UTC';"; cat "$T/content.sql"; } > "$T/c2.sql"; loc -f "$T/c2.sql" 2> "$T/err" | sort > "$1" || stop "content: $(errline "$T/err")"; }
+REVIEW=0
+flag() { [ "$1" = replay ] || REVIEW=1; }  # replaying the whole manifest is not the plan: what it changes is printed, not refused
+changed() { # what differs from before the files and is not in expected.txt; the run goes on and then fails
+  surface "$T/surf.$1"
+  { comm -23 "$RUN/surface.before" "$T/surf.$1" | sed -E 's/^((trigger|policy|policyfunction) .*) [0-9a-f]{32}$/\1/; s/^/lost /'
+    # what is new counts where it decides who may do what: any policy, and everything of a new table
+    comm -13 "$RUN/surface.before" "$T/surf.$1" | grep -E "^(policy|policyfunction|rowsecurity) |^trigger ($NEW_RE) " | sed 's/^/new /'; } | sort > "$RUN/changes.$1" || true
+  local odd; odd=$(comm -23 "$RUN/changes.$1" <(sort "$KIT/expected.txt")); echo "$1: changes in columns, triggers, policies and rights: $(wc -l < "$RUN/changes.$1"), not expected: $(printf '%s' "$odd" | grep -c . || true)"
+  [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/NOT EXPECTED $1: /"; }
+  # a line that says something new must be there; what is lost depends on what the source had
+  odd=$(comm -13 "$RUN/changes.$1" <(grep '^new ' "$KIT/expected.txt" | sort)); [ -z "$odd" ] || { flag "$1"; echo "$odd" | sed "s/^/MISSING $1: /"; }
+  # a column with another type is compared; one that is gone cannot be
+  if [ -n "$(comm -23 <(sed -n 's/^\(column [^ ]* [^ ]*\) .*/\1/p' "$RUN/surface.before" | sort) <(sed -n 's/^\(column [^ ]* [^ ]*\) .*/\1/p' "$T/surf.$1" | sort))" ]; then echo "content $1: not compared, a column is gone"; flag "$1"; return 0; fi
+  content "$RUN/content.$1"; odd=$(comm -23 "$RUN/content.before" "$RUN/content.$1" | cut -d' ' -f2)
+  while read -r x; do [ -n "$x" ] || continue
+    if grep -qxF "content $1 $x" "$KIT/expected.txt"; then echo "$1: rows of $x changed, as expected"; else flag "$1"; echo "NOT EXPECTED $1: rows of $x hold other values"; fi; done <<< "$odd"
+  for r in app jobs; do echo "$1: new tables $r cannot read until the rights are granted: $(grep -E "^rowsecurity ($NEW_RE) " "$T/surf.$1" | cut -d' ' -f2 | sort | comm -23 - <(sed -n "s/^right $r \([^ ]*\) SELECT/\1/p" "$T/surf.$1" | sort) | wc -l)"; done
+  echo "$1: tables compared by content $(wc -l < "$RUN/content.before")"; }
 echo "== 5. the copy before the migrations"; state before; isolation before
+NEW_RE=$(sed -n 's/^new rowsecurity \([^ ]*\) .*/\1/p' "$KIT/expected.txt" | sort -u | paste -sd'|' | sed 's/\./\\./g'); [ -n "$NEW_RE" ] || stop "expected.txt names no new table"
+loc -f "$KIT/content.sql" > "$T/content.sql" || stop "content"
+surface "$RUN/surface.before"; content "$RUN/content.before"; echo "tables whose rows are digested: $(wc -l < "$RUN/content.before")"
 OWNER=$(loc -c "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='public.recommendation_outcomes'::regclass")
 [[ "$OWNER" =~ ^[A-Za-z0-9_]+$ ]] || stop "no owner of recommendation_outcomes"
 echo "decision tables are owned by $OWNER (superuser or bypassrls: $(loc -c "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname='$OWNER'")); its migrator must be an owner that is neither"
@@ -162,12 +185,12 @@ echo "== 7. the same migrations again"; apply second
 count_copy > "$RUN/counts.again"; cmp -s "$RUN/counts.after" "$RUN/counts.again" || stop "a second run changed a row count"
 schema "$T/s2"; cmp -s "$T/s1" "$T/s2" || stop "a second run changed the schema"
 echo "second run changed nothing"
-echo "== 8. the copy after the migrations"; state after; isolation after
+echo "== 8. the copy after the migrations"; state after; isolation after; changed after
 
 seeded() { # two tenants with one row each in the new, empty tables; rolled back
   sed "s/%ROLE%/$ROLE/g" "$KIT/seed.sql" > "$T/seed.sql"
   loc -f "$T/seed.sql" 2> "$T/err" | sort > "$T/seed" || stop "seed $1: $(errline "$T/err")"; sed "s/^/$1 /" "$T/seed"
-  ! grep -qE '^seeded (LEAK|HIDDEN)' "$T/seed" || stop "$1: a new table does not keep tenants apart"
+  ! grep -qE '^seeded (LEAK|HIDDEN|UNKNOWN)' "$T/seed" || stop "$1: a new table does not keep tenants apart"
   [ "$(grep -c '^seeded apart' "$T/seed")" = "$NEW_TABLES" ] || stop "$1: not all $NEW_TABLES new tables were shown to keep tenants apart"; }
 echo "== 9. two tenants in the new tables"; seeded after
 
@@ -180,7 +203,7 @@ echo "replay ok: $n files in $(( $(date +%s)-t0 )) s"
 count_copy > "$RUN/counts.replay"; delta "$RUN/counts.after" "$RUN/counts.replay" | sort | sed 's/^/replay /'
 schema "$T/s3"; { diff "$T/s2" "$T/s3" || true; } | grep -E '^[<>]' > "$T/sd" || true
 echo "schema lines the replay changes: $(wc -l < "$T/sd")"; grep -E '^[<>] (CREATE|ALTER|GRANT|REVOKE|DROP)' "$T/sd" | cut -c1-150 | head -40 || true
-state replay; isolation replay; seeded replay
+state replay; isolation replay; seeded replay; changed replay
 echo "== 11. the platform's own logins, as the migrator provisions them after the files"
 for i in first second; do  # throwaway passwords: the copy has no network listener and is removed at the end
   PLATFORM_DB_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') PLATFORM_JOBS_DB_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n') \
@@ -191,5 +214,6 @@ done
 [ "$(loc -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('sahool_platform','sahool_platform_jobs') AND rolcanlogin AND NOT rolsuper")" = 2 ] || stop "the platform logins are not both ready"
 ROLE=sahool_platform; [ "$(loc -c "SELECT count(*) FROM pg_roles WHERE rolname='$ROLE' AND rolbypassrls")" = 0 ] || stop "$ROLE bypasses row security"
 echo "both platform logins are ready; $ROLE does not bypass row security"; seeded platform
+[ "$REVIEW" = 0 ] || stop "changes above were not expected"
 echo "kept in $RUN: the dump, the roles without passwords, and the counts"
 PASS=1
