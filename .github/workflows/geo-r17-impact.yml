@@ -1,0 +1,74 @@
+name: GEO R17 exact impact declaration
+on:
+  push:
+    branches:
+      - codex/geo-r17-impact-ci-20261231
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '28aac4e88060fd0c9bb397aca3327d272c4ea584'
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: geo-r16combined-verified-combined
+          run-id: 53031988071
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/geo-r17-input
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Validate exact prior artifact and allowed output blobs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '28aac4e88060fd0c9bb397aca3327d272c4ea584'
+          test "$(git rev-parse HEAD^{tree})" = 'e1021c5af91842ac944a36197e3b209589efff69'
+          test -z "$(git status --porcelain)"
+          test "$(head -n 1 "$RUNNER_TEMP/geo-r17-input/source.txt")" = '28aac4e88060fd0c9bb397aca3327d272c4ea584'
+          test "$(sed -n '2p' "$RUNNER_TEMP/geo-r17-input/source.txt")" = 'e1021c5af91842ac944a36197e3b209589efff69'
+          echo 'd31ff0dde0eed584ced9f7acdf2f16b47abbb11e17f2188dbc2c08390de512b2  '"$RUNNER_TEMP/geo-r17-input/generated.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/geo-r17-input/generated.patch"
+          git apply "$RUNNER_TEMP/geo-r17-input/generated.patch"
+          python - <<'PY'
+          import json, subprocess, hashlib, pathlib, os
+          expected=json.loads('{"SERVICE_REGISTRY.md":"14a141fce","api_versioning_inventory.csv":"62b3c9a19","api_versioning_inventory.generated.json":"aabe5347e","capabilities/generated/capability_link_candidates.csv":"98d9008b0","capabilities/registry/capabilities.json":"21b30af1a","docs/architecture/generated/platform_route_budget_inventory.json":"1e3681992","docs/architecture/generated/platform_route_governance_attestation.json":"4197b732f","docs/architecture/generated/platform_route_ownership_inventory.json":"646c8c36c","docs/capability-registry/generated/evidence/capability_evidence_matrix.json":"4cded3be8","docs/capability-registry/generated/evidence/evidence_manifest.json":"e9d885b66","docs/capability-registry/generated/impact/impact_index_summary.json":"ec627a629","docs/capability-registry/generated/management/management_manifest.json":"3cf47fa9b","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md":"8c82a68db","docs/capability-registry/generated/mapping/capability_mapping.json":"5063d2305","docs/capability-registry/generated/mapping/mapping_manifest.json":"6ef8a3409","docs/capability-registry/generated/mapping/unmapped_artifacts.json":"af3b161bb","execution-audit/generated/.audit.sha256":"53c913e7d","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md":"44bfd24ee","execution-audit/generated/execution_audit_summary.json":"199f488d7","execution-audit/generated/execution_dependency_audit.json":"ddd5ce7a8","execution-audit/generated/route_conflicts.json":"1e637cc60","execution-audit/generated/route_handlers.csv":"364dd7a75","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256":"ba3d45e38","release/FILE_CHECKSUMS.sha256":"ed6c414d6","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json":"0fabbbab7","release/SAHOOL_RELEASE_MANIFEST_20260626.json":"86c1d04c0","release/SBOM_MINIMAL.json":"4796db9e7","route_inventory.csv":"a2d80fe9e","route_inventory.generated.json":"3992a6fcc","service_inventory.csv":"614085c41","service_inventory.generated.json":"b1e2baf1d"}')
+          actual=set(filter(None,subprocess.check_output(['git','diff','HEAD','--name-only','-z']).decode().split('\0')))
+          assert actual == set(expected), (actual-set(expected),set(expected)-actual)
+          assert not subprocess.check_output(['git','ls-files','--others','--exclude-standard','-z'])
+          records=[]
+          for p, prefix in sorted(expected.items()):
+              f=pathlib.Path(p)
+              assert f.is_file() and not f.is_symlink()
+              blob=subprocess.check_output(['git','hash-object',p],text=True).strip()
+              assert blob.startswith(prefix),(p,blob,prefix)
+              records.append({'path':p,'blob':blob,'sha256':hashlib.sha256(f.read_bytes()).hexdigest()})
+          pathlib.Path(os.environ['RUNNER_TEMP'],'geo-r17-output').mkdir(exist_ok=True)
+          pathlib.Path(os.environ['RUNNER_TEMP'],'geo-r17-output','manifest.json').write_text(json.dumps(records,indent=2)+'\n')
+          PY
+      - name: Derive capability and deploy impact from exact temporary commit
+        run: |
+          set -euo pipefail
+          python -m pip install -c constraints-ci-tools.txt PyYAML packaging
+          git add -u
+          git -c user.name=qualification -c user.email=qualification@example.invalid commit -m "local impact measurement"
+          git rev-parse HEAD^{tree} | tee "$RUNNER_TEMP/geo-r17-output/tree.txt"
+          set +e
+          python scripts/ci/pr_capability_impact_gate.py --base c45259fc2db341e4d774dddc8cdb163b5c0b6f92 --head HEAD --declared 'GIS-003, SAT-003, SAT-004' --output "$RUNNER_TEMP/geo-r17-output/impact.json"
+          code=$?
+          set -e
+          test "$code" -le 1
+          test -s "$RUNNER_TEMP/geo-r17-output/impact.json"
+          python scripts/ci/railway_deploy_impact.py --base c45259fc2db341e4d774dddc8cdb163b5c0b6f92 --head HEAD | tee "$RUNNER_TEMP/geo-r17-output/deploy.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: geo-r17-impact
+          path: ${{ runner.temp }}/geo-r17-output
+          retention-days: 3
