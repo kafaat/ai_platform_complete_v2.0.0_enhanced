@@ -403,6 +403,10 @@ const cohort = {
       ? {B_minus_A:-10,C_minus_A:5,C_minus_B:15} : null])),
   },
 };
+const emissions = {basis:'recorded_activities_only',matched_activities:2,sha256:'f'.repeat(64),
+  diesel_kg_co2e:3,fertilizer_kg_co2e:4,grid_kg_co2e:null,covered_total_kg_co2e:7};
+const sensitivity = Object.fromEntries(Object.keys(metrics).map(key => [key, key === 'yield_kg_ha'
+  ? {B_sd:1,C_sd:2,C_minus_B_min:10,C_minus_B_max:17} : null]));
 const ownerView = {...report, can_review:false, impact:{...report.impact,owner_economics:economics}, cohort, seasonal_plan:plan};
 
 it('shows owner contrasts, seasonal stage amounts and separate ledger currencies without rounding', async () => {
@@ -447,6 +451,10 @@ it.each(['manager','agronomist'])('hides owner data for %s even if present in th
 
 it.each([
   {cohort:{...cohort,comparison:{...cohort.comparison,causal_claim:true}}},
+  {cohort:{...cohort,comparison:{...cohort.comparison,sensitivity}}},
+  {cohort:{...cohort,comparison:{...cohort.comparison,exposure_status:'attested',sensitivity:{}}}},
+  {impact:{...report.impact,owner_economics:{...economics,emissions:{...emissions,covered_total_kg_co2e:8}}}},
+  {impact:{...report.impact,owner_economics:{...economics,task_bookings:[{...economics.task_bookings[1],booked_return_on_cost_pct:'12.0000'}]}}},
   {cohort:{...cohort,comparison:{...cohort.comparison,matched_pairs:{B:3,C:2}}}},
   {cohort:{...cohort,network:{...cohort.network,adoption_rate:0.5}}},
   {seasonal_plan:{...plan,requires_agronomist_review:false}},
@@ -459,4 +467,43 @@ it.each([
   inspect();
   await screen.findByRole('alert');
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+it('shows attested sensitivity and attributed emissions separately from field totals', async () => {
+  const comparison = {...cohort.comparison,exposure_status:'attested',sensitivity};
+  const evidence = {...economics,emissions,task_bookings:[{...economics.task_bookings[0],booked_return_on_cost_pct:'0.0000'}]};
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:{...ownerView,cohort:{...cohort,comparison},
+    impact:{...report.impact,owner_economics:evidence}}});
+  render(panel);
+  inspect();
+  fireEvent.click(await screen.findByText(/تحليل الحساسية/));
+  expect(screen.getByText(/10 … 17/)).toBeVisible();
+  expect(screen.getByText(/YER 0.0000%/)).toBeVisible();
+  expect(screen.getByText(/المجموع التقديري للمصادر المسجّلة 7/)).toBeVisible();
+});
+
+it('binds a voluntary exposure reference to the eligible arm', async () => {
+  vi.spyOn(kongApi,'get').mockResolvedValueOnce({data:{...report,reviewable_arm:'C'}})
+    .mockResolvedValue({data:{...report,revision:4,review_status:'reviewed',can_review:false,
+      events:[...report.events,{revision:4,kind:'review',event_id:'e-3',recorded_at:'2026-03-21T12:00:00Z'}]}});
+  const post = vi.spyOn(kongApi,'post').mockImplementation(async (_url, body: any) => ({
+    data:{event_id:body.event_id,revision:4,replayed:false},
+  }));
+  render(panel);
+  inspect();
+  fireEvent.change(await screen.findByLabelText(/مرجع شهادة/),{target:{value:' receipt '}});
+  enter('تم التحقق');
+  fireEvent.click(screen.getByText('تسجيل إتمام المراجعة'));
+  await screen.findByText(/الإصدار 4/);
+  expect(post.mock.calls[0][1]).toMatchObject({extension:{exposure_arm:'C',exposure_ref:'receipt'}});
+});
+
+it('distinguishes a measured zero on the grid from unreported diesel and fertilizer', async () => {
+  const gridOnly = {...emissions,diesel_kg_co2e:null,fertilizer_kg_co2e:null,grid_kg_co2e:0,
+    matched_activities:0,covered_total_kg_co2e:0};
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:{...ownerView,
+    impact:{...report.impact,owner_economics:{...economics,emissions:gridOnly}}}});
+  render(panel);
+  inspect();
+  expect(await screen.findByText(/الديزل — · الأسمدة — · كهرباء الضخ 0/)).toBeVisible();
 });

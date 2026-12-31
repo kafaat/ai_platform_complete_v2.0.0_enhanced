@@ -796,3 +796,152 @@ async def test_reviewable_seasonal_nitrogen_budget_from_approved_sample(
     )
     with pytest.raises(ValueError, match="incomplete_uptake_curve"):
         await read(dict(_SOIL, seasonal_budget=budget))
+
+
+@pytest.mark.integration
+@_LIVE
+@pytest.mark.parametrize(
+    "change",
+    [
+        "grant_source",
+        "grant_target",
+        "expiry",
+        "withdrawn",
+        "repin",
+        "boundary",
+        "season",
+        "reviewer",
+        "tenant",
+        "duplicate",
+        "receipt",
+        "pin",
+    ],
+)
+async def test_cross_farm_probe_rechecks_dual_consent_and_current_access(
+    owners, monkeypatch, change
+):
+    import hashlib
+
+    from api.idempotency import request_digest
+    from api.task_irrigation_observations import coverage_current
+    from core.canonical_schemas import UserRole, UserSchema
+
+    conn, read = owners
+    engineer = UserSchema("engineer", _TENANT, UserRole.AGRONOMIST, "engineer")
+    reviewer = UserSchema("reviewer", _TENANT, UserRole.MANAGER, "reviewer")
+    owner = UserSchema("owner", _TENANT, UserRole.OWNER, "owner")
+    now = datetime.now(UTC)
+    scope = _TENANT, "f1", "s1"
+    await conn.execute("""CREATE TEMP TABLE farm_access_grants(
+        tenant_id uuid, farm_id text, user_id text, is_active boolean)""")
+    await conn.execute(
+        """INSERT INTO farm_access_grants VALUES
+        ($1,'farm','engineer',true),($1,'other','engineer',true),
+        ($1,'farm','reviewer',true),($1,'other','reviewer',true)""",
+        _TENANT,
+    )
+    local = dict(await read(_SENSOR, user=engineer, now=now), at=now, actor="engineer")
+    assert await coverage_current(conn, local, scope, now, reviewer)
+    assert not await coverage_current(conn, dict(local, actor="unknown"), scope, now, owner)
+    await conn.execute("INSERT INTO farms VALUES ($1,'other','Asia/Aden')", _TENANT)
+    await conn.execute(
+        "INSERT INTO fields VALUES ($1,'source','other',$2)", _TENANT, json.dumps(_BOUNDARY)
+    )
+    await conn.execute(
+        """INSERT INTO seasons VALUES ($1,'source','origin','active',
+        CURRENT_DATE-10,CURRENT_DATE+10,'["wheat"]')""",
+        _TENANT,
+    )
+    review = dict(
+        verified=True,
+        reviewed_by="surveyor",
+        reviewed_at=now.isoformat(),
+        season_id="s1",
+        share_id="pair",
+        sharing_active=True,
+    )
+    installation = dict(_SURVEY, field_id="source", reviewed_targets={"f1": review})
+    await conn.execute(
+        "UPDATE iot_devices SET field_id='source', metadata=$1 WHERE device_id='probe'",
+        json.dumps(dict(installation=installation)),
+    )
+    permit = dict(
+        share_id="pair",
+        tenant_id=_TENANT,
+        device_id="probe",
+        source_farm_id="other",
+        source_field_id="source",
+        source_season_id="origin",
+        target_farm_id="farm",
+        target_field_id="f1",
+        target_season_id="s1",
+        agronomist_id="engineer",
+        source_consent_ref="source-grant",
+        target_consent_ref="target-grant",
+        valid_from=(now - timedelta(days=1)).isoformat(),
+        expires_at=(now + timedelta(days=1)).isoformat(),
+        active=True,
+        survey_digest=request_digest(
+            dict(installation=installation, source=_BOUNDARY, target=_BOUNDARY)
+        ),
+    )
+
+    def pin(items):
+        raw = json.dumps(items)
+        monkeypatch.setenv("SAHOOL_EXTENSION_PROBE_SHARES_JSON", raw)
+        monkeypatch.setenv(
+            "SAHOOL_EXTENSION_PROBE_SHARES_SHA256", hashlib.sha256(raw.encode()).hexdigest()
+        )
+
+    pin([permit])
+    result = await read(_SENSOR, user=engineer, now=now)
+    assert result["covered"] and result["share_id"] == "pair"
+    assert "source-grant" not in json.dumps(result)
+    event = dict(result, at=now, actor="engineer")
+    later = now + timedelta(hours=1)
+    pin([permit, dict(permit, share_id="unrelated", target_field_id="elsewhere")])
+    assert await coverage_current(conn, event, scope, later, reviewer)
+    pin([permit])
+    assert not await coverage_current(conn, event, scope, later, None)
+    assert not await coverage_current(conn, dict(event, covered=False), scope, later, owner)
+    if change in ("grant_source", "grant_target"):
+        await conn.execute(
+            "UPDATE farm_access_grants SET is_active=false WHERE user_id='engineer' AND farm_id=$1",
+            "other" if change == "grant_source" else "farm",
+        )
+    elif change == "expiry":
+        later = now + timedelta(days=1)
+    elif change == "withdrawn":
+        await conn.execute("""UPDATE iot_devices SET metadata=jsonb_set(metadata,
+            '{installation,reviewed_targets,f1,sharing_active}','false') WHERE device_id='probe'""")
+    elif change == "repin":
+        pin([dict(permit, active=False)])
+    elif change == "boundary":
+        await conn.execute(
+            "UPDATE fields SET geometry=$1 WHERE field_id='f1'",
+            json.dumps(dict(_BOUNDARY, crs="EPSG:4326")),
+        )
+    elif change == "season":
+        await conn.execute("UPDATE seasons SET status='closed' WHERE field_id='source'")
+        assert await coverage_current(conn, event, scope, later, owner)
+        with pytest.raises(ValueError, match="sensor_not_found"):
+            await read(_SENSOR, user=engineer, now=later)
+        await conn.execute("UPDATE seasons SET sowing_date=CURRENT_DATE+2 WHERE field_id='source'")
+    elif change == "reviewer":
+        await conn.execute(
+            "UPDATE farm_access_grants SET is_active=false WHERE user_id='reviewer' AND farm_id='other'"
+        )
+        assert not await coverage_current(conn, event, scope, later, reviewer)
+        assert await coverage_current(conn, event, scope, later, owner)
+        return
+    elif change == "tenant":
+        pin([dict(permit, tenant_id=str(uuid4()))])
+    elif change == "duplicate":
+        pin([permit, permit])
+    elif change == "receipt":
+        pin([dict(permit, target_consent_ref="source-grant")])
+    elif change == "pin":
+        monkeypatch.setenv("SAHOOL_EXTENSION_PROBE_SHARES_SHA256", "0" * 64)
+    assert not await coverage_current(conn, event, scope, later, owner)
+    with pytest.raises(ValueError, match="sensor_not_found"):
+        await read(_SENSOR, user=engineer, now=later)

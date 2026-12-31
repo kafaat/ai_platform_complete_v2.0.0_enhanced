@@ -431,6 +431,18 @@ async def test_a_recorded_comparison_is_current_only_while_it_recomputes_the_sam
 
     assert await ask(dict(impact["result"])) is True
     assert await ask(impact["result"] | {"matched_pairs": 2}) is False
+    impact["result"] = {"owner_economics": {"task_bookings": [{"cost": "5.00"}]}}
+    for cost, expected in (("5.00", True), ("6.00", False)):
+        assert (
+            await ask(
+                {
+                    "owner_economics": {
+                        "task_bookings": [{"cost": cost, "booked_return_on_cost_pct": "1.0000"}]
+                    }
+                }
+            )
+            is expected
+        )
     assert await ask(HTTPException(422, "report_field_mismatch")) is False
     assert await ask(ValueError("no reading")) is False
     # An outage says nothing about the records: it must not be shown as a changed study.
@@ -621,6 +633,24 @@ async def test_extension_http_live(monkeypatch, include_bookings):
         assert platform_runtime.get_pool() is pool
         monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", "1")
         monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        from api.task_irrigation_observations import _probe_window
+
+        reviewer = person("reviewer", tenant)
+        async with platform_runtime.tenant_connection(reviewer, read_only=True) as restricted:
+            assert not await restricted.fetchval(
+                "SELECT true FROM farm_access_grants WHERE user_id='engineer'"
+            )
+            await _probe_window(
+                restricted,
+                reviewer,
+                tenant,
+                farm,
+                f,
+                f + "new",
+                "engineer",
+                datetime.now(UTC),
+                True,
+            )
         app = FastAPI()
         app.include_router(observations.router)
         app.include_router(decision_impact.router)
@@ -682,6 +712,7 @@ async def test_extension_http_live(monkeypatch, include_bookings):
                 0,
                 "register",
                 group_id="demo",
+                trial_arm="C",
                 farmer_id="farmer",
                 lead_farmer=True,
                 agronomist_id="engineer",
@@ -876,6 +907,15 @@ async def test_extension_http_live(monkeypatch, include_bookings):
             data = await read("reviewer")
             assert "owner_economics" not in data["impact"]
             assert data["can_review"] and not (await read("engineer"))["can_review"]
+            assert "reviewable_arm" not in data
+            # Only the independent reviewer may see the attestation control.
+            # Survey resolution itself has a separate PostgreSQL suite.
+            from unittest.mock import AsyncMock
+
+            with monkeypatch.context() as patch:
+                patch.setattr(execution_feedback, "_exposure_current", AsyncMock(return_value=True))
+                assert (await read("reviewer"))["reviewable_arm"] == "C"
+                assert "reviewable_arm" not in await read("owner")
             assert data["impact"]["difference_in_differences"]["yield_kg_ha"] == 400
             assert data["impact"]["current"]["kg_per_m3"] is None
             assert "site-note" not in json.dumps(data) and "decision_reason" not in data
@@ -1025,3 +1065,72 @@ async def _check_seasonal_plan(db, tenant, field, post, read):
         field + "new",
     )
     assert "seasonal_plan" not in await read("owner", target=field)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_exposure_requires_current_grant_sensor_and_correct_arm(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from api import task_irrigation_observations as observations
+    from api.execution_feedback import Review, _decide, _owner_cohort
+
+    now = datetime.now(UTC)
+    reviewer = person("reviewer")
+    scope = (reviewer.tenant_id, "f", "s")
+    events = [
+        dict(kind="register", farmer_id="farmer", agronomist_id="engineer", trial_arm="C"),
+        dict(
+            kind="consent",
+            grant=True,
+            reviewer_id="reviewer",
+            event_id="grant",
+            expires_at=(now + timedelta(days=1)).isoformat(),
+        ),
+        dict(kind="sensor_coverage", covered=True),
+        dict(kind="recommendation"),
+        dict(kind="impact", event_id="impact"),
+    ]
+    for i, event in enumerate(events, 1):
+        event.update(actor="engineer", revision=i)
+    conn = AsyncMock()
+    monkeypatch.setattr(execution_feedback, "_still_as_recorded", AsyncMock(return_value=True))
+    check = AsyncMock(return_value=True)
+    monkeypatch.setattr(observations, "coverage_current", check)
+
+    async def review(arm="C", ref="visit", verdict="reviewed"):
+        cmd = Review(
+            kind="review", verdict=verdict, reason="verified", exposure_arm=arm, exposure_ref=ref
+        )
+        return await _decide(conn, reviewer, scope, {}, events, cmd, now)
+
+    for args in (("B",), ("C", None), (None, "visit"), ("C", "visit", "disputed")):
+        with pytest.raises(HTTPException, match="current_exposure_evidence_required"):
+            await review(*args)
+    check.assert_not_awaited()
+    for revision, valid in ((7, True), (3, False)):
+        events[2]["revision"] = revision
+        check.return_value = valid
+        with pytest.raises(HTTPException, match="current_exposure_evidence_required"):
+            await review()
+    check.return_value = True
+    result = await review()
+    assert result["exposure_consent_id"] == "grant"
+    conn.fetch.return_value = [dict(field_id="f", season_id="s")]
+    events.append(dict(result, actor="reviewer"))
+    monkeypatch.setattr(execution_feedback, "_scope", AsyncMock(return_value={"farm_id": "farm"}))
+    monkeypatch.setattr(execution_feedback, "_history", AsyncMock(return_value=events))
+    from core import impact_measurement
+
+    monkeypatch.setattr(
+        impact_measurement,
+        "summarize_cohort",
+        lambda journals, **kw: journals[0]["exposure_current"],
+    )
+    for grant, identity, expected in [
+        (True, "grant", True),
+        (False, "grant", False),
+        (True, "renewed", False),
+    ]:
+        events[1].update(grant=grant, event_id=identity)
+        assert await _owner_cohort(conn, person("owner", scope[0]), "farm", "g", now) is expected

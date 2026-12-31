@@ -100,7 +100,15 @@ function CohortView({ cohort }: { cohort: Cohort }) {
     {comparison.status === 'blocked' ? <p className="text-amber-200">المقارنة معلّقة.{' '}
       {blockedReasons.get(comparison.reason ?? '') ?? 'تحقّق من بيانات المجموعة.'}</p> :
       <div className="overflow-x-auto">
-        <p>A حقول ضابطة. يصف الرمزان B وC المجموعة المسجّلة فقط. لم يُتحقّق من استخدام الأجهزة أو اختلاف الإرشاد بين المجموعتين.</p>
+        {comparison.exposure_status === 'attested' ? <details>
+          <summary>تحليل الحساسية بعد توثيق استخدام الأجهزة والمتابعة</summary>
+          <p>تلقّت المجموعتان الإرشاد المعتاد، ووُثّقت متابعة إضافية في C. يبيّن النطاق تغيّر فرق C − B عند حذف زوج واحد في كل مرة. لا يمثل فترة ثقة.</p>
+          <ul>{metricKeys.map(key => {
+            const row = comparison.sensitivity?.[key];
+            return row && <li key={key}>{metricLabels[key]} · النطاق <bdi>{format.format(row.C_minus_B_min)} … {format.format(row.C_minus_B_max)}</bdi>
+              {' '}· الانحراف المعياري <bdi>B {format.format(row.B_sd)} · C {format.format(row.C_sd)}</bdi></li>;
+          })}</ul>
+        </details> : <p>A حقول ضابطة. يصف الرمزان B وC المجموعة المسجّلة فقط. لم يُتحقّق من استخدام الأجهزة أو اختلاف الإرشاد بين المجموعتين.</p>}
         <table className="w-full tabular-nums">
           <caption className="text-start text-slate-300">متوسط الفروق بين التغيّرات لكل زوج بحسب المجموعة المسجّلة.
             {' '}المقارنة وصفية ولا تثبت السببية. الشرطة تعني نقص القياسات.</caption>
@@ -123,7 +131,7 @@ function CohortView({ cohort }: { cohort: Cohort }) {
 }
 
 function Bookings({ economics }: { economics: OwnerEconomics }) {
-  const { task_bookings, pump_registry } = economics;
+  const { task_bookings, pump_registry, emissions } = economics;
   return <section className="space-y-2 border-t border-slate-800 pt-3">
     <h3 className="font-bold">قيود المهمة وقراءات الضخ</h3>
     {task_bookings.length > 0 && <div className="overflow-x-auto">
@@ -138,6 +146,14 @@ function Bookings({ economics }: { economics: OwnerEconomics }) {
             <td key={key} className="p-2"><bdi dir="ltr">{row[key] ?? '—'}</bdi></td>)}
         </tr>)}</tbody>
       </table>
+    </div>}
+    {task_bookings.map(row => row.booked_return_on_cost_pct != null && <p key={row.currency}>
+      العائد الدفتري على تكلفة المهمة <bdi>{row.currency} {row.booked_return_on_cost_pct}%</bdi>
+    </p>)}
+    {emissions && <div>
+      <p>انبعاثات الأنشطة المسجلة للمهمة فقط · كجم مكافئ ثاني أكسيد الكربون</p>
+      <p>الديزل {emissions.diesel_kg_co2e ?? '—'} · الأسمدة {emissions.fertilizer_kg_co2e ?? '—'} · كهرباء الضخ {emissions.grid_kg_co2e ?? '—'}</p>
+      <p>المجموع التقديري للمصادر المسجّلة {format.format(emissions.covered_total_kg_co2e)}. الشرطة تعني غياب القياس.</p>
     </div>}
     {pump_registry && <p>قراءات الضخ المطابقة عند التسجيل {pump_registry.matched_readings}
       {' '}· إصدار السجل <bdi>{pump_registry.revision}</bdi></p>}
@@ -195,6 +211,7 @@ export default function ExtensionImpactPanel({ fieldId, seasonId }: { fieldId: s
 
 function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonId: string; context: InspectionScope }) {
   const [report, setReport] = useState<ExtensionReport | null>(null);
+  const [exposureRef, setExposureRef] = useState('');
   const [reason, setReason] = useState('');
   const canWithdraw = normalizeRole(context.session[2]) === 'owner' && report?.consent_active === true
     && !!report.reviewer_id && !!report.expires_at;
@@ -218,6 +235,7 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
     setError('');
     setReport(null);
     setReason('');
+    setExposureRef('');
     try {
       assertInspectionSession(context);
       if (action && report) {
@@ -225,7 +243,9 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
           const savedRevision = await withdrawExtensionConsent(scope, report.revision, report.reviewer_id);
           revisionFloor.current = Math.max(revisionFloor.current, savedRevision);
         } else if (action !== 'withdraw') {
-          await reviewExtensionReport(scope, report.revision, action, reason.trim());
+          const exposure = action === 'reviewed' && report.reviewable_arm && exposureRef.trim()
+            ? {exposure_arm: report.reviewable_arm, exposure_ref: exposureRef.trim()} : undefined;
+          await reviewExtensionReport(scope, report.revision, action, reason.trim(), exposure);
           revisionFloor.current = Math.max(revisionFloor.current, report.revision + 1);
         }
         assertInspectionSession(context);
@@ -279,6 +299,11 @@ function ScopedImpact({ fieldId, seasonId, context }: { fieldId: string; seasonI
       <fieldset className="space-y-3 border-t border-slate-800 pt-3">
         <legend>مراجعة مستقلة للإصدار {report.revision}</legend>
         <p>تُسجَّل المراجعة على هذه النسخة من الأدلة فقط. يظل القبول الميداني منفصلًا.</p>
+        {report.reviewable_arm && <label className="block">
+          مرجع شهادة مستقلة اختياري لاستخدام الأجهزة {report.reviewable_arm === 'C' ? 'مع متابعة إضافية' : 'مع الإرشاد المعتاد فقط'}
+          <input type="text" maxLength={50} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2"
+            value={exposureRef} onChange={event => setExposureRef(event.target.value)} />
+        </label>}
         <label>سبب الحكم (من 3 إلى 500 حرف)
           <input type="text" maxLength={500} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2"
             value={reason} onChange={event => setReason(event.target.value)} />
