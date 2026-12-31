@@ -1447,3 +1447,173 @@ async def test_both_fields_are_reported_in_one_currency(journal):
     dollars = journal.report(journal.control, "old", currency="USD")
     asked = await journal.refused("engineer", "baseline", **journal.pair(control_baseline=dollars))
     assert asked[0] == 422
+
+
+async def _seed_4r_sample(journal, zone, now, sampled_on):
+    await journal.alone(f"GRANT SELECT ON lab_samples,soil_lab_results TO {journal.role}")
+    await journal.db.execute(
+        "UPDATE farms SET timezone=$1 WHERE tenant_id=$2::uuid AND farm_id=$3",
+        zone,
+        journal.tenant,
+        journal.farm,
+    )
+    sample = "sample-" + uuid4().hex
+    await journal.db.execute(
+        """INSERT INTO lab_samples(sample_id,tenant_id,field_id,kind,sampled_on,
+                   depth_cm_from,depth_cm_to,latitude,longitude,status,created_by)
+           VALUES($1,$2::uuid,$3,'soil',$4,0,20,15,44,'approved','lab')""",
+        sample,
+        journal.tenant,
+        journal.trial,
+        sampled_on,
+    )
+    await journal.db.execute(
+        """INSERT INTO soil_lab_results(result_id,tenant_id,sample_id,analyte,value_json,
+                   unit,method_code,quality_status,observed_at,approved_by,approved_at)
+           VALUES($1,$2::uuid,$3,'phosphorus_mg_kg','5'::jsonb,'mg/kg','olsen',
+                  'approved',$4,'reviewer',$4)""",
+        uuid4(),
+        journal.tenant,
+        sample,
+        now - timedelta(minutes=30),
+    )
+    return sample
+
+
+@pytest.mark.parametrize(
+    ("zone", "now", "sampled_on", "expected", "sample_selected"),
+    [
+        ("Asia/Aden", datetime(2026, 9, 15, 23, tzinfo=UTC), date(2026, 9, 16), "available", True),
+        (
+            "Asia/Aden",
+            datetime(2026, 9, 15, 23, tzinfo=UTC),
+            date(2026, 9, 16) - timedelta(days=730),
+            "available",
+            True,
+        ),
+        (
+            "Asia/Aden",
+            datetime(2026, 9, 15, 23, tzinfo=UTC),
+            date(2026, 9, 16) - timedelta(days=731),
+            "unavailable",
+            True,
+        ),
+        (
+            "America/Lima",
+            datetime(2026, 9, 16, 1, tzinfo=UTC),
+            date(2026, 9, 16),
+            "unavailable",
+            False,
+        ),
+        (None, None, None, "available", True),
+        ("invalid-zone", None, None, "available", True),
+    ],
+)
+async def test_stored_field_4r_uses_farm_day_live(
+    journal, monkeypatch, zone, now, sampled_on, expected, sample_selected
+):
+    """Actual owner data, tenant connection, farm day and HTTP guard; no fake pool."""
+    from api.routers import nutrients
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    now = now or datetime.now(UTC)
+    sampled_on = sampled_on or now.date() - timedelta(days=1)
+    sample = await _seed_4r_sample(journal, zone, now, sampled_on)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(nutrients, "datetime", FrozenDateTime, raising=False)
+    app = FastAPI()
+    app.include_router(nutrients.router)
+    app.dependency_overrides[platform_runtime.get_current_user] = lambda: journal.user("manager")
+    url = "/api/v1/nutrients/4r-plan"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        result = await client.post(url, params={"field_id": journal.trial})
+        assert result.status_code == 200, result.text
+        plan = result.json()
+        assert plan["status"] == expected
+        # A future-local-day sample must be excluded by SQL, not just labelled stale
+        # by the planner. An old sample remains identified but yields no advice.
+        assert plan["sample_id"] == (sample if sample_selected else None)
+        if expected == "available":
+            assert plan["sampled_on"] == sampled_on.isoformat()
+            assert plan["evidence_ids"]["p_ppm"]
+        else:
+            assert plan["plan"] == []
+            assert plan["evidence_ids"] == {}
+        # Preserve the no-sample outcome and stored-input guard for legacy zones too.
+        empty = await client.post(url, params={"field_id": journal.control})
+        assert empty.status_code == 200 and empty.json()["status"] == "unavailable"
+        mixed = await client.post(url, params={"field_id": journal.trial}, json={"p_ppm": 5})
+        assert mixed.status_code == 422
+        app.dependency_overrides[platform_runtime.get_current_user] = lambda: UserSchema(
+            "other", str(uuid4()), UserRole.MANAGER, "other"
+        )
+        denied = await client.post(url, params={"field_id": journal.trial})
+        assert denied.status_code == 404, denied.text
+
+
+@pytest.mark.parametrize(
+    ("zone", "now", "sampled_on", "refusal"),
+    [
+        ("Asia/Aden", datetime(2026, 9, 15, 23, tzinfo=UTC), date(2026, 9, 16), None),
+        (
+            "Asia/Aden",
+            datetime(2026, 9, 15, 23, tzinfo=UTC),
+            date(2026, 9, 16) - timedelta(days=730),
+            None,
+        ),
+        (
+            "Asia/Aden",
+            datetime(2026, 9, 15, 23, tzinfo=UTC),
+            date(2026, 9, 16) - timedelta(days=731),
+            "current_usable_sample_required",
+        ),
+        (
+            "America/Lima",
+            datetime(2026, 9, 16, 1, tzinfo=UTC),
+            date(2026, 9, 16),
+            "current_approved_sample_required",
+        ),
+    ],
+)
+async def test_extension_soil_plan_uses_farm_day_live(journal, zone, now, sampled_on, refusal):
+    """The extension resolver uses the same actual approved rows and farm-local day."""
+    from api.task_irrigation_observations import SoilPlan, resolve_observation
+
+    local_day = now.astimezone(ZoneInfo(zone)).date()
+    await journal.season(
+        journal.trial + "new",
+        sowing_date=local_day - timedelta(days=15),
+        season_end=local_day + timedelta(days=15),
+    )
+    sample = await _seed_4r_sample(journal, zone, now, sampled_on)
+    async with platform_runtime.tenant_connection(journal.user("manager"), read_only=True) as conn:
+
+        async def resolve():
+            return await resolve_observation(
+                conn,
+                SoilPlan(kind="soil_plan", sample_id=sample),
+                tenant_id=journal.tenant,
+                field_id=journal.trial,
+                season_id=journal.trial + "new",
+                now=now,
+            )
+
+        if refusal:
+            # Future-local samples are excluded by the owner SQL, and stale
+            # approved samples are selected but cannot produce a current plan.
+            with pytest.raises(ValueError, match=f"^{refusal}$"):
+                await resolve()
+        else:
+            result = await resolve()
+            assert result["status"] == "advisory"
+            assert result["nutrient_plan"]["sampled_on"] == sampled_on.isoformat()
+            assert result["nutrient_plan"]["sample_id"] == sample
+            assert result["nutrient_plan"]["evidence_ids"]["p_ppm"]
+            assert result["execution_authorized"] is False
