@@ -1592,6 +1592,9 @@ async def test_budgeted_reservation_rechecks_source_type_after_field_read(
     digest = (await _view(live, start=start)).budget_digest
     original = budget._field_well_source
     dispatches = []
+    # v353 refuses this change now. The re-check stays for a database that has not got it yet,
+    # which is what this setting makes of the owner's session: its triggers do not run.
+    await live["admin"].execute("SET session_replication_role = replica")
 
     async def retype_after_read(conn, tenant_id, field_id, starts_at, ends_at):
         source = await original(conn, tenant_id, field_id, starts_at, ends_at)
@@ -2850,3 +2853,418 @@ async def test_automatic_preopen_rechecks_evidence_after_source_lock(live, preop
         if pending is not None and not pending.done():
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
+
+
+# --- one lock per field for its water sources (v353, ADR-0067,
+# AQUIFER-RESERVATION-ASSIGNMENT-RACE-UNSERIALIZED-01) -------------------------------------------
+# Two real connections of the restricted role. "It waits" is read from pg_blocking_pids: the test
+# names who waits for whom, and nothing here depends on how fast the machine is.
+ASSIGN_SQL = (
+    "INSERT INTO field_irrigation_source_assignments "
+    "(tenant_id, field_id, water_source_id, valid_from) VALUES ($1,$2,$3,$4)"
+)
+RETYPE_SQL = "UPDATE irrigation_water_sources SET source_type=$3 WHERE tenant_id=$1 AND id=$2"
+LOCK_MIGRATION = (
+    Path(__file__).resolve().parents[1] / "migrations" / "v353_field_water_source_lock.sql"
+)
+
+
+@pytest.fixture
+async def writer(live):
+    """Another session of the platform's own role, scoped to the tenant: any writer of sources."""
+    conn = await asyncpg.connect(APP_DSN, statement_cache_size=0)
+    await _scope(conn, live["tenant"])
+    yield conn
+    await conn.close()
+
+
+async def _until_blocked(ctx, task, waiter, holder) -> None:
+    async with asyncio.timeout(10):
+        while holder.get_server_pid() not in await ctx["admin"].fetchval(
+            "SELECT pg_blocking_pids($1)", waiter.get_server_pid()
+        ):
+            assert not task.done(), f"it did not wait: {task}"
+            await asyncio.sleep(0.01)
+
+
+def _hold_open(monkeypatch):
+    """Stop the reservation after its last read and its inserts, before its commit."""
+    written, commit = asyncio.Event(), asyncio.Event()
+
+    async def request_dispatch(self, conn, **kwargs):
+        written.set()
+        await commit.wait()
+        return "aquifer-cert"
+
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    return written, commit
+
+
+async def _on_a_canal(live):
+    """A field that draws on a canal by assignment, on a path whose origin is another canal."""
+    target, origin = await _seed_governed_canal(live)
+    assigned = uuid4()
+    await live["admin"].execute(
+        "INSERT INTO irrigation_water_sources (id, tenant_id, project_id, source_type, name) "
+        "VALUES ($1,$2,$3,'canal','cert-assigned-canal')",
+        assigned,
+        live["tenant"],
+        live["project"],
+    )
+    await live["admin"].execute(ASSIGN_SQL, live["tenant"], target, assigned, VALID_FROM)
+    return target, origin, assigned
+
+
+async def _on_the_well(live):
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    return live["f1"], start, (await _view(live, start=start)).budget_digest
+
+
+def _set(change: str) -> str:
+    return f"UPDATE field_irrigation_source_assignments SET {change} WHERE tenant_id=$1 AND field_id=$2"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "assign_a_well",
+        "add_a_second_well",
+        "suspend_the_well",
+        "remove_the_well",
+        "take_the_row",
+        "bring_a_row",
+    ],
+)
+async def test_the_fields_sources_do_not_change_under_its_open_reservation(
+    live, writer, monkeypatch, change
+):
+    """A (no budget asked) and C (budget charged). A new assignment waits for the reservation; a
+    changed one, which already holds its row, is refused by name and works once that has ended."""
+    start, digest, elsewhere = PERIOD_START + HOUR, None, f"aq-elsewhere-{uuid4()}"
+    if change == "assign_a_well":
+        target, _ = await _seed_governed_canal(live)
+    else:
+        target, start, digest = await _on_the_well(live)
+    statement, args = {
+        "assign_a_well": (ASSIGN_SQL, (live["source"], VALID_FROM)),
+        "add_a_second_well": (ASSIGN_SQL, (live["other_source"], VALID_FROM)),
+        "suspend_the_well": (_set("status='suspended'"), ()),
+        "remove_the_well": (
+            "DELETE FROM field_irrigation_source_assignments WHERE tenant_id=$1 AND field_id=$2",
+            (),
+        ),
+        # The field a row leaves counts as much as the one it goes to.
+        "take_the_row": (_set("field_id=$3"), (elsewhere,)),
+        "bring_a_row": (
+            "UPDATE field_irrigation_source_assignments SET field_id=$2 "
+            "WHERE tenant_id=$1 AND field_id=$3",
+            (elsewhere,),
+        ),
+    }[change]
+    if change == "bring_a_row":
+        await live["admin"].execute(
+            ASSIGN_SQL, live["tenant"], elsewhere, live["other_source"], VALID_FROM
+        )
+
+    def edit():
+        return writer.execute(statement, live["tenant"], target, *args)
+
+    written, commit = _hold_open(monkeypatch)
+    reserve = asyncio.create_task(
+        _reserve_governed(
+            live, target_id=target, start=start, flow="10", ref=f"open-{change}", digest=digest
+        )
+    )
+    await asyncio.wait_for(written.wait(), 10)
+    waiting = asyncio.create_task(edit())
+    try:
+        if statement is ASSIGN_SQL:
+            await _until_blocked(live, waiting, writer, live["app"])
+        else:
+            with pytest.raises(asyncpg.LockNotAvailableError, match="field_water_source_in_use"):
+                await asyncio.wait_for(waiting, 5)
+    finally:
+        commit.set()
+        await asyncio.wait({reserve, waiting}, timeout=10)
+    assert len((await reserve).reservation_ids) == 2
+    assert (await (waiting if statement is ASSIGN_SQL else edit())).endswith(" 1")
+
+
+@pytest.mark.parametrize("outcome", ["commit", "rollback"])
+@pytest.mark.parametrize("case", ["first_well", "second_well"])
+async def test_a_reservation_waits_for_an_assignment_not_yet_committed(live, writer, case, outcome):
+    """B (first well) and D (a second one): the locked read sees what the writer committed."""
+    start, digest = PERIOD_START + HOUR, None
+    if case == "first_well":
+        target, _ = await _seed_governed_canal(live)
+        well, refusal = live["source"], "^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"
+    else:
+        target, start, digest = await _on_the_well(live)
+        well, refusal = live["other_source"], "^AQUIFER_MULTIPLE_WELL_SOURCES$"
+    change = writer.transaction()
+    await change.start()
+    await writer.execute(ASSIGN_SQL, live["tenant"], target, well, VALID_FROM)
+    reserve = asyncio.create_task(
+        _reserve_governed(live, target_id=target, start=start, flow="10", ref=case, digest=digest)
+    )
+    try:
+        await _until_blocked(live, reserve, live["app"], writer)
+    finally:
+        await getattr(change, outcome)()
+    if outcome == "rollback":
+        assert len((await reserve).reservation_ids) == 2
+    else:
+        with pytest.raises(ValueError, match=refusal):
+            await reserve
+        assert await _written(live) == (0, 0)
+
+
+async def test_a_source_cannot_become_a_well_under_an_open_reservation(live, writer, monkeypatch):
+    """The fifth interleaving. It is refused at once, not left waiting: see the deadlock tests."""
+    target, _, assigned = await _on_a_canal(live)
+    written, commit = _hold_open(monkeypatch)
+    reserve = asyncio.create_task(
+        _reserve_governed(live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="open")
+    )
+    await asyncio.wait_for(written.wait(), 10)
+    try:
+        for statement, args in (
+            (RETYPE_SQL, ("well",)),
+            ("DELETE FROM irrigation_water_sources WHERE tenant_id=$1 AND id=$2", ()),
+        ):
+            with pytest.raises(asyncpg.LockNotAvailableError, match="field_water_source_in_use"):
+                await asyncio.wait_for(
+                    writer.execute(statement, live["tenant"], assigned, *args), 5
+                )
+        # What does not change which water it is does not wait for anyone.
+        renamed = "UPDATE irrigation_water_sources SET name='renamed' WHERE tenant_id=$1 AND id=$2"
+        assert await writer.execute(renamed, live["tenant"], assigned) == "UPDATE 1"
+    finally:
+        commit.set()
+        await asyncio.wait({reserve}, timeout=10)
+    assert len((await reserve).reservation_ids) == 2
+    assert await writer.execute(RETYPE_SQL, live["tenant"], assigned, "well") == "UPDATE 1"
+
+
+async def test_a_reservation_waits_for_a_source_becoming_a_well(live, writer):
+    target, _, assigned = await _on_a_canal(live)
+    async with writer.transaction():
+        await writer.execute(RETYPE_SQL, live["tenant"], assigned, "well")
+        reserve = asyncio.create_task(
+            _reserve_governed(
+                live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="retyped"
+            )
+        )
+        await _until_blocked(live, reserve, live["app"], writer)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await reserve
+    assert await _written(live) == (0, 0)
+
+
+async def test_a_source_changes_type_only_after_an_assignment_to_it_is_committed(live, writer):
+    """Before that commit the change could not see the new field, so it would not lock it."""
+    target, _, assigned = await _on_a_canal(live)
+    fresh, admin = f"aq-fresh-{uuid4()}", live["admin"]
+    watch = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    try:
+        async with writer.transaction():
+            await writer.execute(ASSIGN_SQL, live["tenant"], fresh, assigned, VALID_FROM)
+
+            async def retype():
+                async with admin.transaction():
+                    await admin.execute(RETYPE_SQL, live["tenant"], assigned, "well")
+                    return await watch.fetch(
+                        "SELECT f FROM unnest($2::text[]) f WHERE NOT pg_try_advisory_lock("
+                        "hashtextextended('field-water-source:' || $1::uuid || ':' || f, 0))",
+                        live["tenant"],
+                        [target, fresh, "another-field"],
+                    )
+
+            async def until_done():
+                # PostgreSQL wakes the waiter a moment before it frees the writer's field lock. A
+                # refusal then names the new field, which is what must have been seen.
+                while True:
+                    try:
+                        return await retype()
+                    except asyncpg.LockNotAvailableError as refused:
+                        assert fresh in refused.detail
+                        await asyncio.sleep(0.02)
+
+            edit = asyncio.create_task(until_done())
+            await _until_blocked({"admin": watch}, edit, admin, writer)
+        locked = {row["f"] for row in await asyncio.wait_for(edit, 10)}
+        assert locked == {target, fresh}
+    finally:
+        await watch.close()
+
+
+async def test_a_change_met_halfway_never_deadlocks_the_reservation(live, writer, monkeypatch):
+    """The reservation holds the field and wants the source row, the change holds the row."""
+    from api import irrigation_source_binding as budget
+
+    target, start, digest = await _on_the_well(live)
+    original, refused = budget._field_well_source, []
+
+    async def change_then_go_on(conn, *args):
+        source = await original(conn, *args)
+        with pytest.raises(asyncpg.LockNotAvailableError) as error:
+            await asyncio.wait_for(
+                writer.execute(RETYPE_SQL, live["tenant"], live["source"], "canal"), 5
+            )
+        refused.append(error.value.detail)
+        return source
+
+    monkeypatch.setattr(budget, "_field_well_source", change_then_go_on)
+    outcome = await _reserve_governed(
+        live, target_id=target, start=start, flow="10", ref="halfway", digest=digest
+    )
+    assert len(outcome.reservation_ids) == 2
+    assert refused and target in refused[0]
+
+
+async def test_many_writers_and_reservations_never_deadlock(live, writer, monkeypatch):
+    """The platform's order and raw SQL together, on two fields of one source."""
+    from api.idempotency import WriteInProgress
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    _, adapter, _, _ = _modules()
+    start, digest = (await _on_the_well(live))[1:]
+    tenant, source, second = live["tenant"], live["source"], live["other_source"]
+    admin = live["admin"]
+    seen, rounds = [], 25
+
+    async def reservations():
+        for turn in range(rounds):
+            try:
+                await _reserve_governed(
+                    live, target_id=live["f1"], start=start, flow="1", ref=f"t{turn}", digest=digest
+                )
+                seen.append("reserved")
+            except (ValueError, WriteInProgress, adapter.CapacityNotAdmissible) as exc:
+                seen.append(str(exc))
+
+    async def platform_writer():
+        for turn in range(rounds):
+            async with writer.transaction():
+                await lock_field_water_sources(writer, tenant, live["f1"])
+                await writer.fetch(
+                    "SELECT 1 FROM irrigation_water_sources WHERE tenant_id=$1 ORDER BY name FOR SHARE",
+                    tenant,
+                )
+                await writer.execute(
+                    _set("water_source_id=$3"),
+                    tenant,
+                    live["f1"],
+                    second if turn % 2 else source,
+                )
+
+    async def raw_writer():
+        for turn in range(rounds):
+            try:
+                await admin.execute(RETYPE_SQL, tenant, source, "canal" if turn % 2 else "well")
+                seen.append("retyped")
+            except asyncpg.LockNotAvailableError:
+                seen.append("busy")
+            try:
+                await admin.execute(_set("note='seen'"), tenant, live["f1"])
+                seen.append("noted")
+            except asyncpg.LockNotAvailableError:
+                seen.append("busy")
+
+    # A deadlock is an exception here (40P01) and fails the gather.
+    await asyncio.wait_for(asyncio.gather(reservations(), platform_writer(), raw_writer()), 60)
+    assert len(seen) == 3 * rounds, seen
+
+
+async def test_a_stuck_writer_delays_a_reservation_by_the_short_wait_only(live, writer):
+    from api.idempotency import LOCK_WAIT_S, WriteInProgress
+
+    target, _ = await _seed_governed_canal(live)
+    clock = asyncio.get_running_loop().time
+    async with writer.transaction():
+        await writer.execute(ASSIGN_SQL, live["tenant"], target, live["source"], VALID_FROM)
+        began = clock()
+        with pytest.raises(WriteInProgress):
+            stuck = _reserve_governed(
+                live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="stuck"
+            )
+            await asyncio.wait_for(stuck, LOCK_WAIT_S + 8)
+        assert LOCK_WAIT_S - 0.5 < clock() - began < LOCK_WAIT_S + 5
+        # Another field, and the same field id of another tenant, are other water.
+        for tenant, field in ((live["tenant"], live["f2"]), (uuid4(), target)):
+            assert await live["admin"].fetchval(
+                "SELECT pg_try_advisory_xact_lock("
+                "hashtextextended('field-water-source:' || $1::uuid || ':' || $2::text, 0))",
+                tenant,
+                field,
+            )
+    assert await _written(live) == (0, 0)
+
+
+async def test_settling_used_water_never_waits_for_a_change_of_the_source(live, writer):
+    budget, _, _, lifecycle = _modules()
+    target, start, digest = await _on_the_well(live)
+    outcome = await _reserve_governed(
+        live, target_id=target, start=start, flow="100", ref="to-settle", digest=digest
+    )
+    app, tenant = live["app"], live["tenant"]
+    charged = await app.fetchval(
+        "SELECT reservation_id FROM irrigation_resource_reservations "
+        "WHERE evaluation_id=$1::uuid AND resource_node_id=$2",
+        outcome.evaluation_id,
+        live["n1"],
+    )
+    async with writer.transaction():
+        await writer.execute(
+            _set("status='suspended'"),
+            tenant,
+            target,
+        )
+        async with app.transaction():
+            await app.execute("SET LOCAL lock_timeout = '1ms'")
+            await lifecycle.transition(
+                app,
+                tenant_id=tenant,
+                reservation_id=charged,
+                target_state="active",
+                reason="started",
+                correlation_id=tenant,
+            )
+            settled = await budget.settle_aquifer_reservation(
+                app, tenant_id=str(tenant), reservation_id=charged, proven_m3=Decimal("40")
+            )
+    assert settled.proven_m3 == Decimal("40")
+
+
+def _body(path: Path) -> str:
+    sql = path.read_text(encoding="utf-8")
+    assert sql.count("\nBEGIN;\n") == 1 and sql.endswith("COMMIT;\n")
+    return sql.replace("\nBEGIN;\n", "\n").removesuffix("COMMIT;\n")
+
+
+async def test_v353_goes_down_and_up_again_and_keeps_every_row(live):
+    """In one transaction that is rolled back: the database keeps the lock for everyone else."""
+    admin = live["admin"]
+    objects = (
+        "SELECT (SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_field_source_assignment_lock',"
+        "'trg_water_source_identity_lock')) || '/' || "
+        "(SELECT count(*) FROM pg_proc WHERE proname IN ('field_source_assignment_lock',"
+        "'water_source_identity_lock'))"
+    )
+    rows = "SELECT count(*) FROM field_irrigation_source_assignments"
+    assert await admin.fetchval(objects) == "2/2"
+    before = await admin.fetchval(rows)
+    change = admin.transaction()
+    await change.start()
+    try:
+        for _ in range(2):
+            await admin.execute(_body(LOCK_MIGRATION.with_suffix(".down.sql")))
+            assert await admin.fetchval(objects) == "0/0"
+        for _ in range(2):
+            await admin.execute(_body(LOCK_MIGRATION))
+            assert await admin.fetchval(objects) == "2/2"
+        assert await admin.fetchval(rows) == before
+    finally:
+        await change.rollback()

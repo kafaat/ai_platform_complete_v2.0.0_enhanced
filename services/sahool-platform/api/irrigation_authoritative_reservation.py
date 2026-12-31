@@ -35,6 +35,7 @@ from api.irrigation_reservation_adapter import (
 from api.irrigation_source_binding import (
     aquifer_allocation_blocker,
     aquifer_period_budget_resolver,
+    lock_field_water_sources,
     remaining_aquifer_allocation,
 )
 
@@ -197,6 +198,12 @@ async def reserve_authoritative_intent(
             start=requested_start,
             end=requested_end,
         )
+
+    async def activated_then_locked() -> None:
+        # The gate comes before every lock. The binding is read again after this one.
+        await (activation_guard or build_activation_guard())()
+        await lock_field_water_sources(conn, tenant_id, field_id)
+
     return await reserve_and_request_dispatch_db(
         conn,
         tenant_id=tenant_id,
@@ -212,9 +219,7 @@ async def reserve_authoritative_intent(
         idempotency_key=idempotency_key,
         canonical_hydraulic_capability_id=resolved.capability_id,
         capability_digest=resolved.capability_digest,
-        activation_guard=(
-            activation_guard if activation_guard is not None else build_activation_guard()
-        ),
+        activation_guard=activated_then_locked,
         validate_locked_resources=validate_locked_resources,
         resolve_period_volume_budget=resolve_budget,
         opening_flow_m3h=opening_flow_m3h,

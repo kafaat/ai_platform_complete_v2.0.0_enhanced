@@ -406,3 +406,31 @@ def test_d02_a_sample_is_taken_only_from_a_source_the_field_uses():
         assert (await post_sample(client, url, params, _sample())).status_code == 201
 
     _run(case)
+
+
+def test_the_platforms_own_edit_takes_the_fields_lock_before_any_source_row():
+    """v353: held elsewhere (a reservation), the edit answers 503 within the short wait. Its own
+    lock does that, not the trigger's: the trigger waits without a limit."""
+
+    async def case(client, db, fields, actor):
+        f = fields[0]
+        a, b = [await create(client, f, name) for name in ("a", "b")]
+        assert (
+            await post(client, f, mix((await view(client, f))["revision"], (a, 1)))
+        ).status_code == 200
+        before = await view(client, f)
+        tenant = await db.fetchval("SELECT tenant_id::text FROM fields WHERE field_id=$1", f)
+        async with db.transaction():
+            await db.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"field-water-source:{tenant}:{f}",
+            )
+            # What this edit would need after the lock is held too: it must not get that far.
+            await db.execute("SELECT 1 FROM irrigation_water_sources WHERE id=$1 FOR UPDATE", b)
+            held = await asyncio.wait_for(post(client, f, mix(before["revision"], (b, 1))), 10)
+        assert held.status_code == 503
+        assert held.json()["detail"]["reason_code"] == "write_in_progress"
+        assert (await view(client, f))["assignments"] == before["assignments"]
+        assert (await post(client, f, mix(before["revision"], (b, 1)))).status_code == 200
+
+    _run(case)

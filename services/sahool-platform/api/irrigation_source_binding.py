@@ -557,6 +557,23 @@ WHERE tenant_id = $1::uuid AND water_source_id = $2 AND budget_kind IS NOT NULL
 """
 
 
+async def lock_field_water_sources(conn: Any, tenant_id: Any, field_id: str) -> None:
+    """Order a decision on the field's water source against every change of that source.
+
+    v353's triggers take the same key for any writer of the field's assignments or of the type of
+    a source it draws on, so what is read after this call holds until the caller's commit. Take it
+    before the hydraulic nodes, the source rows and the aquifer. Never for a stop, a close or a
+    settlement: those must not wait for a person editing sources. Waits at most ``LOCK_WAIT_S``.
+    """
+    from api.idempotency import take_lock
+
+    await take_lock(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        f"field-water-source:{uuid.UUID(str(tenant_id))}:{field_id}",
+    )
+
+
 class AquiferBudgetUnresolvable(ValueError):
     """The field's budget cannot be identified without guessing (e.g. two well sources)."""
 
@@ -1359,6 +1376,8 @@ async def change_field_sources(conn, user, field_id, req, key):
                 "status": "registered",
             }
 
+        # Before any row a reservation of this field reads: v353 takes it again, at no wait.
+        await lock_field_water_sources(conn, tenant, field_id)
         catalog = await conn.fetch(_SOURCE_ROWS + " FOR SHARE OF s,p", tenant, farm, field_id)
         allowed = {s["source_id"] for s in catalog if _selectable(s)}
         if any(str(s.source_id) not in allowed for s in req.sources):

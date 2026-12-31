@@ -929,8 +929,12 @@ async def _hold_water(
 ) -> HeldReservation | list[str]:
     """Reserve, or reuse, the authorization's water; else the flags of an opening without one."""
     from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+    from api.idempotency import WriteInProgress
     from api.irrigation_activation_gate import IrrigationActivationNotEnabled
-    from api.irrigation_source_binding import aquifer_allocation_blocker
+    from api.irrigation_source_binding import (
+        aquifer_allocation_blocker,
+        lock_field_water_sources,
+    )
     from api.lab_store import soil_opening_blocker
 
     fields = await _plan_fields(conn, tenant_id, plan)
@@ -945,6 +949,11 @@ async def _hold_water(
     # A closed or open-ended window still has to be classified: is this a well field at all?
     until = planned_end if planned_end is not None and planned_end > start else start + timedelta(1)
     on_well = False
+    try:
+        for field_id in fields:  # sorted, and before the authorization, dose and aquifer locks
+            await lock_field_water_sources(conn, tenant_id, field_id)
+    except WriteInProgress as exc:
+        raise AutomaticReservationRefused("AQUIFER_FIELD_SOURCE_BEING_CHANGED", 503) from exc
     for field_id in fields:
         blocker = await aquifer_allocation_blocker(
             conn,

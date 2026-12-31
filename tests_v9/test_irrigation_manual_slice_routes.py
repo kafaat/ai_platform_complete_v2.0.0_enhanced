@@ -47,6 +47,8 @@ class FakeConn:
         # DECISION-02: the water-quality gate reads the field's bound sources last (none here).
         self.water_gate_reads: list[tuple] = []
         self.water_gate_error = False
+        # The field's water-source lock (ADR-0067) writes nothing, so it is kept apart.
+        self.source_locks: list[str] = []
 
     @contextlib.asynccontextmanager
     async def transaction(self):
@@ -79,6 +81,11 @@ class FakeConn:
         return rows[-1] if rows else None
 
     async def execute(self, sql, *args):
+        if sql.startswith("SET LOCAL lock_timeout"):
+            return
+        if sql.startswith("SELECT pg_advisory_xact_lock(") and "field-water-source:" in args[0]:
+            self.source_locks.append(args[0])
+            return
         self.executed.append((" ".join(sql.split()), args))
 
     async def fetch(self, sql, *args):

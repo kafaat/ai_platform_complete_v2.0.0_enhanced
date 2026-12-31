@@ -330,6 +330,7 @@
       "v349_weather_overlay_evidence.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v353_field_water_source_lock.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9895,6 +9896,7 @@
       "v348_field_measurement_events.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v353_field_water_source_lock.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9973,6 +9975,7 @@
       "v349_weather_overlay_evidence.down.sql",
       "v350_extension_events.down.sql",
       "v351_nursery_events.down.sql",
+      "v353_field_water_source_lock.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10313,6 +10316,7 @@
       "v349_weather_overlay_evidence.sql",
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
+      "v353_field_water_source_lock.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10506,7 +10510,7 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 330,
+    "manifest_entries": 331,
     "manifest_missing_count": 0,
     "policies": 263,
     "policy_declarations": 263,
@@ -10514,7 +10518,7 @@
     "rls_enabled": 253,
     "rls_forced": 236,
     "runtime_verified": false,
-    "sql_files": 395,
+    "sql_files": 397,
     "surviving_policies": 256,
     "tables": 384,
     "tenant_column_unknown": 0,

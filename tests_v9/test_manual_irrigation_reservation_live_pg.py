@@ -1929,3 +1929,85 @@ async def test_a_lost_assignment_is_placed_by_the_seasons_well_graph(manual_live
             ctx["source"],
         )
     assert await _start_result(route, ctx, execution_id) == (200, "started")
+
+
+# ── one lock per field for its water sources (v353, ADR-0067) ───────────────────────────────────
+_WELL_AGAIN = (
+    "UPDATE field_irrigation_source_assignments SET status='active' "
+    "WHERE tenant_id=$1 AND field_id=$2"
+)
+
+
+@pytest.mark.parametrize("target", ["approved", "started"])
+async def test_a_decision_without_water_waits_for_a_well_not_yet_committed(
+    manual_live, monkeypatch, target
+):
+    """A field that is off its well asks for no reservation; a well coming back must be seen."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    await ctx["admin"].execute(
+        _WELL_AGAIN.replace("'active'", "'suspended'"), ctx["tenant"], ctx["f1"]
+    )
+    execution_id = await _execution(
+        ctx, "f1", **({"state": "approved"} if target == "started" else {})
+    )
+    decide = (
+        _start_result(route, ctx, execution_id)
+        if target == "started"
+        else _transition(route, ctx, execution_id, "approved")
+    )
+    await _scope(ctx["peer"], ctx["tenant"])
+    async with ctx["peer"].transaction():
+        await ctx["peer"].execute(_WELL_AGAIN, ctx["tenant"], ctx["f1"])
+        decision = asyncio.create_task(decide)
+        await _until_waiting(decision)
+    answer = await asyncio.wait_for(decision, 20)
+    if target == "started":
+        assert answer == (409, "AQUIFER_MANUAL_RESERVATION_REQUIRED")
+    else:
+        assert answer["water_reservation"]["reservation_ids"]
+        assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"reserved"}
+
+
+async def test_a_stop_a_confirmation_and_a_cancel_never_wait_for_the_source(
+    manual_live, monkeypatch
+):
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    running, waiting = await _execution(ctx, "f1"), await _execution(ctx, "f2")
+    for execution_id, target in (
+        (running, "approved"),
+        (running, "started"),
+        (waiting, "approved"),
+    ):
+        await _transition(route, ctx, execution_id, target)
+    async with ctx["peer"].transaction():
+        for field in sorted((ctx["f1"], ctx["f2"])):
+            await lock_field_water_sources(ctx["peer"], ctx["tenant"], field)
+        # Any wait on that lock would end in 503 after two seconds.
+        await _transition(route, ctx, running, "stopped")
+        confirmed = await _confirm(route, ctx, running, meter="450")
+        await _transition(route, ctx, waiting, "cancelled")
+    assert confirmed.aquifer_settlement["status"] == "settled"
+    assert await _balance(ctx) == (Decimal("450"), Decimal("0"), Decimal("2050"))
+
+
+async def test_a_start_behind_a_stuck_writer_says_so_and_changes_nothing(manual_live, monkeypatch):
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    before = await _snapshot(ctx, execution_id)
+    async with ctx["peer"].transaction():
+        await lock_field_water_sources(ctx["peer"], ctx["tenant"], ctx["f1"])
+        status, detail = await asyncio.wait_for(_start_result(route, ctx, execution_id), 10)
+    assert (status, detail["reason_code"]) == (503, "write_in_progress")
+    assert await _snapshot(ctx, execution_id) == before
+    assert await _start_result(route, ctx, execution_id) == (200, "started")

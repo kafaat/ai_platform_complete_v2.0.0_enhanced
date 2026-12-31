@@ -1027,6 +1027,11 @@ async def manual_transition_reservation(
         raise ManualReservationRefused("AQUIFER_BUDGET_DIGEST_ONLY_AT_APPROVAL", 422)
     if req.emergency_reason is not None and target != ManualExecutionState.STARTED:
         raise ManualReservationRefused("EMERGENCY_REASON_ONLY_AT_START", 422)
+    if target in (ManualExecutionState.APPROVED, ManualExecutionState.STARTED):
+        from api.irrigation_source_binding import lock_field_water_sources
+
+        # Both ask below whether the field draws on a well. A cancel or a stop never waits here.
+        await lock_field_water_sources(conn, tenant_id, row["field_id"])
     if target == ManualExecutionState.APPROVED:
         return await _reserve_for_approval(
             conn,

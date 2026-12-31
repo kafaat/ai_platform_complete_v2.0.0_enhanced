@@ -93,7 +93,8 @@ therefore holds for wells under one source; multi-source aquifers are owner deci
   existing key scheme (`SP/api/irrigation_capacity_reservation.py:131-145`), then re-reads the
   row `FOR SHARE` after the lock. The adapter has already locked the hydraulic nodes in their
   canonical order (`SP/api/irrigation_reservation_adapter.py:251-256`); the aquifer lock is
-  always taken after them, so every reserver takes locks in the same order.
+  always taken after them, so every reserver takes locks in the same order. Before the nodes comes
+  the field's water-source lock, which every writer of its sources takes too (v353, ADR-0067).
 - **Persisted binding:** the adapter already records
   `derating_factors.period_volume_budgets[<node>]` on the immutable evaluation
   (`SP/api/irrigation_reservation_adapter.py:280-285`, `:337`). v293 adds

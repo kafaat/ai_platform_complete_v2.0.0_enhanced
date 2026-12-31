@@ -619,3 +619,50 @@ async def test_a_refused_attempt_does_not_prove_its_own_valve(auto):  # noqa: F8
     assert await _preopen(ctx, authorization, device_id="valve-2") == (
         "automatic_well_reservation_not_for_this_opening"
     )
+
+
+# ── one lock per field for its water sources (v353, ADR-0067) ───────────────────────────────────
+async def _well_uncommitted(ctx, writer, field):
+    await writer.execute(
+        "INSERT INTO field_irrigation_source_assignments"
+        " (tenant_id, field_id, water_source_id, valid_from) VALUES ($1, $2, $3, $4)",
+        ctx["tenant"],
+        ctx[field],
+        ctx["source"],
+        datetime.now(UTC) - HOUR,
+    )
+
+
+async def test_an_opening_without_water_waits_for_a_well_not_yet_committed(auto):  # noqa: F811
+    ctx, writer = auto, auto["peer"]
+    await _budget(ctx, "2500")
+    await _scope(writer, ctx["tenant"])
+    authorization = ctx["owner"].authorize(ctx["dry"])
+    # Held past the short wait: refused by its own name, and decision-service is not blamed.
+    async with writer.transaction():
+        await _well_uncommitted(ctx, writer, "dry")
+        held = await asyncio.wait_for(_refused(ctx, authorization), 10)
+        assert held == (503, "AQUIFER_FIELD_SOURCE_BEING_CHANGED")
+        assert ctx["owner"].asked == []
+        opening = asyncio.create_task(_refused(ctx, authorization))
+        await _until_waiting(opening)
+    # The field is on a well now, and this one has no hydraulic path to charge.
+    assert await asyncio.wait_for(opening, 20) == (
+        409,
+        "AQUIFER_AUTOMATIC_HYDRAULIC_TARGET_UNBOUND",
+    )
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+async def test_recording_a_run_never_waits_for_a_change_of_the_source(auto):  # noqa: F811
+    from api.irrigation_source_binding import lock_field_water_sources
+
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    async with ctx["peer"].transaction():
+        await lock_field_water_sources(ctx["peer"], ctx["tenant"], ctx["f1"])
+        settled = (await run.record())["water_reservation"]
+    assert settled["status"] == "settled"
+    assert (await _balance(ctx))[0] == 450
