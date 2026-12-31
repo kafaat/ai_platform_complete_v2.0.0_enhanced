@@ -3640,7 +3640,7 @@
       "kind": "lineage_stage",
       "stage": "receipt",
       "order": 8,
-      "evidence_count": 90,
+      "evidence_count": 91,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -3738,6 +3738,7 @@
         "services/sahool-platform/tests/test_precision_execution_loop_c3.py",
         "services/sahool-platform/tests/test_registry_bff_response_binding.py",
         "services/soil-service/test_soil_execution_authority.py",
+        "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/routers/verification.py",
@@ -5097,7 +5098,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 84,
-      "target_evidence_count": 90,
+      "target_evidence_count": 91,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -5132,7 +5133,7 @@
         "services/vegetation-analysis-service/test_ground_verification_bridge.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 90,
+      "source_evidence_count": 91,
       "target_evidence_count": 90,
       "static_supported": true,
       "runtime_verified": false
@@ -5211,5 +5212,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9b8f88fb81835e80a11051d707414b34ee475589d43a3a05b792f6514dc312e0"
+  "content_sha256": "c881bffc60d8e7b6e48af2d45ceb6019f03ef4bafb7ab78ddc9762292483a66b"
 }

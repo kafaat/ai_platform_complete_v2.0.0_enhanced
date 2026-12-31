@@ -10388,7 +10388,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/diagnoses.py",
-    "line": 38,
+    "line": 64,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/diagnoses",
     "handler": "generate_diagnosis",
@@ -10397,7 +10397,7 @@
   {
     "service": "vegetation-analysis-service",
     "file": "services/vegetation-analysis-service/routers/diagnoses.py",
-    "line": 62,
+    "line": 88,
     "method": "POST",
     "path": "/v1/anomalies/{anomaly_ref:path}/decision-referrals",
     "handler": "refer_to_decision",

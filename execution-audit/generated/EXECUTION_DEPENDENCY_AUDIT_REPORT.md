@@ -6,11 +6,11 @@
 
 - Python files parsed: **2646**
 - FastAPI-style route handlers: **1131**
-- Static function-call edges: **188640**
+- Static function-call edges: **188803**
 - Registration/dynamic-import edges (not tool executions): **1215**
-- Unresolved decorator applications for review: **3753**
+- Unresolved decorator applications for review: **3756**
 - Dead-code candidates: **705**
-- Duplicate function groups: **71**
+- Duplicate function groups: **70**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
@@ -41,7 +41,6 @@
 | `1259184f437d28e1` | 3 |
 | `1652c685e5ed27fa` | 4 |
 | `18a46eb263382a99` | 2 |
-| `210669faa3dfe573` | 2 |
 | `27213e0b8be4077c` | 5 |
 | `2ac76be9ec8e6a99` | 2 |
 | `2cab8792318c3811` | 2 |
@@ -83,6 +82,7 @@
 | `9160c907b799819a` | 2 |
 | `9975dc50917af5bc` | 2 |
 | `9a56f9ef2c0b10cb` | 2 |
+| `9cd96fdce320f870` | 2 |
 
 ## Interpretation
 

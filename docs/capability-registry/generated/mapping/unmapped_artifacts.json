@@ -5904,10 +5904,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/evidence_contract.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/fallback_strategies.py",
     "kind": "backend"
   },

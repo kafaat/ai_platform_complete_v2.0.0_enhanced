@@ -1,7 +1,7 @@
 {
-  "CAPABILITY_MAPPING_REPORT.md": "7a9d021c4e69ce5fa26699d01060ec74aadfa43fa4f8b66556d4863c33729f1c",
+  "CAPABILITY_MAPPING_REPORT.md": "5ece373dd7ac35e749cc59d1151bfb34d1315cf0921635242176e26928dba62d",
   "ambiguous_artifacts.json": "8e1aadc8d7c9a719e77ac7baada06df572fe3605e9181f17cf1202a651a14f61",
-  "capability_mapping.csv": "cfdb6a12055cf8d36c07dc38508368c8f9e9152844e58d586636956a3c0091e4",
-  "capability_mapping.json": "7ad9a57c3ea31e89e09f4a2be44cecc72d88b96e9d564d60fc5f459d205cac75",
-  "unmapped_artifacts.json": "784463332a1dcd0ede3d0831521196b9860fdb20e0932571caa549263ab321e5"
+  "capability_mapping.csv": "33531803ec636b8c04c1bb2694eae1ad2f3daee128f5a51971a3396f020a759a",
+  "capability_mapping.json": "921acb366a9dd3f000a1dc2c745467a046fedc99afc873ec85f37193fa85fa7f",
+  "unmapped_artifacts.json": "810a3d969f83a9454ad0e00983a19351215f0ff863ef42d56d8270700abf270b"
 }

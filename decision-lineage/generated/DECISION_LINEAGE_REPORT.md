@@ -22,7 +22,7 @@
 | 5 | `plan` | `decision-service` | 87 |
 | 6 | `authorization` | `sahool-platform` | 390 |
 | 7 | `request` | `decision-service` | 84 |
-| 8 | `receipt` | `decision-service` | 90 |
+| 8 | `receipt` | `decision-service` | 91 |
 | 9 | `outcome` | `sahool-platform` | 90 |
 | 10 | `learning` | `sahool-platform` | 593 |
 

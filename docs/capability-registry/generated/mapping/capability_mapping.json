@@ -25,7 +25,7 @@
       "tests": 3364,
       "web": 818
     },
-    "unmapped_artifacts": 4322,
+    "unmapped_artifacts": 4321,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
       "python_functional": 5015,
@@ -11651,23 +11651,23 @@
       ],
       "database": [
         {
-          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:1040",
+          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:1097",
           "score": 18
         },
         {
-          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:916",
+          "value": "odoo_sync_log @ tests_v9/test_odoo_bridge_tenant_honesty.py:973",
           "score": 18
         },
         {
-          "value": "procurement_order_items @ tests_v9/test_odoo_bridge_tenant_honesty.py:1037",
+          "value": "procurement_order_items @ tests_v9/test_odoo_bridge_tenant_honesty.py:1094",
           "score": 18
         },
         {
-          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:1032",
+          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:1089",
           "score": 18
         },
         {
-          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:911",
+          "value": "procurement_orders @ tests_v9/test_odoo_bridge_tenant_honesty.py:968",
           "score": 18
         },
         {
@@ -11715,7 +11715,7 @@
       ],
       "events": [
         {
-          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1351",
+          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1369",
           "score": 18
         },
         {
@@ -11727,7 +11727,7 @@
           "score": 18
         },
         {
-          "value": "sahool.erp_purchase_order_attempt.v1 @ tests_v9/test_odoo_bridge_tenant_honesty.py:1304",
+          "value": "sahool.erp_purchase_order_attempt.v1 @ tests_v9/test_odoo_bridge_tenant_honesty.py:1361",
           "score": 18
         }
       ],
@@ -12175,7 +12175,7 @@
       ],
       "events": [
         {
-          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1351",
+          "value": "sahool.erp_field_cost_attempt.v1 @ services/odoo-bridge/erp_runtime.py:1369",
           "score": 17
         },
         {
@@ -25996,6 +25996,14 @@
           ]
         },
         {
+          "path": "services/ai_agronomist/evidence_contract.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/ai_agronomist/runtime_evidence.py",
           "score": 8,
           "signals": [
@@ -28710,7 +28718,7 @@
         "tests": 36
       },
       "evidence_counts": {
-        "backend": 68,
+        "backend": 69,
         "routes": 50,
         "database": 7,
         "events": 100,
@@ -46328,10 +46336,6 @@
     },
     {
       "path": "services/ai_agronomist/engine_proposal_client.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/ai_agronomist/evidence_contract.py",
       "kind": "backend"
     },
     {
@@ -93410,7 +93414,7 @@
         {
           "source": "services/vegetation-analysis-service/anomaly_runtime.py",
           "kind": "import",
-          "line": 299
+          "line": 308
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store.py",
@@ -98308,12 +98312,12 @@
         {
           "source": "shared/ai/__init__.py",
           "kind": "import",
-          "line": 536
+          "line": 550
         },
         {
           "source": "shared/ai/seed_claims.py",
           "kind": "import",
-          "line": 536
+          "line": 550
         },
         {
           "source": "tests_v9/advisor_safety_cases.py",

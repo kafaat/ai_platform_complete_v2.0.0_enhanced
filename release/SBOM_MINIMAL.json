@@ -23165,7 +23165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fb32b3983d6c959cbec03df6754ad6f798a94fa671d9df079b486bdb09c7e8bb"
+          "content": "d6af93cafab33d7b0f214ffac1de6064649549afb290f71a187e9659d06c75c7"
         }
       ],
       "name": "services/ai_agronomist/evidence_answer.py",
@@ -23175,7 +23175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "26262ca8267ae18755cc5f4d9d64c4860676db6e31dc9ba71da9fec196611e0d"
+          "content": "ade28920a4e416d86ca40a6e8c45bd8ddcdce809f2473015ac837a0808fbf713"
         }
       ],
       "name": "services/ai_agronomist/evidence_contract.py",
@@ -27175,7 +27175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "911b49bf4fd20ea3c8dedf8c690b30d71e7319a223b04122a4e5d08a8c5cc9b5"
+          "content": "d7a9eb2a084f28c14b1089a0dfae7224a35c6954f7fa002270c364155e50800f"
         }
       ],
       "name": "services/odoo-bridge/erp_runtime.py",
@@ -39065,7 +39065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2649a467d802f7ea65194dc4cb07497650e51ec92d2668dfa75888ec5a665a5"
+          "content": "5629002ae728f4e063b57e684cd74a3bc7c8856fb461e37957f0c0eb0906ae1c"
         }
       ],
       "name": "services/sahool-platform/core/work_order_from_recommendation.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efd2bc9b291ee7ac26c5d4e49925361a1c46aaba00ea22defadb5dea82327640"
+          "content": "1acd1c629bb4e046f8e74e029352b8d33c42d59bcf6a9174e89182a01b2802c4"
         }
       ],
       "name": "services/sahool-platform/tests/test_work_order_from_recommendation.py",
@@ -48255,7 +48255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7073ebc111ae095b05a7be640fca8cdd55a9276b182cb7bfbe262365aa11896a"
+          "content": "2e46861659fe589e7f501c439d0c8a4573a32c9580e69ca5a67802572043f2ce"
         }
       ],
       "name": "services/vegetation-analysis-service/decision_bridge.py",
@@ -48385,7 +48385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "677fef3af8b51c6ea14d19dcf3ee192c1978365d5694919683faa1b900f32319"
+          "content": "179710ec100336ead6cc88ae9735507b2a00cbda5ac33d81cef40d55ed78480f"
         }
       ],
       "name": "services/vegetation-analysis-service/routers/diagnoses.py",
@@ -48515,7 +48515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "45b14dd46d8d99c82a3905c0ecc6a195269190cad81e5e7d411ca2506e0c2a8a"
+          "content": "92891becf296fc10a3d279bc82033efa35bce41b7bf59e1f3e8e2bc2118a5bbc"
         }
       ],
       "name": "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
@@ -48525,7 +48525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d4368261d06c11e88b7398a831815f4971b537218301c1a3b6acf06a0361f94"
+          "content": "752068b633586c03cd3fc0992007b5b7cf5bffddabdedde5053d71d23d8149d9"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",
