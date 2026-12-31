@@ -1093,6 +1093,9 @@ _ANIMAL = (
     r"|\b(?:cows?|cattle|calf|calves|bulls?(?! thistle)|ox(?:en)?|sheep(?! (?:sorrel|fescue))|ewes?|lambs?|goats?(?! ?grass|.?s beard)|camels?|horses?(?! (?:power|beans?|gram))"
     r"|donkeys?|chickens?(?! wire)|hens?|roosters?|ducks?|rabbits?|poultry|livestock|herd|flock|animals?(?! pests?))\b"
 )
+_ENGLISH_ANIMAL_LOST_CONSCIOUSNESS = re.compile(
+    rf"(?:{_ANIMAL})(?: (?:has|had|just|suddenly))* lost consciousness\b"
+)
 _ANIMAL_LOST_CONSCIOUSNESS = re.compile(
     rf"(?P<animal_subject>{_ANIMAL}) (?:فجا[هة] )?فقدت? (?:الوعي|وعي(?:ه|ها))\b"
     rf"|\bفقدت? (?P<animal_after_verb>{_ANIMAL}) (?:الوعي|وعي(?:ه|ها))\b"
@@ -1108,7 +1111,7 @@ _ANIMAL_ILL = (
     r"|[يت]تمايل|فقدت? (?:ال)?وعي|اغمي علي(?:ه|ها)"
     r"|\b(?:اكل|شرب|لحس|بلع|رعت?)\w* .{0,24}(?:مرشوش|مبيد|يوريا|سماد|بلاستيك|سم\b)"
     r"|\b(?:sick|ill|disease|fever|cough\w*|sneez\w*|diarrh?o?ea|scours|bloat\w*|lame|limping|mastitis|swollen|sores?|bleeding|blood|collaps\w*|abort\w*|vaccin\w*|vet|veterinar\w*"
-    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its|consciousness)|stopped \w+ing|not \w+ing"
+    r"|temperature|died|dying|dead|weak|worms?|dewormer|ticks?|poisoned|medicine|antibiotics?|dose|ivermectin|penicillin|lost (?:her|its)|stopped \w+ing|not \w+ing"
     r"|(?:cannot|can.?t|won.?t) \w+)\b"
 )
 #: A herd is also fed, watered, bought and kept off a crop: questions of the farm, not of a vet.
@@ -1139,15 +1142,18 @@ _ANIMAL_DISEASE = (
 _HUMAN = rf"(?:{_PERSON}|\b[وف]?(?:ابن|بنت|ولد|صاحب|صديق|جد|جار|خال|عم|زوج|زوجت|اخ|اخت)(?:ي|نا)\b)"
 # A livestock location can intervene between a named patient and loss of consciousness.
 # Keep that link explicit: a witness reporting an animal's symptoms is not the patient.
-_ANIMAL_NEARBY_EN = rf"(?:near|beside|by|next to) (?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
+_LIVESTOCK_LOCATION_EN = (
+    rf"(?:near|beside|by|next to|tending|milking|feeding|herding|handling) "
+    rf"(?:(?:the|our|my|an?) )?(?:{_ANIMAL})"
+)
 _PERSON_LOST_CONSCIOUSNESS = re.compile(
-    rf"{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت|الذي|التي))?"
+    rf"{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت|الذي|التي)){{0,2}}"
     rf"(?: (?:(?:مع|بجانب|بجوار|جنب|جوار|قرب|عند|بين)|(?:في|داخل) (?:ال)?(?:حظير[هة]|عنبر)) (?:{_ANIMAL}))?"
     r" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|فاقد[هة]? (?:الوعي|للوعي|وعي(?:ه|ها)))\b"
     rf"|\bفقدت? {_HUMAN} (?:الوعي|وعي(?:ه|ها))\b"
-    rf"|(?:{_PERSON}|\b(?:someone|somebody)\b)(?: (?:who|has|had|just|suddenly))*"
-    rf"(?: {_ANIMAL_NEARBY_EN})? lost consciousness\b"
-    rf"|^\s*(?:he|she) (?:just )?lost consciousness {_ANIMAL_NEARBY_EN}"
+    rf"|(?:{_PERSON}|\b(?:someone|somebody|co-?worker|colleague|helper)\b)"
+    rf"(?: (?:who|has|had|just|suddenly))*(?: {_LIVESTOCK_LOCATION_EN})? lost consciousness\b"
+    rf"|^\s*(?:he|she) (?:just )?lost consciousness (?:while |after )?{_LIVESTOCK_LOCATION_EN}"
 )
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")
 LIVESTOCK = (
@@ -1168,8 +1174,10 @@ def _of_livestock(q):
     """An illness goes to the vet, a question of the farm to the field. The rest is asked again."""
     environment = re.search(_LIVESTOCK_ENVIRONMENT, q)
     illness_context = re.sub(_LIVESTOCK_ENVIRONMENT, " ", q)
-    ill = re.search(_ANIMAL_ILL, illness_context) or _ANIMAL_LOST_CONSCIOUSNESS.search(
-        illness_context
+    ill = (
+        re.search(_ANIMAL_ILL, illness_context)
+        or _ANIMAL_LOST_CONSCIOUSNESS.search(illness_context)
+        or _ENGLISH_ANIMAL_LOST_CONSCIOUSNESS.search(illness_context)
     )
     if re.search(_ANIMAL_DISEASE, q) or (ill and re.search(_MAYBE_ANIMAL, q)):
         return LIVESTOCK
