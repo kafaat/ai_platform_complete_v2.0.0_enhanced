@@ -139909,7 +139909,7 @@
         {
           "source": "tools/eo_acceptance/tests/advisor_ready_s3_witness.py",
           "kind": "import",
-          "line": 323
+          "line": 327
         },
         {
           "source": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
@@ -139944,22 +139944,22 @@
         {
           "source": "services/raster-service/cog_writer.py",
           "kind": "import",
-          "line": 199
+          "line": 224
         },
         {
           "source": "services/raster-service/object_store.py",
           "kind": "source_read",
-          "line": 220
+          "line": 245
         },
         {
           "source": "services/raster-service/raster_cloud_mask_strategies.py",
           "kind": "import",
-          "line": 239
+          "line": 264
         },
         {
           "source": "shared/storage/blob_store.py",
           "kind": "source_read",
-          "line": 221
+          "line": 246
         },
         {
           "source": "tools/eo_acceptance/qualify_raster_zarr.py",

@@ -276,7 +276,7 @@
     "architecture_domain": "remote-sensing-truth",
     "component_kind": "service",
     "python_files": 333,
-    "python_loc": 68232,
+    "python_loc": 68281,
     "tests": 195,
     "routes": 94,
     "main": "services/raster-service/main.py",

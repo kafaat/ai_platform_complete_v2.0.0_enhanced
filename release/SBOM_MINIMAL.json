@@ -27995,7 +27995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "87bb386c7ebe43861e0ed7fd15dbf31c34ffe2f3263ef442c99ae51614a1842a"
+          "content": "82225e10cb567b3003b78ff9cbe5fbb892f6df5038cb9fffbdf3bf43e78d9724"
         }
       ],
       "name": "services/raster-service/object_store.py",
