@@ -1,4 +1,6 @@
 
+> 2026-12-31 — **#2300 R13**: مصالحة مع `c45259fc`؛ مرشح مصالحة تاريخ ERP غير المؤكد دون إعادة إرسال تلقائية، وتقليل انتظار القفل وتكرار حل المنتج؛ WBI تغطية 266/266 محليًا. القبول الحقيقي مع Odoo والحقل وإيصال A9 غير مثبتة؛ HOLD.
+
 > 2026-12-31 — **مرشح WBI/ERP R12** على `072d61d0`: 277 اختبار WBI و126 اختبار ERP ناجحة محليًا، وثلاث حالات على PostgreSQL 16.2 مع عمال مستقلين ومزود Odoo محاكى. ECO: 57 اختبارًا محدودًا دون تغيير مصدر. لا إثبات للمزود الحقيقي أو القبول الميداني؛ القرار HOLD.
 > 2026-12-30 — **[#2275](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2275) (صور الأقمار، بديل [#2094](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2094)) دخل `main` بـ`bd7042647`، وقبله [#2274](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2274) (الحامل الثالث والعشرون) بـ`114e30eb0`.** إيصالا المختبر `2275-v1` و`2274-v1` ناجحان على رأسيهما. الحامل الرابع والعشرون يجمع: رقعتي المالك للتصدير الجغرافيّ وبرنامج الإرشاد، و[#2276](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2276) لمواصفات التربة، وجمل الطوارئ في المستشار، واختبارات فجوات الإيصالين. [#2273](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2273) و[#2277](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2277) على HOLD. النشر والهجرات والريّ الآليّ على HOLD.
 
