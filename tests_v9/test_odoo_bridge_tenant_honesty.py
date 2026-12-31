@@ -1562,3 +1562,9 @@ async def test_r13_receipt_rejects_local_document_change_before_commit(monkeypat
     assert "local order changed" in local.error
     assert local.attempts["PO-1"]["status"] == "reconciliation_required"
     assert len(provider.created) == 2
+
+
+def test_r13_payload_rejects_invalid_notes_on_direct_use(monkeypatch):
+    mod = _load_main(monkeypatch)
+    with pytest.raises(ValueError, match="purchase_order_notes_invalid"):
+        mod._procurement_payload({"notes": 42}, "SAHOOL-PO-1", 2, [])
