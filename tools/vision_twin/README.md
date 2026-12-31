@@ -59,3 +59,43 @@ Local comparison of the nine GitHub blobs per revision, verified by Git object I
 
 The remaining eight selected blobs matched. Both models imported as 13 nodes
 and 17 edges via R18. No full application, database or device was run here.
+
+## VIS-01 to VIS-10 requalification
+
+Use the verification entry point for saved artifacts. Conversion by itself
+is not source attestation. Verify against the intended commit, never the
+revision supplied by an untrusted model. Verification regenerates the entire
+selected format, compares evidence, graph, identities and flags, and rejects
+duplicate keys. Exit status zero is scoped to source parity.
+
+```sh
+python tools/vision_twin/vision_g27_r18_bridge.py --format g27 --verify /tmp/vision-g27.json
+python tools/vision_twin/vision_g27_r18_bridge.py --format r18 --verify /tmp/vision-r18.json
+python -m pytest -q tests_v9/test_vision_g27_r18_bridge.py tests_v9/test_vision_ndvi_source.py
+```
+
+### Evidence boundaries on 072d61d0
+
+| Asset | Producer and consumer found in source | Record and open question |
+| --- | --- | --- |
+| spectral_observation | indicators observation_timeline.py:308 reads raster timeseries. Vegetation routers/anomalies.py:331 reads observation-timeline. | Raster owns imagery. The timeline can mix stored observations with recomputation. No single database inferred. |
+| spatial_anomaly | Vegetation routers/diagnoses.py:36-44 loads the tenant's anomaly, builds a hypothesis and stores a versioned transition. | The anomaly store owns lifecycle state. The active backend and durability need deployment evidence. |
+| field_photo_detection | Scout detection_link_api.py:171-175 links detection_provenance and edge_results to scout_photo_detection_link_events. | The link journal records association only. Direct ingestion from the mobile cubit or the edge detector and use by diagnosis remain unproven. |
+| decision_candidate | Vegetation decision_bridge.py:73-113 submits a snapshot then a review candidate to decision-service main.py:724,845. | Decision service records the candidate. Submission does not grant approval. No direct NDVI-analysis-to-decision call is established. |
+
+The raster bootstrap delegates computation. The edge detector and platform
+NDVI analysis are local processing components. A matching class or function
+does not establish a remote consumer. The source model deliberately retains
+UNKNOWN ownership and null system-of-record IDs pending authoritative evidence.
+
+The separate advisor path is raster_service_client.get_indicator_grid →
+field_ai_context._optional_imagery_timeline → ai_evidence_runtime.py:797-800.
+Both zoning and readiness now prefer the nested grid. Missing nested pixels
+cannot lend their scene quality to legacy flat pixels. Invalid nested grids
+yield no readiness evidence. This is not a diagnosis-to-chat trace.
+
+R18 stays outside the repository. The inspected Light SDK pyproject lists
+legacy R10/R11 packages without a license grant. Do not infer redistribution
+rights. The bridge reads Git and local files, does not invoke the SDK or
+network services and does not write to any operational store. Lab receipt,
+independent A9, full live advisory trace and Farm180 remain outside this proof.

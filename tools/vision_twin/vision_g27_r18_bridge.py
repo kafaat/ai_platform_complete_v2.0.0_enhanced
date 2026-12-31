@@ -195,27 +195,18 @@ def convert_g27_to_r18(g27: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_model(
-    revision: str, read_blob: Callable[[str, str], bytes]
-) -> dict[str, Any]:
+def build_model(revision: str, read_blob: Callable[[str, str], bytes]) -> dict[str, Any]:
     """Bind the nine reviewed source locations to bytes at one commit."""
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("full Git commit required")
     model = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-    if (
-        model["project"]["repository"] != REPO
-        or model["assurance"] != "DECLARED_UNVERIFIED"
-    ):
+    if model["project"]["repository"] != REPO or model["assurance"] != "DECLARED_UNVERIFIED":
         raise ValueError("unexpected template scope")
     model["project"]["revision"] = revision
     model["evidence"] = []
     for name, (path, anchor) in SOURCES.items():
         raw = read_blob(revision, path)
-        lines = [
-            i
-            for i, line in enumerate(raw.decode("utf-8").splitlines(), 1)
-            if anchor in line
-        ]
+        lines = [i for i, line in enumerate(raw.decode("utf-8").splitlines(), 1) if anchor in line]
         if len(lines) != 1:
             raise ValueError(f"missing or ambiguous source anchor: {path}")
         model["evidence"].append(
@@ -241,23 +232,46 @@ def read_git_blob(revision: str, path: str) -> bytes:
     return git("cat-file", "blob", f"{revision}:{path}")
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def verify_snapshot(raw: str, expected: dict[str, Any]) -> None:
+    """Require the exact regenerated contract, including all links and source digests."""
+    supplied = json.loads(raw, object_pairs_hook=_unique_object)
+    # JSON encoding distinguishes False from 0, unlike Python equality.
+    if json.dumps(supplied, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("snapshot differs from the selected commit or declarations")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="HEAD or a full commit SHA")
     parser.add_argument("--format", choices=("g27", "r18"), default="r18")
+    parser.add_argument(
+        "--verify",
+        type=Path,
+        help="Check an existing snapshot against the selected Git commit",
+    )
     args = parser.parse_args()
     if args.revision != "HEAD" and not re.fullmatch("[0-9a-f]{40}", args.revision):
         parser.error("use HEAD or a full commit SHA")
-    revision = (
-        git("rev-parse", "--verify", args.revision + "^{commit}").decode().strip()
-    )
+    revision = git("rev-parse", "--verify", args.revision + "^{commit}").decode().strip()
     model = build_model(revision, read_git_blob)
     graph = convert_g27_to_r18(model)
-    print(
-        json.dumps(
-            graph if args.format == "r18" else model, ensure_ascii=False, indent=2
-        )
-    )
+    output = graph if args.format == "r18" else model
+    if args.verify is not None:
+        try:
+            verify_snapshot(args.verify.read_text(encoding="utf-8"), output)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
+    print(json.dumps(output, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ import pytest
 
 from tools.vision_twin import vision_g27_r18_bridge as bridge
 
+pytestmark = pytest.mark.unit
+
 REV = "a" * 40
 FILES = {path: (anchor + "\n").encode() for path, anchor in bridge.SOURCES.values()}
 
@@ -107,3 +109,32 @@ def test_source_anchors_match_checked_out_vision_files():
     root = Path(__file__).resolve().parents[1]
     model = bridge.build_model(REV, lambda rev, path: (root / path).read_bytes())
     assert len(bridge.convert_g27_to_r18(model)["evidence"]) == 9
+
+
+@pytest.mark.parametrize("fmt", ["g27", "r18"])
+def test_rejects_stale_content_even_when_anchor_survives(fmt):
+    def render(model):
+        return model if fmt == "g27" else bridge.convert_g27_to_r18(model)
+
+    expected = render(sample())
+    bridge.verify_snapshot(json.dumps(expected, sort_keys=True), expected)
+    old = bridge.build_model(REV, lambda rev, path: FILES[path] + b"# changed\n")
+    with pytest.raises(ValueError, match="differs"):
+        bridge.verify_snapshot(json.dumps(render(old)), expected)
+
+
+def test_rejects_tampered_proof():
+    graph = bridge.convert_g27_to_r18(sample())
+    raw = json.dumps(graph)
+    for modified in (
+        raw.replace(REV, "b" * 40),
+        raw.replace('"production_verified": false', '"production_verified": 0'),
+        raw.replace(
+            '"production_verified": false',
+            '"production_verified": true, "production_verified": false',
+        ),
+        raw.replace("#L1", "#L9"),
+        raw.replace("PRODUCES_DECLARED", "OBSERVED"),
+    ):
+        with pytest.raises(ValueError):
+            bridge.verify_snapshot(modified, graph)
