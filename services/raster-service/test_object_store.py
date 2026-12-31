@@ -5,8 +5,12 @@
 (٣) exists_locally يؤجّل s3:// (True) ويفحص file:// على القرص.
 """
 
+import io
 import os
 import sys
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,6 +40,131 @@ def test_exists_locally():
     assert object_store.exists_locally("s3://b/k") is True, "s3:// يُؤجَّل (True)"
     assert object_store.exists_locally("file:///nope") is False, "file:// مفقود → False"
     print("✓ exists_locally: s3://→True (مؤجَّل)، file:///nope→False")
+
+
+# Reconciled from #2094: a native NDVI key is immutable in object storage.
+class _StoreRefusal(Exception):
+    def __init__(self, status):
+        super().__init__("private SDK context must not escape")
+        self.response = {"ResponseMetadata": {"HTTPStatusCode": status}}
+
+
+@pytest.fixture
+def immutable_bucket(monkeypatch):
+    held = SimpleNamespace(objects={}, attempts=0, busy=0, refusal=None, waits=[], closed=[])
+
+    class Body(io.BytesIO):
+        def close(self):
+            held.closed.append(True)
+            super().close()
+
+    def put_object(*, Bucket, Key, Body, IfNoneMatch=None):  # noqa: N803
+        held.attempts += 1
+        payload = Body.read()
+        if held.refusal:
+            raise _StoreRefusal(held.refusal)
+        if held.attempts <= held.busy:
+            raise _StoreRefusal(409)
+        if IfNoneMatch == "*" and Key in held.objects:
+            raise _StoreRefusal(412)
+        held.objects[Key] = payload
+
+    def upload_file(path, bucket, key):
+        with open(path, "rb") as stream:
+            put_object(Bucket=bucket, Key=key, Body=stream)
+
+    client = SimpleNamespace(
+        head_bucket=lambda **_: None,
+        put_object=put_object,
+        get_object=lambda **kw: {"Body": Body(held.objects[kw["Key"]])},
+        upload_file=upload_file,
+    )
+    monkeypatch.setattr(object_store, "_client", lambda: client)
+    for name, value in (
+        ("S3_ENDPOINT", "http://127.0.0.1:9000"),
+        ("S3_BUCKET", "images"),
+        ("S3_ACCESS_KEY", "test"),
+        ("S3_SECRET_KEY", "test"),
+        ("S3_USE_SSL", "false"),
+        ("S3_ALLOW_PLAINTEXT_LOOPBACK", "true"),
+        ("S3_ALLOW_FILE_FALLBACK", "false"),
+    ):
+        monkeypatch.setattr(object_store, name, value)
+    return held
+
+
+def _write_local(tmp_path, payload):
+    path = tmp_path / "image.tif"
+    path.write_bytes(payload)
+    return str(path)
+
+
+_NATIVE_NDVI = "field/ndvi_0123abcd.tif"
+
+
+def test_ndvi_name_never_overwrites_different_image(immutable_bucket, tmp_path):
+    key = _NATIVE_NDVI
+    assert object_store.upload_cog(_write_local(tmp_path, b"first"), key) == f"s3://images/{key}"
+    with pytest.raises(object_store.ObjectStoreUploadError):
+        object_store.upload_cog(_write_local(tmp_path, b"second"), key)
+    assert immutable_bucket.objects == {key: b"first"}
+    assert immutable_bucket.closed == [True]
+
+
+def test_ndvi_same_bytes_retry_is_idempotent(immutable_bucket, tmp_path):
+    key = _NATIVE_NDVI
+    immutable_bucket.objects[key] = b"same"
+    assert object_store.upload_cog(_write_local(tmp_path, b"same"), key) == f"s3://images/{key}"
+    assert immutable_bucket.objects == {key: b"same"}
+    assert immutable_bucket.closed == [True]
+
+
+@pytest.mark.parametrize("status", [400, 501, 503])
+def test_ndvi_failed_conditional_write_is_sanitized(immutable_bucket, tmp_path, status):
+    immutable_bucket.refusal = status
+    with pytest.raises(object_store.ObjectStoreUploadError) as exc:
+        object_store.upload_cog(_write_local(tmp_path, b"mine"), _NATIVE_NDVI)
+    assert "private SDK context" not in str(exc.value)
+    assert exc.value.__context__ is None
+    assert immutable_bucket.objects == {}
+
+
+def test_ndvi_busy_retries_without_overwrite(immutable_bucket, tmp_path, monkeypatch):
+    import time
+
+    immutable_bucket.busy = 2
+    monkeypatch.setattr(time, "sleep", immutable_bucket.waits.append)
+    object_store.upload_cog(_write_local(tmp_path, b"mine"), _NATIVE_NDVI)
+    assert immutable_bucket.objects == {_NATIVE_NDVI: b"mine"}
+    assert immutable_bucket.attempts == 3 and len(immutable_bucket.waits) == 2
+
+
+@pytest.mark.parametrize("left,right", [(b"prefix", b"prefix-tail"), (b"prefix-tail", b"prefix")])
+def test_ndvi_same_prefix_different_length_is_rejected(immutable_bucket, tmp_path, left, right):
+    key = _NATIVE_NDVI
+    immutable_bucket.objects[key] = left
+    with pytest.raises(object_store.ObjectStoreUploadError):
+        object_store.upload_cog(_write_local(tmp_path, right), key)
+    assert immutable_bucket.objects == {key: left}
+    assert immutable_bucket.closed == [True]
+
+
+def test_ndvi_busy_exhausts_bounded_retries(immutable_bucket, tmp_path, monkeypatch):
+    import time
+
+    immutable_bucket.busy = 100
+    monkeypatch.setattr(time, "sleep", immutable_bucket.waits.append)
+    with pytest.raises(object_store.ObjectStoreUploadError):
+        object_store.upload_cog(_write_local(tmp_path, b"mine"), _NATIVE_NDVI)
+    assert immutable_bucket.objects == {}
+    assert immutable_bucket.attempts == 4 and sum(immutable_bucket.waits) < 5
+
+
+def test_other_object_name_keeps_existing_upload_behavior(immutable_bucket, tmp_path):
+    key = "field/truecolor_0123abcd.tif"
+    object_store.upload_cog(_write_local(tmp_path, b"first"), key)
+    object_store.upload_cog(_write_local(tmp_path, b"second"), key)
+    assert immutable_bucket.objects == {key: b"second"}
 
 
 if __name__ == "__main__":

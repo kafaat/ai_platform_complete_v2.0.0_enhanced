@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import shutil
+import time
 from contextlib import closing, contextmanager
 from functools import lru_cache
 from tempfile import TemporaryDirectory
@@ -134,6 +135,44 @@ class ObjectStoreUploadError(RuntimeError):
     """رفع COG إلى S3 المُهيّأة فشل — fail-closed (لا تدهور صامت إلى file://)."""
 
 
+# The existing NDVI writer uses an eight-hex-digit basename. Reconcile #2094's
+# conditional publication without restoring the older, unsafe SDK error logging.
+_WRITTEN_ONCE = re.compile(r"ndvi_[0-9a-f]{8}\.tif")
+_BUSY_WAITS = (0.2, 0.5, 1.0)
+
+
+def _write_once(client, local_path: str, key: str) -> None:
+    """One conditional write; a lost response is safe only if the bytes match."""
+    for wait in (*_BUSY_WAITS, None):
+        try:
+            with open(local_path, "rb") as body:
+                client.put_object(Bucket=S3_BUCKET, Key=key, Body=body, IfNoneMatch="*")
+            return
+        except Exception as exc:  # noqa: BLE001 — inspect status, not SDK text
+            response = getattr(exc, "response", {}) or {}
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status == 409 and wait is not None:
+                time.sleep(wait)
+                continue
+            if status != 412:
+                raise
+            # A previous write may have succeeded while its response was lost. A
+            # single GET is compared in bounded blocks; never overwrite on mismatch.
+            with (
+                open(local_path, "rb") as body,
+                closing(client.get_object(Bucket=S3_BUCKET, Key=key)["Body"]) as remote,
+            ):
+                while True:
+                    chunk = remote.read(1024 * 1024)
+                    if not chunk:
+                        if not body.read(1):
+                            return
+                        break
+                    if chunk != body.read(len(chunk)):
+                        break
+            raise ObjectStoreUploadError("NDVI object already holds different bytes") from None
+
+
 def upload_cog(local_path: str, key: str) -> str:
     """يرفع COG محلّي إلى الدلو تحت `key` ويُرجِع `s3://{bucket}/{key}`.
 
@@ -169,7 +208,10 @@ def upload_cog(local_path: str, key: str) -> str:
                 client.create_bucket(Bucket=S3_BUCKET)
             except Exception as _ce:  # noqa: BLE001 — قد يكون موجوداً (سباق) أو لا صلاحية
                 logger.warning("S3 create_bucket failed (continuing): %s", type(_ce).__name__)
-        client.upload_file(local_path, S3_BUCKET, key)
+        if _WRITTEN_ONCE.fullmatch(key.rpartition("/")[2]):
+            _write_once(client, local_path, key)
+        else:
+            client.upload_file(local_path, S3_BUCKET, key)
         return f"s3://{S3_BUCKET}/{key}"
     except Exception as exc:  # noqa: BLE001 — SDK messages can include credentials or URLs
         kind = type(exc).__name__
@@ -270,7 +312,10 @@ def _read_client():
             or os.getenv("SSL_CERT_FILE", "")
             or os.getenv("GDAL_CURL_CA_BUNDLE", "")
             or None,
-            os.getenv("GDAL_HTTP_CONNECTTIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"]),
+            os.getenv(
+                "GDAL_HTTP_CONNECTTIMEOUT",
+                GDAL_HTTP_DEFAULTS["GDAL_HTTP_CONNECTTIMEOUT"],
+            ),
             os.getenv("GDAL_HTTP_TIMEOUT", GDAL_HTTP_DEFAULTS["GDAL_HTTP_TIMEOUT"]),
             os.getenv("GDAL_HTTP_MAX_RETRY", GDAL_HTTP_DEFAULTS["GDAL_HTTP_MAX_RETRY"]),
         )

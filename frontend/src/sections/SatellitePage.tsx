@@ -45,6 +45,7 @@ import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { acquisitionUtcDay } from '../lib/dates';
 import { changesBetweenApproved, isApproved, OLDER_VERSION_AR } from '../lib/imageApproval';
 import { useLocation } from 'react-router';
+import UnreadableImages from '../components/UnreadableImages';
 
 // مبدّل الطبقات مدفوع بكتالوج المؤشّرات الخلفيّ (renderable=طبقة بلاطات مكانيّة)
 // لا بقائمة مُبرمَجة — مصدر حقيقة واحد للقابل للرسم (لا طبقة ميتة ولا مفقودة).
@@ -201,7 +202,7 @@ export default function SatellitePage() {
     [cropIssuesQ.data],
   );
 
-  const { data: tsData,  isLoading: tsLoading }  = useVegetationTimeseries(fieldId, Math.min(days, 365));
+  const { data: tsData, isLoading: tsLoading, isError: tsError } = useVegetationTimeseries(fieldId, Math.min(days, 365));
   const { data: ndviNow, error: ndviError }      = useCurrentNDVI(fieldId, true);
   // عقد 424 التشخيصيّ: خدمة الغطاء real-only تفشل مُغلَقةً بسبب مُصنَّف حين لا NDVI موثّق.
   // نُصيّر حالة فارغة هادئة (لا console.error، لا اختلاق) بدل ترك الخطأ صامتاً.
@@ -295,7 +296,7 @@ export default function SatellitePage() {
   // cloud: نسبة الغيوم لكلّ تاريخ (raster فقط) — null في مصدر vegetation البديل.
   // نقاط الشريط مُثراة بصورة مُصغَّرة لكلّ تاريخ (cdse-thumbnail) وبفرق المؤشّر عن
   // التاريخ الأسبق — لبطاقات السجلّ الزمنيّ (تاريخ · صورة · متوسّط + تغيّر).
-  const stripPoints: ScrubberPoint[] = useMemo(() => {
+  const { stripPoints, usesVegetationSeries } = useMemo(() => {
     const base: ScrubberPoint[] = rasterPoints.flatMap((p) => {
       const date = acquisitionUtcDay(p.datetime);
       if (!date) return [];
@@ -318,7 +319,8 @@ export default function SatellitePage() {
         thumbUrl: item.thumbnail_url, thumbProduct: item.thumbnail_index ?? null,
         acquisitionDatetime: item.acquisition_datetime ?? null });
     }
-    if (!base.length && gridIndex === 'ndvi') {
+    const usesVegetationSeries = !base.length && gridIndex === 'ndvi' && ts.length > 0;
+    if (usesVegetationSeries) {
       for (const t of ts) {
         const date = acquisitionUtcDay(t.date);
         if (date) base.push({ date, value: t.ndvi ?? null, cloud: null });
@@ -327,8 +329,13 @@ export default function SatellitePage() {
     base.sort((a, b) => a.date.localeCompare(b.date));
     // فرق المؤشّر عن التاريخ المعتمد الأسبق (ترتيب زمنيّ تصاعديّ).
     const changes = changesBetweenApproved(base);
-    return base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null }));
+    return { stripPoints: base.map((p) => ({ ...p, delta: changes.get(p.date) ?? null })), usesVegetationSeries };
   }, [rasterPoints, timelineByDay, ts, gridIndex]);
+  // The raster endpoint reports gaps for all indexes, while vegetation is an NDVI-only fallback.
+  // Never attribute gaps from the other source or an unsuccessful/stale response to this chart.
+  const unreadableDates = usesVegetationSeries
+    ? !tsError ? tsData?.unreadable_dates : undefined
+    : !rasterTsError ? rasterTs?.unreadable_dates : undefined;
 
   // خطّ السلسلة يصل قياسات القمر المعتمَدة وحدها؛ والمرفوضة تبقى في الشريط موسومة «للعرض فقط»،
   // وصورُ الدرون موسومةً «درون».
@@ -905,6 +912,7 @@ export default function SatellitePage() {
             لا توجد متوسّطات مؤشّر بعد — اضغط "تحليل الآن" لبدء تحليل صور Sentinel-2.
           </div>
         )}
+        <UnreadableImages dates={unreadableDates} />
       </div>
       )}
     </div>

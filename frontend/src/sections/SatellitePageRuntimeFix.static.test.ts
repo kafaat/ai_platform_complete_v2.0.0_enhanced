@@ -26,3 +26,13 @@ describe('Satellite runtime fixes', () => {
     expect(page).toMatch(/change\?\.available\s+&& changeThresholdNote/);
   });
 });
+
+describe('SatellitePage unreadable scenes', () => {
+  it('shows named gaps from the displayed raster or vegetation fallback source only', () => {
+    const page = readFileSync(resolve(__dirname, './SatellitePage.tsx'), 'utf8');
+    expect(page).toContain('usesVegetationSeries');
+    expect(page).toContain('rasterTs?.unreadable_dates');
+    expect(page).toContain('tsData?.unreadable_dates');
+    expect(page).toContain('<UnreadableImages dates={unreadableDates} />');
+  });
+});
