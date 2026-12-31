@@ -1,8 +1,8 @@
 """The zoning tool and its readiness check must see one observation."""
 
 import pytest
-from services.ai_agronomist.evidence_contract import evaluate_machine_readiness
 
+from services.ai_agronomist.evidence_contract import evaluate_machine_readiness
 from services.ai_agronomist.runtime_evidence import (
     pack_ndvi_grid_evidence,
     zoning_evidence_context,

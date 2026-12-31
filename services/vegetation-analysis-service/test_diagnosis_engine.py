@@ -159,7 +159,9 @@ def _referral_harness(monkeypatch, stored):
     monkeypatch.setattr(main, "_tenant_from_claims", lambda claims: tenant)
     monkeypatch.setattr(diagnoses, "_store", _Store())
     monkeypatch.setattr(diagnoses, "_bridge", _Bridge())
-    request = diagnoses.ReferralRequest(expected_version=3, field_state_ref="urn:sahool:fs:1")
+    request = diagnoses.ReferralRequest(
+        expected_version=3, field_state_ref="urn:sahool:field-state:1"
+    )
 
     def call():
         return asyncio.run(
@@ -264,3 +266,21 @@ def test_ground_supported_single_cause_is_never_marked_not_required():
 )
 def test_reason_codes_match_word_starts_not_substrings(code, cause):
     assert _diagnose("ndvi_drop", [code]).suspected_condition == cause
+
+
+@pytest.mark.parametrize("key", ["field_state_ref", "soil_context_ref", "weather_context_ref"])
+def test_invalid_referral_never_opens_http_client(monkeypatch, key):
+    import asyncio
+
+    import decision_bridge
+    from pydantic import ValidationError
+
+    def unexpected_client(*args, **kwargs):
+        pytest.fail("invalid context reached decision transport")
+
+    monkeypatch.setattr(decision_bridge.httpx, "AsyncClient", unexpected_client)
+    diagnosis, _ = _stored_payload()
+    refs = {"field_state_ref": "urn:sahool:field-state:1", key: "invalid"}
+    bridge = decision_bridge.DecisionBridge(base_url="http://decision.invalid")
+    with pytest.raises(ValidationError, match=key):
+        asyncio.run(bridge.refer(diagnosis=diagnosis, authorization="", **refs))
