@@ -482,6 +482,63 @@ def _wire_procurement(monkeypatch, provider):
     return mod, local
 
 
+@pytest.mark.asyncio
+async def test_procurement_rechecks_approval_before_any_external_create(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    search_read = provider.search_read
+
+    async def cancel_during_preflight(model, *args, **kwargs):
+        result = await search_read(model, *args, **kwargs)
+        if model == "purchase.order":
+            local.order["status"] = "cancelled"
+        return result
+
+    monkeypatch.setattr(provider, "search_read", cancel_during_preflight)
+    result = await mod.sync_procurement_orders_to_odoo()
+
+    assert not provider.created
+    assert not local.attempts
+    assert result.failed_rows == 1
+    assert local.order["status"] == "cancelled"
+    assert local.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_line_receipt_leaves_procurement_in_reconciliation(monkeypatch):
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append({**local.items[0], "item_name": "DAP"})
+    search_read, create = provider.search_read, provider.create
+    line_products = []
+
+    async def find_distinct_products(model, domain, *args, **kwargs):
+        if model == "product.product" and domain == [["name", "=ilike", "DAP"]]:
+            return [{"id": 101, "name": "DAP"}]
+        return await search_read(model, domain, *args, **kwargs)
+
+    async def reuse_line_receipt(model, values):
+        if model == "purchase.order.line":
+            line_products.append(values["product_id"])
+            if provider.lines:
+                return provider.lines[0]["id"]
+        return await create(model, values)
+
+    monkeypatch.setattr(provider, "search_read", find_distinct_products)
+    monkeypatch.setattr(provider, "create", reuse_line_receipt)
+    result = await mod.sync_procurement_orders_to_odoo()
+
+    assert sorted(line_products) == [100, 101]
+    assert result.failed_rows == 1
+    assert local.status == "failed"
+    assert "duplicate line receipt" in local.error
+    assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+    result = await mod.sync_procurement_orders_to_odoo()
+    assert result.failed_rows == 1
+    assert len(provider.heads) == len(provider.lines) == 1
+    assert len(line_products) == 2
+
+
 @pytest.mark.parametrize("partners,products", [(2, 1), (1, 2)])
 @pytest.mark.asyncio
 async def test_ambiguous_supplier_or_product_never_writes(monkeypatch, partners, products):
@@ -1325,7 +1382,14 @@ async def test_r13_invalid_durable_intent_history_never_reaches_provider(
 async def test_r13_missing_durable_intent_receipt_blocks_every_retry(monkeypatch):
     provider = _procurement_provider()
     mod, local = _wire_procurement(monkeypatch, provider)
-    monkeypatch.setattr(local, "fetchrow", AsyncMock(return_value=None))
+    fetchrow = local.fetchrow
+
+    async def lose_intent_receipt(query, *args):
+        if "INSERT INTO odoo_sync_log" in query:
+            return None
+        return await fetchrow(query, *args)
+
+    monkeypatch.setattr(local, "fetchrow", lose_intent_receipt)
     assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
     assert "missing send intent receipt" in local.error
     assert local.history == ["failed"]

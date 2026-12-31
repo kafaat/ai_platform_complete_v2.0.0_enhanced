@@ -775,8 +775,8 @@ async def _begin_procurement_attempt(conn, row, payload: dict) -> dict:
         "payload_sha256": _procurement_digest(payload),
         "date_order": payload["date_order"] or _procurement_date(datetime.now(UTC)),
     }
-    # Autocommit must succeed before any external create. No automatic resend is
-    # allowed even if an ambiguous outcome remains invisible to search_read.
+    # The caller must commit this intent before any external create. No automatic
+    # resend is allowed if an ambiguous outcome remains invisible to search_read.
     result = await conn.fetchrow(
         """INSERT INTO odoo_sync_log
            (direction, entity, sahool_id, status, details)
@@ -854,41 +854,44 @@ async def _reconcile_procurement_order(odoo, existing: list, payload: dict, atte
     return po_id
 
 
+async def _locked_procurement_order_matches(conn, row, local_snapshot) -> bool:
+    """Recheck the owner state under locks held by the caller's transaction."""
+    current = await conn.fetchrow(
+        """SELECT order_id, tenant_id, status, notes, created_at,
+                  odoo_sync_status, odoo_document_id
+           FROM procurement_orders WHERE order_id=$1 FOR UPDATE""",
+        row["order_id"],
+    )
+    if (
+        current is None
+        or current["status"] != "approved"
+        or current["odoo_sync_status"] not in ("pending", "failed")
+        or current["tenant_id"] != row["tenant_id"]
+        or current["odoo_document_id"] != row["odoo_document_id"]
+    ):
+        return False
+    current_items = await conn.fetch(
+        "SELECT * FROM procurement_order_items WHERE order_id=$1 FOR SHARE", row["order_id"]
+    )
+    try:
+        prepared, supplier = _prepare_procurement_items(current_items)
+        current_snapshot = _procurement_local_snapshot(current, prepared, supplier)
+    except ValueError as exc:
+        raise RuntimeError(
+            "purchase_order_reconciliation_required: local business payload changed"
+        ) from exc
+    if current_snapshot != local_snapshot:
+        raise RuntimeError("purchase_order_reconciliation_required: local business payload changed")
+    return True
+
+
 async def _finish_procurement_attempt(conn, row, attempt: dict, po_id: int, local_snapshot) -> None:
     """Persist the local receipt and resolve the existing attempt atomically."""
     if row["odoo_document_id"] not in (None, "") and str(row["odoo_document_id"]) != str(po_id):
         raise RuntimeError("purchase_order_reconciliation_required: local document receipt differs")
     async with conn.transaction():
-        # Lock the current header and existing lines through commit. This is a
-        # receipt check, not permission to mutate another producer's business data.
-        current = await conn.fetchrow(
-            """SELECT order_id, tenant_id, status, notes, created_at,
-                      odoo_sync_status, odoo_document_id
-               FROM procurement_orders WHERE order_id=$1 FOR UPDATE""",
-            row["order_id"],
-        )
-        if (
-            current is None
-            or current["status"] != "approved"
-            or current["odoo_sync_status"] not in ("pending", "failed")
-            or current["tenant_id"] != row["tenant_id"]
-            or current["odoo_document_id"] != row["odoo_document_id"]
-        ):
+        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
             raise RuntimeError("purchase_order_reconciliation_required: local order changed")
-        current_items = await conn.fetch(
-            "SELECT * FROM procurement_order_items WHERE order_id=$1 FOR SHARE", row["order_id"]
-        )
-        try:
-            prepared, supplier = _prepare_procurement_items(current_items)
-            current_snapshot = _procurement_local_snapshot(current, prepared, supplier)
-        except ValueError as exc:
-            raise RuntimeError(
-                "purchase_order_reconciliation_required: local business payload changed"
-            ) from exc
-        if current_snapshot != local_snapshot:
-            raise RuntimeError(
-                "purchase_order_reconciliation_required: local business payload changed"
-            )
         changed = await conn.execute(
             """UPDATE procurement_orders
                SET odoo_sync_status='synced', odoo_document_id=$1, odoo_sync_error=NULL
@@ -1062,10 +1065,19 @@ async def _sync_procurement_orders_to_odoo():
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: unrecorded origin"
                         )
-                    # A lost/failed intent receipt is itself ambiguous. Never mark
-                    # failures beyond this point as safe for a fresh send.
-                    preflight_safe = False
-                    attempt = await _begin_procurement_attempt(conn, row, payload)
+                    # Authorize the send and commit its intent against the same owner
+                    # state. Release the locks before contacting the provider.
+                    async with conn.transaction():
+                        if not await _locked_procurement_order_matches(conn, row, local_snapshot):
+                            failed_rows += 1
+                            logger.warning(
+                                "PO sync refused before send; local order changed: %s",
+                                row["order_id"],
+                            )
+                            continue
+                        # A lost intent receipt leaves an ambiguous outcome.
+                        preflight_safe = False
+                        attempt = await _begin_procurement_attempt(conn, row, payload)
                     po_vals = {
                         "partner_id": supplier_id,
                         "origin": origin,
@@ -1077,6 +1089,7 @@ async def _sync_procurement_orders_to_odoo():
                         raise RuntimeError(
                             "purchase_order_reconciliation_required: missing header receipt"
                         )
+                    line_receipts: set[int] = set()
                     for line in payload["lines"]:
                         line_id = await odoo.create(
                             "purchase.order.line", {"order_id": po_id, **line}
@@ -1085,6 +1098,11 @@ async def _sync_procurement_orders_to_odoo():
                             raise RuntimeError(
                                 "purchase_order_reconciliation_required: missing line receipt"
                             )
+                        if line_id in line_receipts:
+                            raise RuntimeError(
+                                "purchase_order_reconciliation_required: duplicate line receipt"
+                            )
+                        line_receipts.add(line_id)
                 await _finish_procurement_attempt(conn, row, attempt, po_id, local_snapshot)
                 # The durable intent now records success; a secondary log failure
                 # must never regress the already committed receipt to failed.
