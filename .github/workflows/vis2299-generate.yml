@@ -32,8 +32,8 @@ jobs:
           set -euo pipefail
           git diff HEAD --name-only | tee "$RUNNER_TEMP/paths"
           test -s "$RUNNER_TEMP/paths"
-          if grep -Ev '(^|/)generated/|^release/(FILE_CHECKSUMS.sha256|SAHOOL_RELEASE_MANIFEST_20260626.json|SBOM_MINIMAL.json)$|^governance/path2-generated/|^[a-z_]+\.generated\.json$|^frontend/src/lib/platformCatalog.generated.ts$|^SERVICE_REGISTRY\.md$|^service_inventory\.csv$|^capabilities/registry/capabilities\.json$|^docs/architecture/PLATFORM_CATALOG.generated.md$' "$RUNNER_TEMP/paths"; then exit 1; fi
-          git add -u
+          git add -u -- SERVICE_REGISTRY.md api_versioning_inventory.csv api_versioning_inventory.generated.json capabilities/generated/capability_link_candidates.csv capabilities/registry/capabilities.json docs/capability-registry/generated/evidence/capability_evidence_matrix.json docs/capability-registry/generated/evidence/evidence_manifest.json docs/capability-registry/generated/impact/impact_index_summary.json docs/capability-registry/generated/management/management_manifest.json docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md docs/capability-registry/generated/mapping/capability_mapping.json docs/capability-registry/generated/mapping/mapping_manifest.json docs/capability-registry/generated/mapping/unmapped_artifacts.json execution-audit/generated/.audit.sha256 execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md execution-audit/generated/execution_audit_summary.json execution-audit/generated/execution_dependency_audit.json execution-audit/generated/route_conflicts.json execution-audit/generated/route_handlers.csv execution-audit/generated/router_reachability.json governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256 release/FILE_CHECKSUMS.sha256 release/SAHOOL_RELEASE_MANIFEST_20260626.json release/SBOM_MINIMAL.json route_inventory.csv route_inventory.generated.json service_inventory.csv service_inventory.generated.json
+          git diff --exit-code --name-only
           python - <<'PY'
           import sys,subprocess
           sys.path.insert(0,"scripts/ci")
@@ -44,5 +44,5 @@ jobs:
           PY
           git diff --cached --name-only -z | xargs -0 sha256sum
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "chore(vision): regenerate source governance and release evidence"
-          git push origin HEAD:refs/heads/codex/qual-vis2299-09b2a9da2-generated-v3
+          git push origin HEAD:refs/heads/codex/qual-vis2299-09b2a9da2-generated-v4
           git rev-parse HEAD
