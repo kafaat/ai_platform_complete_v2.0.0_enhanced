@@ -8395,7 +8395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6d2580f8ed0f496e735717d08fa041fae3b91e825ca7e0ffc51a52c539a232b2"
+          "content": "a20629a55b5d00c9162bdaf0d870ee5341ccde6e83430459080424e356033ee6"
         }
       ],
       "name": "frontend/src/sections/FieldWorkspacePriorityPanel.tsx",
@@ -10315,7 +10315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efef42582d87cebdd5dd64ff4cbd17af605a0f0ac417bb80fe8c6eaafbb282bc"
+          "content": "a7109c4959a16cb5f485b039fec6775bf0c08177864b55cc6bba44a5f02c9f02"
         }
       ],
       "name": "frontend/src/sections/maphub/PriorityQueuePanel.test.tsx",

@@ -19,9 +19,13 @@ function PriorityState({ error, onRetry }: { error: unknown; onRetry: () => void
 
 export default function FieldWorkspacePriorityPanel({ fieldId }: { fieldId: string }) {
   const { query, enabled } = useFieldPriorityQueue(fieldId);
-  const failedPage = query.isFetchNextPageError && [502, 503, 504].includes(apiStatus(query.error) ?? 0);
-  const data = enabled && (!query.isError || failedPage) && !query.isPlaceholderData && !query.isPaused
-    ? query.data : undefined;
+  const current = enabled && !query.isError && !query.isPlaceholderData ? query.data : undefined;
+  // Only a transient failure fetching the next page can retain confirmed rows.
+  // Never fall back to an earlier field, revoked access, or an unconfirmed page.
+  const failedPage = enabled && !query.isPlaceholderData && query.isFetchNextPageError
+    && [502, 503, 504].includes(apiStatus(query.error) ?? 0) && !!query.data;
+  const retained = failedPage ? query.data : undefined;
+  const data = query.isPaused ? undefined : current ?? retained;
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5" dir="rtl" aria-label="أولوية الحقل">

@@ -118,13 +118,13 @@ it('restarts both views when priorities move across pages while a shared fetch i
     .toEqual([0, 20, 0, 20, 40, 60, 80, 100, 120]);
 });
 
-it('keeps confirmed priorities on a transient next-page failure and retries only the missing page', async () => {
+it.each([502, 503, 504])('keeps confirmed priorities on a %i next-page failure and retries only the missing page', async (status) => {
   const page = (id: string, next: number | null) => ({
     data: { scope: 'field', field_id: 'a', snapshot: 'same', next_offset: next,
       items: [{ type: 'task', id, field_id: 'a', title_ar: 'مهمة ' + id }] },
   });
   ctx.get.mockResolvedValueOnce(page('1', 1))
-    .mockRejectedValueOnce({ response: { status: 503 } })
+    .mockRejectedValueOnce({ response: { status } })
     .mockResolvedValueOnce(page('2', null));
   mount('a');
   const more = await screen.findAllByRole('button', { name: 'عرض المزيد من الأولويات' });
@@ -138,10 +138,10 @@ it('keeps confirmed priorities on a transient next-page failure and retries only
   expect(ctx.get.mock.calls.map(([, request]) => request.params?.offset)).toEqual([undefined, 1, 1]);
 });
 
-it('hides previous rows when loading another page reveals access was revoked', async () => {
+it.each([401, 403])('hides previous rows when the next page responds with %i', async (status) => {
   ctx.get.mockResolvedValueOnce({ data: {
     ...response('a', ['مهمة سابقة']).data, snapshot: 'before', next_offset: 1,
-  } }).mockRejectedValueOnce({ response: { status: 403 } });
+  } }).mockRejectedValueOnce({ response: { status } });
   mount('a');
   const more = await screen.findAllByRole('button', { name: 'عرض المزيد من الأولويات' });
   act(() => more[0].click());
