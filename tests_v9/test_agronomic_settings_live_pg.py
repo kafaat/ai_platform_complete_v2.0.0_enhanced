@@ -1066,10 +1066,13 @@ async def test_a_conversion_reads_the_run_that_is_being_written(monkeypatch):
         assert (await _stored(office, rule))["day"] == (ran + timedelta(hours=3)).date()
 
 
-async def test_a_save_gives_up_on_a_lock_and_asks_for_none_it_does_not_need(monkeypatch):
+@pytest.mark.parametrize("first", ["lock_timeout", "statement_timeout"])
+async def test_a_save_gives_up_on_a_lock_and_asks_for_none_it_does_not_need(monkeypatch, first):
     from api.routers import settings
 
-    monkeypatch.setattr(settings, "_SAVE_LIMITS", settings._SAVE_LIMITS.replace("'2s'", "'200ms'"))
+    limits = {"lock_timeout": "9s", "statement_timeout": "9s", first: "500ms"}
+    short = "".join(f"SET LOCAL {name} = '{limit}';" for name, limit in limits.items())
+    monkeypatch.setattr(settings, "_SAVE_LIMITS", short)
     async with _valves(monkeypatch) as office, _elsewhere() as other:
         rule, far = await _rule(office), await _rule(office, farm="south")
         close = await _rule(office, action_command="close")
