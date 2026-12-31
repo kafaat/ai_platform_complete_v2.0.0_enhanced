@@ -56,7 +56,7 @@ crop_rotations,v26_master_data.sql,30,True,True,False,False,True,,0,0,0,False,Tr
 crop_stages,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 crop_stress_events,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,3,1
 crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,1,1
-custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,3,1
+custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,4,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,2,1
 decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,29,28
@@ -142,7 +142,7 @@ global_gis_release_gate,v117_global_scale_phase8.sql,123,True,True,True,True,Tru
 global_gis_topology,v117_global_scale_phase8.sql,123,True,True,True,True,True,,1,1,1,False,False,0,0
 governed_model_promotion_candidates,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 guardrails_log,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
-harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,6,5
+harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,7,5
 harvest_outcome_links,v332_harvest_outcome_links.sql,309,True,True,True,True,True,,1,1,1,True,False,1,1
 historical_weather_daily,v209_historical_weather_sor.sql,213,True,True,True,True,True,,1,1,1,True,False,4,2
 hourly_energy_envelopes,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0

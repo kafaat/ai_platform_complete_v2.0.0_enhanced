@@ -6655,7 +6655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "767bc4eecdaa0065781e420bbefca781f5eeadbd49ba185c6f5213971e30abca"
+          "content": "c3d7ff9e45226cb7430739ee0d26086a21572120c94685ed150e62d0bf955ece"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9775,7 +9775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a1ffa93344ac482b00a43621726c11ef4535aad777881513c9de94c282289f8f"
+          "content": "a71f71b8ab8a906d199b3496d1d5b8961da97b83b25fba422260cd700acd2dcc"
         }
       ],
       "name": "frontend/src/sections/SetupCabin.fieldSetup.test.tsx",
@@ -9785,7 +9785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8550daec22606c02ef8ceb4daeb1644e6e3ef69289c89744b3e4092ad4a8596f"
+          "content": "38e8b985953ed2989087a00a4f408f8abb9e1b1d22cb238ff8ef6d17d0e7540a"
         }
       ],
       "name": "frontend/src/sections/SetupCabin.tsx",
@@ -11185,7 +11185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d357c37f03850f8e081c692aac0f1b72d8a279ce394c5def8220cee0f581f56"
+          "content": "5459b72199a993d4ee2b0c397eb7d446283fa1208a134fa2081b2ea6a8d478f6"
         }
       ],
       "name": "frontend/tsconfig.json",
@@ -26775,7 +26775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "350beb2bed90f407b2ac610d5bcdeefd5faf75f49bf299a66213530e9f11387a"
+          "content": "8f44e8495d03d5adc678304b6b6ed57cc107aedc592b2dde6ac8edeca68ceea2"
         }
       ],
       "name": "services/mcp_servers/market_db_authz.py",
@@ -26785,7 +26785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
+          "content": "359f47933bb7e37ce0c5cce06513f1e6fef064cac4767231a6464c26ea606473"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -28375,7 +28375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3d8fc677f01d7d817c03022dd6195e223d853f54fa76201861b87cfa2857ec0a"
+          "content": "7f808c6892ce677063220420e3cf2ff2f4c15d5c07f28ff94a2585db5c04d5fe"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -47705,7 +47705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2aa639bf9d0341a29e692cd221135fa8fe1d2263f26bc06647f6f1b1f5b24f34"
+          "content": "22841cc08dd47b3b4d7b3e73c70fdafb40dda4c0c67bc7814988e929b5fed465"
         }
       ],
       "name": "services/supervisor-agent/skills/market_skill.py",
@@ -47805,7 +47805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62abccc1d46c562958231c8956bed8341f760b493494a094efc78369efa26240"
+          "content": "a1fb5ce8cda92ed3d32e9bde4ef05f9fdb2247a9884816d52cd9bdac831bca97"
         }
       ],
       "name": "services/supervisor-agent/test_skill_execution.py",

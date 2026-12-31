@@ -25,14 +25,14 @@
       "tests": 3344,
       "web": 809
     },
-    "unmapped_artifacts": 4303,
+    "unmapped_artifacts": 4302,
     "ambiguous_artifacts": 360,
     "files_by_reading": {
       "python_functional": 4990,
       "raw": 4062
     },
     "test_dependency_files": 2626,
-    "test_dependency_edges": 9745,
+    "test_dependency_edges": 9747,
     "test_dependency_bounded_files": 1460,
     "test_dependency_unresolved_relations": 48
   },
@@ -11499,59 +11499,59 @@
           "score": 14
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:937",
+          "value": "/health @ services/mcp_servers/market_server.py:938",
           "score": 12
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:936",
+          "value": "/healthz @ services/mcp_servers/market_server.py:937",
           "score": 12
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:950",
+          "value": "/readyz @ services/mcp_servers/market_server.py:951",
           "score": 12
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:930",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:931",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:756",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:757",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:815",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:816",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:757",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:758",
           "score": 12
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:923",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:924",
           "score": 12
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:885",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:886",
           "score": 12
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:893",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:894",
           "score": 12
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:868",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:869",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:900",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:901",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:906",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:907",
           "score": 12
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:880",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:881",
           "score": 12
         },
         {
@@ -11931,7 +11931,7 @@
           "score": 10
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:937",
+          "value": "/health @ services/mcp_servers/market_server.py:938",
           "score": 10
         },
         {
@@ -11939,7 +11939,7 @@
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:936",
+          "value": "/healthz @ services/mcp_servers/market_server.py:937",
           "score": 10
         },
         {
@@ -11951,51 +11951,51 @@
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:950",
+          "value": "/readyz @ services/mcp_servers/market_server.py:951",
           "score": 10
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:930",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:931",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:756",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:757",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:815",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:816",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:757",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:758",
           "score": 10
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:923",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:924",
           "score": 10
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:885",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:886",
           "score": 10
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:893",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:894",
           "score": 10
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:868",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:869",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:900",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:901",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:906",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:907",
           "score": 10
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:880",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:881",
           "score": 10
         },
         {
@@ -13105,11 +13105,11 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1113",
+          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1117",
           "score": 16
         },
         {
@@ -13129,23 +13129,23 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:878",
+          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:882",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:915",
+          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:919",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1006",
+          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1010",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1031",
+          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1035",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:813",
+          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:817",
           "score": 16
         },
         {
@@ -13153,19 +13153,19 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1186",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1190",
           "score": 16
         },
         {
@@ -23476,11 +23476,11 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1113",
+          "value": "/v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1117",
           "score": 18
         },
         {
@@ -23500,23 +23500,23 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:878",
+          "value": "/v1/fields/{field_id}/indicator-grid @ services/raster-service/routers/fields.py:882",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:915",
+          "value": "/v1/fields/{field_id}/indicator-observation-bundle @ services/raster-service/routers/fields.py:919",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1006",
+          "value": "/v1/fields/{field_id}/pixel @ services/raster-service/routers/fields.py:1010",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1031",
+          "value": "/v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1035",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:813",
+          "value": "/v1/fields/{field_id}/process-cdse @ services/raster-service/routers/fields.py:817",
           "score": 18
         },
         {
@@ -23524,19 +23524,19 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1186",
+          "value": "/v1/fields/{field_id}/timeseries @ services/raster-service/routers/fields.py:1190",
           "score": 18
         },
         {
@@ -28543,7 +28543,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "events": 33,
-        "tests": 30
+        "tests": 31
       },
       "evidence_counts": {
         "backend": 68,
@@ -56780,10 +56780,6 @@
     },
     {
       "path": "tests_v9/test_supervisor_advisory_diagnose_wiring.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_supervisor_agent.py",
       "kind": "tests"
     },
     {
@@ -106562,6 +106558,11 @@
           "source": "scripts/ci/review_database_usage.py",
           "kind": "import",
           "line": 11
+        },
+        {
+          "source": "services/mcp_servers/market_db_authz.py",
+          "kind": "source_read",
+          "line": 126
         }
       ],
       "unresolved": []
@@ -114941,6 +114942,11 @@
           "line": 65
         },
         {
+          "source": "services/mcp_servers/market_db_authz.py",
+          "kind": "import",
+          "line": 658
+        },
+        {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 300
@@ -114953,7 +114959,7 @@
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 1223
+          "line": 1234
         },
         {
           "source": "services/sahool-platform/api/harvest_models.py",
@@ -114998,7 +115004,7 @@
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 854
+          "line": 865
         },
         {
           "source": "services/sahool-platform/api/season_models.py",

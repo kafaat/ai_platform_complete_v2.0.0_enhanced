@@ -553,8 +553,8 @@ async def tool_search_sales(args: dict) -> dict:
     max_price = args.get("max_price_usd")
     available = args.get("available_now", True)
     limit = min(args.get("limit", 20), 100)
-    conditions = [market_db_authz.SALE_VISIBLE_SQL]
-    params = []
+    conditions = ["sale.tenant_id = $1::uuid", market_db_authz.SALE_VISIBLE_SQL]
+    params = [tenant_id]
     if crop:
         params.append(f"%{crop}%")
         conditions.append(f"crop_type ILIKE ${len(params)}")

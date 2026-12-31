@@ -1,5 +1,5 @@
 {
-  "edge_count": 1787,
+  "edge_count": 1789,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2219,6 +2219,26 @@
       "relation": "READS",
       "resource": "db://raster_assets",
       "to": "db://raster_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/mcp_servers/market_db_authz.py",
+      "from": "mcp_servers",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://custody_chain_events",
+      "to": "db://custody_chain_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/mcp_servers/market_db_authz.py",
+      "from": "mcp_servers",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://harvest_lots",
+      "to": "db://harvest_lots",
       "to_kind": "resource"
     },
     {
@@ -17890,7 +17910,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1074,
+    "READS": 1076,
     "ROUTES_TO": 88,
     "WRITES": 550
   },
@@ -17907,8 +17927,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1627,
-      "resolved": 1624,
+      "observed": 1629,
+      "resolved": 1626,
       "unresolved_component_paths": 0
     }
   }
