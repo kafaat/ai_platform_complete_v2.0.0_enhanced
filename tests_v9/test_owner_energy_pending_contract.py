@@ -9,6 +9,8 @@ import pytest
 from scripts.ci import owner_call_contract as guard
 from scripts.staging import writer_cutover
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def manifest():
