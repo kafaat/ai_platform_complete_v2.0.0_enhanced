@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1195,
+      "evidence_count": 1196,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1087,6 +1087,7 @@
         "services/vegetation-analysis-service/routers/analysis.py",
         "services/vegetation-analysis-service/routers/anomalies.py",
         "services/vegetation-analysis-service/routers/baselines.py",
+        "services/vegetation-analysis-service/routers/diagnoses.py",
         "services/vegetation-analysis-service/routers/insights.py",
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/routers/verification.py",
@@ -1245,7 +1246,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 747,
+      "evidence_count": 748,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1381,6 +1382,7 @@
         "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
         "services/decision-service/tests/test_advice_receipt_gate.py",
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+        "services/decision-service/tests/test_agronomic_lineage_integrity.py",
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_automatic_irrigation_source_binding.py",
         "services/decision-service/tests/test_backfill_row_coverage.py",
@@ -4580,6 +4582,7 @@
         "services/decision-service/tests/test_advice_decision_owner_guards.py",
         "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
         "services/decision-service/tests/test_advice_receipt_gate.py",
+        "services/decision-service/tests/test_agronomic_lineage_integrity.py",
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_automatic_irrigation_source_binding.py",
         "services/decision-service/tests/test_correlation_http_projection.py",
@@ -4623,11 +4626,10 @@
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/follow_up_store.py",
         "services/raster-service/layer_lookup.py",
-        "services/raster-service/ndvi_batch.py",
-        "services/raster-service/ndvi_revision_inventory.py"
+        "services/raster-service/ndvi_batch.py"
       ],
-      "source_evidence_count": 1195,
-      "target_evidence_count": 747,
+      "source_evidence_count": 1196,
+      "target_evidence_count": 748,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4674,6 +4676,7 @@
         "services/decision-service/tests/test_advice_dispatch_boundary_pg16.py",
         "services/decision-service/tests/test_advice_receipt_gate.py",
         "services/decision-service/tests/test_advice_receipt_lifecycle_pg16.py",
+        "services/decision-service/tests/test_agronomic_lineage_integrity.py",
         "services/decision-service/tests/test_automatic_irrigation_runner_pg16.py",
         "services/decision-service/tests/test_automatic_irrigation_source_binding.py",
         "services/decision-service/tests/test_correlation_http_projection.py",
@@ -4735,10 +4738,9 @@
         "services/sahool-platform/api/lexicographic_mpc_bridge.py",
         "services/sahool-platform/api/outcome_measurement.py",
         "services/sahool-platform/api/phase_runtime_store.py",
-        "services/sahool-platform/api/phase_runtime_workers.py",
-        "services/sahool-platform/api/routers/agro_intelligence.py"
+        "services/sahool-platform/api/phase_runtime_workers.py"
       ],
-      "source_evidence_count": 747,
+      "source_evidence_count": 748,
       "target_evidence_count": 283,
       "static_supported": true,
       "runtime_verified": false
@@ -5247,5 +5249,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "076dd65bb59ab110c5afca56c804a8d51b9333a26228edb43ca7e9358ae83baa"
+  "content_sha256": "e1b415334b6291c351a59f38bf1cdc0c5fe0514cdd833bd41d68eb6763836a6f"
 }

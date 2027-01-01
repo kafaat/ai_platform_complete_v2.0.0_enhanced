@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,10 +57,19 @@ def _run(c):
     return asyncio.run(c)
 
 
+@asynccontextmanager
 async def _connect():
     import asyncpg
 
-    return await asyncpg.connect(DB, statement_cache_size=0)
+    # Direct assertions use a dedicated connection. With RLS, an unbound UPDATE
+    # sees zero rows and never exercises the append-only evidence trigger.
+    conn = await asyncpg.connect(DB, statement_cache_size=0)
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            yield conn
+    finally:
+        await conn.close()
 
 
 def _now():
@@ -180,15 +190,12 @@ def test_full_lineage_binding_and_semantic_rejections():
     assert ctx["status"] == "ok"
 
     async def manifest_hash():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             return await c.fetchval(
                 "SELECT content_hash FROM decision_feature_manifests WHERE tenant_id=$1::uuid AND feature_manifest_id=$2",
                 TENANT,
                 ctx["feature_manifest_id"],
             )
-        finally:
-            await c.close()
 
     mh = _run(manifest_hash())
 
@@ -204,15 +211,12 @@ def test_full_lineage_binding_and_semantic_rejections():
     assert ok.get("decision_id") == did
 
     async def row():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             return await c.fetchrow(
                 "SELECT season_id, crop_id, cultivar_id, vegetation_snapshot_id, feature_manifest_hash,"
                 " context_contract_version FROM decision_record WHERE decision_id=$1",
                 did,
             )
-        finally:
-            await c.close()
 
     r = _run(row())
     assert r["season_id"] == "s2026" and r["crop_id"] == "wheat"
@@ -269,6 +273,7 @@ def test_full_lineage_binding_and_semantic_rejections():
 @pytestmark_pg
 def test_db_trigger_backstop_rejects_direct_mismatched_insert():
     """Bypass persistence: the migration-019 trigger itself must refuse mismatched evidence."""
+    import asyncpg
     from persistence import persist_vegetation_snapshot
 
     field = "f_" + uuid4().hex[:8]
@@ -282,8 +287,7 @@ def test_db_trigger_backstop_rejects_direct_mismatched_insert():
     )
 
     async def direct_mismatch():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             await c.execute(
                 """
                 INSERT INTO decision_record
@@ -295,25 +299,88 @@ def test_db_trigger_backstop_rejects_direct_mismatched_insert():
                 TENANT,
                 veg["snapshot_id"],
             )
-            return "inserted"
-        except Exception as exc:  # noqa: BLE001 - the assertion IS about the raised class
-            return type(exc).__name__
-        finally:
-            await c.close()
 
-    assert _run(direct_mismatch()) != "inserted"
+    with pytest.raises(
+        asyncpg.CheckViolationError, match="vegetation snapshot field/season mismatch"
+    ):
+        _run(direct_mismatch())
 
     async def tamper():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             await c.execute(
                 "UPDATE decision_vegetation_snapshots SET field_id='tampered' WHERE snapshot_id=$1",
                 veg["snapshot_id"],
             )
-            return "mutated"
-        except Exception as exc:  # noqa: BLE001
-            return type(exc).__name__
-        finally:
-            await c.close()
 
-    assert _run(tamper()) != "mutated"  # append-only evidence
+    with pytest.raises(asyncpg.RaiseError, match="evidence is append-only"):
+        _run(tamper())
+
+
+@pytestmark_pg
+@pytest.mark.parametrize(
+    "source", ["context", "manifest", "contradiction", "stale", "missing", "stale_group"]
+)
+def test_diagnosis_referral_matches_immutable_crop_and_cultivar(source):
+    from agronomic_context.contracts import FeatureEntryIn
+    from persistence import (
+        compose_agronomic_context,
+        persist_decision_record,
+        persist_vegetation_snapshot,
+    )
+
+    field = "f_" + uuid4().hex[:8]
+    vegetation = _run(
+        persist_vegetation_snapshot(
+            tenant_id=TENANT,
+            payload=_veg_payload(field, uuid4().hex + uuid4().hex),
+            snapshot_id="veg_" + uuid4().hex[:20],
+        )
+    )
+    data = _compose_payload(field)
+    if source == "stale_group":
+        data.context["crop"]["quality"] = "stale"
+    if source in {"manifest", "stale", "missing"}:
+        data.context["crop"] = {"quality": "verified", "feature_count": 2}
+    if source in {"manifest", "stale", "contradiction"}:
+        crop_id = "barley" if source == "contradiction" else "wheat"
+        for key, value in (("crop_id", crop_id), ("cultivar_id", "yecora")):
+            data.features.append(
+                FeatureEntryIn(
+                    name=key,
+                    value=value,
+                    quality_status="stale" if source == "stale" else "verified",
+                    source_service="sahool-platform",
+                    observed_at=data.as_of_time,
+                    available_at=data.as_of_time,
+                )
+            )
+    ctx = _run(compose_agronomic_context(tenant_id=TENANT, created_by="composer", payload=data))
+    assert ctx["status"] == "ok"
+
+    def save(**changes):
+        payload = _decision(
+            field,
+            ctx,
+            vegetation["snapshot_id"],
+            ctx["feature_manifest_hash"],
+            decision_type="remote_sensing_diagnosis_referral",
+            stage="candidate",
+            decision_value={"candidate_lineage_id": "rs8_" + uuid4().hex[:16]},
+            **changes,
+        )
+        return _run(
+            persist_decision_record(
+                tenant_id=TENANT, payload=payload, decision_id="dec_" + uuid4().hex[:16]
+            )
+        )
+
+    if source not in {"context", "manifest"}:
+        refused = {"status": "rejected", "reason": "referral_crop_mismatch"}
+        assert save() == refused
+        if source == "contradiction":
+            # Matching the manifest alone must not override the context snapshot.
+            assert save(crop_id="barley") == refused
+        return
+    assert save()["decision_id"]
+    for key in ("crop_id", "cultivar_id"):
+        assert save(**{key: "other"}) == {"status": "rejected", "reason": "referral_crop_mismatch"}

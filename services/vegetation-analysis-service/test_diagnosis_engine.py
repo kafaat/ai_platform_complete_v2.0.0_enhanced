@@ -836,3 +836,63 @@ def test_only_our_own_committed_referral_may_recover_a_lost_claim_ack(
             assert posts == []
 
     asyncio.run(check())
+
+
+def test_strict_referral_checks_lineage_before_claim_and_pins_it_for_retry(monkeypatch, tmp_path):
+    import asyncio
+
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from routers import diagnoses
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    _, posts, _, release = _referral_race(monkeypatch, tmp_path, fail_second=True)
+    release.set()
+    row = confirmed_record()
+    ref = row["anomaly_ref"]
+    lineage = {
+        "crop_id": "wheat",
+        "cultivar_id": "yecora",
+        "agronomic_context_snapshot_id": "agctx_" + "a" * 20,
+        "field_historical_context_snapshot_id": "fhist_" + "b" * 20,
+        "feature_manifest_id": "fmanif_" + "c" * 20,
+        "feature_manifest_hash": "d" * 64,
+    }
+
+    async def refer(version, context):
+        request = diagnoses.ReferralRequest(
+            expected_version=version,
+            field_state_ref="urn:sahool:field-state:1",
+            agronomic_context=context,
+        )
+        return await diagnoses.refer_to_decision(ref, request, authorization="", token="fixture")
+
+    async def check():
+        with pytest.raises(HTTPException) as missing:
+            await refer(4, None)
+        assert (missing.value.status_code, missing.value.detail) == (
+            422,
+            "agronomic_context_required",
+        )
+        for invalid in (
+            {},
+            {**lineage, "feature_manifest_hash": "bad"},
+            {**lineage, "crop_id": " "},
+        ):
+            with pytest.raises(ValidationError):
+                await refer(4, invalid)
+        assert posts == []
+        first = await diagnoses._store.get(ref, tenant_id=row["tenant_id"])
+        assert first["aggregate_version"] == 4
+        with pytest.raises(HTTPException) as lost:
+            await refer(4, lineage)
+        assert lost.value.status_code == 424
+        with pytest.raises(HTTPException) as changed:
+            await refer(6, {**lineage, "cultivar_id": "other"})
+        assert changed.value.detail == "referral_context_changed"
+        assert len(posts) == 2
+        saved = await refer(6, lineage)
+        assert saved["anomaly"]["status"] == "decision_referred"
+        assert len(posts) == 4
+
+    asyncio.run(check())

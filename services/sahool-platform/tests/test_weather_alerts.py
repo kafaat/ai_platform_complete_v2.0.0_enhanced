@@ -352,6 +352,12 @@ def test_alert_requires_distinct_confirmed_hours(calm_spray_plan, case):
         "invalid_status",
         "boolean_score",
         "padded_rain",
+        "mixed_case_rain",
+        "upper_unsafe",
+        "padded_stale",
+        "upper_unavailable",
+        "malformed_cache",
+        "service_unavailable",
         "text_factors",
         "numeric_factors",
         "malformed_factor",
@@ -422,6 +428,17 @@ def test_timed_spray_alert_signal_and_save_agree(calm_spray_plan, change):
         decision[change.removeprefix("invalid_")] = {}
     elif change == "boolean_score":
         frames[0]["operation"]["score"] = True
+    elif change == "mixed_case_rain":
+        decision["limiting_factors"] = ["Rain_Present"]
+    elif change == "upper_unsafe":
+        decision["suitability"] = "UNSAFE"
+    elif change in ("padded_stale", "upper_unavailable", "malformed_cache", "service_unavailable"):
+        following["cache_state"] = {
+            "padded_stale": " stale_fallback ",
+            "upper_unavailable": "UNAVAILABLE",
+            "malformed_cache": [],
+            "service_unavailable": "service_unavailable",
+        }[change]
     elif change == "padded_rain":
         decision["limiting_factors"] = [" rain_present "]
     elif change in ("text_factors", "numeric_factors", "malformed_factor"):

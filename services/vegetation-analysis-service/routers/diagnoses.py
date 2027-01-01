@@ -12,7 +12,7 @@ import httpx
 import main
 from anomaly_runtime import store as _store
 from anomaly_store import AnomalyNotFound, InvalidTransition
-from decision_bridge import DecisionBridge
+from decision_bridge import DecisionBridge, ReferralAgronomicContext, referral_context_required
 from diagnosis_engine import build_diagnosis, load_stored_diagnosis
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -143,6 +143,7 @@ class ReferralRequest(BaseModel):
     field_state_ref: FieldStateRef
     soil_context_ref: SoilContextRef | None = None
     weather_context_ref: WeatherContextRef | None = None
+    agronomic_context: ReferralAgronomicContext | None = None
 
 
 @router.post("/v1/anomalies/{anomaly_ref:path}/diagnoses")
@@ -182,7 +183,12 @@ async def refer_to_decision(
         if record["tenant_id"] != tenant:
             raise AnomalyNotFound(anomaly_ref)
         diagnosis = load_stored_diagnosis(record["payload"].get("diagnosis"))
-        context = request.model_dump(exclude={"expected_version"})
+        if request.agronomic_context is None and referral_context_required():
+            raise HTTPException(422, "agronomic_context_required")
+        context = request.model_dump(exclude={"expected_version", "agronomic_context"})
+        # Preserve the exact retry context of legacy unbound referrals.
+        if request.agronomic_context is not None:
+            context["agronomic_context"] = request.agronomic_context.model_dump()
         attempt_id = uuid4().hex
         reserved, cancellation = await _wait_for_referral_write(
             _claim_referral(

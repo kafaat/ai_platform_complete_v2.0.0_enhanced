@@ -207,3 +207,41 @@ def test_referral_forwards_alternatives_and_ground_requirement(monkeypatch):
     assert value["alternative_conditions"] == list(diagnosis.alternative_conditions)
     assert {"pest_damage", "disease"} <= set(value["alternative_conditions"])
     assert value["ground_verification_requirement"] == "recommended"
+
+
+def _lineage():
+    return {
+        "crop_id": "wheat",
+        "cultivar_id": "yecora",
+        "agronomic_context_snapshot_id": "agctx_" + "1" * 20,
+        "field_historical_context_snapshot_id": "fhist_" + "2" * 20,
+        "feature_manifest_id": "fmanif_" + "3" * 20,
+        "feature_manifest_hash": "a" * 64,
+    }
+
+
+def test_strict_referral_binds_the_owner_context_and_diagnosis_time(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DECISION_REQUIRE_AGRONOMIC_CONTEXT", "false")
+    posts = []
+    monkeypatch.setattr(decision_bridge.httpx, "AsyncClient", _fake_client(posts))
+    bridge = DecisionBridge(base_url="http://decision.test")
+    diagnosis = _diagnosis()
+    args = dict(diagnosis=diagnosis, authorization="", field_state_ref="urn:sahool:field-state:1")
+    context = _lineage()
+    with pytest.raises(RuntimeError, match="agronomic_context_required"):
+        asyncio.run(bridge.refer(**args))
+    with pytest.raises(ValueError):
+        asyncio.run(bridge.refer(**args, agronomic_context={**context, "stage": "decision"}))
+    assert posts == []
+    for _ in range(2):
+        result = asyncio.run(bridge.refer(**args, agronomic_context=context))
+        assert result["decision_service"]["stage"] == "candidate"
+    snapshot, decision, retry_snapshot, retry = [body for _, body in posts]
+    assert snapshot["data_available_at"] == diagnosis.proposed_at.isoformat()
+    assert retry_snapshot["data_available_at"] == snapshot["data_available_at"]
+    assert {name: decision[name] for name in context} == context
+    assert decision["vegetation_snapshot_id"] == "veg_1"
+    assert decision["decision_value"]["agronomic_context"] == context
+    assert retry["decision_value"] == decision["decision_value"]
+    assert decision["decision_value"]["approval_required"] is True

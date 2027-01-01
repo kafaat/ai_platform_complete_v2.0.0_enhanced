@@ -24505,7 +24505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4180e10edcc7713ec8b43b2dabfd6e2159d6d3f35babf27d58715934c0426946"
+          "content": "2e4e7b6759f29f058e821d743b8b41a741333026c9203fcc90617c1bbd113aad"
         }
       ],
       "name": "services/decision-service/persistence.py",
@@ -24745,7 +24745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9383702c19f656a552f939d063f96bb3e229fafdf9e567b9fb8e25d7fbe6285"
+          "content": "85f52534d6bb3705af9cdbccf5b7690210305ccc808a2024f28216449473d97e"
         }
       ],
       "name": "services/decision-service/tests/test_agronomic_lineage_integrity.py",
@@ -45825,7 +45825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5a512459341ed22e1fd82cfad97345ae1ac7b5b6d353357b66a0e76387fba57"
+          "content": "7536421f47e735a801c73c116976e94aabf25e217c2a469f116eef5174dc9a72"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_alerts.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a27526f99379d35391d4e538bf01d67a340cd225bc5e7083bf536e4598c6c702"
+          "content": "c7ade44b8794546eca10300c48d5331022c58e046caba40e8718abb3117e140c"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
@@ -48345,7 +48345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3954f5e5075f01616af5d73a3bb57bc07ed9bd9f807382757a51433a01b3cdac"
+          "content": "2c464c5b07e9808aa21adeb8b5666cd503ec74a554edd2886d2c0a47ffbce25d"
         }
       ],
       "name": "services/vegetation-analysis-service/decision_bridge.py",
@@ -48475,7 +48475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cfe4a89ccc7d54e5c0eaec80176ee10fa81405754c7ed5fc2ebff5aad5e5d6ee"
+          "content": "7dffa2eff96da9228911c1c4fbdd2cec5518bd2c0f5c0beec6a1a7ef012f2d0f"
         }
       ],
       "name": "services/vegetation-analysis-service/routers/diagnoses.py",
@@ -48605,7 +48605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5dc720322fe14470143a643dbc23137fb3ffe069f49267f940d9c16930283e35"
+          "content": "d56c47374f21766ba3e300fe7566ff46f834eeae77b7e66a01b3996dcbbfdc9a"
         }
       ],
       "name": "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
@@ -48615,7 +48615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f452fe01aed79c2695660209af56b20ce55ff343bc6a29657d3a7a829cb8fa90"
+          "content": "b34724462dfbfcb1e760e6f4491b7face20fda93956ebc0e4f63305e7538f1fc"
         }
       ],
       "name": "services/vegetation-analysis-service/test_diagnosis_engine.py",
@@ -52015,7 +52015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3cedfc6cf9ccece99f1e9cf9b939eaa45c2e3fa5fcbcc3f44fe4e0699695a171"
+          "content": "37aefa1d6e0ed97bdbe4218955a668928c727535af124d32ffa580b7e56fcfca"
         }
       ],
       "name": "shared/spray_window.py",
@@ -52165,7 +52165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d4f082254e89f34c72e3301f534475d8ec1e0f3b521a5876973a80fe15ca88cc"
+          "content": "a0cc3e2fec37484001096510a4001edb89242fa21164c2ac46335a7957d1a543"
         }
       ],
       "name": "shared/weather_frame_timing.py",

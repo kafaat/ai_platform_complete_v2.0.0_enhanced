@@ -249,7 +249,19 @@ def test_both_save_paths_gate_and_check_the_point_before_inserting():
 
 
 @pytest.mark.parametrize(
-    "issue", ["calm", "missing", "rain", "nearest", "duplicate", "distant", "stale"]
+    "issue",
+    [
+        "calm",
+        "missing",
+        "rain",
+        "nearest",
+        "duplicate",
+        "distant",
+        "stale",
+        "padded_stale",
+        "upper_unsafe",
+        "mixed_case_rain",
+    ],
 )
 @pytest.mark.asyncio
 async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch, issue):
@@ -279,6 +291,12 @@ async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch
         end["sample"] = {"time_resolution": {"policy": "nearest"}}
     elif issue == "stale":
         end["cache_state"] = "stale_fallback"
+    elif issue == "padded_stale":
+        end["cache_state"] = " stale_fallback "
+    elif issue == "upper_unsafe":
+        end["operation"]["suitability"] = "UNSAFE"
+    elif issue == "mixed_case_rain":
+        end["operation"]["limiting_factors"] = ["Rain_Present"]
 
     allowed = issue == "calm"
     signals = spray_signals_from_operation_plan({"operations": [item]})

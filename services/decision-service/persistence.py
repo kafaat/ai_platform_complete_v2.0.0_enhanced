@@ -9315,6 +9315,33 @@ async def get_decision_agronomic_evidence(*, tenant_id: str, decision_id: str) -
         await conn.close()
 
 
+async def _referral_crop_matches(conn: Any, tenant_id: str, payload: Any, context: dict) -> bool:
+    """Match both identities against immutable evidence, including summary-only crop groups."""
+    crop = context.get("crop")
+    if not isinstance(crop, dict) or crop.get("quality", "verified") != "verified":
+        return False
+    entries = await conn.fetch(
+        """SELECT name, value, quality_status FROM decision_feature_manifest_entries
+           WHERE tenant_id=$1::uuid AND feature_manifest_id=$2
+             AND name IN ('crop_id', 'cultivar_id')""",
+        tenant_id,
+        payload.feature_manifest_id,
+    )
+    identities = {key: crop[key] for key in ("crop_id", "cultivar_id") if key in crop}
+    for entry in entries:
+        key = entry["name"]
+        value = _jsonish(entry["value"])
+        if entry["quality_status"] != "verified" or identities.get(key, value) != value:
+            return False
+        identities[key] = value
+    return all(
+        isinstance(identities.get(key), str)
+        and identities[key].strip()
+        and identities[key] == getattr(payload, key, None)
+        for key in ("crop_id", "cultivar_id")
+    )
+
+
 async def _validate_decision_context(
     conn: Any, *, tenant_id: str, field_id: str | None, payload: Any
 ) -> str | None:
@@ -9363,6 +9390,9 @@ async def _validate_decision_context(
     claimed_hash = getattr(payload, "feature_manifest_hash", None)
     if claimed_hash and claimed_hash.lower() != str(manif["content_hash"]).lower():
         return "feature_manifest_hash_mismatch"
+    if getattr(payload, "decision_type", None) == "remote_sensing_diagnosis_referral":
+        if not await _referral_crop_matches(conn, tenant_id, payload, context):
+            return "referral_crop_mismatch"
     trio_hash = _stable_hash(
         {
             "ctx": snap["content_hash"],
