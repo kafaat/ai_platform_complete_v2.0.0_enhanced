@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from shared.weather_input_contract import (
+from shared.spray_window import (
     SPRAY_BLOCKING_FACTORS,
     adjacent_spray_hours,
     confirmed_spray_window,

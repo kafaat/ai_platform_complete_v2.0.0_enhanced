@@ -41,7 +41,7 @@ from shared.agronomy.numeric_validation import (
     validate_finite_result,
     validate_optional_numbers,
 )
-from shared.weather_input_contract import confirmed_spray_window
+from shared.spray_window import confirmed_spray_window
 
 
 class _SaltToleranceShim:

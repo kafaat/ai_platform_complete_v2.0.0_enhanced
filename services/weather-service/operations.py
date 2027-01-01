@@ -10,7 +10,7 @@ from shared.contracts.soil.moisture_policy import (
     SURFACE_MOISTURE_DRY_M3M3,
     SURFACE_MOISTURE_WET_M3M3,
 )
-from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
+from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
 
 SUPPORTED_OPERATIONS = {"spraying", "harvesting", "sowing", "fertilizing", "irrigation"}
 

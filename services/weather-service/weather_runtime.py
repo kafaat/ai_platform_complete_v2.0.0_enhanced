@@ -56,13 +56,12 @@ from tiles import (
 )
 from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
-from shared.weather_input_contract import (
-    Et0Number,
-    Et0WeatherInput,
+from shared.spray_window import (
     confirmed_spray_window,
     spray_frame_time,
     weather_frame_stale,
 )
+from shared.weather_input_contract import Et0Number, Et0WeatherInput
 
 
 def _facade_attr(name: str):

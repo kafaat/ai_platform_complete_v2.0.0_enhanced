@@ -56,7 +56,7 @@ from api.weather_service_client import (
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
-from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, weather_frame_stale
+from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, weather_frame_stale
 
 decisions = import_module("services.agriai-engine.decision_commands")
 
