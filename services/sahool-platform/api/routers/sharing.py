@@ -12,7 +12,7 @@ import uuid as _uuid
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api.api_models import SharingKeyCreateRequest
 from api.platform_runtime import get_current_user, get_pool, require_permission, tenant_connection
@@ -26,6 +26,7 @@ router = APIRouter()
 @router.post("/api/v1/sharing/keys")
 async def create_sharing_key(
     req: SharingKeyCreateRequest,
+    response: Response,
     user: UserSchema = Depends(require_permission(Permission.USER_INVITE)),
 ):
     """ينشئ ويحفظ مفتاح مشاركة (عبر tenant_connection — RLS مُطبَّق)."""
@@ -43,6 +44,7 @@ async def create_sharing_key(
                 third_party_type=tp,
                 allowed_field_ids=req.allowed_field_ids,
             )
+        response.headers["Cache-Control"] = "no-store"
         return {
             "key_id": key.key_id,
             "key_plaintext": key.key_plaintext,  # مرّة واحدة

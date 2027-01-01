@@ -209,5 +209,30 @@ class TestCriticalWindowCollisions:
             for i in range(1, 31)
         ]
         out = critical_window_collisions("maize", self._window(), blind, today=self.TODAY)
-        assert out["status"] == "clear"
+        assert out["status"] == "insufficient_context"
         assert "tmax_missing_inside_window" in out["evidence_missing"]
+
+
+def test_mid_stage_reports_concurrent_stresses_without_duplicate_warning():
+    result = stage_weather_risks("mid", "wheat", {"tmax_c": 35, "water_stress_factor": 0.5})
+    assert result["concurrent_heat_water_stress"]
+    assert len(result["risks"]) == 2
+    assert result["frost_hours"] is None
+
+
+def test_frost_duration_requires_direct_evidence():
+    frost = stage_weather_risks("mid", "wheat", {"frost_hours": 1.5})
+    assert frost["frost_hours"] == 1.5
+    assert "flowering_frost" in _codes(frost)
+    cold = stage_weather_risks("initial", "wheat", {"tmin_c": -3})
+    assert cold["frost_hours"] is None
+
+
+def test_invalid_signals_do_not_raise_confidence():
+    result = stage_weather_risks(
+        "mid", "wheat", {"water_stress_factor": -1, "tmax_c": float("nan"), "wind_kmh": True}
+    )
+    assert result["confidence"] == "low"
+    assert result["evidence_used"] == []
+    assert not result["risks"]
+    assert stage_weather_risks("bad", "wheat")["confidence"] == "low"

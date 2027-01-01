@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from statistics import mean
+from sys import float_info
 from typing import Any
 
 
@@ -152,6 +153,37 @@ def is_fertilizer_command(command: dict[str, Any]) -> bool:
     )
 
 
+def _telemetry_stops(telemetry: dict[str, Any]) -> list[str]:
+    """Any asserted or malformed stop signal prevents a positive decision."""
+    flags = {
+        "offline": "actuator_telemetry_offline",
+        "manual_override": "manual_override_active",
+        "emergency_stop": "emergency_stop_active",
+        "e_stop": "emergency_stop_active",
+        "estop": "emergency_stop_active",
+        "power_loss": "power_loss",
+        "dry_run": "dry_run",
+        "overpressure": "overpressure",
+    }
+    reasons = [reason for name, reason in flags.items() if telemetry.get(name, False) is not False]
+    # The controller adapter also reports normalized state and alarms.
+    if telemetry.get("connection_status", "online") not in ("online", "connected"):
+        reasons.append("actuator_telemetry_offline")
+    alarms = telemetry.get("alarm_codes", ())
+    if not isinstance(alarms, (list, tuple)) or alarms:
+        reasons.append("controller_alarm")
+    state = telemetry.get("operating_state", "unknown")
+    if not isinstance(state, str) or not state.strip():
+        reasons.append("invalid_operating_state")
+    else:
+        state = state.strip().lower()
+        if state in flags:
+            reasons.append(flags[state])
+        elif state == "fault":
+            reasons.append("actuator_fault")
+    return reasons
+
+
 def evaluate_autonomy_safety_gate(
     recommendation: dict[str, Any],
     *,
@@ -169,20 +201,22 @@ def evaluate_autonomy_safety_gate(
         reasons.append("recommendation_not_approved")
     if recommendation.get("evidence", {}).get("dispatch_block_reason"):
         reasons.append("upstream_guardrail_blocked")
-    if telemetry.get("offline") is True:
-        reasons.append("actuator_telemetry_offline")
-    if telemetry.get("manual_override") is True:
-        reasons.append("manual_override_active")
-    if float(policy.get("max_risk_score", 0.35)) < float(
-        recommendation.get("decision", {}).get("risk_score", 0.0) or 0.0
-    ):
+    reasons.extend(_telemetry_stops(telemetry))
+    if telemetry.get("fault") is not None:
+        reasons.append("actuator_fault")
+    limit = policy.get("max_risk_score", 0.35)
+    risk = recommendation.get("decision", {}).get("risk_score", 0.0)
+    if not all(type(v) in (int, float) and 0 <= v <= 1 for v in (limit, risk)):
+        reasons.append("invalid_risk_score")
+    elif risk > limit:
         reasons.append("risk_score_exceeds_policy")
     if mode_value == AutonomyMode.SHADOW.value:
         reasons.append("shadow_mode_no_dispatch")
     if _action_types(recommendation) & FERTILIZER_ACTION_TYPES:
         reasons.append(FERTIGATION_NOT_ENABLED)
-    if mode_value == AutonomyMode.FULL_AUTONOMY.value and not policy.get(
-        "full_autonomy_enabled", False
+    if (
+        mode_value == AutonomyMode.FULL_AUTONOMY.value
+        and policy.get("full_autonomy_enabled") is not True
     ):
         reasons.append("full_autonomy_not_enabled_for_tenant")
 
@@ -190,7 +224,10 @@ def evaluate_autonomy_safety_gate(
         AutonomyMode.HUMAN_APPROVAL.value,
         AutonomyMode.SUPERVISED_AUTONOMY.value,
     }
-    if required_approval and not recommendation.get("decision", {}).get("operator_approved", False):
+    if (
+        required_approval
+        and recommendation.get("decision", {}).get("operator_approved") is not True
+    ):
         reasons.append("operator_approval_required")
 
     permitted = len(reasons) == 0
@@ -350,7 +387,13 @@ def verify_execution_effect(
     fertilizer = any(is_fertilizer_command(c) for c in commands)
     distributed = _has_distribution_evidence(telemetry.get("distribution_evidence"))
     unverified: list[str] = []
-    if telemetry.get("fault") is not None or not completed:
+    stops = _telemetry_stops(telemetry)
+    fault = telemetry.get("fault")
+    if telemetry.get("simulated"):
+        stops.append("simulated_telemetry")
+    if stops and fault is None:
+        fault = stops[0]
+    if fault is not None or not completed:
         status = ExecutionStatus.FAILED.value
     elif not measured:
         # An acknowledgement says the device took the command, not that it acted.
@@ -368,14 +411,14 @@ def verify_execution_effect(
         "execution_id": execution_plan.get("execution_id"),
         "recommendation_id": execution_plan.get("recommendation_id"),
         "status": status,
-        "operation_completed": completed,
+        "operation_completed": completed and fault is None,
         "unverified_reasons": unverified,
         "target_applied": applied,
         "field_response": {
             "ndvi_delta": ndvi_delta,
             "after_status": after_truths.get("effective_status"),
         },
-        "fault": telemetry.get("fault"),
+        "fault": fault,
         "verified_at": _now(),
     }
 
@@ -801,14 +844,18 @@ def run_command_verification_loop(
     }
     distribution_evidence: dict[str, Any] | None = None
     for frame in telemetry_frames:
+        faults.extend(_telemetry_stops(frame))
+        if frame.get("simulated"):
+            faults.append("simulated_telemetry")
+            continue
         acked.update(frame.get("acknowledged_command_ids", []) or [])
         if _has_distribution_evidence(frame.get("distribution_evidence")):
             distribution_evidence = frame.get("distribution_evidence")
-        if frame.get("fault"):
+        if frame.get("fault") is not None:
             faults.append(str(frame.get("fault")))
         for key in sensor_evidence:
             value = frame.get(key)
-            if isinstance(value, (int, float)) and math.isfinite(float(value)):
+            if type(value) in (int, float) and -float_info.max <= value <= float_info.max:
                 sensor_evidence[key].append(float(value))
     ack_complete = bool(command_ids) and set(command_ids).issubset(acked)
     sensor_ok = (
