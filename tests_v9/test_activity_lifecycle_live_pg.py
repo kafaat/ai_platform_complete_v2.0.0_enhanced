@@ -1014,20 +1014,27 @@ def test_no_activity_can_assign_consumption_before_batch_receipt(monkeypatch):
 
 @pytest.mark.parametrize("amounts", [{}, {"actual_quantity": 40}, {"actual_quantity": 60}])
 def test_moving_consumption_past_expiry_rolls_back_even_without_a_new_debit(monkeypatch, amounts):
+    from datetime import timedelta
+
     from fastapi import HTTPException
 
     async def case(live, api):
-        await live.admin.execute(
-            "UPDATE inventory_batches SET expiry_date=CURRENT_DATE WHERE batch_id=$1", live.batch
+        # Use the same calendar as the API even if the server defaults to local time.
+        await live.admin.execute("SET TIME ZONE 'UTC'")
+        expiry = await live.admin.fetchval(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE-1, expiry_date=CURRENT_DATE "
+            "WHERE batch_id=$1 RETURNING expiry_date",
+            live.batch,
         )
+        after_expiry = (expiry + timedelta(days=1)).isoformat()
         planned = await api.plan()
-        await api.command(planned, "complete", 1, performed_on=_day(0))
+        await api.command(planned, "complete", 1, performed_on=expiry.isoformat())
         before = await live.rows()
         assert await live.stock() == 50
         # Tomorrow is within the clock tolerance, but outside this batch's validity.
         with pytest.raises(HTTPException) as refused:
             await api.command(
-                planned, "correct", 2, reason="date", performed_on=_day(-1), **amounts
+                planned, "correct", 2, reason="date", performed_on=after_expiry, **amounts
             )
         assert refused.value.status_code == 409
         assert refused.value.detail["reason"] == "inventory_batch_expired"
@@ -1035,12 +1042,13 @@ def test_moving_consumption_past_expiry_rolls_back_even_without_a_new_debit(monk
 
         # Restoring the entire batch leaves no consumption to date.
         await api.command(
-            planned, "correct", 2, reason="undo", performed_on=_day(-1), actual_quantity=0
+            planned, "correct", 2, reason="undo", performed_on=after_expiry, actual_quantity=0
         )
         assert await live.stock() == 100
         assert (await live.rows())[0]["version"] == 3
 
-    _run(monkeypatch, case)
+    separator = "&" if "?" in APP_DSN else "?"
+    _run(monkeypatch, case, dsn=f"{APP_DSN}{separator}timezone=UTC")
 
 
 def test_an_activity_created_as_done_deducts_its_batch_once(monkeypatch):
