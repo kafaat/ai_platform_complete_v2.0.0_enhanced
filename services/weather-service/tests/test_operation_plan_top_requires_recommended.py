@@ -244,3 +244,30 @@ async def test_spray_plan_requires_two_consecutive_safe_hours(monkeypatch, case)
     if case == "nearest":
         assert item["partial"]
         assert "frame_time_unconfirmed" in item["frames"][1]["operation"]["limiting_factors"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["exact", "nearest", "wrong_offset", "shifted"])
+async def test_spray_tile_respects_the_hour_requested_from_the_provider(monkeypatch, case):
+    runtime = importlib.import_module("weather_runtime")
+    stamp = "2026-07-08T15:00"
+
+    async def cached(lat, lon, time, *args):
+        assert time == "+3h"
+        resolution = {
+            "requested_offset_hours": 4 if case == "wrong_offset" else 3,
+            "target": stamp,
+            "resolved": stamp,
+            "policy": "nearest" if case == "nearest" else "exact",
+            "delta_hours": 1 if case == "shifted" else 0,
+        }
+        return _sample(time=stamp, time_resolution=resolution), "fresh", 0, None
+
+    monkeypatch.setattr(runtime, "_cached_sample", cached)
+    tile = await runtime.operation_tile_data(1, 0, 0, time="+3h")
+    assert tile["operation"]["safe"] is (case == "exact")
+    if case == "exact":
+        assert tile["value"] > 0
+    else:
+        assert tile["value"] == 0
+        assert "frame_time_unconfirmed" in tile["operation"]["limiting_factors"]

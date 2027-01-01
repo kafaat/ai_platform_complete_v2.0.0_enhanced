@@ -1012,6 +1012,37 @@ def test_no_activity_can_assign_consumption_before_batch_receipt(monkeypatch):
     _run(monkeypatch, case)
 
 
+@pytest.mark.parametrize("amounts", [{}, {"actual_quantity": 40}, {"actual_quantity": 60}])
+def test_moving_consumption_past_expiry_rolls_back_even_without_a_new_debit(monkeypatch, amounts):
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET expiry_date=CURRENT_DATE WHERE batch_id=$1", live.batch
+        )
+        planned = await api.plan()
+        await api.command(planned, "complete", 1, performed_on=_day(0))
+        before = await live.rows()
+        assert await live.stock() == 50
+        # Tomorrow is within the clock tolerance, but outside this batch's validity.
+        with pytest.raises(HTTPException) as refused:
+            await api.command(
+                planned, "correct", 2, reason="date", performed_on=_day(-1), **amounts
+            )
+        assert refused.value.status_code == 409
+        assert refused.value.detail["reason"] == "inventory_batch_expired"
+        assert await live.stock() == 50 and await live.rows() == before
+
+        # Restoring the entire batch leaves no consumption to date.
+        await api.command(
+            planned, "correct", 2, reason="undo", performed_on=_day(-1), actual_quantity=0
+        )
+        assert await live.stock() == 100
+        assert (await live.rows())[0]["version"] == 3
+
+    _run(monkeypatch, case)
+
+
 def test_an_activity_created_as_done_deducts_its_batch_once(monkeypatch):
     async def case(live, api):
         body = {

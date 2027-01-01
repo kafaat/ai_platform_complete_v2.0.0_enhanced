@@ -28,6 +28,7 @@ from fastapi import Body, HTTPException, Query
 from hourly_etc import build_hourly_etc_product
 from lodging_risk import compute_lodging_risk
 from open_meteo import (
+    _hour_offset,
     circuit_breaker_state,
     fetch_archive_hourly_temps,
     fetch_current,  # noqa: F401 — إعادة تصدير للواجهة/الحُرّاس (نمط main.X)
@@ -1342,7 +1343,9 @@ async def operation_tile_data(
     payload = await tile_data(
         z=z, x=x, y=y, layer="temperature", time=time, model=model, interpolation=interpolation
     )
-    decision = _frame_operation(payload, operation)
+    # A tile has a validated time key but no plan offset. Bind the sample to that key.
+    frame = {**payload, "hour_offset": _hour_offset(payload.get("time", time))}
+    decision = _frame_operation(frame, operation)
     payload.update(
         {
             "layer": f"operation_{operation}",

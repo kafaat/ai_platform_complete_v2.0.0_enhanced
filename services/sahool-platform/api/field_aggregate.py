@@ -678,15 +678,20 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
             and sum(_number(e.get("stock_quantity")) or 0 for e in journal) >= _STOCK_EPSILON
         ):
             batch_id = entry["inventory_batch_id"]
-            received = await conn.fetchval(
-                """SELECT received_at FROM inventory_batches
+            batch = await conn.fetchrow(
+                """SELECT received_at, expiry_date FROM inventory_batches
                    WHERE batch_id=$1 AND tenant_id=$2::uuid FOR UPDATE""",
                 batch_id,
                 str(user.tenant_id),
             )
-            if received is None or received > changes["performed_on"]:
+            day = changes["performed_on"]
+            if not batch or batch["received_at"] is None or batch["received_at"] > day:
                 raise HTTPException(
                     409, {"reason": "inventory_batch_not_received", "batch_id": batch_id}
+                )
+            if batch["expiry_date"] is not None and batch["expiry_date"] < day:
+                raise HTTPException(
+                    409, {"reason": "inventory_batch_expired", "batch_id": batch_id}
                 )
         changes["input_journal"] = journal
     for key in ("details", "actuals", "input_journal"):
