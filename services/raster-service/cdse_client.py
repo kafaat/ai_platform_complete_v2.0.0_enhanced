@@ -52,11 +52,16 @@ def _catalog_page(data: object) -> tuple[list[dict], str | int | None]:
     if not isinstance(data, dict) or not isinstance(data.get("features"), list):
         raise CdseCatalogError("invalid_response")
     features = data["features"]
+    if data.get("type", "FeatureCollection") != "FeatureCollection":
+        raise CdseCatalogError("invalid_response")
     for feature in features:
         if (
             not isinstance(feature, dict)
             or not isinstance(feature.get("id"), str)
             or not feature["id"]
+            or feature["id"] != feature["id"].strip()
+            or feature.get("type", "Feature") != "Feature"
+            or feature.get("collection", _COLLECTION) != _COLLECTION
             or not isinstance(feature.get("properties", {}), (dict, type(None)))
         ):
             raise CdseCatalogError("invalid_response")
@@ -65,6 +70,9 @@ def _catalog_page(data: object) -> tuple[list[dict], str | int | None]:
         context = {}
     if not isinstance(context, dict):
         raise CdseCatalogError("invalid_response")
+    for obj, key in ((data, "numberReturned"), (context, "returned")):
+        if key in obj and (type(obj[key]) is not int or obj[key] != len(features)):
+            raise CdseCatalogError("invalid_response")
     token = context.get("next")
     if token is not None and (isinstance(token, bool) or not isinstance(token, (str, int))):
         raise CdseCatalogError("invalid_response")
@@ -1076,11 +1084,36 @@ class CdseClient:
 
             result = []
             seen_tokens = set()
+            seen_ids = set()
+            expected = None
             for page_no in range(1, _CATALOG_MAX_PAGES + 1):
+                # A partial HTTP body cannot certify a full page, even when its JSON parses.
+                if response.status_code == 206:
+                    raise CdseCatalogError("incomplete_pagination", response.status_code)
                 if not 200 <= response.status_code < 300:
                     raise CdseCatalogError("http_error", response.status_code)
-                features, token = _catalog_page(response.json())
+                body = response.json()
+                features, token = _catalog_page(body)
+                # Counts are optional. A stated total applies to the unfiltered query,
+                # including pages that omit it, before local cloud filtering.
+                for obj, key in ((body, "numberMatched"), (body.get("context") or {}, "matched")):
+                    if key not in obj:
+                        continue
+                    total = obj[key]
+                    if type(total) is not int or total < 0:
+                        raise CdseCatalogError("invalid_response")
+                    if expected is not None and total != expected:
+                        raise CdseCatalogError("incomplete_pagination")
+                    expected = total
+                for feature in features:
+                    if feature["id"] in seen_ids:
+                        raise CdseCatalogError("incomplete_pagination")
+                    seen_ids.add(feature["id"])
                 result.extend(features)
+                if expected is not None and (
+                    len(result) > expected or (token is None and len(result) != expected)
+                ):
+                    raise CdseCatalogError("incomplete_pagination")
                 if token is None:
                     if diagnostic_unfiltered:
                         return result

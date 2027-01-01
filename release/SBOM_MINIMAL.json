@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4fb223663de74b1a0b24821f34b21211527ffea8ccfd77121966b8e36bc2e7d4"
+          "content": "b5922ca7832fc0d4b8baf91f0b67d9f49173cd8e90fd048780f605196b406dad"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8293581fdd952f1809e0555f6fd67903dff5e5edf680f7c57bc82a49e01fd9dc"
+          "content": "73c70f075b45378f762a116e9fce232b95ffb85b86619da72bd3ad1b2553e215"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -10799,6 +10799,16 @@
         }
       ],
       "name": "frontend/src/services/api/indicatorObservations.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3651d9b7ad3f0c361f430e44d0e039bd2a29422ac4b90cfe314936cdd15a0883"
+        }
+      ],
+      "name": "frontend/src/services/api/inventoryReview.ts",
       "type": "file"
     },
     {
@@ -27625,7 +27635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "76c3e66d2f023f3e9255799daf737375b5a307af26c959a96abdbdd0e815358e"
+          "content": "36178d7fa6a705b8a1e93630d9e0b41bbb67dd964296a38f8dd14a6befd7334c"
         }
       ],
       "name": "services/raster-service/cdse_client.py",
@@ -28835,7 +28845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2cfcdce985f4841e537c1b8aa948dc99dffb5eddc3549b57c25d157e0af62680"
+          "content": "a7dd7f7a193ea5cfb0592a5e5ff428f414d80a7e0c2a50461486ba92f559266f"
         }
       ],
       "name": "services/raster-service/stac_search.py",
@@ -29079,6 +29089,16 @@
         }
       ],
       "name": "services/raster-service/test_cast_shadow_direction.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "70c13cb116bb0fd7103cc5adfb4d5838cdbbe45ee0a17d574c92d7f4b48d2bb9"
+        }
+      ],
+      "name": "services/raster-service/test_catalog_integrity_geo.py",
       "type": "file"
     },
     {
@@ -34535,7 +34555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "029bfd7f20e7ae71c1a21fbf2d68e1daeb3d266e698086c7ffabb53e4f49e890"
+          "content": "06e079f666312e93c1b5b1724a4d5ef0036969d0ea2c04ad0b2d99c06440f5b5"
         }
       ],
       "name": "services/sahool-platform/api/routers/inventory.py",
@@ -37925,7 +37945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f2c648e68338bae6f788e62389d7897930f25cb07121e677e81347e0a447874"
+          "content": "9c5f1c5e6094e4d2c1299f01e3817e3b84d9519af7aace8bef9921e7cabd076a"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -46515,7 +46535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb64203bdb9d9fbc4783d85594e03612457bef7d7e7c3cbd277a9714b84aee7e"
+          "content": "0951043e878ffcd5408b77d02e0d6b768ba7ddc1246349b4be2b489dafd5929b"
         }
       ],
       "name": "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",
@@ -49575,6 +49595,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "c83b5a345aaeddaaa5873cfb318ce36d4038dec4d483c39afdf2bde295d646db"
+        }
+      ],
+      "name": "services/weather-service/tests/test_weather_frame_timing.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "41c3d188b30026e2e793f6908d31104ea4d175e101215c14fc2eb69815702332"
         }
       ],
@@ -52165,7 +52195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d4f082254e89f34c72e3301f534475d8ec1e0f3b521a5876973a80fe15ca88cc"
+          "content": "3696a767fb4e3a3961b0c154c7d4495935ca1d464f25f4aa0aefc09f4409aaac"
         }
       ],
       "name": "shared/weather_frame_timing.py",

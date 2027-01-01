@@ -1274,7 +1274,17 @@ def test_recall_alert_atomicity_replay_visibility_and_debit_refusal(monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "change", ["before_release", "version", "replacement", "removed", "category", "blank", "legacy"]
+    "change",
+    [
+        "before_release",
+        "version",
+        "replacement",
+        "removed",
+        "category",
+        "blank",
+        "legacy",
+        "unbound",
+    ],
 )
 def test_lab_release_tracks_current_document_for_stock_and_debits(monkeypatch, change):
     """A replaced or withdrawn lab report can no longer support consumption."""
@@ -1332,30 +1342,33 @@ def test_lab_release_tracks_current_document_for_stock_and_debits(monkeypatch, c
                     await change_hold("release", 1)
                 assert refusal.value.detail == "inventory_lab_document_unavailable"
                 return
-            if change in {"legacy", "blank"}:
+            if change != "legacy":
+                await change_hold("release", 1)
+                assert await available() == 10
+            if change in {"legacy", "unbound"}:
                 await live.owner.execute(
                     """UPDATE inventory_batches SET lab_reports=lab_reports #- '{0,storage_digest}'
                        WHERE batch_id=$1""",
                     live.batch_id,
                 )
-            await change_hold("release", 1)
-            assert await available() == 10
-            if change == "legacy":
-                await router.create_operation_ledger_record(
-                    _request(router, live), user=owner, idem=str(uuid.uuid4())
+                if change == "legacy":
+                    with pytest.raises(HTTPException) as refusal:
+                        await change_hold("release", 1)
+                    assert refusal.value.detail == "inventory_lab_document_unavailable"
+                    assert await available() == 0
+                    assert (await live.stock(), await live.operations()) == (10.0, 0)
+                    return
+            else:
+                await live.owner.execute(
+                    {
+                        "version": "UPDATE documents SET version=2 WHERE doc_id=$1",
+                        "replacement": "UPDATE documents SET storage_ref='replacement' WHERE doc_id=$1",
+                        "removed": "DELETE FROM documents WHERE doc_id=$1",
+                        "category": "UPDATE documents SET category='other' WHERE doc_id=$1",
+                        "blank": "UPDATE documents SET storage_ref='   ' WHERE doc_id=$1",
+                    }[change],
+                    doc,
                 )
-                assert await available() == 6
-                return
-            await live.owner.execute(
-                {
-                    "version": "UPDATE documents SET version=2 WHERE doc_id=$1",
-                    "replacement": "UPDATE documents SET storage_ref='replacement' WHERE doc_id=$1",
-                    "removed": "DELETE FROM documents WHERE doc_id=$1",
-                    "category": "UPDATE documents SET category='other' WHERE doc_id=$1",
-                    "blank": "UPDATE documents SET storage_ref='   ' WHERE doc_id=$1",
-                }[change],
-                doc,
-            )
             assert await available() == 0
             (detail,) = await list_expiring_batches(days=1, user=owner, batch_id=live.batch_id)
             assert detail["lab_release_invalidated"] is True

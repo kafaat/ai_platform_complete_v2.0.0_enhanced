@@ -5,9 +5,10 @@
 // مُلفَّقة — عند الخطأ/الفراغ تُعرض حالة صادقة (StateViews). 503 عند تعطيل DB.
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Boxes, PackagePlus, PlusCircle, AlertTriangle, CalendarClock } from 'lucide-react';
 import {
-  useInventoryItems, useExpiringBatches,
+  QK, useInventoryItems, useExpiringBatches,
   useCreateInventoryItem, useAddInventoryBatch,
 } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
@@ -15,6 +16,7 @@ import { commandId } from '../lib/commandId';
 import { getAuthScope } from '../lib/authStorage';
 import { canManage } from '../lib/permissions';
 import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
+import { getBatchReview, submitBatchDecision, type BatchDecision, type InventoryBatchReview, type InventoryLabEvidence } from '../services/api/inventoryReview';
 import { asApiError, reviewInventorySupplier, type SupplierReview, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
@@ -207,6 +209,153 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
 }
 
 const supplierIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+const decisionLabels = {
+  hold: 'تأكيد الحجز', release: 'تأكيد الإفراج', record_lab: 'تسجيل الفحص', recall: 'تأكيد الاستدعاء',
+};
+const blankReport = {
+  sample_id: '', laboratory: '', doc_id: '', version: '', sampled_on: '', reported_on: '',
+  result: '' as InventoryLabEvidence['result'] | '',
+};
+
+function BatchReviewForm({ scope, tenant }: { scope: string; tenant: string }) {
+  const qc = useQueryClient();
+  const [id, setId] = useState('');
+  const [batch, setBatch] = useState<InventoryBatchReview | null>(null);
+  const [action, setAction] = useState<BatchDecision['action'] | ''>('');
+  const [lab, setLab] = useState(blankReport);
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const retry = useRef<{ body: string; key: string } | null>(null);
+
+  function resetReview() {
+    setBatch(null); setAction(''); setReason(''); setLab(blankReport); setConfirmed(false);
+    setReceipt(''); setError('');
+  }
+
+  async function lookup() {
+    if (pending || !id.trim() || id.trim().length > 50 || getAuthScope() !== scope) return;
+    resetReview();
+    setPending(true);
+    try {
+      setBatch(await getBatchReview(id.trim(), scope));
+    } catch {
+      setError('تعذّر التحقق من الدفعة. راجع المعرّف والصلاحيات.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const validField = (value: string, max: number) => !!value.trim() && value.trim().length <= max;
+  const sampleTooEarly = !!lab.sampled_on && !!batch?.production_date && lab.sampled_on < batch.production_date;
+  const futureReport = lab.reported_on > new Date().toISOString().slice(0, 10);
+  const validReport = !sampleTooEarly && !futureReport && validField(lab.sample_id, 120) && validField(lab.laboratory, 120) && validField(lab.doc_id, 50)
+    && /^\d+$/.test(lab.version) && Number(lab.version) > 0 && Number(lab.version) <= 2147483647
+    && !!lab.sampled_on && !!lab.reported_on && lab.sampled_on <= lab.reported_on && !!lab.result;
+  const valid = !!action && validField(reason, 500) && (action !== 'record_lab' || validReport)
+    && (action !== 'recall' || confirmed);
+
+  async function submit() {
+    if (!batch || batch.recalled || !valid || pending || !action || getAuthScope() !== scope) return;
+    let decision: BatchDecision;
+    if (action === 'record_lab') {
+      if (!lab.result) return;
+      decision = { action, lab_evidence: {
+        ...lab, sample_id: lab.sample_id.trim(), laboratory: lab.laboratory.trim(),
+        doc_id: lab.doc_id.trim(), version: Number(lab.version), result: lab.result,
+      } };
+    } else {
+      decision = { action };
+    }
+    setPending(true);
+    setError('');
+    try {
+      const body = JSON.stringify([batch.batch_id, batch.item_id, batch.hold_revision, decision, reason.trim()]);
+      if (retry.current?.body !== body) retry.current = { body, key: commandId() };
+      const result = await submitBatchDecision(batch, decision, reason.trim(), retry.current.key, scope);
+      resetReview();
+      const message = action === 'recall' ? `تم استدعاء الدفعة وحفظ التنبيه الداخلي ${result.recall_alert_id}`
+        : action === 'record_lab' ? 'سُجّل الفحص وحُجزت الدفعة'
+        : action === 'hold' ? 'حُجزت الدفعة' : 'رُفع الحجز عن الدفعة';
+      setReceipt(`${message} · ${batch.batch_id} · المراجعة ${result.hold_revision}`);
+    } catch (err) {
+      const status = asApiError(err).response?.status;
+      if (status === 409 || status === 404 || status === 403) {
+        resetReview();
+        setError(status === 403 ? 'لا تملك صلاحية تنفيذ الإجراء.'
+          : 'تعذّر تنفيذ الإجراء. راجع الفحص وحالة الدفعة ثم اجلبها مجددًا.');
+      } else {
+        setError(status === 422 ? 'راجع البيانات وتواريخ الفحص وصلاحية إصدار الوثيقة.'
+          : 'لم يتأكد حفظ الإجراء. تحقّق من الدفعة أو أعد المحاولة بنفس البيانات.');
+      }
+    } finally {
+      // A conflict or a lost receipt can also mean that the available stock changed.
+      if (getAuthScope() === scope) {
+        void qc.invalidateQueries({ queryKey: QK.inventoryItems(tenant) });
+        void qc.invalidateQueries({ queryKey: ['inventory', 'expiring', tenant] });
+      }
+      setPending(false);
+    }
+  }
+
+  return (
+    <Card style={{ background: T.card2 }}>
+      <details>
+        <summary className="cursor-pointer font-semibold">فحص الدفعة واستدعاؤها</summary>
+        <fieldset disabled={pending} className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 items-end">
+          <Input label="معرّف الدفعة للمراجعة" required value={id} onChange={value => { resetReview(); setId(value); }}
+            error={id.trim().length > 50 ? 'الحد الأقصى 50 حرفًا.' : undefined} />
+          <Button disabled={pending || !validField(id, 50)} onClick={lookup}>جلب الدفعة</Button>
+          {batch && <p className="sm:col-span-2 break-words text-sm">
+            <bdi>{batch.name}</bdi> · <bdi>{batch.batch_id}</bdi> · المراجعة {batch.hold_revision} · عدد الفحوص {batch.lab_report_count} ·{' '}
+            {batch.recalled ? 'مستدعاة نهائيًا' : batch.on_hold ? 'محجوزة'
+              : batch.lab_release_invalidated ? 'تعذّر التحقق من وثيقة الفحص. يلزم فحص جديد.' : 'غير محجوزة'}
+          </p>}
+          {batch && !batch.recalled && <>
+            <Select<BatchDecision['action']> label="الإجراء" required value={action} placeholder="اختر الإجراء"
+              options={[
+                { value: 'record_lab', label: 'تسجيل فحص وحجز الدفعة' },
+                batch.on_hold ? { value: 'release', label: 'رفع الحجز' } : { value: 'hold', label: 'حجز الدفعة' },
+                { value: 'recall', label: 'استدعاء نهائي' },
+              ]} onChange={value => {
+                setAction(value); setConfirmed(false); setReason(''); setLab(blankReport); setError('');
+              }} />
+            {action && <Input label="سبب الإجراء" value={reason} onChange={setReason} required
+              error={reason.trim().length > 500 ? 'الحد الأقصى 500 حرف.' : undefined} />}
+            {action === 'record_lab' && <>
+              <p className="sm:col-span-2 text-sm">تُحجز الدفعة حتى مع نجاح الفحص. يتطلب الإفراج مراجعة أحدث تقرير وإجراءً منفصلًا.</p>
+              <Input label="معرّف العينة" required value={lab.sample_id} onChange={sample_id => setLab({ ...lab, sample_id })} />
+              <Input label="اسم المختبر" required value={lab.laboratory} onChange={laboratory => setLab({ ...lab, laboratory })} />
+              <Input label="معرّف وثيقة الفحص" required value={lab.doc_id} onChange={doc_id => setLab({ ...lab, doc_id })}
+                hint="وثيقة نتيجة مختبر مسجلة للمنشأة دون ارتباط بحقل." />
+              <Input label="إصدار الوثيقة" inputMode="numeric" required value={lab.version} onChange={version => setLab({ ...lab, version })} />
+              <Input label="تاريخ العينة" type="date" required value={lab.sampled_on} onChange={sampled_on => setLab({ ...lab, sampled_on })}
+                error={sampleTooEarly ? 'تاريخ العينة يسبق إنتاج الدفعة.' : undefined} />
+              <Input label="تاريخ التقرير" type="date" required value={lab.reported_on} onChange={reported_on => setLab({ ...lab, reported_on })}
+                error={futureReport ? 'تاريخ التقرير في المستقبل.' : lab.reported_on && lab.reported_on < lab.sampled_on ? 'تاريخ التقرير يسبق أخذ العينة.' : undefined} />
+              <Select<InventoryLabEvidence['result']> label="نتيجة الفحص" required value={lab.result} placeholder="اختر النتيجة"
+                options={[{ value: 'pass', label: 'ناجح' }, { value: 'fail', label: 'راسب' }, { value: 'inconclusive', label: 'غير حاسم' }]}
+                onChange={result => setLab({ ...lab, result })} />
+            </>}
+            {action === 'release' && <p className="sm:col-span-2 text-sm">
+              {batch.lab_report_count ? 'تحقّق من نجاح أحدث تقرير وسريان وثيقته قبل الإفراج.' : 'لا يوجد فحص مسجّل لهذه الدفعة.'}
+            </p>}
+            {action === 'recall' && <label className="sm:col-span-2 text-sm flex items-center gap-2" style={{ color: T.danger }}>
+              <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+              أؤكد الاستدعاء النهائي للدفعة {batch.batch_id} وحفظ تنبيه داخل التطبيق فقط. لا يمكن التراجع عن الاستدعاء.
+            </label>}
+            {action && <Button disabled={!valid || pending} onClick={submit}>{decisionLabels[action]}</Button>}
+          </>}
+        </fieldset>
+        {error && <p role="alert" className="mt-2 text-sm" style={{ color: T.warn }}>{error}</p>}
+        {receipt && <p role="status" className="mt-2 text-sm break-words">{receipt}</p>}
+      </details>
+    </Card>
+  );
+}
 
 function SupplierReviewForm({ scope }: { scope: string }) {
   const [id, setId] = useState('');
@@ -488,7 +637,7 @@ function BatchSection({ scope }: { scope: string | null }) {
                 <p role="status">الصفحة {trace.number} · عدد الإيصالات في هذه الصفحة {page.total}</p>
                 {first && <p className="text-sm">
                   رمز الدفعة <bdi>{first.batch_code || '—'}</bdi> · المورّد <bdi>{first.supplier || '—'}</bdi>
-                  {' · '}{first.on_hold ? 'الدفعة محجوزة حاليًا' : 'الدفعة غير محجوزة حاليًا'}
+                  {' · '}{first.on_hold ? 'الدفعة محجوزة عند جلب السجل' : 'الدفعة غير محجوزة عند جلب السجل'}
                 </p>}
                 <DataTable<TraceRow> columns={traceColumns} rows={page.entries as TraceRow[]}
                   rowKey={r => r.operation_id} emptyTitle="لا توجد إيصالات محفوظة لهذه الدفعة ضمن نطاقك." />
@@ -585,7 +734,8 @@ export default function InventoryPage() {
         <AddBatchForm item={batchItem} onClose={() => setBatchFor(null)} />
       )}
 
-      {role === 'owner' && scope && <SupplierReviewForm key={scope} scope={scope} />}
+      {role === 'owner' && scope && <SupplierReviewForm key={JSON.stringify(identity)} scope={scope} />}
+      {role === 'owner' && scope && identity?.[0] && <BatchReviewForm tenant={identity[0]} key={`batch-${JSON.stringify(identity)}`} scope={scope} />}
 
       {/* قائمة الأصناف */}
       <Card style={{ background: T.card2 }}>
@@ -612,7 +762,7 @@ export default function InventoryPage() {
         )}
       </Card>
 
-      <BatchSection key={JSON.stringify(identity)} scope={scope} />
+      <BatchSection key={`trace-${JSON.stringify(identity)}`} scope={scope} />
     </div>
   );
 }

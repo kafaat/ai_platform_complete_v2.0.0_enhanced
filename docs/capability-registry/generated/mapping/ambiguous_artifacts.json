@@ -2239,6 +2239,28 @@
     ]
   },
   {
+    "path": "frontend/src/sections/InventoryPage.tsx",
+    "kind": "web",
+    "candidates": [
+      {
+        "capability_id": "FM-007",
+        "score": 14,
+        "signals": [
+          "path:inventory",
+          "content:inventory"
+        ]
+      },
+      {
+        "capability_id": "SOIL-003",
+        "score": 12,
+        "signals": [
+          "content:lab result",
+          "content:laboratory"
+        ]
+      }
+    ]
+  },
+  {
     "path": "frontend/src/sections/MapHub.fieldSwitch.test.tsx",
     "kind": "web",
     "candidates": [

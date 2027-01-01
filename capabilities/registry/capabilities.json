@@ -2295,11 +2295,11 @@
         "services/raster-service/test_c7_latest_cache_provenance.py",
         "services/raster-service/test_cache_qualification.py",
         "services/raster-service/test_cast_shadow_direction.py",
+        "services/raster-service/test_catalog_integrity_geo.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_catalog_recovery.py",
         "services/raster-service/test_cdse_cause_evidence.py",
-        "services/raster-service/test_cdse_date_normalization.py",
-        "services/raster-service/test_cdse_durable_diagnostics.py"
+        "services/raster-service/test_cdse_date_normalization.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2343,7 +2343,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 241
+        "tests": 242
       }
     },
     {
