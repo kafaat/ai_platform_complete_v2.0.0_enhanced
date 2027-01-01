@@ -14,7 +14,7 @@ migrated Postgres through a NOBYPASSRLS role:
   - a retry, a replay or six requests at once are one task, one event and one decision record,
     also when decision-service owns the record; another Idempotency-Key is another request.
 
-Only the weather plan is fixed (a recommended, safe spraying window); the database is real.
+The weather clock and plan are fixed (a recommended, safe spraying window); the database is real.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -104,6 +105,16 @@ def _platform():
 
 async def _journey(monkeypatch) -> dict:
     main, fields_router, weather_router = _platform()
+
+    # Unkeyed retries are scoped to the recommended UTC day. Keep +3h through +8h
+    # on one day and +28h on the next, regardless of the CI runner's wall clock.
+    class ForecastClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            instant = cls(2026, 11, 16, 0, 0, tzinfo=UTC)
+            return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(weather_router, "datetime", ForecastClock)
     from core.canonical_schemas import UserRole, UserSchema
 
     tenant = str(uuid.uuid4())
