@@ -159,8 +159,23 @@ async def _journey(monkeypatch) -> dict:
         },
     }
 
+    def plan_at(hour):
+        # Move the evidence with the forecast, including the following day on keyed retries.
+        frames = [
+            {
+                **window["best"],
+                "time": f"+{offset}h",
+                "hour_offset": offset,
+                "weather_time": f"2026-11-{16 + offset // 24:02d}T{offset % 24:02d}:00",
+                "operation": dict(window["best"]["operation"]),
+            }
+            for offset in (hour, hour + 1)
+        ]
+        top = {**window, "best": frames[0], "frames": frames}
+        return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
+
     async def fixed_plan(**_kwargs):
-        return {"operations": [window], "recommended_now": [window], "top_recommendation": window}
+        return plan_at(window["best"]["hour_offset"])
 
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     manager = await owner.fetchval(
@@ -301,8 +316,7 @@ async def _journey(monkeypatch) -> dict:
         hours = iter(range(3, 9))
 
         async def moving_plan(**_kwargs):
-            top = {**window, "best": {**window["best"], "time": f"+{next(hours)}h"}}
-            return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
+            return plan_at(next(hours))
 
         path, notes = "/api/v1/weather/tasks/from-operation-plan", f"many-{uuid.uuid4().hex[:8]}"
         body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
@@ -369,9 +383,7 @@ async def _journey(monkeypatch) -> dict:
             with monkeypatch.context() as owner_down:
                 owner_down.setattr(task_client, "_owner_call", down)
                 lost = await client.post(path, json=body, headers=headers)
-            later = {"time": "+28h", "hour_offset": 28} if key else {"time": "+4h"}
-            for name, value in later.items():
-                patch.setitem(window["best"], name, value)
+            patch.setitem(window["best"], "hour_offset", 28 if key else 4)
             retry = await client.post(path, json=body, headers=headers)
             calls = len(sent)
             again = await client.post(path, json=body, headers=headers)
