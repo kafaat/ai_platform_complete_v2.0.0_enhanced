@@ -19,7 +19,7 @@ from operator import itemgetter
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole, UserSchema
-from core.inventory_assurance import LAB_STORAGE_DIGEST_SQL, current_lab_release_sql
+from core.farm_operations_ledger import LAB_STORAGE_DIGEST_SQL, current_lab_release_sql
 from core.inventory_units import stock_in_item_unit
 from fastapi import APIRouter, Depends, HTTPException, Query
 
