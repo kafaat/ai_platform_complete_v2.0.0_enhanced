@@ -799,3 +799,17 @@ def test_a_non_ascii_ack_signature_is_refused_not_a_crash(ack):
     # (sig.isascii()), and the v2 verifier must refuse such a sig the same way.
     forged = {**ack, "sig": "\u0661" * 64}
     assert cs.verify_ack(ack["dk_hex"], forged) is False
+
+
+def test_expired_open_after_reboot_does_not_consume_counter_or_prevent_safe_close():
+    first = _msg()
+    device = _device(last_ctr=first["ctr"])
+    assert cs.reference_apply(device, first, time_synced=False, now_ms=0) == cs.REJ_REPLAY
+    late = NOW_MS + 3600000
+    delayed = _msg(ctr=first["ctr"] + 1, command_id="delayed-open")
+    assert cs.reference_apply(device, delayed, time_synced=True, now_ms=late) == cs.REJ_EXPIRED
+    assert device.last_ctr == first["ctr"]
+    close = _msg("CLOSE", duration_ms=0, ctr=first["ctr"] + 2, command_id="close")
+    assert cs.reference_apply(device, close, time_synced=True, now_ms=late) == cs.ACCEPT
+    restarted = _device(last_ctr=device.last_ctr)
+    assert cs.reference_apply(restarted, delayed, time_synced=False, now_ms=0) == cs.REJ_REPLAY

@@ -18,8 +18,9 @@ from __future__ import annotations
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from api import alert_investigation as cases
 from api.alert_models import (
     _ALERT_SEVERITIES,
     _ALERT_STATUSES,
@@ -50,19 +51,27 @@ _ALERT_FIELD = "SELECT field_id FROM alerts WHERE alert_id = $1"
 _NO_ALERT = "التنبيه غير موجود ضمن هذا المستأجِر"
 
 
-@router.get("/api/v1/alerts", response_model=list[AlertSummary])
+@router.get("/api/v1/alerts", response_model=list[AlertSummary | cases.InvestigatedAlert])
 async def list_alerts(
     status: str | None = Query(default=None),
     severity: str | None = Query(default=None),
     limit: int | None = Query(default=None, ge=1),
     offset: int | None = Query(default=None, ge=0),
     user: UserSchema = Depends(require_permission(Permission.FIELD_VIEW)),
+    investigation_for: str | None = None,
+    response: Response = None,
 ):
     """تنبيهات المستأجِر (الأحدث أولاً) — مُرشَّحة بالمستأجِر (RLS) + حالة/خطورة اختياريّة.
 
     تُتحقَّق قيم الترشيح (422 على قيمة غير معروفة) قبل الاستعلام. مُرقَّمة (limit/offset)
     بسقف أمان يمنع over-fetch على قائمة غير محدودة — الافتراضيّ أحدث 100. 503 عند تعذّر القاعدة.
     """
+    if investigation_for is not None:
+        cases.require_case_access(user)
+        if response is not None:
+            response.headers["Cache-Control"] = "private, no-store"
+        if not 1 <= len(investigation_for.strip()) <= 50:
+            raise HTTPException(422, "invalid_alert_id")
     if status is not None and status not in _ALERT_STATUSES:
         raise HTTPException(status_code=422, detail="حالة تنبيه غير معروفة")
     if severity is not None and severity not in _ALERT_SEVERITIES:
@@ -76,6 +85,9 @@ async def list_alerts(
     if severity is not None:
         args.append(severity)
         conds.append(f"severity = ${len(args)}")
+    if investigation_for is not None:
+        args.append(investigation_for)
+        conds.append(f"alert_id = ${len(args)}")
     where = " AND ".join(conds)
     args.append(lim)
     limit_ph = f"${len(args)}"
@@ -90,6 +102,13 @@ async def list_alerts(
                 f"LIMIT {limit_ph} OFFSET {offset_ph}",
                 *args,
             )
+            if investigation_for is not None and rows:
+                return [
+                    cases.InvestigatedAlert(
+                        **_row_to_alert(rows[0]).model_dump(),
+                        investigation=await cases.history(conn, user, investigation_for),
+                    )
+                ]
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
@@ -207,10 +226,14 @@ async def create_alert(
     return result
 
 
-@router.patch("/api/v1/alerts/{alert_id}/acknowledge", response_model=AlertSummary)
+@router.patch(
+    "/api/v1/alerts/{alert_id}/acknowledge", response_model=AlertSummary | cases.InvestigatedAlert
+)
 async def acknowledge_alert(
     alert_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
+    investigation: cases.CaseEntry | None = None,
+    response: Response = None,
 ):
     """يُقِرّ تنبيهاً (status='acknowledged') للمستأجِر — مُرشَّح بالمستأجِر (RLS).
 
@@ -219,9 +242,13 @@ async def acknowledge_alert(
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_row(conn, user, _ALERT_FIELD, alert_id, _NO_ALERT)
+            if investigation is not None:
+                if response is not None:
+                    response.headers["Cache-Control"] = "private, no-store"
+                records = await cases.record_case(conn, user, alert_id, investigation)
             row = await conn.fetchrow(
                 "WITH prev AS (SELECT status FROM alerts WHERE alert_id = $1 FOR UPDATE) "
-                "UPDATE alerts a SET status = 'acknowledged' FROM prev WHERE a.alert_id = $1 "
+                "UPDATE alerts a SET status = CASE WHEN prev.status='resolved' THEN 'resolved' ELSE 'acknowledged' END FROM prev WHERE a.alert_id = $1 "
                 "RETURNING a.alert_id, a.field_id, a.alert_type, a.severity, a.title_ar, "
                 "a.message_ar, a.status, a.created_at, prev.status AS previous_status",
                 alert_id,
@@ -231,6 +258,14 @@ async def acknowledge_alert(
             # فعليّ إلى acknowledged فقط: إعادةُ الإقرار لا تُصدِر حدثاً ثانياً
             # (OUTBOX-EVENT-INTEGRITY-01 أزال إخمادَ التكرار باليوم؛ الهويّةُ هنا الانتقال).
             if row is not None:
+                if row["previous_status"] == "resolved":
+                    return (
+                        cases.InvestigatedAlert(
+                            **_row_to_alert(row).model_dump(), investigation=records
+                        )
+                        if investigation is not None
+                        else _row_to_alert(row)
+                    )
                 if row["previous_status"] != "acknowledged":
                     await _emit_domain_event(
                         conn,
@@ -246,4 +281,6 @@ async def acknowledge_alert(
         raise _db_unavailable("إقرار التنبيه", e) from e
     if row is None:
         raise HTTPException(status_code=404, detail=_NO_ALERT)
+    if investigation is not None:
+        return cases.InvestigatedAlert(**_row_to_alert(row).model_dump(), investigation=records)
     return _row_to_alert(row)
