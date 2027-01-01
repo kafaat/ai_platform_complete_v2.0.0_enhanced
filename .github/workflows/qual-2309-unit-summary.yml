@@ -1,0 +1,25 @@
+name: Inventory qualification unit failure summary
+on:
+  push:
+    branches: [codex/qual-2309-unit-summary-4b112eed]
+    paths: [.github/workflows/qual-2309-unit-summary.yml]
+permissions:
+  actions: read
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Identify pytest failures from job 164631900505
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/$GITHUB_REPOSITORY/actions/jobs/164631900505/logs > "$RUNNER_TEMP/unit.log"
+          python - <<'PY'
+          import re, os, pathlib
+          log = pathlib.Path(os.environ['RUNNER_TEMP'],'unit.log').read_text(errors='replace').splitlines()
+          print(len(log), "lines")
+          for line in [x[28:500] for x in log if re.search(r'FAILED tests|ERROR tests|^.{29}E +(?:AssertionError|assert |Failed:|TypeError|ValueError|TimeoutError)|\d+ failed,', x)][-30:]:
+              print("pytest",line)
+          PY
