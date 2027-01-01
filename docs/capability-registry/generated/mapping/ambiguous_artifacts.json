@@ -7396,29 +7396,6 @@
     ]
   },
   {
-    "path": "services/weather-service/weather_runtime.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "WX-008",
-        "score": 11,
-        "signals": [
-          "content:operation window",
-          "content:Operation windows"
-        ]
-      },
-      {
-        "capability_id": "WX-002",
-        "score": 9,
-        "signals": [
-          "content:forecast",
-          "content:Weather forecast",
-          "dedup:Weather forecast=weather forecast"
-        ]
-      }
-    ]
-  },
-  {
     "path": "shared/ai/tool_schema.py",
     "kind": "other",
     "candidates": [

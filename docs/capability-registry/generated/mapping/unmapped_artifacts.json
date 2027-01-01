@@ -6764,6 +6764,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/mcp_servers/input_supplier_commands.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/mcp_servers/shared/__init__.py",
     "kind": "backend"
   },
