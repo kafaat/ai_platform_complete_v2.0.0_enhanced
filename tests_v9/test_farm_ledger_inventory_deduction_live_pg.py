@@ -841,6 +841,14 @@ def test_trace_inventory_receipts(monkeypatch):
                 503,
                 "inventory_trace_unavailable",
             )
+        unbound = _request(router, live).model_copy(update={"farm_id": None})
+        with pytest.raises(HTTPException) as missing_scope:
+            await router.create_operation_ledger_record(unbound, user=owner, idem=str(uuid.uuid4()))
+        assert (missing_scope.value.status_code, missing_scope.value.detail) == (
+            422,
+            "field_or_production_unit_or_farm_required",
+        )
+        assert (await live.stock(), await live.operations()) == (10, 0)
         assert not (await trace(live.batch_id))["entries"]
         with pytest.raises(HTTPException) as denied:
             await trace(live.batch_id, _user(live.tenant, "worker"))
