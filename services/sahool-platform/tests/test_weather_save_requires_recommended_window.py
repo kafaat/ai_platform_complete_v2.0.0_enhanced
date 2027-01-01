@@ -295,3 +295,22 @@ async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch
                 await handler(req.model_copy(update={"dry_run": False}), _user())
             assert exc.value.status_code == 422
             assert exc.value.detail["reason_code"] == "weather_window_not_safe"
+
+
+@pytest.mark.parametrize("following", ["missing", "rain", "calm"])
+def test_future_spray_signal_requires_a_complete_safe_pair(following):
+    from core.weather_signals import SPRAY_WINDOW_OPEN, spray_signals_from_operation_plan
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+
+    def frame(hour, rain):
+        decision = dict(item["best"]["operation"])
+        if rain:
+            decision.update(safe=False, limiting_factors=["rain_present"])
+        return dict(hour_offset=hour, weather_time=f"2026-07-08T{12 + hour}:00", operation=decision)
+
+    item["frames"] = [frame(0, True), frame(1, False)]
+    if following != "missing":
+        item["frames"].append(frame(2, following == "rain"))
+    signals = spray_signals_from_operation_plan({"operations": [item]})
+    assert any(s.signal_type == SPRAY_WINDOW_OPEN for s in signals) is (following == "calm")

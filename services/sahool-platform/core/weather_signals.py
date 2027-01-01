@@ -20,7 +20,7 @@ from typing import Any
 from shared.weather_input_contract import (
     SPRAY_BLOCKING_FACTORS,
     adjacent_spray_hours,
-    spray_frame_time,
+    confirmed_spray_window,
     weather_frame_stale,
 )
 
@@ -324,7 +324,7 @@ def _frame_facts(frame: dict[str, Any]) -> dict[str, Any]:
 
 def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[WeatherSignal]:
     """``spray_unsafe`` when spraying is not safe now (hour 0 and the next hour), and
-    ``spray_window_open`` for the best frame that is safe and scores >= 0.55.
+    ``spray_window_open`` for the best safe start scoring >= 0.55. Timed plans require two safe hours.
 
     No plan, no spraying item, no frames, or a missing hour-0 / hour-1 frame ⇒
     ``spray_unsafe`` with ``basis="unconfirmed"`` and confidence 0.0: the playbook says "do not
@@ -408,7 +408,7 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
         if reasons and _num(frame.get("hour_offset")) == _NOW_OFFSET:
             # Spraying now is not safe (or not confirmed); the hour-0 frame cannot be the window.
             continue
-        if timed and spray_frame_time(frame) is None:
+        if timed and not confirmed_spray_window(frames, frame):
             continue
         if _num(frame.get("hour_offset")) is None or _frame_is_stale(frame):
             continue
