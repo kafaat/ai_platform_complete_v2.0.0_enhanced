@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efd537366e177302563f65edc517849ead71c48bc587554031296bef46fdfbf9"
+          "content": "dc2438979b8124c3867e241daec51030b27d1756297ff5f29372731443e7e12e"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8df58b444c2aa84fa0423bef1d4c7dfa6e1fac3739ea10355fbb625d50c3c35"
+          "content": "8ab319d0bbf951e1da9689f7459c0fffe05ded52895d1c3d4e9baf021b76e806"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -11105,7 +11105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b78b6e4e9dc55abdb0721065c7eba7a6cf0dfd44e27da8b42866ba6cb51b6d63"
+          "content": "5a488a8f8fad53650ea837a6bfcffbc7945771105ab83d2a4244cf17f1bd663a"
         }
       ],
       "name": "frontend/src/services/api.ts",
