@@ -67683,12 +67683,12 @@
         {
           "source": "services/decision-service/agronomic_context/contracts.py",
           "kind": "import",
-          "line": 85
+          "line": 89
         },
         {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 147
+          "line": 151
         },
         {
           "source": "services/decision-service/persistence.py",
@@ -90425,7 +90425,7 @@
         {
           "source": "services/sahool-platform/api/weather_advice.py",
           "kind": "import",
-          "line": 366
+          "line": 372
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",
@@ -90967,7 +90967,7 @@
         {
           "source": "services/sahool-platform/core/weather_signals.py",
           "kind": "import",
-          "line": 257
+          "line": 269
         }
       ],
       "unresolved": []
