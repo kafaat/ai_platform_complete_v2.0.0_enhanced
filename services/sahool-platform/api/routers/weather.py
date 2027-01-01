@@ -1039,7 +1039,7 @@ async def _get_weather_sample_cached(
     try:
         # W1-22: عيّنةُ النقطة من weather-service (مخبّؤه وقاطعُه) لا من موصّل المزوّد.
         point = await get_point_weather_sample_with_state(lat, lon, time=time, model=model)
-        if point.is_stale:
+        if weather_frame_stale(point.cache_state, point.upstream_error):
             # عيّنةٌ قديمة من مخبّأ الخدمة: تُنقَل بحالتها وعمرها وخطئها، ولا تُخبَّأ هنا
             # طازجةً فتُقدَّم بعمر صفر طوال TTL المنصّة.
             return point.sample, "stale_fallback", point.cache_age_s, point.upstream_error

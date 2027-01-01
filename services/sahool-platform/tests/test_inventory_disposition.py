@@ -31,7 +31,7 @@ BODY = {"action": "hold", "batch_id": "b", "expected_revision": 0, "reason": "re
 def test_disposition(hold, expired, reason):
     conn = AsyncMock()
     conn.fetchrow.return_value = dict(
-        item_id="i", quantity=10, unit="kg", on_hold=hold, expired=expired
+        item_id="i", quantity=10, unit="kg", on_hold=hold, expired=expired, not_received=False
     )
     conn.fetchval.return_value = 8
     call = ledger.apply_inventory_deduction(conn, tenant_id="t", operation_id="o", plan=[LINE])
@@ -143,3 +143,16 @@ def test_key_required():
             )
         )
     assert e.value.status_code == 428
+
+
+def test_deduction_rejects_preexisting_future_batch():
+    conn = AsyncMock()
+    conn.fetchrow.return_value = dict(
+        item_id="i", quantity=10, unit="kg", on_hold=False, expired=False, not_received=True
+    )
+    with pytest.raises(ledger.InventoryDeductionRefused) as exc:
+        asyncio.run(
+            ledger.apply_inventory_deduction(conn, tenant_id="t", operation_id="o", plan=[LINE])
+        )
+    assert exc.value.detail["reason"] == "inventory_batch_not_received"
+    conn.fetchval.assert_not_awaited()

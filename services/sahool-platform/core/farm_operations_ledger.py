@@ -653,13 +653,14 @@ def plan_inventory_deduction(inputs: Iterable[Any]) -> list[InventoryDeductionLi
 
 
 _LOCK_BATCH_SQL = """SELECT b.item_id, b.quantity, COALESCE(b.unit, i.unit) AS unit,
-          b.on_hold, b.expiry_date < CURRENT_DATE AS expired
+          b.on_hold, b.expiry_date < CURRENT_DATE AS expired,
+          b.received_at > CURRENT_DATE AS not_received
    FROM inventory_batches b JOIN inventory_items i ON i.item_id = b.item_id
    WHERE b.batch_id = $1 AND b.tenant_id = $2::uuid AND i.tenant_id = $2::uuid
    FOR UPDATE OF b"""
 _DEDUCT_BATCH_SQL = """UPDATE inventory_batches SET quantity = quantity - $3::numeric
    WHERE batch_id = $1 AND tenant_id = $2::uuid AND quantity >= $3::numeric
-     AND NOT on_hold AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+     AND received_at <= CURRENT_DATE AND NOT on_hold AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
    RETURNING quantity"""
 
 
@@ -691,6 +692,10 @@ async def apply_inventory_deduction(
             raise InventoryDeductionRefused(409, "inventory_batch_on_hold", batch_id=line.batch_id)
         if row["expired"]:
             raise InventoryDeductionRefused(409, "inventory_batch_expired", batch_id=line.batch_id)
+        if row["not_received"]:
+            raise InventoryDeductionRefused(
+                409, "inventory_batch_not_received", batch_id=line.batch_id
+            )
         before = Decimal(row["quantity"])
         after = await conn.fetchval(_DEDUCT_BATCH_SQL, line.batch_id, tenant_id, line.quantity)
         if after is None:
