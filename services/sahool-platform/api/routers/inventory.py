@@ -19,6 +19,7 @@ from operator import itemgetter
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole, UserSchema
+from core.inventory_assurance import LAB_STORAGE_DIGEST_SQL, current_lab_release_sql
 from core.inventory_units import stock_in_item_unit
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -133,11 +134,12 @@ async def list_inventory_items(
     """Return available stock in the item's unit. Opt in to per-unit quantities for mixed stock."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT i.item_id, i.category, i.name, i.unit, i.reorder_level, i.composition::text AS composition,
+            f"""SELECT i.item_id, i.category, i.name, i.unit, i.reorder_level, i.composition::text AS composition,
                       COALESCE(b.unit, i.unit) AS batch_unit, SUM(b.quantity) AS quantity
                FROM inventory_items i
                LEFT JOIN inventory_batches b ON b.item_id = i.item_id AND b.tenant_id = i.tenant_id
                    AND b.received_at <= CURRENT_DATE AND NOT b.on_hold
+                   AND {current_lab_release_sql()}
                    AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)
                GROUP BY i.item_id, COALESCE(b.unit, i.unit)
                ORDER BY i.category, i.name, i.item_id, batch_unit"""
@@ -241,10 +243,11 @@ async def list_expiring_batches(
         raise HTTPException(422, "inventory_invalid_batch_id")
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT b.batch_id, b.item_id, i.name, b.quantity, b.unit, b.expiry_date,
+            f"""SELECT b.batch_id, b.item_id, i.name, b.quantity, b.unit, b.expiry_date,
                       b.production_date, b.batch_code, b.on_hold, b.hold_revision,
                       b.supplier_id IS NOT NULL AS supplier_verified,
                       b.recall_alert_id IS NOT NULL AS recalled,
+                      NOT b.on_hold AND NOT {current_lab_release_sql()} AS lab_release_invalidated,
                       jsonb_array_length(b.lab_reports) AS lab_report_count
                FROM inventory_batches b
                JOIN inventory_items i ON i.item_id = b.item_id AND i.tenant_id = b.tenant_id
@@ -269,6 +272,7 @@ async def list_expiring_batches(
             "hold_revision": r["hold_revision"],
             "supplier_verified": r["supplier_verified"],
             "recalled": r["recalled"],
+            "lab_release_invalidated": r["lab_release_invalidated"],
             "lab_report_count": r["lab_report_count"],
             "expiry_date": r["expiry_date"].isoformat() if r["expiry_date"] else None,
         }
@@ -462,7 +466,8 @@ async def _check_lab(conn, user, row, evidence):
     _require_owner(user)
     if not has_permission(user, Permission.DOCUMENT_VIEW):
         raise HTTPException(403, "inventory_document_view_required")
-    previous = json.loads(row["last_report"])["evidence"] if row["last_report"] else None
+    record = json.loads(row["last_report"]) if row["last_report"] else {}
+    previous = record.get("evidence")
     releasing = evidence is None
     if releasing:
         evidence = InventoryLabEvidence.model_validate(previous)
@@ -470,7 +475,8 @@ async def _check_lab(conn, user, row, evidence):
             raise HTTPException(409, "inventory_lab_release_blocked")
     tenant = str(user.tenant_id)
     document = await conn.fetchrow(
-        f"""SELECT tenant_id,doc_id,category,version,storage_ref,field_id
+        f"""SELECT tenant_id,doc_id,category,version,storage_ref,field_id,
+            {LAB_STORAGE_DIGEST_SQL} AS storage_digest
         FROM documents WHERE tenant_id=$1::uuid AND doc_id=$2 AND field_id IS NULL
         AND {on_visible_field("documents.field_id")} FOR UPDATE""",
         tenant,
@@ -487,6 +493,8 @@ async def _check_lab(conn, user, row, evidence):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if releasing:
+        if record.get("storage_digest", document["storage_digest"]) != document["storage_digest"]:
+            raise HTTPException(422, "inventory_lab_document_unavailable")
         return None
     if previous and (
         evidence.reported_on < previous["reported_on"]
@@ -504,6 +512,7 @@ async def _check_lab(conn, user, row, evidence):
         [
             {
                 "evidence": evidence.model_dump(),
+                "storage_digest": document["storage_digest"],
                 "reviewed_by": str(user.user_id),
                 "revision": row["hold_revision"] + 1,
             }

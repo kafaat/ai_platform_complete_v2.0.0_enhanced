@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 
 def _item(operation="spraying", *, recommended, safe, suitability, score):
-    return {
+    item = {
         "operation": operation,
         "best": {
             "hour_offset": 3,
@@ -33,11 +33,17 @@ def _item(operation="spraying", *, recommended, safe, suitability, score):
                 "limiting_factors": [],
             },
         },
-        "frames": [],
         "recommended": recommended,
         "priority": score,
         "advice_ar": "—",
     }
+    start = item["best"]
+    start["weather_time"] = "2026-07-08T15:00"
+    item["frames"] = [
+        start,
+        {**start, "hour_offset": 4, "time": "+4h", "weather_time": "2026-07-08T16:00"},
+    ]
+    return item
 
 
 def _plan_with(top, items=None):
@@ -314,3 +320,43 @@ def test_future_spray_signal_requires_a_complete_safe_pair(following):
         item["frames"].append(frame(2, following == "rain"))
     signals = spray_signals_from_operation_plan({"operations": [item]})
     assert any(s.signal_type == SPRAY_WINDOW_OPEN for s in signals) is (following == "calm")
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["empty", "missing", "stale", "rain", "nearest", "ambiguous", "mismatch", "corrupt_time"],
+)
+@pytest.mark.asyncio
+async def test_spray_save_rechecks_both_hours_despite_recommended_flag(monkeypatch, case):
+    from api.routers import weather
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=0.9)
+    frames = item["frames"]
+    if case == "empty":
+        frames.clear()
+    elif case == "missing":
+        frames.pop()
+    elif case == "rain":
+        frames[1]["operation"] = {"safe": False, "limiting_factors": ["rain_present"]}
+    elif case == "corrupt_time":
+        frames[1]["sample"] = {"time_resolution": []}
+    elif case == "nearest":
+        frames[1]["sample"] = {"time_resolution": {"policy": "nearest"}}
+    elif case == "stale":
+        frames[1]["upstream_error"] = "timeout"
+    elif case == "ambiguous":
+        frames.append(dict(frames[1]))
+    else:
+        item["best"] = {**item["best"], "time": "now", "hour_offset": 0}
+    monkeypatch.setattr(weather, "get_operation_plan", _plan_with(item))
+    args = dict(field_id="field-1", lat=15.3, lon=44.2, dry_run=True)
+    task = await weather.weather_create_task_from_operation_plan(
+        weather.WeatherTaskFromPlanRequest(**args, operation="spraying"), user=_user()
+    )
+    rec = await weather.weather_recommendation_from_operation_plan(
+        weather.WeatherRecommendationFromPlanRequest(**args, operations="spraying"), user=_user()
+    )
+    for result in (task, rec):
+        assert result["save_gate"]["allowed"] is False
+        assert result["save_gate"]["reason_code"] == "weather_window_not_safe"
+    assert task["task"] is None and rec["recommendation"] is None

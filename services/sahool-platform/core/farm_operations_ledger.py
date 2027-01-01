@@ -21,6 +21,7 @@ from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.farm_costing import ActualCostLine, SeasonBudgetLine, compute_variances
+from core.inventory_assurance import current_lab_release_sql
 from shared.owner_calls import platform_caller
 
 
@@ -656,15 +657,18 @@ def plan_inventory_deduction(inputs: Iterable[Any]) -> list[InventoryDeductionLi
 
 
 _LOCK_BATCH_SQL = """SELECT b.item_id, b.quantity, COALESCE(b.unit, i.unit) AS unit,
-          b.on_hold, b.expiry_date < CURRENT_DATE AS expired,
-          b.received_at, b.received_at > CURRENT_DATE AS not_received
+          b.lab_reports <> '[]'::jsonb AS lab_required,
+          b.on_hold, b.expiry_date < GREATEST(CURRENT_DATE, $3::date) AS expired,
+          b.received_at > LEAST(CURRENT_DATE, $3::date) AS not_received
    FROM inventory_batches b JOIN inventory_items i ON i.item_id = b.item_id
    WHERE b.batch_id = $1 AND b.tenant_id = $2::uuid AND i.tenant_id = $2::uuid
    FOR UPDATE OF b"""
+_CHECK_BATCH_LAB_SQL = f"""SELECT {current_lab_release_sql(lock=True)}
+   FROM inventory_batches b WHERE b.batch_id = $1 AND b.tenant_id = $2::uuid"""
 _DEDUCT_BATCH_SQL = """UPDATE inventory_batches SET quantity = quantity - $3::numeric
    WHERE batch_id = $1 AND tenant_id = $2::uuid AND quantity >= $3::numeric
-     AND received_at <= CURRENT_DATE AND received_at <= $4::date
-     AND NOT on_hold AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+     AND received_at <= LEAST(CURRENT_DATE, $4::date) AND NOT on_hold
+     AND (expiry_date IS NULL OR expiry_date >= GREATEST(CURRENT_DATE, $4::date))
    RETURNING quantity"""
 
 
@@ -673,17 +677,18 @@ async def apply_inventory_deduction(
     *,
     tenant_id: str,
     operation_id: str,
-    operation_date: date,
     plan: Iterable[InventoryDeductionLine],
+    operation_date: date,
 ) -> list[dict[str, Any]]:
     """Lock, check and deduct each planned batch; return one receipt per batch.
 
     Must run inside the ledger record's transaction: a refusal raises and rolls back the record,
     its inputs and every earlier deduction together. Another tenant's batch reads as absent.
+    A dated operation must be covered on both the consumption and booking dates.
     """
     receipts: list[dict[str, Any]] = []
     for line in plan:
-        row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id)
+        row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id, operation_date)
         if row is None:
             raise InventoryDeductionRefused(
                 404, "inventory_batch_not_found_for_tenant", batch_id=line.batch_id
@@ -699,9 +704,15 @@ async def apply_inventory_deduction(
         # A return may restore quarantined stock. Only consumption is forbidden.
         if row["on_hold"]:
             raise InventoryDeductionRefused(409, "inventory_batch_on_hold", batch_id=line.batch_id)
+        if row["lab_required"] and not await conn.fetchval(
+            _CHECK_BATCH_LAB_SQL, line.batch_id, tenant_id
+        ):
+            raise InventoryDeductionRefused(
+                409, "inventory_lab_document_unavailable", batch_id=line.batch_id
+            )
         if row["expired"]:
             raise InventoryDeductionRefused(409, "inventory_batch_expired", batch_id=line.batch_id)
-        if row["not_received"] or row["received_at"] > operation_date:
+        if row["not_received"]:
             raise InventoryDeductionRefused(
                 409, "inventory_batch_not_received", batch_id=line.batch_id
             )
@@ -743,7 +754,7 @@ async def apply_inventory_return(
 
     Same lock, tenant, item and unit checks as a deduction, inside the caller's transaction.
     """
-    row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id)
+    row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id, None)
     if row is None:
         raise InventoryDeductionRefused(
             404, "inventory_batch_not_found_for_tenant", batch_id=line.batch_id

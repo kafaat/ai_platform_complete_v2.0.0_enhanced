@@ -296,3 +296,34 @@ def test_explicit_spray_veto_overrides_missing_or_conflicting_evidence(calm_spra
         signal.signal_type == SPRAY_WINDOW_OPEN and signal.payload["hour_offset"] == hour
         for signal in signals
     )
+
+
+@pytest.mark.parametrize(
+    "case", ["nearest", "same", "gap", "duplicate", "malformed", "wrong_offset"]
+)
+def test_alert_requires_distinct_confirmed_hours(calm_spray_plan, case):
+    from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
+
+    sample, frames, plan = calm_spray_plan
+    frames[0]["weather_time"] = "2026-07-08T12:15"
+    frames[1]["weather_time"] = "2026-07-08T13:00"
+    assert "excellent_spray_window" in _types(derive_weather_alerts(sample, plan))
+    if case == "duplicate":
+        frames.append(dict(frames[0]))
+    elif case in ("nearest", "wrong_offset"):
+        frames[1]["sample"] = {
+            "time_resolution": {
+                "policy": "exact" if case == "wrong_offset" else "nearest",
+                "delta_hours": 0,
+                "requested_offset_hours": 4 if case == "wrong_offset" else 1,
+            }
+        }
+    else:
+        frames[1]["weather_time"] = {
+            "gap": "2026-07-08T16:00",
+            "same": "2026-07-08T12:00",
+            "malformed": "unknown",
+        }[case]
+    assert "excellent_spray_window" not in _types(derive_weather_alerts(sample, plan))
+    veto = next(s for s in spray_signals_from_operation_plan(plan) if s.signal_type == SPRAY_UNSAFE)
+    assert veto.confidence_score == 0 and veto.payload["basis"] == "unconfirmed"

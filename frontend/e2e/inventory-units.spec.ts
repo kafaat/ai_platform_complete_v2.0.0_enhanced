@@ -15,6 +15,7 @@ test('inventory shows separate batch quantities and preserves comparable and leg
       { ...baseItem, item_id: 'known', name: 'صنف بوحدة واحدة', total_quantity: 6, low_stock: false,
         quantities_by_unit: [{ unit: 'kg', quantity: 6 }] },
       { ...baseItem, item_id: 'legacy', name: 'صنف من خادم أقدم', total_quantity: 8, low_stock: false },
+      { ...baseItem, item_id: 'tiny', name: 'رصيد ضئيل', total_quantity: 0.0001, low_stock: true },
     ] });
   });
   await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [] }));
@@ -24,6 +25,8 @@ test('inventory shows separate batch quantities and preserves comparable and leg
   await expect(mixed.getByRole('cell', { name: '2 kg · 1.25 L · 0.0001 وحدة غير محددة', exact: true })).toBeVisible();
   await expect(mixed.getByText('تعذّر تقييم حدّ الطلب')).toBeVisible();
   await expect(mixed.getByText('مخزون منخفض')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'رصيد ضئيل' })
+    .getByRole('cell', { name: '0.0001', exact: true })).toBeVisible();
   for (const [item, amount] of [['صنف بلا دفعات', '0'], ['صنف بوحدة واحدة', '6'], ['صنف من خادم أقدم', '8']]) {
     const row = page.getByRole('row').filter({ hasText: item });
     await expect(row.getByRole('cell', { name: amount, exact: true })).toBeVisible();
@@ -31,6 +34,18 @@ test('inventory shows separate batch quantities and preserves comparable and leg
     await expect(row.getByText('مخزون منخفض')).toHaveCount(amount === '0' ? 1 : 0);
   }
 });
+
+for (const role of ['worker', 'agronomist']) {
+  test(`${role} can view inventory without stock management controls`, async ({ page }) => {
+    await seedAuthAndRoutes(page, role);
+    await page.route(url => url.pathname === '/api/v1/inventory/items', route =>
+      route.fulfill({ json: [{ ...baseItem, item_id: 'seed1', name: 'بذور القمح', total_quantity: 1 }] }));
+    await page.goto('/ops/inventory');
+    await expect(page.getByRole('row').filter({ hasText: 'بذور القمح' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /إضافة صنف|إضافة دفعة/ })).toHaveCount(0);
+    await expect(page.getByLabel(/معرّف الدفعة/)).toHaveCount(0);
+  });
+}
 
 test('the Arabic category choices submit the inventory API enum', async ({ page }) => {
   await seedAuthAndRoutes(page, 'manager');
@@ -51,9 +66,16 @@ test('the Arabic category choices submit the inventory API enum', async ({ page 
   }
   await select.selectOption({ label: 'بذور' });
   await form.getByPlaceholder('مثال: يوريا 46%').fill('بذور الاختبار');
+  const reorder = form.getByLabel(/حدّ إعادة الطلب/);
+  for (const invalid of ['0.0001', '100000000000']) {
+    await reorder.fill(invalid);
+    await expect(form.getByRole('button', { name: 'حفظ الصنف' })).toBeDisabled();
+  }
+  await reorder.fill('99999999999.999');
+  await expect(form.getByRole('button', { name: 'حفظ الصنف' })).toBeEnabled();
   const posted = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/v1/inventory/items');
   await form.getByRole('button', { name: 'حفظ الصنف' }).click();
-  expect((await posted).postDataJSON()).toMatchObject({ category: 'seed', name: 'بذور الاختبار' });
+  expect((await posted).postDataJSON()).toMatchObject({ category: 'seed', name: 'بذور الاختبار', reorder_level: 99999999999.999 });
   await expect(form).toHaveCount(0);
 });
 
@@ -93,6 +115,26 @@ test('pesticide labels carry explicit concentration units and require traceable 
   await dialog.getByLabel(/وحدة التركيز 2/).selectOption('% w/v');
   await expect(save).toBeDisabled();
   await dialog.getByLabel(/المادة الفعالة 2/).fill('Beta');
+  const firstUnit = dialog.getByLabel(/وحدة التركيز 1/);
+  const secondUnit = dialog.getByLabel(/وحدة التركيز 2/);
+  const secondAmount = dialog.getByLabel(/^التركيز 2/);
+  await firstUnit.selectOption('% w/w');
+  await secondUnit.selectOption('g/kg');
+  await secondAmount.fill('875.001');
+  await expect(save).toBeDisabled();
+  await secondAmount.fill('875');
+  await expect(save).toBeEnabled();
+  await firstUnit.selectOption('% v/v');
+  await secondUnit.selectOption('% v/v');
+  await secondAmount.fill('87.501');
+  await expect(save).toBeDisabled();
+  await secondAmount.fill('87.5');
+  await expect(save).toBeEnabled();
+  await firstUnit.selectOption('g/L');
+  await secondUnit.selectOption('% w/v');
+  await secondAmount.fill('101');
+  await expect(save).toBeEnabled();
+  await secondAmount.fill('4');
   await dialog.getByLabel(/حدّ إعادة الطلب/).fill('-1');
   await expect(save).toBeDisabled();
   await dialog.getByLabel(/حدّ إعادة الطلب/).fill('0');
@@ -188,11 +230,12 @@ test('expiring batch shortcut rejects a legacy unfiltered ledger instead of show
   await seedAuthAndRoutes(page, 'manager');
   await page.route(url => url.pathname === '/api/v1/inventory/items', route => route.fulfill({ json: [] }));
   await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [
-    { batch_id: 'L12', item_id: 'p1', name: 'مبيد', quantity: 2, unit: 'L', expiry_date: '2027-01-22' },
+    { batch_id: 'L12', item_id: 'p1', name: 'مبيد', quantity: 0.0001, unit: 'L', expiry_date: '2027-01-22' },
   ] }));
   await page.route(url => url.pathname === '/api/v1/farm-ledger/operations', route =>
     route.fulfill({ json: { total: 1, entries: [{ field_id: 'unrelated-field' }] } }));
   await page.goto('/ops/inventory');
+  await expect(page.getByRole('cell', { name: '0.0001', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'تتبّع الدفعة' }).click();
   await expect(page.getByLabel(/معرّف الدفعة/)).toHaveValue('L12');
   await expect(page.getByText(/تعذّر تحميل الإيصالات/)).toBeVisible();
@@ -260,9 +303,16 @@ test('manager can receive ordinary stock without a supplier but cannot review ap
   await page.getByRole('button', { name: 'إضافة دفعة' }).click();
   await expect(page.getByText('مراجعة اعتماد المورّد')).toHaveCount(0);
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel(/الكميّة/).fill('2');
   const receive = dialog.getByRole('button', { name: 'حفظ الدفعة' });
-  await expect(receive).toBeEnabled();
+  const quantity = dialog.getByLabel(/الكميّة/);
+  for (const invalid of ['-1', '0.0001', '1e-4', '1.0000000000000001', '100000000000']) {
+    await quantity.fill(invalid);
+    await expect(receive).toBeDisabled();
+  }
+  for (const valid of ['0', '0.001', '1.0010', '1e-3', '99999999999.999']) {
+    await quantity.fill(valid);
+    await expect(receive).toBeEnabled();
+  }
   await dialog.getByLabel(/معرّف المورّد/).fill('invalid');
   await expect(receive).toBeDisabled();
 });

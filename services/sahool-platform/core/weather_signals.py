@@ -275,10 +275,10 @@ def _frames(item: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _frame_at(frames: list[dict[str, Any]], offset: float) -> dict[str, Any] | None:
-    for frame in frames:
-        if _num(frame.get("hour_offset")) == offset:
-            return frame
-    return None
+    matches = [
+        f for f in frames if type(f.get("hour_offset")) is int and f["hour_offset"] == offset
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _decision(frame: dict[str, Any]) -> dict[str, Any]:
@@ -368,9 +368,6 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
             reasons.append(missing_reason)
             unconfirmed = True
             continue
-        if sum(_num(f.get("hour_offset")) == _num(frame.get("hour_offset")) for f in frames) != 1:
-            reasons.append(f"duplicate_frame{suffix}")
-            unconfirmed = True
         if _frame_is_stale(frame):
             # An old reading served after a failed refresh is not current weather.
             reasons.append(f"frame_stale{suffix}")
@@ -410,7 +407,7 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
             continue
         if timed and not confirmed_spray_window(frames, frame):
             continue
-        if _num(frame.get("hour_offset")) is None or _frame_is_stale(frame):
+        if type(frame.get("hour_offset")) is not int or _frame_is_stale(frame):
             continue
         decision = _decision(frame)
         score = _num(decision.get("score"))

@@ -59,3 +59,22 @@ def test_bad_concentration_does_not_drop_remaining_batch(value):
     assert result["accepted_count"] == result["rejected_count"] == 1
     assert result["rejections"][0]["index"] == 0
     assert result["observations"][0]["value"] == 1.3
+
+
+def test_non_text_sensor_does_not_drop_next_manual_measurement():
+    result = ingest_batch(
+        [{**_SCOPE, "type": ["pm1"], "value": 1}, {**_SCOPE, "type": "pm1", "value": 0}]
+    )
+    assert result["rejected_count"] == 1 and result["observations"][0]["value"] == 0
+
+
+def test_duplicate_workspace_channel_cannot_overwrite_existing_measurement(monkeypatch):
+    from core import sensor_intake
+
+    source = sensor_intake._catalog_source()
+    duplicate = {**source["workspace_only"][0], "id": next(iter(sensor_intake.MEASUREMENT_CODES))}
+    monkeypatch.setattr(
+        sensor_intake, "_catalog_source", lambda: {**source, "workspace_only": [duplicate]}
+    )
+    with pytest.raises(ValueError, match="duplicate_workspace_channel"):
+        sensor_intake._specs.__wrapped__()

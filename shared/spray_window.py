@@ -60,7 +60,10 @@ def spray_frame_time(frame: dict) -> datetime | None:
         resolution = sample["time_resolution"]
         if not isinstance(resolution, dict) or (
             resolution.get("policy") != ("current" if offset == 0 else "exact")
+            or type(resolution.get("requested_offset_hours")) is not int
             or resolution.get("requested_offset_hours") != offset
+            or isinstance(resolution.get("delta_hours"), bool)
+            or resolution.get("delta_hours") != 0
             or _hour_stamp(resolution.get("target")) != observed
             or _hour_stamp(resolution.get("resolved")) != observed
         ):

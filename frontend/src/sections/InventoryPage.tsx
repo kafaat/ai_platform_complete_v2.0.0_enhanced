@@ -48,6 +48,22 @@ const INVENTORY_CATEGORIES = [
   ['other', 'أخرى'],
 ] as const;
 
+// New quantities must fit NUMERIC(14,3). Check the typed precision before
+// conversion so a rounded input can never become a different stock movement.
+function validStockAmount(raw: string): boolean {
+  const [mantissa, exponent = '0'] = raw.toLowerCase().split('e');
+  const digits = mantissa.replace('.', '');
+  if (/^-?0+$/.test(digits)) return true;
+  const trailing = digits.length - digits.replace(/0+$/, '').length;
+  const places = (mantissa.split('.')[1]?.length ?? 0) - trailing - Number(exponent);
+  const amount = Number(raw);
+  return places <= 3 && amount > 0 && amount <= 99999999999.999;
+}
+
+const stockError = 'أدخل قيمة من 0 إلى 99999999999.999 بثلاث منازل عشرية كحد أقصى.';
+// Keep the precision returned by older servers, even for very small balances.
+const stockFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 21 });
+
 // ── نموذج إضافة صنف (داخل Modal) ─────────────────────────────────
 type LabelUnit = InventoryComposition['active_ingredients'][number]['unit'];
 const labelUnits: LabelUnit[] = ['g/L', 'g/kg', '% w/w', '% w/v', '% v/v'];
@@ -57,8 +73,8 @@ const blankIngredient: IngredientDraft = { name: '', concentration: '', unit: ''
 function readLabel(formulation: string, rows: IngredientDraft[]): InventoryComposition | null {
   const active_ingredients: InventoryComposition['active_ingredients'] = [];
   const names = new Set<string>();
-  let gramsPerKg = 0;
-  let volumePercent = 0;
+  let mass = 0;
+  let volume = 0;
   if (!formulation.trim() || formulation.trim().length > 80) return null;
   for (const row of rows) {
     const name = row.name.trim();
@@ -66,16 +82,15 @@ function readLabel(formulation: string, rows: IngredientDraft[]): InventoryCompo
     const concentration = Number(row.concentration);
     if (!name || name.length > 120 || names.has(key) || !row.unit ||
         !Number.isFinite(concentration) || concentration <= 0) return null;
-    // Only fractions with the same denominator can be combined.
-    if (row.unit === 'g/kg') gramsPerKg += concentration;
-    if (row.unit === '% w/w') gramsPerKg += 10 * concentration;
-    if (row.unit === '% v/v') volumePercent += concentration;
     names.add(key);
+    if (row.unit === 'g/kg') mass += concentration;
+    if (row.unit === '% w/w') mass += concentration * 10;
+    if (row.unit === '% v/v') volume += concentration;
     active_ingredients.push({ name, concentration, unit: row.unit });
   }
-  // The owner checks exact decimal totals. Avoid rejecting a rounded sum at the boundary.
-  const tolerance = 1 + rows.length * Number.EPSILON;
-  if (gramsPerKg > 1000 * tolerance || volumePercent > 100 * tolerance) return null;
+  // Allow for floating-point addition at exactly 100%. The API checks decimals.
+  const tolerance = Number.EPSILON * rows.length;
+  if (mass > 1000 * (1 + tolerance) || volume > 100 * (1 + tolerance)) return null;
   return { formulation: formulation.trim(), active_ingredients };
 }
 
@@ -91,7 +106,7 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
   const pesticide = f.category === 'pesticide';
   const composition = pesticide ? readLabel(formulation, rows) : null;
   const reorder = f.reorder_level.trim() === '' ? undefined : Number(f.reorder_level);
-  const validReorder = reorder === undefined || (Number.isFinite(reorder) && reorder >= 0);
+  const validReorder = reorder === undefined || validStockAmount(f.reorder_level);
   const canSave = !!f.category && !!f.name.trim() && validReorder && (!pesticide || !!composition);
   // اقتراحات الاسم من أصناف الفئة المختارة (datalist: اقتراح لا قيد).
   const nameSuggestions = Array.from(new Set(
@@ -174,11 +189,11 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
             <Button full={false} disabled={rows.length >= 32} onClick={() => setRows(prev => [...prev, blankIngredient])}>
               إضافة مادة فعالة
             </Button>
-            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة. لا يتجاوز مجموع النسب الوزنية أو الحجمية 100٪ لكل منهما.</p>}
+            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة. لا يتجاوز مجموع الكسور الوزنية أو الحجمية 100% لكل منهما.</p>}
           </fieldset>
         )}
         <Input label="حدّ إعادة الطلب" type="number" inputMode="decimal"
-          error={validReorder ? undefined : 'أدخل حدًا لا يقل عن صفر.'}
+          error={validReorder ? undefined : stockError}
           value={f.reorder_level} onChange={val => setF(v => ({ ...v, reorder_level: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
@@ -284,12 +299,12 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
   const futureReceipt = f.received_at > today;
   const dates = [f.production_date, f.received_at || today, f.expiry_date].filter(Boolean);
   const outOfOrder = dates.some((date, i) => i > 0 && date < dates[i - 1]);
-  const qty = Number(f.quantity);
-  const canSave = complete && !futureReceipt && !outOfOrder && !!f.quantity.trim() && Number.isFinite(qty) && qty >= 0;
+  const validQuantity = validStockAmount(f.quantity);
+  const canSave = complete && !futureReceipt && !outOfOrder && validQuantity;
   const onSubmit = () => {
     if (!canSave) return;
     const batch: NewInventoryBatch = {
-      quantity: qty,
+      quantity: Number(f.quantity),
       ...(supplier ? { supplier_id: supplier } : {}),
       ...(f.received_at ? { received_at: f.received_at } : {}),
       ...(item.unit ? { unit: item.unit } : {}),
@@ -322,6 +337,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
     >
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Input label={`الكميّة${item.unit ? ` (${item.unit})` : ''}`} required type="number" inputMode="decimal"
+          error={f.quantity && !validQuantity ? stockError : undefined}
           value={f.quantity} onChange={val => setF(v => ({ ...v, quantity: val }))} />
         <Input label="رمز الدفعة" required={traceRequired} value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
         <Input label="تاريخ الإنتاج" required={traceRequired} type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
@@ -362,7 +378,7 @@ function ExpiringSection({ onTrace }: { onTrace?: (id: string) => void }) {
 
   const columns: Column<ExpiringRow>[] = [
     { key: 'name', label: 'الصنف' },
-    { key: 'quantity', label: 'الكميّة', render: b => b.quantity.toLocaleString('en-US') },
+    { key: 'quantity', label: 'الكميّة', render: b => stockFormat.format(b.quantity) },
     { key: 'unit', label: 'الوحدة', render: b => b.unit ?? '—' },
     {
       key: 'expiry_date', label: 'تاريخ الانتهاء',
@@ -495,7 +511,7 @@ export default function InventoryPage() {
   const role = useAuthStore(s => s.user?.role);
   const mayMutate = canManage(role);
   const identity = useAuthSessionQueryIdentity();
-  const scope = identity && canManage(role) ? JSON.stringify([identity[0], String(identity[1])]) : null;
+  const scope = identity && mayMutate ? JSON.stringify([identity[0], String(identity[1])]) : null;
 
   const { data, isLoading, isError, error, refetch } = useInventoryItems();
   const [showAddItem, setShowAddItem] = useState(false);
@@ -523,7 +539,7 @@ export default function InventoryPage() {
     {
       key: 'total_quantity', label: 'الكميّة',
       render: it => it.total_quantity != null
-        ? it.total_quantity.toLocaleString('en-US')
+        ? stockFormat.format(it.total_quantity)
         : it.quantities_by_unit?.map(({ quantity, unit }) => `${quantity} ${unit ?? 'وحدة غير محددة'}`).join(' · ') || '—',
     },
     { key: 'unit', label: 'الوحدة', render: it => it.total_quantity == null && it.quantities_by_unit?.length ? 'حسب الدفعات' : it.unit ?? '—' },

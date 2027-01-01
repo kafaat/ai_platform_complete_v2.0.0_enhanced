@@ -602,7 +602,7 @@ def _frame_operation(frame, operation):
     if operation == "spraying" and "hour_offset" in frame and spray_frame_time(frame) is None:
         decision["safe"] = False
         decision["suitability"] = decision["status"] = "insufficient_data"
-        decision["limiting_factors"].append("missing_exact_hour")
+        decision["limiting_factors"].append("frame_time_unconfirmed")
     return decision
 
 
@@ -611,19 +611,31 @@ def _operation_window_result(lat, lon, operation, model, samples, errors):
     errors = list(errors)
     for sample in samples:
         decision = _frame_operation(sample, operation)
-        if "frame_stale" in decision["limiting_factors"]:
-            errors.append(f"{sample['time']}: frame_stale")
+        for reason in ("frame_stale", "frame_time_unconfirmed"):
+            if reason in decision["limiting_factors"]:
+                errors.append(f"{sample['time']}: {reason}")
         frames.append({**sample, "operation": decision})
         if decision.get("status") == "insufficient_data":
             errors.append(f"{sample['time']}: weather_inputs_incomplete")
-    best = best_operation_frame(frames)
+    candidates = (
+        [frame for frame in frames if confirmed_spray_window(frames, frame)]
+        if operation == "spraying"
+        else frames
+    )
+    # Keep the highest single-hour observation for diagnostics when no window is confirmed.
+    best = best_operation_frame(candidates or frames)
+    decision = best["operation"] if best else None
+    confirmed = bool(candidates and decision and decision.get("safe"))
     return {
         "location": {"lat": lat, "lon": lon},
         "operation": operation,
         "model": model,
         "frames": frames,
         "best": best,
-        "advice_ar": advice_ar(best.get("operation") if best else None),
+        "advice_ar": advice_ar(
+            decision if confirmed or not (decision and decision.get("safe")) else None
+        ),
+        "window_confirmed": confirmed,
         "source": "open-meteo+sahool-rules",
         "partial": bool(errors),
         "upstream_errors": errors[:6],
@@ -664,20 +676,6 @@ async def operation_plan(
         window = _operation_window_result(lat, lon, op, model, samples, sample_errors)
         errors.extend(window["upstream_errors"])
         best = window["best"]
-        confirmed = True
-        if op == "spraying":
-            # Keep single-hour observations for diagnostics, but recommend only complete windows.
-            eligible = [
-                frame
-                for frame in window["frames"]
-                if confirmed_spray_window(window["frames"], frame)
-            ]
-            best = best_operation_frame(eligible) or best
-            confirmed = bool(eligible)
-            if not confirmed:
-                window["advice_ar"] = "لم تثبت سلامة ساعتين متتاليتين للرش."
-            else:
-                window["advice_ar"] = advice_ar(best["operation"])
         items.append(
             {
                 "operation": op,
@@ -685,7 +683,7 @@ async def operation_plan(
                 "frames": window["frames"],
                 "recommended": bool(
                     best
-                    and confirmed
+                    and window["window_confirmed"]
                     and best["operation"].get("safe")
                     and best["operation"].get("score", 0) >= 0.55
                 ),
