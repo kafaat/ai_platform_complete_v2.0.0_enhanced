@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f0c2a97654613edd7af4ec35d1826e7763418368a938559b9a75a89c165e61e0"
+          "content": "9874aaf3c4cdb72d3ef1db9b0f62f3416e813d74badd331938e1542468639cea"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "59a1af89a275d06903c80ccc6c33f4167c6fbf1100c3a5551f2af5bf7e8c5347"
+          "content": "3c260513bacf4a07ba7f470a3396fc46bb10b9faae835a5c0fd72e5b259494e5"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -11105,7 +11105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e922586ceca44595ee902c4919263ea063c4d17b95b0f2da63e512bf7e00603a"
+          "content": "281bd4a260aa2dad8f51426f21b10bf67ae8124dcff48428a75d743e44291d9e"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -34535,7 +34535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "029bfd7f20e7ae71c1a21fbf2d68e1daeb3d266e698086c7ffabb53e4f49e890"
+          "content": "06e079f666312e93c1b5b1724a4d5ef0036969d0ea2c04ad0b2d99c06440f5b5"
         }
       ],
       "name": "services/sahool-platform/api/routers/inventory.py",
@@ -37925,7 +37925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "16d62b6e7b391185baa638eb359d1b4ac764cadc7e86c7b2f5ba50840f07a299"
+          "content": "48e30159318f138086954457a6f1880bcf895f5333c1e63d1d53eebc1da98ab0"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -46505,7 +46505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb64203bdb9d9fbc4783d85594e03612457bef7d7e7c3cbd277a9714b84aee7e"
+          "content": "0951043e878ffcd5408b77d02e0d6b768ba7ddc1246349b4be2b489dafd5929b"
         }
       ],
       "name": "services/scout-ingest-service/tests/test_evidence_ledgers_live.py",

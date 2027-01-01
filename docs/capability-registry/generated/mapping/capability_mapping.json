@@ -26,7 +26,7 @@
       "web": 818
     },
     "unmapped_artifacts": 4326,
-    "ambiguous_artifacts": 362,
+    "ambiguous_artifacts": 363,
     "files_by_reading": {
       "python_functional": 5021,
       "raw": 4091
@@ -5129,7 +5129,7 @@
           "score": 20
         },
         {
-          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1670",
+          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1669",
           "score": 18
         },
         {
@@ -37759,6 +37759,14 @@
           ]
         },
         {
+          "path": "frontend/src/sections/InventoryPage.tsx",
+          "score": 12,
+          "signals": [
+            "content:lab result",
+            "content:laboratory"
+          ]
+        },
+        {
           "path": "frontend/src/components/maphub/VraPrescriptionPanel.tsx",
           "score": 9,
           "signals": [
@@ -37825,7 +37833,7 @@
         "routes": 3,
         "database": 15,
         "events": 0,
-        "web": 2,
+        "web": 3,
         "mobile": 1,
         "tests": 3,
         "governance": 0,
@@ -60051,6 +60059,28 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "frontend/src/sections/InventoryPage.tsx",
+      "kind": "web",
+      "candidates": [
+        {
+          "capability_id": "FM-007",
+          "score": 14,
+          "signals": [
+            "path:inventory",
+            "content:inventory"
+          ]
+        },
+        {
+          "capability_id": "SOIL-003",
+          "score": 12,
+          "signals": [
+            "content:lab result",
+            "content:laboratory"
           ]
         }
       ]
