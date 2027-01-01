@@ -46,7 +46,7 @@ canonical_salinity_states,v225_canonical_salinity_state.sql,222,True,True,True,T
 canonical_sprinkler_runoff_capabilities,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
 canonical_well_capabilities,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,1,0
 command_verification_loop,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
-commands,v10_command_store_lifecycle.sql,12,True,True,True,False,True,,1,1,1,False,True,5,1
+commands,v10_command_store_lifecycle.sql,12,True,True,True,False,True,,1,1,1,False,True,6,1
 connector_registry,v121_marketplace_ecosystem.sql,127,False,False,True,True,False,,1,1,1,True,False,0,0
 corrective_finding_events,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
 corrective_findings,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
