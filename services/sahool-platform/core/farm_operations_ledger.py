@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.farm_costing import ActualCostLine, SeasonBudgetLine, compute_variances
@@ -1760,3 +1761,77 @@ async def record_farm(conn, kind, *args):
     if written is None and kind not in ("budget", "reverse", "custody", "link"):
         raise RuntimeError("farm_ledger_write_unconfirmed")
     return written
+
+
+async def fetch_operation_records(
+    conn: Any,
+    *,
+    tenant_id: str,
+    visible_operation_sql: str,
+    field_id: str | None,
+    task_id: UUID | None,
+    season_id: str | None,
+    date_range: tuple[date | None, date | None],
+    inventory_batch_id: str | None,
+    farm_id: str | None,
+):
+    """List visible operations, optionally tracing a batch through deduction receipts."""
+    date_from, date_to = date_range
+    clauses = ["tenant_id = $1::uuid", visible_operation_sql]
+    args: list = [tenant_id]
+    if field_id:
+        args.append(field_id)
+        clauses.append(f"field_id = ${len(args)}")
+    if task_id is not None:
+        args.append(task_id)
+        clauses.append(f"task_id = ${len(args)}::uuid")
+    if season_id:
+        args.append(season_id)
+        clauses.append(f"season_id = ${len(args)}")
+    if date_from:
+        args.append(date_from)
+        clauses.append(f"operation_date >= ${len(args)}")
+    if date_to:
+        args.append(date_to)
+        clauses.append(f"operation_date <= ${len(args)}")
+    trace_join = trace_columns = ""
+    ordering = " ORDER BY operation_date DESC, created_at DESC LIMIT 500"
+    if inventory_batch_id is not None:
+        # A named input alone is not proof of use. Only a successful, persisted
+        # deduction receipt joins the batch to an otherwise visible operation.
+        args.append(inventory_batch_id)
+        trace_join = f"""
+            JOIN LATERAL (
+                SELECT b.batch_id, b.batch_code, b.supplier, b.on_hold,
+                       r->>'quantity_deducted' AS deducted, r->>'unit' AS deducted_unit
+                FROM commands c
+                JOIN inventory_batches b ON b.tenant_id=c.tenant_id AND b.batch_id=${len(args)}
+                CROSS JOIN LATERAL jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(c.result#>'{{inventory_deduction,receipts}}')='array'
+                    THEN c.result#>'{{inventory_deduction,receipts}}' ELSE '[]'::jsonb END
+                ) r
+                WHERE c.tenant_id=farm_operation_ledger.tenant_id
+                  AND c.command_type='farm_ledger.operation.create' AND c.status='succeeded'
+                  AND c.result->>'operation_id'=farm_operation_ledger.operation_id
+                  AND c.result#>'{{inventory_deduction,applied}}'='true'::jsonb
+                  AND r->>'operation_id'=farm_operation_ledger.operation_id
+                  AND r->>'batch_id'=b.batch_id AND r->>'item_id'=b.item_id
+                ORDER BY c.created_at DESC, c.command_id LIMIT 1
+            ) trace ON true """
+        trace_columns = ", trace.* "
+        ordering = " ORDER BY operation_date DESC, created_at DESC, operation_id LIMIT 501"
+        if farm_id is not None:
+            args.append(farm_id)
+            clauses.append(f"farm_id = ${len(args)}")
+    return await conn.fetch(
+        "SELECT operation_id, season_id, production_unit_id, farm_id, field_id, task_id, "
+        "operation_type, operation_date, execution_mode, contractor_id, status, "
+        "cost_amount, cost_category, currency, sync_status, notes "
+        + trace_columns
+        + " FROM farm_operation_ledger "
+        + trace_join
+        + " WHERE "
+        + " AND ".join(clauses)
+        + ordering,
+        *args,
+    )

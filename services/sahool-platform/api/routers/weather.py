@@ -2253,6 +2253,26 @@ async def weather_operation_tile_data(
     )
 
 
+def _point_summary(lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error):
+    """Keep the probe and field summary on the same weather and freshness decision."""
+    # Keep stale measurements visible for hazard warnings while vetoing positive spray advice.
+    stale = weather_frame_stale(cache_state, upstream_error)
+    return {
+        "location": {"lat": lat, "lon": lon},
+        "time": time,
+        "model": model,
+        "sample": sample,
+        "operations": {
+            op: _operation_suitability(sample, op, stale=stale)
+            for op in ["spraying", "harvesting", "sowing", "irrigation"]
+        },
+        "source": "open-meteo+sahool-rules",
+        "cache_state": cache_state,
+        "cache_age_s": cache_age_s,
+        "upstream_error": upstream_error,
+    }
+
+
 @router.get("/api/v1/weather/probe", dependencies=[Depends(_rate_dependency("probe"))])
 async def weather_probe(
     lat: float = Query(..., ge=-90, le=90),
@@ -2268,24 +2288,8 @@ async def weather_probe(
         )
     except Exception as e:  # noqa: BLE001 — لا عيّنة ولا مخبّأ قديم ⇒ 502 صريح
         raise HTTPException(status_code=502, detail=f"weather-service probe: {e}") from e
-    operations = {
-        op: _operation_suitability(
-            sample, op, stale=weather_frame_stale(cache_state, upstream_error)
-        )
-        for op in ["spraying", "harvesting", "sowing", "irrigation"]
-    }
     _record_weather_observation("probe", cache_state=cache_state, upstream_error=upstream_error)
-    return {
-        "location": {"lat": lat, "lon": lon},
-        "time": time,
-        "model": model,
-        "sample": sample,
-        "operations": operations,
-        "source": "open-meteo+sahool-rules",
-        "cache_state": cache_state,
-        "cache_age_s": cache_age_s,
-        "upstream_error": upstream_error,
-    }
+    return _point_summary(lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error)
 
 
 @router.get(
@@ -2324,28 +2328,14 @@ async def weather_field_summary(
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Open-Meteo field-weather-summary: {e}") from e
-    operations = {
-        op: _operation_suitability(
-            sample, op, stale=weather_frame_stale(cache_state, upstream_error)
-        )
-        for op in ["spraying", "harvesting", "sowing", "irrigation"]
-    }
-    critical = _sample_alerts_ar(sample)
     _record_weather_observation(
         "field-weather-summary", cache_state=cache_state, upstream_error=upstream_error
     )
-    return {
-        "location": {"lat": lat, "lon": lon},
-        "time": time,
-        "model": model,
-        "sample": sample,
-        "operations": operations,
-        "alerts_ar": critical,
-        "cache_state": cache_state,
-        "cache_age_s": cache_age_s,
-        "upstream_error": upstream_error,
-        "source": "open-meteo+sahool-rules",
-    }
+    summary = _point_summary(
+        lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error
+    )
+    summary["alerts_ar"] = _sample_alerts_ar(sample)
+    return summary
 
 
 @router.get(
