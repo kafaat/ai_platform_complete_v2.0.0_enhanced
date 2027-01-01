@@ -7,7 +7,7 @@
 ## Inventory summary
 
 - Services discovered: **33**
-- Python LOC discovered: **531,833**
+- Python LOC discovered: **531,855**
 - Routes discovered: **1215**
 - Largest service concentration: **sahool-platform**
 - Protected product decision: **MapHub default must be raw field satellite image / truecolor, not weather and not NDVI-only.**
@@ -41,7 +41,7 @@
 | `remote-sensing-workspace-bff` | remote-sensing-workspace | `remote-sensing-workspace-bff` | remote-sensing-workspace | bff | 2 | 748 | 1 | 3 | `services/remote-sensing-workspace-bff/main.py` | `services/remote-sensing-workspace-bff/Dockerfile` | `services/remote-sensing-workspace-bff/requirements.txt` | `normal` |
 | `sahool-platform` | Core Field Platform | `sahool-platform` | platform-core | service | 1339 | 285446 | 650 | 631 | `services/sahool-platform/api/main.py` | `services/sahool-platform/Dockerfile` | `-` | `critical-core-concentration` |
 | `sam2-inference` | Field Boundary AI | `sam2-inference` | fields-boundary | service | 4 | 1645 | 1 | 4 | `services/sam2-inference/main.py` | `services/sam2-inference/Dockerfile` | `services/sam2-inference/requirements.txt` | `normal` |
-| `scout-ingest-service` | ground-ingest | `scout-ingest-service` | ground-ingest | service | 21 | 7288 | 6 | 45 | `services/scout-ingest-service/main.py` | `services/scout-ingest-service/Dockerfile` | `services/scout-ingest-service/requirements.txt` | `normal` |
+| `scout-ingest-service` | ground-ingest | `scout-ingest-service` | ground-ingest | service | 21 | 7310 | 6 | 45 | `services/scout-ingest-service/main.py` | `services/scout-ingest-service/Dockerfile` | `services/scout-ingest-service/requirements.txt` | `normal` |
 | `soil-service` | Soil Intelligence | `soil-service` | soil | service | 117 | 21303 | 64 | 64 | `services/soil-service/main.py` | `services/soil-service/Dockerfile` | `services/soil-service/requirements.txt` | `normal` |
 | `supervisor-agent` | Agent Orchestration | `supervisor-agent` | agents | service | 29 | 7695 | 11 | 12 | `services/supervisor-agent/main.py` | `services/supervisor-agent/Dockerfile` | `services/supervisor-agent/requirements.txt` | `normal` |
 | `tts-service` | Voice & Notifications | `tts-service` | media | service | 10 | 1595 | 1 | 8 | `services/tts-service/main.py` | `services/tts-service/Dockerfile` | `services/tts-service/requirements.txt` | `normal` |
