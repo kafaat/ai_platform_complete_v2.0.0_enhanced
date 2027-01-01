@@ -4,11 +4,11 @@
 
 ## Summary
 
-- Python files parsed: **2654**
+- Python files parsed: **2655**
 - FastAPI-style route handlers: **1131**
-- Static function-call edges: **190685**
+- Static function-call edges: **190696**
 - Registration/dynamic-import edges (not tool executions): **1219**
-- Unresolved decorator applications for review: **3838**
+- Unresolved decorator applications for review: **3841**
 - Dead-code candidates: **710**
 - Duplicate function groups: **71**
 - Automatic deletions: **0**

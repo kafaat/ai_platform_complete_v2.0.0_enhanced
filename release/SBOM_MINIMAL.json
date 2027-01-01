@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce3349ff53b2b14bb799273cd8396468479e259c05f4b0f3f5c7593dfd391489"
+          "content": "6e75d00679a9c1ede3114c1401bbb69e9a7dd555b1048d5d5617fc492de24229"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -45115,6 +45115,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d5a2bbce14469e6877b1a5f7a3d14b27cd6ecfff72cfeb0d104e99f6abaad0a6"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_spray_evidence_shape.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "89a422c2fb80962f5b82935ecfcaa490fc6680b9aad8afd38332feb0c636d949"
         }
       ],
@@ -45815,7 +45825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3ee0f62289e0395619f350ec5d711fbdb30fd5f4b580094f8ab037dae9ecfa83"
+          "content": "b5a512459341ed22e1fd82cfad97345ae1ac7b5b6d353357b66a0e76387fba57"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_alerts.py",
@@ -52005,7 +52015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e80bdd64afc5b31601f59b0dab9b0638613c1be8fd18bf05228da9460d17076"
+          "content": "5c27ca2eba9fcb0ea63da00415bb5b4e433711fdab5584ad351f61e0fcaedca9"
         }
       ],
       "name": "shared/spray_window.py",

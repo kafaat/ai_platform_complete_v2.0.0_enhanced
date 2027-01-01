@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9120,
+    "files_scanned": 9121,
     "files_by_kind": {
       "backend": 1409,
       "database": 470,
       "governance": 92,
       "mobile": 442,
       "other": 2517,
-      "tests": 3372,
+      "tests": 3373,
       "web": 818
     },
-    "unmapped_artifacts": 4328,
+    "unmapped_artifacts": 4329,
     "ambiguous_artifacts": 361,
     "files_by_reading": {
-      "python_functional": 5028,
+      "python_functional": 5029,
       "raw": 4092
     },
-    "test_dependency_files": 2647,
-    "test_dependency_edges": 9901,
-    "test_dependency_bounded_files": 1467,
+    "test_dependency_files": 2648,
+    "test_dependency_edges": 9903,
+    "test_dependency_bounded_files": 1468,
     "test_dependency_unresolved_relations": 50
   },
   "capabilities": [
@@ -51799,6 +51799,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_spray_evidence_shape.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_spray_readiness.py",
       "kind": "tests"
     },
@@ -88932,6 +88936,24 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_spray_evidence_shape.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/weather_signals.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
+          "source": "shared/spray_window.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_spray_readiness.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -90398,7 +90420,7 @@
         {
           "source": "services/sahool-platform/api/weather_advice.py",
           "kind": "import",
-          "line": 364
+          "line": 366
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",

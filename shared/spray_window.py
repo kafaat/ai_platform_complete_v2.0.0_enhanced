@@ -58,16 +58,24 @@ def single_spray_item(plan: dict | None) -> dict | None:
     return items[0] if len(items) == 1 else None
 
 
+def _valid_spray_code(value: object) -> bool:
+    # Vetoes are compared literally. A padded code must not become a harmless caution.
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
 def spray_blocking_reasons(decision: dict, *, require_safe: bool = True) -> list[str]:
     """Read the same vetoes for tasks and alerts, including malformed provider fields."""
     if not isinstance(decision, dict) or not decision:
         return ["no_operation_decision"]
     factors = decision.get("limiting_factors", [])
+    score = decision.get("score")
     if (
         decision.get("operation", "spraying") != "spraying"
         or not isinstance(factors, list)
-        or not all(isinstance(factor, str) for factor in factors)
-        or not isinstance(decision.get("suitability", ""), str)
+        or not all(_valid_spray_code(factor) for factor in factors)
+        or ("suitability" in decision and not _valid_spray_code(decision["suitability"]))
+        # Legacy summaries may omit the score. Never coerce booleans or strings into confidence.
+        or ("score" in decision and (type(score) not in (int, float) or not 0 <= score <= 1))
         or decision.get("status", "ok") not in ("ok", "insufficient_data")
         or ("safe" in decision and type(decision["safe"]) is not bool)
     ):
