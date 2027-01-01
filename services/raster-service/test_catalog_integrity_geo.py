@@ -171,3 +171,13 @@ def test_catalog_retry_http(monkeypatch, code, delay, expected):
     assert e.value.status_code == 503
     assert e.value.detail["upstream_status"] == code
     assert (e.value.headers or {}).get("Retry-After") == expected
+
+
+@pytest.mark.parametrize("continued", [False, True])
+def test_partial_content_is_not_a_complete_catalog_page(monkeypatch, continued):
+    pages = [page("a", context={"next": 1})] if continued else []
+    pages.append(httpx.Response(206, json=page("b")))
+    with pytest.raises(CdseCatalogError) as err:
+        search(monkeypatch, *pages)
+    assert err.value.reason == "incomplete_pagination"
+    assert err.value.upstream_status == 206

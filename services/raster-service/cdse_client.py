@@ -1087,6 +1087,9 @@ class CdseClient:
             seen_ids = set()
             expected = None
             for page_no in range(1, _CATALOG_MAX_PAGES + 1):
+                # A partial HTTP body cannot certify a full page, even when its JSON parses.
+                if response.status_code == 206:
+                    raise CdseCatalogError("incomplete_pagination", response.status_code)
                 if not 200 <= response.status_code < 300:
                     raise CdseCatalogError("http_error", response.status_code)
                 body = response.json()
