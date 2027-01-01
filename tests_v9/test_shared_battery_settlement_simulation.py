@@ -450,3 +450,84 @@ def test_settlement_rechecks_action_constraints_before_credit(case):
                 scope=SCOPE, ledger=ledger, final_measurements=readings, now=NOW
             )
     assert (ledger, readings) == before
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("scope", "scope_required"),
+        ("incomplete", "complete_request_set_required"),
+        ("extra_approval", "complete_request_set_required"),
+        ("duplicate_id", "complete_request_set_required"),
+        ("repeated_request", "approval_invalid"),
+        ("different_request", "approval_invalid"),
+        ("missing_expiry", "invalid_input"),
+        ("unavailable_load", "replay_unavailable"),
+    ],
+)
+def test_synthetic_demand_refuses_invalid_manifest_before_returning_a_plan(
+    approved_demand, case, reason
+):
+    payload, snapshot = approved_demand
+    scope = dict(SCOPE)
+    approval = snapshot["approvals"][0]
+    if case == "scope":
+        scope.pop("physical_identity_digest")
+    elif case == "incomplete":
+        snapshot["approvals"].pop()
+    elif case == "extra_approval":
+        snapshot["approvals"].append(deepcopy(approval))
+    elif case == "duplicate_id":
+        snapshot["approved_request_ids"][1] = snapshot["approved_request_ids"][0]
+    elif case == "repeated_request":
+        # A distinct approval identifier does not authorize a request twice.
+        snapshot["approvals"][1] = {**deepcopy(approval), "approval_id": "another-approval"}
+    elif case == "different_request":
+        snapshot["approved_request_ids"][0] = "foreign"
+    elif case == "missing_expiry":
+        del snapshot["valid_until"]
+    elif case == "unavailable_load":
+        approval["request"]["required_load_ids"] = ["missing-pump"]
+        approval["request_digest"] = authority._energy_hold_digest(approval["request"])
+    _seal(snapshot)
+    with pytest.raises(
+        authority.SharedBatteryReservationUnavailable, match=f"^energy_simulation_{reason}$"
+    ):
+        authority.simulate_shared_battery_approved_demand(
+            scope=scope, payload=payload, snapshot=snapshot, now=NOW
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("ledger", "ledger_required"),
+        ("too_many", "measurement_count_invalid"),
+        ("late_hold", "hold_interval_invalid"),
+        ("missing_start", "invalid_input"),
+    ],
+)
+def test_settlement_refuses_malformed_input_before_credit(measurements, case, reason):
+    ledger, readings = measurements
+    if case == "ledger":
+        ledger = []
+    elif case == "too_many":
+        readings *= 2
+    else:
+        hold = ledger["one"]
+        if case == "late_hold":
+            hold["created_at"] = (NOW - timedelta(hours=3, minutes=59)).isoformat()
+        else:
+            del hold["created_at"]
+        hold.pop("reservation_digest")
+        hold["reservation_digest"] = authority._energy_hold_digest(hold)
+    before = deepcopy((ledger, readings))
+    with pytest.raises(
+        authority.SharedBatteryReservationUnavailable, match=f"^energy_simulation_{reason}$"
+    ):
+        authority.simulate_shared_battery_measured_settlement(
+            scope=SCOPE, ledger=ledger, final_measurements=readings, now=NOW
+        )
+    assert (ledger, readings) == before

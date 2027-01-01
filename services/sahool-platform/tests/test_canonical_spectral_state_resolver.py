@@ -231,3 +231,34 @@ async def test_the_gate_of_two_images_confirms_no_water_stress(monkeypatch):
         max_spectral_age_days=12,
     )
     assert declared["escalation_eligible"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("legacy", "captured", "compatible"),
+    [
+        ("2026-06-10", "2026-06-11T00:30:00+03:00", True),
+        ("2026-06-11T00:30:00+03:00", "2026-06-10", True),
+        ("2026-06-10T21:30:00Z", "2026-06-11T00:30:00+03:00", True),
+        ("2026-06-10", "2026-06-10T00:30:00+03:00", False),
+        ("2026-06-10", "bad-clock", False),
+    ],
+)
+async def test_acquisition_aliases_must_agree_in_utc(monkeypatch, legacy, captured, compatible):
+    product = await _resolved(
+        monkeypatch,
+        date=legacy,
+        product={"date": None, "provenance": {"capture_datetime": captured}},
+    )
+    if compatible:
+        assert product["index_provenance"]["ndvi"]["acquisition_date"] == legacy
+    else:
+        assert product is None
+
+
+@pytest.mark.asyncio
+async def test_inconsistent_geometry_revision_is_not_an_observation(monkeypatch):
+    assert (
+        await _resolved(monkeypatch, geometry_revision=2, grid_identity={"geometry_revision": 3})
+        is None
+    )

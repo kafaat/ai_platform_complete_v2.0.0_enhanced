@@ -71,3 +71,27 @@ def test_invalid_current_observation_displaces_cached_readiness(grid):
     assert not (quality and quality["machine_ready"])
     assert not result["ready_for_machine_export"]
     assert pack["ndvi_grid_evidence"]["scene_id"] == "nested"
+
+
+def test_zoning_does_not_forward_cached_evidence_for_an_invalid_observation(monkeypatch):
+    from services.ai_agronomist import ai_evidence_runtime as runtime
+
+    pack = context()
+    cached = pack_ndvi_grid_evidence(pack)
+    pack["ndvi_grid_evidence"] = cached
+    pack["imagery_timeline"]["ndvi_grid"] = [[]]
+    seen = []
+    propose = runtime.propose_productivity_zones
+
+    def capture(*args, **kwargs):
+        seen.append(kwargs["evidence_context"])
+        return propose(*args, **kwargs)
+
+    monkeypatch.setattr(runtime, "propose_productivity_zones", capture)
+    tools = runtime._build_agent_tool_fetcher(
+        field_state={"field_id": "plot"}, ai_pack=pack, annotations={}
+    )
+    result = tools("generate_productivity_zones", {"bbox": [44, 16, 45, 17], "zone_count": 3})
+    assert len(seen) == 1 and "ndvi_grid_evidence" not in seen[0]
+    assert not result["productivity_zones"]
+    assert pack["ndvi_grid_evidence"] is cached

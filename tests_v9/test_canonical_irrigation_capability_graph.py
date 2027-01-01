@@ -1263,6 +1263,12 @@ def test_solver_rechecks_rest_between_two_grants(first, accepted):
         "wrong_scope",
         "extra_blocker",
         "allocation_digest",
+        "absent_view",
+        "boolean_minutes",
+        "zero_minutes",
+        "long_duration",
+        "naive_hour",
+        "missing_hour",
     ],
 )
 def test_shared_recommendation_gate_refuses_nonqualified_proof(defect):
@@ -1299,6 +1305,29 @@ def test_shared_recommendation_gate_refuses_nonqualified_proof(defect):
         gate["blocking_reasons"].append("SAFETY_CHECK_EMERGENCY_STOP_REQUIRED")
     elif defect == "allocation_digest":
         view["shared_battery_allocation"]["allocation_digest"] = "1" * 64
+    elif defect == "absent_view":
+        view = None
+    elif defect in {
+        "boolean_minutes",
+        "zero_minutes",
+        "long_duration",
+        "naive_hour",
+        "missing_hour",
+    }:
+        allocation = view["shared_battery_allocation"]
+        action = allocation["actions"][0]
+        if defect in {"naive_hour", "missing_hour"}:
+            action["hour"] = "2026-07-13T20:00:00" if defect == "naive_hour" else None
+        else:
+            action["runtime_minutes"] = {
+                "boolean_minutes": True,
+                "zero_minutes": 0,
+                "long_duration": 61,
+            }[defect]
+        # Recompute the envelope so the semantic checks, not a stale digest, reject it.
+        allocation["allocation_digest"] = _digest(
+            {k: v for k, v in allocation.items() if k != "allocation_digest"}
+        )
     if defect != "gate_digest":
         gate["executability_digest"] = _digest(
             {k: v for k, v in gate.items() if k != "executability_digest"}

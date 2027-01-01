@@ -1990,3 +1990,25 @@ async def test_purchase_currency_checkpoint_must_match_on_retry(monkeypatch, rec
     assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
     assert "currency mismatch" in local.error
     assert len(provider.created) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["success", "reconciliation_required"])
+async def test_missing_line_receipts_cannot_be_reconstructed_by_guessing(monkeypatch, status):
+    import json
+
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    if status == "reconciliation_required":
+        local.items.append({**local.items[0], "quantity": 5, "unit_cost_usd": 20})
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    record = local.attempts["PO-1"]
+    detail = json.loads(record["details"])
+    assert len(detail["line_receipts"]) == len(local.items)
+    detail["line_receipts"] = []
+    record.update(details=json.dumps(detail), status=status)
+    local.status = "failed"
+    writes = len(provider.created)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.status == "failed"
+    assert len(provider.created) == writes

@@ -141,7 +141,11 @@ async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monk
         if (params or {}).get("common_mask") == "true":
             asked = params["dates"].split(",")
             return {
-                "points": [{"datetime": d, "mean": 0.5, "common_mask_mean": 0.5} for d in asked],
+                # A spare image in the response must not displace either selected date.
+                "points": [
+                    {"datetime": d, "mean": 0.5, "common_mask_mean": 0.5}
+                    for d in [dates[-1], *asked]
+                ],
                 "common_mask": _mask(),
             }
         # 2026-11-05 has a COG but no real grid: raster drops it from the plain read.

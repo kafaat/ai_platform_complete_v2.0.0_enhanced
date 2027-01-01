@@ -1543,6 +1543,7 @@ async def test_hourly_blocks_assignment_transitions_in_planning_window(
         ("expired", "shared_battery_reservation_changed"),
         ("replaced", "shared_battery_reservation_changed"),
         ("gate_changed", "shared_battery_commissioning_gate_changed"),
+        ("malformed_second_gate", "shared_battery_commissioning_gate_changed"),
         ("held", None),
     ],
 )
@@ -1575,6 +1576,8 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
     proof = {"recommendation_only": True, "execution_allowed": False}
     gate = {"execution_allowed": False, "status": "blocked", "executability_digest": D}
     second_gate = {**gate, "executability_digest": "1" * 64} if case == "gate_changed" else gate
+    if case == "malformed_second_gate":
+        second_gate = mod._MalformedCanonicalRow("unreadable commissioning record")
     monkeypatch.setattr(
         mod,
         "_latest_executability_gate",
@@ -1605,5 +1608,5 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
         reader.assert_not_awaited()
         return
     assert reader.await_count == (
-        2 if case in {"expired", "replaced", "gate_changed", "held"} else 1
+        2 if case in {"expired", "replaced", "gate_changed", "malformed_second_gate", "held"} else 1
     )

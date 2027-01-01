@@ -1469,7 +1469,7 @@ async def test_metered_outcome_needs_the_matching_owner_and_is_recorded_once(
     assert [r["status"] for r in results] == ["completed", "replayed"]
 
 
-@pytest.mark.parametrize("gap", ["meter", "broker", "simulated", "command_digest"])
+@pytest.mark.parametrize("gap", ["meter", "broker", "simulated", "command_digest", "runtime_drift"])
 async def test_metered_outcome_refuses_lost_or_inconsistent_evidence(farm, monkeypatch, gap):
     """Only the broker case stops before the device ACK. The others use a real booking."""
     from tests_v9.test_automatic_settlement_sweep_live_pg import OUTCOME_TEST_KEY
@@ -1510,6 +1510,13 @@ async def test_metered_outcome_refuses_lost_or_inconsistent_evidence(farm, monke
                 return []
 
             monkeypatch.setattr(runtime, "_load_observations", no_measurements)
+        elif gap == "runtime_drift":
+            # The owner row no longer agrees with the snapshot that was booked.
+            await farm._planted(
+                "UPDATE canonical_as_applied_irrigation_truths "
+                "SET actual_runtime_minutes=actual_runtime_minutes+1 WHERE run_id=$1::uuid",
+                pointer["run_id"],
+            )
         elif gap == "command_digest":
             assert (
                 await farm.admin.execute(

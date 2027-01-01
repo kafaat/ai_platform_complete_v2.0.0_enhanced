@@ -304,3 +304,57 @@ def test_metered_receipt_cannot_move_to_another_scope_or_measurement(monkeypatch
     else:
         receipt[field] = "c" * 64
     assert not proof.matches(scope, receipt, **claim)
+
+
+def test_metered_outcome_is_bound_to_the_actual_device_and_open_command(monkeypatch):
+    import json
+    import secrets
+
+    from main import ExecutionOutcomeVerificationIn
+
+    from shared import irrigation_outcome_receipt as proof
+
+    monkeypatch.setenv("IRRIGATION_OUTCOME_SIGNING_KEY", secrets.token_urlsafe(48))
+    payload = ExecutionOutcomeVerificationIn(**vars(_payload("verified_success")))
+    payload.actual = {"m3": 10}
+    scope = proof.binding(
+        tenant_id=TENANT,
+        field_id="plot",
+        season_id="season",
+        device_id="valve",
+        request_id="exec_1",
+        wire_id="open_1",
+        verified_by="operator",
+        request=payload.model_dump(),
+    )
+    payload.irrigation_receipt = proof.issue(
+        scope, ack_digest="a" * 64, truth_digest="b" * 64, volume_m3=10
+    )
+    source = {
+        "operation_type": "irrigation",
+        "target_type": "equipment",
+        "target_id": "valve",
+        "field_id": "plot",
+        "season_id": "season",
+        "command_payload": {"payload": {"idempotency_key": "open_1"}},
+        "receipt_payload": json.dumps(
+            {
+                "adapter": "actuator-service",
+                "command": "open",
+                "device_id": "valve",
+                "actuator_mode": "real",
+                "published": True,
+                "device_validation": "ok",
+            }
+        ),
+    }
+    context = dict(tenant_id=TENANT, verified_by="operator", execution_request_id="exec_1")
+    assert persistence._has_metered_outcome(source, payload, **context)
+    assert not persistence._has_metered_outcome(
+        dict(source, target_id="another"), payload, **context
+    )
+    assert not persistence._has_metered_outcome(
+        dict(source, command_payload={}), payload, **context
+    )
+    payload.actual = {"m3": 11}
+    assert not persistence._has_metered_outcome(source, payload, **context)

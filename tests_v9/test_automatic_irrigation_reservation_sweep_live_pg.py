@@ -2849,7 +2849,10 @@ async def test_openings_of_an_earlier_approval_are_not_the_plans_run(sealed_run,
         assert asked == reported
 
 
-async def test_a_run_that_cannot_be_reported_does_not_stop_the_next(sealed_run, well, monkeypatch):
+@pytest.mark.parametrize("refused", [False, True])
+async def test_a_run_that_cannot_be_reported_does_not_stop_the_next(
+    sealed_run, well, monkeypatch, refused
+):
     run = sealed_run
     await _booked_but_untold(run, well)
     read, asked = well.rt._plan_state_in_pass, []
@@ -2857,6 +2860,8 @@ async def test_a_run_that_cannot_be_reported_does_not_stop_the_next(sealed_run, 
     async def state(current, plan_id, *, tenant_id):
         asked.append(plan_id)
         if plan_id == "unreadable":
+            if refused:
+                raise well.rt._Unsettleable("PLAN_STATE_UNAVAILABLE:404")
             raise RuntimeError("its records cannot be read")
         return await read(current, plan_id, tenant_id=tenant_id)
 
@@ -4532,5 +4537,35 @@ async def test_completion_before_exhausted_sweep_is_durable_once(sealed_run, wel
         await well.rt.settle_tenant_dispatches(well._user())
     finally:
         well.rt._PASS.reset(token)
+    await well.sweep()
+    assert len(await _completions(sealed_run)) == 1
+
+
+async def test_page_read_timeout_is_not_a_pass_deadline_and_late_reporting_recovers(
+    sealed_run, well, monkeypatch, caplog
+):
+    await _booked_but_untold(sealed_run, well)
+    rt = well.rt
+    user = well._user()
+    fetch = asyncpg.Connection.fetch
+    attempts = []
+
+    async def interrupted(conn, query, *args, **kwargs):
+        if query == rt._UNREPORTED_RUNS_SQL:
+            attempts.append(query)
+            if len(attempts) <= 2:
+                raise TimeoutError("page fetch interrupted")
+        return await fetch(conn, query, *args, **kwargs)
+
+    monkeypatch.setattr(asyncpg.Connection, "fetch", interrupted)
+    # A provider timeout is a real error while the outer budget is still live.
+    with pytest.raises(TimeoutError, match="page fetch interrupted"):
+        await rt._report_finished_runs(user, current=rt._Pass(), now=dt.datetime.now(dt.UTC))
+    assert await _completions(sealed_run) == []
+    # The next early read fails too. Settlement and the late retry must still run.
+    await rt.settle_tenant_dispatches(user)
+    assert "early sealed run reporting failed" in caplog.text
+    assert len(attempts) == 3
+    assert len(await _completions(sealed_run)) == 1
     await well.sweep()
     assert len(await _completions(sealed_run)) == 1

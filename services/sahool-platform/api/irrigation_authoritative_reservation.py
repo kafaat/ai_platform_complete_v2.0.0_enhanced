@@ -1060,7 +1060,8 @@ def simulate_shared_battery_approved_demand(
             raise SharedBatteryReservationUnavailable(
                 "energy_simulation_complete_request_set_required"
             )
-        requests, seen, approval_ids = [], set(), set()
+        # Equal counts and consuming each declared ID once guarantee a complete match.
+        requests, remaining, approval_ids = [], set(ids), set()
         for approval in approvals:
             request = approval["request"]
             rid = request["request_id"]
@@ -1071,8 +1072,7 @@ def simulate_shared_battery_approved_demand(
                 or not _energy_hold_valid_key(approval_id)
                 or approval_id in approval_ids
                 or not _energy_hold_valid_key(rid)
-                or rid in seen
-                or rid not in ids
+                or rid not in remaining
                 or approval["request_digest"] != _energy_hold_digest(request)
                 or any(
                     request[k] != scope[k] for k in ("tenant_id", "project_id", "energy_system_id")
@@ -1090,13 +1090,9 @@ def simulate_shared_battery_approved_demand(
                 raise SharedBatteryReservationUnavailable(
                     "energy_simulation_approval_window_invalid"
                 )
-            seen.add(rid)
+            remaining.remove(rid)
             approval_ids.add(approval_id)
             requests.append(request)
-        if seen != set(ids):
-            raise SharedBatteryReservationUnavailable(
-                "energy_simulation_complete_request_set_required"
-            )
         replay = reproduce_shared_battery_recommendation(payload, requests, now=clock)
         if (
             replay.get("status") != "available"
@@ -1106,7 +1102,7 @@ def simulate_shared_battery_approved_demand(
                 set(replay["unscheduled_request_ids"])
                 | {action["request_id"] for action in replay["actions"]}
             )
-            != seen
+            != set(ids)
         ):
             raise SharedBatteryReservationUnavailable("energy_simulation_replay_unavailable")
         # Expose only a simulation projection, never the authoritative replay
@@ -1138,7 +1134,7 @@ def simulate_shared_battery_approved_demand(
         projection["simulation_plan_digest"] = _energy_hold_digest(projection)
         return _energy_simulation_result(
             snapshot_digest=snapshot["evidence_digest"],
-            approved_request_count=len(seen),
+            approved_request_count=len(ids),
             plan=projection,
         )
     except (ArithmeticError, KeyError, TypeError, ValueError) as exc:

@@ -1121,3 +1121,55 @@ def test_flexible_two_pivot_simulation_48h_preserves_priority_and_budget():
     assert max(n for n, cost in enumerate(current) if cost <= 100_000_000) == 5
     assert result["battery_energy_kwh"] == current[5] / 1_000_000
     assert [a["request_id"] for a in result["actions"]] == ["0", "2", "4", "6", "8"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("defect", "reason"),
+    [
+        ("absent", "malformed_simulation_input"),
+        ("negative_pv", "invalid_simulation_pv_forecast"),
+        ("zero_inverter", "invalid_simulation_inverter_limits"),
+    ],
+)
+def test_simulation_refuses_inconsistent_power_limits(defect, reason):
+    from dataclasses import replace
+
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(now=now)
+    if defect == "absent":
+        product = None
+    else:
+        if defect == "negative_pv":
+            product.hourly_envelopes[0]["pv_available_kw"] = -0.001
+        else:
+            product = replace(product, inverter_peak_kva=0)
+        # Check inconsistent engineering values even when the stored digest is current.
+        data = product.to_dict()
+        data.pop("capability_digest")
+        product = replace(product, capability_digest=_digest(data))
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather), governed_loads=loads, now=now
+    )
+    assert result["status"] == "blocked" and result["reason"] == reason
+    assert not result["reservation_allowed"] and not result["execution_allowed"]
+
+
+@pytest.mark.unit
+def test_simulation_rounding_does_not_create_discharge_at_the_power_limit():
+    now = datetime(2026, 7, 13, 19, 59, tzinfo=UTC)
+    product, loads, weather = _long_reference_product(
+        now=now, battery_changes={"maximum_discharge_kw": 53}
+    )
+    # At 53 kW a 50-minute run requires 44,166,667 micro-kWh, one more than
+    # the rounded-down supply. The exact 60-minute run still fits.
+    result = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather, minutes=50)[:1], governed_loads=loads, now=now
+    )
+    assert result["status"] == "simulated"
+    assert result["actions"] == [] and result["unscheduled_request_ids"] == ["a"]
+    control = simulate_shared_energy_recommendation(
+        product, _shared_requests(weather, minutes=60)[:1], governed_loads=loads, now=now
+    )
+    assert [action["request_id"] for action in control["actions"]] == ["a"]
+    assert control["battery_energy_kwh"] == 53
