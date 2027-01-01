@@ -59,7 +59,11 @@ def _run(c):
 async def _connect():
     import asyncpg
 
-    return await asyncpg.connect(DB, statement_cache_size=0)
+    # Direct assertions use a dedicated connection. With RLS, an unbound UPDATE
+    # sees zero rows and never exercises the append-only evidence trigger.
+    return await asyncpg.connect(
+        DB, statement_cache_size=0, server_settings={"app.current_tenant": TENANT}
+    )
 
 
 def _now():
@@ -317,3 +321,69 @@ def test_db_trigger_backstop_rejects_direct_mismatched_insert():
             await c.close()
 
     assert _run(tamper()) != "mutated"  # append-only evidence
+
+
+@pytestmark_pg
+@pytest.mark.parametrize(
+    "source", ["context", "manifest", "contradiction", "stale", "missing", "stale_group"]
+)
+def test_diagnosis_referral_matches_immutable_crop_and_cultivar(source):
+    from agronomic_context.contracts import FeatureEntryIn
+    from persistence import (
+        compose_agronomic_context,
+        persist_decision_record,
+        persist_vegetation_snapshot,
+    )
+
+    field = "f_" + uuid4().hex[:8]
+    vegetation = _run(
+        persist_vegetation_snapshot(
+            tenant_id=TENANT,
+            payload=_veg_payload(field, uuid4().hex + uuid4().hex),
+            snapshot_id="veg_" + uuid4().hex[:20],
+        )
+    )
+    data = _compose_payload(field)
+    if source == "stale_group":
+        data.context["crop"]["quality"] = "stale"
+    if source in {"manifest", "stale", "missing"}:
+        data.context["crop"] = {"quality": "verified", "feature_count": 2}
+    if source in {"manifest", "stale", "contradiction"}:
+        crop_id = "barley" if source == "contradiction" else "wheat"
+        for key, value in (("crop_id", crop_id), ("cultivar_id", "yecora")):
+            data.features.append(
+                FeatureEntryIn(
+                    name=key,
+                    value=value,
+                    quality_status="stale" if source == "stale" else "verified",
+                    source_service="sahool-platform",
+                    observed_at=data.as_of_time,
+                    available_at=data.as_of_time,
+                )
+            )
+    ctx = _run(compose_agronomic_context(tenant_id=TENANT, created_by="composer", payload=data))
+    assert ctx["status"] == "ok"
+
+    def save(**changes):
+        payload = _decision(
+            field,
+            ctx,
+            vegetation["snapshot_id"],
+            ctx["feature_manifest_hash"],
+            decision_type="remote_sensing_diagnosis_referral",
+            stage="candidate",
+            decision_value={"candidate_lineage_id": "rs8_" + uuid4().hex[:16]},
+            **changes,
+        )
+        return _run(
+            persist_decision_record(
+                tenant_id=TENANT, payload=payload, decision_id="dec_" + uuid4().hex[:16]
+            )
+        )
+
+    if source not in {"context", "manifest"}:
+        assert save() == {"status": "rejected", "reason": "referral_crop_mismatch"}
+        return
+    assert save()["decision_id"]
+    for key in ("crop_id", "cultivar_id"):
+        assert save(**{key: "other"}) == {"status": "rejected", "reason": "referral_crop_mismatch"}

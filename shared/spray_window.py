@@ -59,8 +59,8 @@ def single_spray_item(plan: dict | None) -> dict | None:
 
 
 def _valid_spray_code(value: object) -> bool:
-    # Vetoes are compared literally. A padded code must not become a harmless caution.
-    return isinstance(value, str) and bool(value) and value == value.strip()
+    # Producers use lower-case codes. A padded or recased veto must not turn into a caution.
+    return isinstance(value, str) and bool(value) and value == value.strip().lower()
 
 
 def spray_blocking_reasons(decision: dict, *, require_safe: bool = True) -> list[str]:
