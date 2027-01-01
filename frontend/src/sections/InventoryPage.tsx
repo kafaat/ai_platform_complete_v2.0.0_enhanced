@@ -16,7 +16,7 @@ import { commandId } from '../lib/commandId';
 import { getAuthScope } from '../lib/authStorage';
 import { canManage } from '../lib/permissions';
 import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
-import { getBatchReview, submitBatchDecision, type BatchDecision, type InventoryBatchReview, type InventoryLabEvidence } from '../services/api';
+import { getBatchReview, submitBatchDecision, type BatchDecision, type InventoryBatchReview, type InventoryLabEvidence } from '../services/api/inventoryReview';
 import { asApiError, reviewInventorySupplier, type SupplierReview, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
