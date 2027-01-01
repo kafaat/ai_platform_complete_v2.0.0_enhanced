@@ -38,6 +38,13 @@ def spray_frame_time(frame: dict) -> datetime | None:
     observed = _hour_stamp(frame.get("weather_time", sample.get("time")))
     if observed is None or _hour_stamp(sample.get("time", frame.get("weather_time"))) != observed:
         return None
+    # Cached frames may lack an anchor. Only "now" may retain minutes at offset zero.
+    if (
+        offset == 0
+        and expected_policy == "exact"
+        and (observed.minute or observed.second or observed.microsecond)
+    ):
+        return None
     if "time_resolution" in sample:
         resolution = sample["time_resolution"]
         if not isinstance(resolution, dict) or (

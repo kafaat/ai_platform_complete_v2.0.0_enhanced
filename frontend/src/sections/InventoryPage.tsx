@@ -218,9 +218,8 @@ const blankReport = {
   result: '' as InventoryLabEvidence['result'] | '',
 };
 
-function BatchReviewForm({ scope }: { scope: string }) {
+function BatchReviewForm({ scope, tenant }: { scope: string; tenant: string }) {
   const qc = useQueryClient();
-  const tenant = useAuthStore(s => s.tenantId) ?? 'default';
   const [id, setId] = useState('');
   const [batch, setBatch] = useState<InventoryBatchReview | null>(null);
   const [action, setAction] = useState<BatchDecision['action'] | ''>('');
@@ -313,7 +312,7 @@ function BatchReviewForm({ scope }: { scope: string }) {
           {batch && <p className="sm:col-span-2 break-words text-sm">
             <bdi>{batch.name}</bdi> · <bdi>{batch.batch_id}</bdi> · المراجعة {batch.hold_revision} · عدد الفحوص {batch.lab_report_count} ·{' '}
             {batch.recalled ? 'مستدعاة نهائيًا' : batch.on_hold ? 'محجوزة'
-              : batch.lab_release_invalidated ? 'تغيّرت وثيقة الفحص. يلزم فحص جديد.' : 'غير محجوزة'}
+              : batch.lab_release_invalidated ? 'تعذّر التحقق من وثيقة الفحص. يلزم فحص جديد.' : 'غير محجوزة'}
           </p>}
           {batch && !batch.recalled && <>
             <Select<BatchDecision['action']> label="الإجراء" required value={action} placeholder="اختر الإجراء"
@@ -736,7 +735,7 @@ export default function InventoryPage() {
       )}
 
       {role === 'owner' && scope && <SupplierReviewForm key={JSON.stringify(identity)} scope={scope} />}
-      {role === 'owner' && scope && <BatchReviewForm key={`batch-${JSON.stringify(identity)}`} scope={scope} />}
+      {role === 'owner' && scope && identity?.[0] && <BatchReviewForm tenant={identity[0]} key={`batch-${JSON.stringify(identity)}`} scope={scope} />}
 
       {/* قائمة الأصناف */}
       <Card style={{ background: T.card2 }}>

@@ -349,6 +349,15 @@ async function openBatchReview(page: Page, lookup: () => typeof reviewLot) {
   return fetchLot;
 }
 
+test('an unverified lab release does not imply the document changed', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'owner');
+  await openBatchReview(page, () => ({
+    ...reviewLot, lab_release_invalidated: true, lab_report_count: 1,
+  }));
+  await expect(page.getByText(/تعذّر التحقق من وثيقة الفحص/)).toBeVisible();
+  await expect(page.getByText(/تغيّرت وثيقة الفحص/)).toHaveCount(0);
+});
+
 test('a passing lab report requires explicit release on a fresh revision', async ({ page }) => {
   await seedAuthAndRoutes(page, 'owner');
   const requests: { key: string; body: unknown }[] = [];
