@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,14 +57,19 @@ def _run(c):
     return asyncio.run(c)
 
 
+@asynccontextmanager
 async def _connect():
     import asyncpg
 
     # Direct assertions use a dedicated connection. With RLS, an unbound UPDATE
     # sees zero rows and never exercises the append-only evidence trigger.
-    return await asyncpg.connect(
-        DB, statement_cache_size=0, server_settings={"app.current_tenant": TENANT}
-    )
+    conn = await asyncpg.connect(DB, statement_cache_size=0)
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", TENANT)
+            yield conn
+    finally:
+        await conn.close()
 
 
 def _now():
@@ -184,15 +190,12 @@ def test_full_lineage_binding_and_semantic_rejections():
     assert ctx["status"] == "ok"
 
     async def manifest_hash():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             return await c.fetchval(
                 "SELECT content_hash FROM decision_feature_manifests WHERE tenant_id=$1::uuid AND feature_manifest_id=$2",
                 TENANT,
                 ctx["feature_manifest_id"],
             )
-        finally:
-            await c.close()
 
     mh = _run(manifest_hash())
 
@@ -208,15 +211,12 @@ def test_full_lineage_binding_and_semantic_rejections():
     assert ok.get("decision_id") == did
 
     async def row():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             return await c.fetchrow(
                 "SELECT season_id, crop_id, cultivar_id, vegetation_snapshot_id, feature_manifest_hash,"
                 " context_contract_version FROM decision_record WHERE decision_id=$1",
                 did,
             )
-        finally:
-            await c.close()
 
     r = _run(row())
     assert r["season_id"] == "s2026" and r["crop_id"] == "wheat"
@@ -273,6 +273,7 @@ def test_full_lineage_binding_and_semantic_rejections():
 @pytestmark_pg
 def test_db_trigger_backstop_rejects_direct_mismatched_insert():
     """Bypass persistence: the migration-019 trigger itself must refuse mismatched evidence."""
+    import asyncpg
     from persistence import persist_vegetation_snapshot
 
     field = "f_" + uuid4().hex[:8]
@@ -286,8 +287,7 @@ def test_db_trigger_backstop_rejects_direct_mismatched_insert():
     )
 
     async def direct_mismatch():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             await c.execute(
                 """
                 INSERT INTO decision_record
@@ -299,28 +299,21 @@ def test_db_trigger_backstop_rejects_direct_mismatched_insert():
                 TENANT,
                 veg["snapshot_id"],
             )
-            return "inserted"
-        except Exception as exc:  # noqa: BLE001 - the assertion IS about the raised class
-            return type(exc).__name__
-        finally:
-            await c.close()
 
-    assert _run(direct_mismatch()) != "inserted"
+    with pytest.raises(
+        asyncpg.CheckViolationError, match="vegetation snapshot field/season mismatch"
+    ):
+        _run(direct_mismatch())
 
     async def tamper():
-        c = await _connect()
-        try:
+        async with _connect() as c:
             await c.execute(
                 "UPDATE decision_vegetation_snapshots SET field_id='tampered' WHERE snapshot_id=$1",
                 veg["snapshot_id"],
             )
-            return "mutated"
-        except Exception as exc:  # noqa: BLE001
-            return type(exc).__name__
-        finally:
-            await c.close()
 
-    assert _run(tamper()) != "mutated"  # append-only evidence
+    with pytest.raises(asyncpg.RaiseError, match="evidence is append-only"):
+        _run(tamper())
 
 
 @pytestmark_pg
