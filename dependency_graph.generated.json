@@ -1,5 +1,5 @@
 {
-  "edge_count": 1822,
+  "edge_count": 1823,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -10372,6 +10372,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_weather_alerts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_signals",
+      "to": "db://weather_signals",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -18240,7 +18250,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1096,
+    "READS": 1097,
     "ROUTES_TO": 89,
     "WRITES": 562
   },
@@ -18257,8 +18267,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1661,
-      "resolved": 1658,
+      "observed": 1662,
+      "resolved": 1659,
       "unresolved_component_paths": 0
     }
   }
