@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { seedAuthAndRoutes } from './support/seed';
 
 const supplierId = '768b843b-fbe2-4192-922a-b33ec7379757';
@@ -272,6 +272,7 @@ test('manager can receive ordinary stock without a supplier but cannot review ap
   await page.goto('/ops/inventory');
   await page.getByRole('button', { name: 'إضافة دفعة' }).click();
   await expect(page.getByText('مراجعة اعتماد المورّد')).toHaveCount(0);
+  await expect(page.getByText('فحص الدفعة واستدعاؤها')).toHaveCount(0);
   const dialog = page.getByRole('dialog');
   const receive = dialog.getByRole('button', { name: 'حفظ الدفعة' });
   const quantity = dialog.getByLabel(/الكميّة/);
@@ -283,6 +284,164 @@ test('manager can receive ordinary stock without a supplier but cannot review ap
     await quantity.fill(valid);
     await expect(receive).toBeEnabled();
   }
+  const received = dialog.getByLabel(/تاريخ الاستلام/);
+  await received.fill('2999-01-01');
+  await expect(receive).toBeDisabled();
+  await expect(dialog.getByText('لا يمكن تسجيل استلام في المستقبل.')).toBeVisible();
+  await received.fill('2025-01-01');
+  await expect(receive).toBeEnabled();
   await dialog.getByLabel(/معرّف المورّد/).fill('invalid');
   await expect(receive).toBeDisabled();
+});
+
+const reviewLot = {
+  batch_id: 'lot+1/2', item_id: 'p1', name: 'مبيد تجريبي', quantity: 0, unit: 'L', expiry_date: null,
+  production_date: '2025-01-01', hold_revision: 7, on_hold: false, recalled: false, lab_release_invalidated: false, lab_report_count: 0,
+};
+
+async function openBatchReview(page: Page, lookup: () => typeof reviewLot) {
+  await page.route(url => url.pathname === '/api/v1/inventory/items', route => {
+    const lot = lookup();
+    return route.fulfill({ json: [{
+      item_id: lot.item_id, name: lot.name, category: 'pesticide', unit: lot.unit,
+      total_quantity: lot.on_hold ? 0 : lot.quantity,
+    }] });
+  });
+  await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => {
+    const id = new URL(route.request().url()).searchParams.get('batch_id');
+    return route.fulfill({ json: id === reviewLot.batch_id ? [lookup()] : [] });
+  });
+  await page.goto('/ops/inventory');
+  await page.getByText('فحص الدفعة واستدعاؤها').click();
+  await page.getByLabel(/معرّف الدفعة للمراجعة/).fill(reviewLot.batch_id);
+  const fetchLot = page.getByRole('button', { name: 'جلب الدفعة' });
+  await fetchLot.click();
+  return fetchLot;
+}
+
+test('a passing lab report requires explicit release on a fresh revision', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'owner');
+  const requests: { key: string; body: unknown }[] = [];
+  await page.route(url => url.pathname === '/api/v1/inventory/items/p1/batches', route => {
+    const req = route.request();
+    requests.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
+    if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ status: 201, json: {
+      batch_id: reviewLot.batch_id, item_id: 'p1', hold_revision: 6 + requests.length, on_hold: requests.length === 2,
+    } });
+  });
+  const fetchLot = await openBatchReview(page, () => ({
+    ...reviewLot, quantity: 6, hold_revision: requests.length < 2 ? 7 : 8,
+    on_hold: requests.length === 2, lab_report_count: requests.length < 2 ? 0 : 1,
+  }));
+  const stock = page.getByRole('row').filter({ hasText: reviewLot.name });
+  await expect(stock.getByRole('cell', { name: '6', exact: true })).toBeVisible();
+  const action = page.getByRole('combobox', { name: /الإجراء/ });
+  await action.selectOption('record_lab');
+  const reason = page.getByLabel(/سبب الإجراء/);
+  await reason.fill('فحص الاستلام');
+  await page.getByLabel(/معرّف العينة/).fill('S-1');
+  await page.getByLabel(/اسم المختبر/).fill('مختبر الجودة');
+  await page.getByLabel(/معرّف وثيقة الفحص/).fill('doc-5');
+  await page.getByLabel(/إصدار الوثيقة/).fill('2');
+  await page.getByLabel(/نتيجة الفحص/).selectOption('pass');
+  await page.getByLabel(/تاريخ العينة/).fill('2025-01-02');
+  const reported = page.getByLabel(/تاريخ التقرير/);
+  await reported.fill('2025-01-01');
+  const record = page.getByRole('button', { name: 'تسجيل الفحص' });
+  await expect(record).toBeDisabled();
+  await reported.fill('2999-01-03');
+  await expect(record).toBeDisabled();
+  await expect(page.getByText('تاريخ التقرير في المستقبل.')).toBeVisible();
+  await reported.fill('2025-01-03');
+  await page.getByLabel(/تاريخ العينة/).fill('2024-12-31');
+  await expect(record).toBeDisabled();
+  await expect(page.getByText('تاريخ العينة يسبق إنتاج الدفعة.')).toBeVisible();
+  await page.getByLabel(/تاريخ العينة/).fill('2025-01-01');
+  await record.click();
+  await expect(page.getByText(/لم يتأكد حفظ الإجراء/)).toBeVisible();
+  await record.click();
+  await expect(action).toHaveCount(0);
+  await expect(page.getByText(/سُجّل الفحص وحُجزت الدفعة/)).toBeVisible();
+  await expect(stock.getByRole('cell', { name: '0', exact: true })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[0].key).toBeTruthy();
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[0].body).toEqual({
+    batch_id: reviewLot.batch_id, action: 'record_lab', expected_revision: 7, reason: 'فحص الاستلام',
+    lab_evidence: { sample_id: 'S-1', laboratory: 'مختبر الجودة', doc_id: 'doc-5', version: 2,
+      result: 'pass', sampled_on: '2025-01-01', reported_on: '2025-01-03' },
+  });
+  await fetchLot.click();
+  await action.selectOption('release');
+  await reason.fill('مراجعة التقرير');
+  await page.getByRole('button', { name: 'تأكيد الإفراج' }).click();
+  await expect(action).toHaveCount(0);
+  await expect(page.getByText(/رُفع الحجز عن الدفعة/)).toBeVisible();
+  await expect(stock.getByRole('cell', { name: '6', exact: true })).toBeVisible();
+  expect(requests[2].key).toBeTruthy();
+  expect(requests[2].key).not.toBe(requests[0].key);
+  expect(requests[2].body).toEqual({
+    batch_id: reviewLot.batch_id, action: 'release', expected_revision: 8, reason: 'مراجعة التقرير',
+  });
+});
+
+test('recall rejects unrelated lots, requires fresh confirmation after conflict and remains terminal', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'owner');
+  const requests: unknown[] = [];
+  await page.route(url => url.pathname === '/api/v1/inventory/items/p1/batches', route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.fulfill({ status: 409, json: { detail: 'inventory_hold_stale_revision' } });
+    return route.fulfill({ status: 201, json: {
+      batch_id: reviewLot.batch_id, item_id: 'p1', hold_revision: 9, on_hold: true, recall_alert_id: 'alr_recall_test',
+    } });
+  });
+  let lot = { ...reviewLot, batch_id: 'unrelated' };
+  const fetchLot = await openBatchReview(page, () => lot);
+  await expect(page.getByText(/تعذّر التحقق من الدفعة/)).toBeVisible();
+  const action = page.getByRole('combobox', { name: /الإجراء/ });
+  await expect(action).toHaveCount(0);
+  for (const revision of [7, 8]) {
+    lot = { ...reviewLot, hold_revision: revision };
+    await fetchLot.click();
+    await action.selectOption('recall');
+    await page.getByLabel(/سبب الإجراء/).fill('بلاغ جودة');
+    const recall = page.getByRole('button', { name: 'تأكيد الاستدعاء' });
+    await expect(recall).toBeDisabled();
+    await page.getByLabel(/أؤكد الاستدعاء النهائي/).check();
+    await recall.click();
+    await expect(action).toHaveCount(0);
+    if (revision === 7) await expect(page.getByText(/تعذّر تنفيذ الإجراء/)).toBeVisible();
+  }
+  await expect(page.getByText(/alr_recall_test/)).toBeVisible();
+  expect(requests).toEqual([7, 8].map(expected_revision => ({
+    action: 'recall', batch_id: reviewLot.batch_id, expected_revision, reason: 'بلاغ جودة',
+  })));
+  lot = { ...reviewLot, hold_revision: 9, on_hold: true, recalled: true };
+  await fetchLot.click();
+  await expect(page.getByText(/مستدعاة نهائيًا/)).toBeVisible();
+  await expect(action).toHaveCount(0);
+});
+
+test('a recall receipt without an alert ID is not confirmed and stock is refreshed', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'owner');
+  let recalled = false;
+  await page.route(url => url.pathname === '/api/v1/inventory/items/p1/batches', route => {
+    recalled = true;
+    return route.fulfill({ status: 201, json: {
+      batch_id: reviewLot.batch_id, item_id: 'p1', hold_revision: 8, on_hold: true,
+    } });
+  });
+  await openBatchReview(page, () => ({
+    ...reviewLot, quantity: 5, on_hold: recalled, recalled, hold_revision: recalled ? 8 : 7,
+  }));
+  const stock = page.getByRole('row').filter({ hasText: reviewLot.name });
+  await expect(stock.getByRole('cell', { name: '5', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: /الإجراء/ }).selectOption('recall');
+  await page.getByLabel(/سبب الإجراء/).fill('تغيّر بيانات الفحص');
+  await page.getByLabel(/أؤكد الاستدعاء النهائي/).check();
+  await page.getByRole('button', { name: 'تأكيد الاستدعاء' }).click();
+  await expect(page.getByText(/لم يتأكد حفظ الإجراء/)).toBeVisible();
+  await expect(page.getByText(/تم استدعاء الدفعة/)).toHaveCount(0);
+  await expect(stock.getByRole('cell', { name: '0', exact: true })).toBeVisible();
 });

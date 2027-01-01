@@ -493,7 +493,7 @@ async def _check_lab(conn, user, row, evidence):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if releasing:
-        if record.get("storage_digest", document["storage_digest"]) != document["storage_digest"]:
+        if record.get("storage_digest") != document["storage_digest"]:
             raise HTTPException(422, "inventory_lab_document_unavailable")
         return None
     if previous and (
