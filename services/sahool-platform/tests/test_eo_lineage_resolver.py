@@ -139,3 +139,141 @@ def test_empty_field_does_not_call_transport(monkeypatch):
         is None
     )
     assert calls == []
+
+
+def _nested_reply():
+    """Shape of the real raster wire: provenance is nested, asset id is not in it."""
+    return {
+        "real_data": True,
+        "source": "sentinel2_l2a",
+        "field_id": "field-a",
+        "index": "ndvi",
+        "date": "2026-10-27",
+        "stats": {"mean": 0.5},
+        "grid_identity": {"geometry_revision": 7},
+        "indicator_product": {
+            "field_id": "field-a",
+            "index": "ndvi",
+            "quality_gate_passed": True,
+            "estimated": False,
+            "provenance": {
+                "scene_id": "scene-native",
+                "acquisition_datetime": "2026-10-27T08:30:00Z",
+                "algorithm_version": "native-algorithm",
+                "processing_version": "native-processing",
+                "qa_mask_version": "native-mask",
+                "input_checksum": "native-checksum",
+                "source_uri": "s3://private-bucket/private-key",
+            },
+        },
+    }
+
+
+def test_real_nested_wire_keeps_owner_lineage_without_minting_asset_ids(monkeypatch):
+    install(monkeypatch, {"ndvi": _nested_reply()})
+    out = resolve()
+    record = out["index_provenance"]["ndvi"]
+    assert record["scene_id"] == "scene-native"
+    assert record["geometry_revision"] == 7
+    assert record["acquisition_date"] == "2026-10-27"
+    assert record["algorithm_version"] == "native-algorithm"
+    assert record["processing_version"] == "native-processing"
+    assert record["qa_mask_version"] == "native-mask"
+    assert record["input_checksum"] == "native-checksum"
+    assert record["asset_id"] is None and record["product_id"] is None
+    assert out["evidence_ids"] == ["scene-native"]
+    assert "source_uri" not in record and not record["metadata_independently_authenticated"]
+    assert record["quality_basis"] == "raster_quality_gate"
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("scene_id", "a-different-scene"),
+        ("date", "2026-10-26"),
+        ("date", "2026-10-27T10:00:00Z"),
+        ("geometry_revision", 8),
+        ("algorithm_version", "different"),
+        ("processing_version", "different"),
+        ("qa_mask_version", "different"),
+        ("input_checksum", "different"),
+    ],
+)
+def test_nested_and_legacy_conflicting_lineage_cannot_authorize_ndvi(monkeypatch, key, value):
+    body = _nested_reply()
+    body[key] = value
+    install(monkeypatch, {"ndvi": body})
+    assert resolve() is None
+
+
+@pytest.mark.parametrize("key,value", [("field_id", "other-field"), ("index", "ndmi")])
+def test_conflicting_nested_product_scope_is_rejected(monkeypatch, key, value):
+    body = _nested_reply()
+    body["indicator_product"][key] = value
+    install(monkeypatch, {"ndvi": body})
+    assert resolve() is None
+
+
+def test_consistent_legacy_identity_is_preserved_and_secondary_conflict_is_not_borrowed(
+    monkeypatch,
+):
+    body = _nested_reply()
+    body.update(scene_id="scene-native", geometry_revision="7", asset_id="legacy-asset")
+    conflicting = {
+        **body,
+        "index": "ndmi",
+        "scene_id": "other",
+        "indicator_product": {**body["indicator_product"], "index": "ndmi"},
+    }
+    install(monkeypatch, {"ndvi": body, "ndmi": conflicting})
+    out = resolve()
+    assert out["indices"]["ndmi"] is None
+    assert out["index_provenance"]["ndvi"]["asset_id"] == "legacy-asset"
+    assert out["evidence_ids"] == ["scene-native", "legacy-asset"]
+
+
+def test_conflicting_nested_product_day_is_rejected(monkeypatch):
+    body = _nested_reply()
+    body["indicator_product"]["date"] = "2026-10-28"
+    install(monkeypatch, {"ndvi": body})
+    assert resolve() is None
+
+
+@pytest.mark.parametrize("legacy", [None, "2026-10-27T11:30:00+03:00"])
+def test_nested_instant_and_equivalent_legacy_instant_keep_the_same_scene(monkeypatch, legacy):
+    body = _nested_reply()
+    body["date"] = legacy
+    install(monkeypatch, {"ndvi": body})
+    record = resolve()["index_provenance"]["ndvi"]
+    assert record["acquisition_date"] == (legacy or "2026-10-27T08:30:00Z")
+    assert record["scene_id"] == "scene-native"
+
+
+def test_day_alias_cannot_hide_conflicting_nested_instants(monkeypatch):
+    body = _nested_reply()
+    body["indicator_product"]["date"] = "2026-10-27T09:30:00Z"
+    install(monkeypatch, {"ndvi": body})
+    assert resolve() is None
+
+
+@pytest.mark.parametrize("key,wrong", [("field_id", "other-field"), ("index", "ndmi")])
+@pytest.mark.parametrize("top", ["absent", "same_wrong"])
+def test_any_explicit_scope_must_match_the_requested_field_and_index(monkeypatch, key, wrong, top):
+    body = _nested_reply()
+    body["indicator_product"][key] = wrong
+    body["quality_status"] = "validated"  # even an explicit legacy quality cannot excuse scope
+    if top == "absent":
+        del body[key]
+    else:
+        body[key] = wrong
+    install(monkeypatch, {"ndvi": body})
+    assert resolve() is None
+
+
+def test_top_scope_absence_preserves_compatible_nested_and_legacy_observations(monkeypatch):
+    body = _nested_reply()
+    for key in ("field_id", "index"):
+        del body[key]
+    body["quality_status"] = "validated"
+    install(monkeypatch, {"ndvi": body})
+    assert resolve()["index_provenance"]["ndvi"]["scene_id"] == "scene-native"

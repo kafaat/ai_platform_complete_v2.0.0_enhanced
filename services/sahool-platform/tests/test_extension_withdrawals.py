@@ -244,6 +244,13 @@ async def test_migrated_meter_evidence_under_tenant_role():
             }
         )
         await withdrawals.validate_periods(conn, [mixed], now=_NOW)
+        # A valid execution digest cannot authorize a contradictory ledger amount.
+        settled = await conn.fetchrow(
+            withdrawals._MANUAL_METER_SQL, tenant, field, season, manual, _NOW
+        )
+        assert withdrawals._manual_meter(settled)["metered_m3"] == 20
+        with pytest.raises(ValueError, match="inconsistent_manual_meter_evidence"):
+            withdrawals._manual_meter(dict(settled, applied_volume_m3=21))
         earlier = mixed.model_copy(update={"observed_at": _NOW - timedelta(seconds=1)})
         with pytest.raises(ValueError, match="incomplete_meter_coverage"):
             await withdrawals.validate_periods(conn, [earlier], now=_NOW)

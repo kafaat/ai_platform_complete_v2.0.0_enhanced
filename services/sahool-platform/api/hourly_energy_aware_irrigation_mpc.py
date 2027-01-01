@@ -17,6 +17,10 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
 from itertools import pairwise
 from typing import Any
 
+from api.irrigation_commissioning_certification import (
+    shared_battery_recommendation_gate,
+)
+
 SCHEMA_VERSION = "hourly_energy_aware_irrigation_mpc.v1"
 SOLVER_VERSION = "hourly-lex-mpc.v1"
 SCHEDULE_DECIMALS = 6
@@ -508,7 +512,19 @@ def solve_hourly_energy_aware_mpc(
                 source_digests[f"shared_battery_{name}"] = allocation[name]
     elif physical_budget is not None and physical_budget > 0:
         reasons.append("SHARED_BATTERY_ALLOCATION_REQUIRED")
-    if (
+    if allocation is not None:
+        proof = shared_battery_recommendation_gate(
+            capability=irrigation_capability,
+            commissioning_gate=commissioning_gate,
+            now=now,
+        )
+        if proof is None:
+            reasons.append("SHARED_BATTERY_RECOMMENDATION_GATE_REQUIRED")
+        else:
+            source_digests["shared_battery_recommendation_gate_digest"] = proof[
+                "recommendation_gate_digest"
+            ]
+    elif (
         commissioning_gate.get("status") != "executable"
         or commissioning_gate.get("execution_allowed") is not True
     ):

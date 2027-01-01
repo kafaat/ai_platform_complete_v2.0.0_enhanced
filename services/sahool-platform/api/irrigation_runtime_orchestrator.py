@@ -43,6 +43,7 @@ from api.irrigation_automatic_reservation import (
     automatic_reservation_blocker,
     automatic_reservation_enabled,
 )
+from api.irrigation_commissioning_certification import shared_battery_recommendation_gate
 from api.irrigation_source_binding import (
     AquiferPlanBudget,
     approved_aquifer_plan_budget,
@@ -1038,13 +1039,15 @@ async def orchestrate_irrigation_recommendation(
         )
     if gate is None:
         return _blocked(field_id=field_id, reason="commissioning_executability_gate_missing")
-    # The current commissioning producer blocks any blocked owner graph. A
-    # positive battery recommendation needs its own independently certified
-    # recommendation gate; a held lease must not counterfeit executability.
-    if shared_battery and (
-        gate.get("status") != "executable" or gate.get("execution_allowed") is not True
-    ):
-        return _blocked(field_id=field_id, reason="shared_battery_commissioning_gate_required")
+    # Never relabel the persisted commissioning gate as executable. The
+    # owner-read allocation and the explicit, non-executing attestation must agree.
+    shared_proof = None
+    if shared_battery:
+        shared_proof = shared_battery_recommendation_gate(
+            capability=solver_capability, commissioning_gate=gate
+        )
+        if shared_proof is None:
+            return _blocked(field_id=field_id, reason="shared_battery_commissioning_gate_required")
 
     # A persisted well graph can outlive the binding, the evidence or the allocation.
     evidence = capability["evidence"]
@@ -1216,6 +1219,7 @@ async def orchestrate_irrigation_recommendation(
     schedule["water_salinity"] = salinity
     if shared_battery:
         schedule["shared_battery_allocation"] = solver_capability["shared_battery_allocation"]
+        schedule["shared_battery_recommendation_gate"] = shared_proof
         schedule["execution_allowed"] = False
         schedule["recommendation_only"] = True
     if aquifer_budget is not None:
@@ -1329,6 +1333,26 @@ async def orchestrate_irrigation_recommendation(
             or fresh["shared_battery_allocation"] != solver_capability["shared_battery_allocation"]
         ):
             return _blocked(field_id=field_id, reason="shared_battery_reservation_changed")
+        # Re-read the commissioning gate too, even if the connection was never
+        # released; expiry or a changed source must invalidate the recommendation.
+        try:
+            fresh_gate = await _latest_executability_gate(
+                conn,
+                field_id=field_id,
+                season_id=season_id,
+                capability_digest=capability_digest,
+            )
+        except _MalformedCanonicalRow:
+            return _blocked(field_id=field_id, reason="shared_battery_commissioning_gate_changed")
+        if (
+            shared_battery_recommendation_gate(capability=fresh, commissioning_gate=fresh_gate)
+            != shared_proof
+        ):
+            return _blocked(field_id=field_id, reason="shared_battery_commissioning_gate_changed")
+        # No positive battery recommendation enters the existing operational
+        # schedule ledger before its downstream consumers are independently qualified.
+        schedule["persistence_status"] = "recommendation_only_not_persisted"
+        return schedule
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
         # the final transaction, not merely the field's earlier read visibility.

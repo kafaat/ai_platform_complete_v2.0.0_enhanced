@@ -124,7 +124,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/gdd_shadow.py",
         "api/gis_phase7_enterprise.py",
         "api/gis_phase8_global_scale.py",
-        "api/irrigation_commissioning_certification.py",
         "api/irrigation_decision_evidence_chain.py",
         "api/irrigation_execution_request_port.py",
         "api/trial_randomization.py",
