@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c260513bacf4a07ba7f470a3396fc46bb10b9faae835a5c0fd72e5b259494e5"
+          "content": "02f445d94a2d4055b1f1c4c859cb0e1875f54f939651238e24930953eb982ff5"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -10805,6 +10805,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3651d9b7ad3f0c361f430e44d0e039bd2a29422ac4b90cfe314936cdd15a0883"
+        }
+      ],
+      "name": "frontend/src/services/api/inventoryReview.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "974e99ca0b35f60904514cf88007f32d3d5db1c96462e871c12830fc061047f9"
         }
       ],
@@ -11105,7 +11115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "281bd4a260aa2dad8f51426f21b10bf67ae8124dcff48428a75d743e44291d9e"
+          "content": "e922586ceca44595ee902c4919263ea063c4d17b95b0f2da63e512bf7e00603a"
         }
       ],
       "name": "frontend/src/services/api.ts",
