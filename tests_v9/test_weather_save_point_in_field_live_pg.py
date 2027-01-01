@@ -359,6 +359,17 @@ async def _journey(monkeypatch) -> dict:
             for key in ("wx-key-1", "wx-key-2", "wx-key-1")
         ]
         named = [(r["task"]["task_id"], r["weather_decision_id"]) for r in keyed]
+        # Exercise the UTC boundary without consuming extra HTTP rate-limit slots.
+        from api.routers.tasks import weather_task_key
+
+        request = weather_router.WeatherTaskFromPlanRequest(**body)
+        today, tomorrow = (
+            weather_router._recommended_date_from_frame(plan_at(hour)["top_recommendation"]["best"])
+            for hour in (23, 24)
+        )
+        assert (today, tomorrow) == ("2026-11-16", "2026-11-17")
+        assert weather_task_key(request, None, today) != weather_task_key(request, None, tomorrow)
+        assert weather_task_key(request, "k", today) == weather_task_key(request, "k", tomorrow)
         return at_once, named, len((await stored(notes))[0])
 
     async def _decision_service_owns_the_record(field_id):
