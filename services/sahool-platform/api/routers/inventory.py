@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from itertools import groupby
 from operator import itemgetter
@@ -22,8 +23,9 @@ from core.inventory_units import stock_in_item_unit
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.command_store import CommandStore
-from api.idempotency import _idem_key, _idempotent, model_digest
+from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.inventory_models import (
+    InventoryBatchHoldRequest,
     InventoryBatchRequest,
     InventoryItemRequest,
 )
@@ -36,6 +38,24 @@ from api.platform_runtime import (
 )
 
 router = APIRouter()
+
+
+def _receipt_digest(req, scope=None):
+    # Keep historical command keys replayable when the new fields are absent.
+    effective = req.model_dump(mode="json")
+    for key in ("production_date", "composition"):
+        if effective.get(key) is None:
+            effective.pop(key, None)
+    return request_digest(effective if scope is None else {"scope": scope, "request": effective})
+
+
+def _check_receipt(req, production, received, expiry, trace_required):
+    if trace_required and not (
+        production and expiry and (req.batch_code or "").strip() and (req.supplier or "").strip()
+    ):
+        raise HTTPException(422, "inventory_pesticide_trace_required")
+    if (production and production > received) or (expiry and received > expiry):
+        raise HTTPException(422, "inventory_invalid_batch_chronology")
 
 
 @router.post("/api/v1/inventory/items", status_code=201)
@@ -52,8 +72,8 @@ async def create_inventory_item(
         async def _work():
             await conn.execute(
                 """INSERT INTO inventory_items
-                    (item_id, tenant_id, category, name, unit, reorder_level, notes)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7)""",
+                    (item_id, tenant_id, category, name, unit, reorder_level, notes, composition)
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)""",
                 item_id,
                 str(user.tenant_id),
                 req.category,
@@ -61,6 +81,7 @@ async def create_inventory_item(
                 req.unit,
                 req.reorder_level,
                 req.notes,
+                req.composition.model_dump_json() if req.composition else None,
             )
             await _emit_domain_event(
                 conn,
@@ -82,7 +103,7 @@ async def create_inventory_item(
                 actor_id=str(user.user_id),
                 tenant_id=str(user.tenant_id),
                 payload={"item_id": item_id},
-                request_digest=model_digest(req),
+                request_digest=_receipt_digest(req),
             )
         else:
             result = await _work()
@@ -97,10 +118,11 @@ async def list_inventory_items(
     """Return available stock in the item's unit. Opt in to per-unit quantities for mixed stock."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT i.item_id, i.category, i.name, i.unit, i.reorder_level,
+            """SELECT i.item_id, i.category, i.name, i.unit, i.reorder_level, i.composition::text AS composition,
                       COALESCE(b.unit, i.unit) AS batch_unit, SUM(b.quantity) AS quantity
                FROM inventory_items i
                LEFT JOIN inventory_batches b ON b.item_id = i.item_id AND b.tenant_id = i.tenant_id
+                   AND NOT b.on_hold AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)
                GROUP BY i.item_id, COALESCE(b.unit, i.unit)
                ORDER BY i.category, i.name, i.item_id, batch_unit"""
         )
@@ -110,29 +132,39 @@ async def list_inventory_items(
 @router.post("/api/v1/inventory/items/{item_id}/batches", status_code=201)
 async def add_inventory_batch(
     item_id: str,
-    req: InventoryBatchRequest,
+    req: InventoryBatchRequest | InventoryBatchHoldRequest,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.INVENTORY_MANAGE)),
 ):
     import uuid as _uuid
 
+    if isinstance(req, InventoryBatchHoldRequest):
+        return await _change_batch_hold(item_id, req, idem, user)
+
     batch_id = "bat_" + _uuid.uuid4().hex[:12]
+    production = _parse_date(req.production_date, "production_date")
     expiry = _parse_date(req.expiry_date, "expiry_date")
     received = _parse_date(req.received_at, "received_at") or date.today()
     async with tenant_connection(user) as conn:
 
         async def _work():
             # تأكّد من وجود العنصر ضمن المستأجر (RLS يمنع عنصر مستأجر آخر)
-            exists = await conn.fetchval(
-                "SELECT 1 FROM inventory_items WHERE item_id = $1", item_id
+            # Existing mobile and web clients have no production date. Require full
+            # trace for labelled pesticides without invalidating older catalogue items.
+            trace_required = await conn.fetchval(
+                """SELECT category='pesticide' AND composition IS NOT NULL
+                   FROM inventory_items WHERE item_id=$1 AND tenant_id=$2::uuid FOR SHARE""",
+                item_id,
+                str(user.tenant_id),
             )
-            if not exists:
+            if trace_required is None:
                 raise HTTPException(status_code=404, detail="عنصر المخزون غير موجود")
+            _check_receipt(req, production, received, expiry, trace_required)
             await conn.execute(
                 """INSERT INTO inventory_batches
                     (batch_id, tenant_id, item_id, quantity, unit, batch_code,
-                     expiry_date, received_at, supplier, notes)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)""",
+                     expiry_date, received_at, supplier, notes, production_date)
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)""",
                 batch_id,
                 str(user.tenant_id),
                 item_id,
@@ -143,6 +175,7 @@ async def add_inventory_batch(
                 received,
                 req.supplier,
                 req.notes,
+                production,
             )
             await _emit_domain_event(
                 conn,
@@ -164,7 +197,7 @@ async def add_inventory_batch(
                 actor_id=str(user.user_id),
                 tenant_id=str(user.tenant_id),
                 payload={"batch_id": batch_id, "item_id": item_id},
-                request_digest=model_digest(req, item_id),
+                request_digest=_receipt_digest(req, item_id),
             )
         else:
             result = await _work()
@@ -179,9 +212,10 @@ async def list_expiring_batches(
     """دفعات تنتهي خلال N يوماً (تنبيه قبل تلف المبيدات/الأسمدة)."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT b.batch_id, b.item_id, i.name, b.quantity, b.unit, b.expiry_date
+            """SELECT b.batch_id, b.item_id, i.name, b.quantity, b.unit, b.expiry_date,
+                      b.production_date, b.batch_code, b.on_hold, b.hold_revision
                FROM inventory_batches b
-               JOIN inventory_items i ON i.item_id = b.item_id
+               JOIN inventory_items i ON i.item_id = b.item_id AND i.tenant_id = b.tenant_id
                WHERE b.expiry_date IS NOT NULL
                  AND b.expiry_date <= CURRENT_DATE + make_interval(days => $1)
                  AND b.quantity > 0
@@ -195,6 +229,10 @@ async def list_expiring_batches(
             "name": r["name"],
             "quantity": float(r["quantity"]),
             "unit": r["unit"],
+            "production_date": r["production_date"].isoformat() if r["production_date"] else None,
+            "batch_code": r["batch_code"],
+            "on_hold": r["on_hold"],
+            "hold_revision": r["hold_revision"],
             "expiry_date": r["expiry_date"].isoformat() if r["expiry_date"] else None,
         }
         for r in rows
@@ -225,6 +263,8 @@ def inventory_catalogue(rows, unit_breakdown: bool) -> list[dict]:
             "total_quantity": float(total) if total is not None else None,
             "low_stock": (level is not None and total <= level) if total is not None else None,
         }
+        if first.get("composition"):
+            item["composition"] = json.loads(first["composition"])
         if total is None:
             item["unit_conversion_unavailable"] = True
         if unit_breakdown:
@@ -233,3 +273,57 @@ def inventory_catalogue(rows, unit_breakdown: bool) -> list[dict]:
             ]
         items.append(item)
     return items
+
+
+async def _change_batch_hold(item_id, req, idem, user):
+    """Serialize a disposition with deductions on the very same tenant batch."""
+    if not idem:
+        raise HTTPException(428, "inventory_hold_requires_idempotency_key")
+    tenant = str(user.tenant_id)
+    actor = str(user.user_id)
+    async with tenant_connection(user) as conn:
+
+        async def _work():
+            row = await conn.fetchrow(
+                """SELECT on_hold, hold_revision FROM inventory_batches
+                   WHERE batch_id=$1 AND tenant_id=$2::uuid AND item_id=$3 FOR UPDATE""",
+                req.batch_id,
+                tenant,
+                item_id,
+            )
+            if row is None:
+                raise HTTPException(404, "inventory_batch_not_found_for_tenant")
+            if row["hold_revision"] != req.expected_revision:
+                raise HTTPException(409, "inventory_hold_stale_revision")
+            hold = req.action == "hold"
+            if row["on_hold"] == hold:
+                raise HTTPException(409, "inventory_hold_unchanged")
+            revision = await conn.fetchval(
+                """UPDATE inventory_batches SET on_hold=$4, hold_revision=hold_revision+1,
+                          hold_reason=$5, hold_actor=$6, hold_changed_at=clock_timestamp()
+                   WHERE batch_id=$1 AND tenant_id=$2::uuid AND item_id=$3
+                   RETURNING hold_revision""",
+                req.batch_id,
+                tenant,
+                item_id,
+                hold,
+                req.reason,
+                actor,
+            )
+            return {
+                "batch_id": req.batch_id,
+                "item_id": item_id,
+                "on_hold": hold,
+                "hold_revision": revision,
+            }
+
+        return await _idempotent(
+            CommandStore(get_pool(), conn=conn),
+            idem,
+            _work,
+            command_type="inventory.batch.disposition",
+            actor_id=actor,
+            tenant_id=tenant,
+            payload={"item_id": item_id, **req.model_dump()},
+            request_digest=model_digest(req, [item_id, actor]),
+        )

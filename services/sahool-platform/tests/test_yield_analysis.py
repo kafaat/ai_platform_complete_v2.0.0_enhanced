@@ -259,6 +259,16 @@ async def test_endpoint_fetch_failure_returns_503(monkeypatch):
 
 def test_endpoint_registered_in_app():
     from api.main import app
+    from starlette.routing import Match
 
-    paths = {getattr(r, "path", None) for r in app.routes}
-    assert "/api/v1/analysis/yield" in paths
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/analysis/yield",
+        "root_path": "",
+        "headers": [],
+        "query_string": b"",
+    }
+    # FastAPI may retain included routers rather than flattening app.routes.
+    assert app.url_path_for(yield_analysis_endpoint.__name__) == scope["path"]
+    assert any(route.matches(scope)[0] == Match.FULL for route in app.routes)

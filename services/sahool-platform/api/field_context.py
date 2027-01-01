@@ -645,7 +645,7 @@ async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, 
     """يقيّم PHI لحصاد الحقل في ``harvest_date`` (None ⇒ لا تاريخ ⇒ لا فحص ⇒ None).
 
     يرفع 409/422/403 (انظر ``phi_override_record``)؛ وإلّا يُرجع نتيجة الفحص كقاموس
-    (``limitations`` تحمل ``phi_unknown`` حين لا PHI لآخر رشّة، و``override`` حين تُجووِز).
+    (``limitations`` تحمل ``phi_unknown`` عند وجود أي رشّة بلا PHI، و``override`` حين تُجووِز).
     خطأ القاعدة يتسرّب إلى معالِج المسار ⇒ 503 (لا حصاد بلا فحص — فشل مغلق)."""
     from core.engines.pesticide import evaluate_harvest_phi
 

@@ -24,7 +24,7 @@ export interface Definition {
   derived_from: string | null;
   components: Component[];
   note?: string;
-  usage: 'field' | 'district_context' | 'spatial_prior';
+  usage: 'field' | 'district_context' | 'spatial_prior' | 'workspace_only';
   guidance_ar?: string;
 }
 type Status = 'available' | 'missing' | 'disabled' | 'invalid' | 'unavailable' | 'stale';

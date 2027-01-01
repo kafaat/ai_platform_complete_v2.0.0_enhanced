@@ -56,7 +56,7 @@ from tiles import (
 )
 from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
-from shared.weather_input_contract import Et0Number, Et0WeatherInput
+from shared.weather_input_contract import Et0Number, Et0WeatherInput, weather_frame_stale
 
 
 def _facade_attr(name: str):
@@ -585,11 +585,25 @@ async def _operation_samples(lat: float, lon: float, hours: str, model: str):
     return samples, errors
 
 
+def _frame_operation(frame, operation):
+    decision = operation_suitability(frame["sample"], operation)
+    if operation == "spraying" and weather_frame_stale(
+        frame.get("cache_state"), frame.get("upstream_error")
+    ):
+        decision["safe"] = False
+        if decision.get("status") != "insufficient_data":
+            decision["suitability"] = "unsafe"
+        decision["limiting_factors"].append("frame_stale")
+    return decision
+
+
 def _operation_window_result(lat, lon, operation, model, samples, errors):
     frames = []
     errors = list(errors)
     for sample in samples:
-        decision = operation_suitability(sample["sample"], operation)
+        decision = _frame_operation(sample, operation)
+        if "frame_stale" in decision["limiting_factors"]:
+            errors.append(f"{sample['time']}: frame_stale")
         frames.append({**sample, "operation": decision})
         if decision.get("status") == "insufficient_data":
             errors.append(f"{sample['time']}: weather_inputs_incomplete")
@@ -646,7 +660,11 @@ async def operation_plan(
                 "operation": op,
                 "best": best,
                 "frames": window["frames"],
-                "recommended": bool(best and (best.get("operation") or {}).get("score", 0) >= 0.55),
+                "recommended": bool(
+                    best
+                    and best["operation"].get("safe")
+                    and best["operation"].get("score", 0) >= 0.55
+                ),
                 "priority": (best.get("operation") or {}).get("score", 0) if best else 0,
                 "advice_ar": window["advice_ar"],
                 "partial": window["partial"],
@@ -1302,11 +1320,11 @@ async def operation_tile_data(
     payload = await tile_data(
         z=z, x=x, y=y, layer="temperature", time=time, model=model, interpolation=interpolation
     )
-    decision = operation_suitability(payload["sample"], operation)
+    decision = _frame_operation(payload, operation)
     payload.update(
         {
             "layer": f"operation_{operation}",
-            "value": decision["score"],
+            "value": 0.0 if operation == "spraying" and not decision["safe"] else decision["score"],
             "unit": "score",
             "operation": decision,
             "source": "open-meteo+sahool-rules",

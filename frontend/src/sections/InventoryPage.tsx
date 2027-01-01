@@ -122,8 +122,8 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
 // ── نموذج إضافة دفعة لصنف ─────────────────────────────────────────
 function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => void }) {
   const mut = useAddInventoryBatch();
-  const [f, setF] = useState<{ quantity: string; batch_code: string; expiry_date: string; supplier: string; notes: string }>({
-    quantity: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
+  const [f, setF] = useState<{ quantity: string; batch_code: string; production_date: string; expiry_date: string; supplier: string; notes: string }>({
+    quantity: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
   });
 
   const onSubmit = () => {
@@ -133,6 +133,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
       quantity: qty,
       ...(item.unit ? { unit: item.unit } : {}),
       ...(f.batch_code.trim() ? { batch_code: f.batch_code.trim() } : {}),
+      ...(f.production_date ? { production_date: f.production_date } : {}),
       ...(f.expiry_date ? { expiry_date: f.expiry_date } : {}),
       ...(f.supplier.trim() ? { supplier: f.supplier.trim() } : {}),
       ...(f.notes.trim() ? { notes: f.notes.trim() } : {}),
@@ -162,6 +163,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
         <Input label={`الكميّة${item.unit ? ` (${item.unit})` : ''}`} required type="number" inputMode="decimal"
           value={f.quantity} onChange={val => setF(v => ({ ...v, quantity: val }))} />
         <Input label="رمز الدفعة" value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
+        <Input label="تاريخ الإنتاج" type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
         <Input label="تاريخ الانتهاء" type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
         <Input label="المورّد" value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
         <div className="sm:col-span-2">

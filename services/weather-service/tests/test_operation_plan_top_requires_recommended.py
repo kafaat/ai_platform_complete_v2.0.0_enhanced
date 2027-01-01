@@ -80,3 +80,77 @@ def test_top_recommendation_is_a_recommended_item_when_one_exists(monkeypatch):
     assert plan["top_recommendation"] is not None
     assert plan["top_recommendation"]["recommended"] is True
     assert plan["top_recommendation"]["operation"] == recommended[0]["operation"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"wind_gusts_10m_kmh": None},
+        {"humidity_pct": False},
+        {"humidity_pct": 101},
+        {"temperature_c": "22"},
+        {"precipitation_mm": -1},
+        {"wind_speed_10m_kmh": -1},
+        {"wind_speed_10m_kmh": 20},
+        {"wind_gusts_10m_kmh": 30},
+        {"precipitation_mm": 5},
+        {"temperature_c": 38},
+        {"humidity_pct": 86},
+        {"humidity_pct": 90},
+    ],
+)
+def test_single_spray_blocker_overrides_quality_score(monkeypatch, overrides):
+    plan = _plan(monkeypatch, _sample(**overrides), "spraying")
+    assert plan["top_recommendation"] is None
+    assert not plan["recommended_now"]
+    (item,) = plan["operations"]
+    assert not item["best"]["operation"]["safe"]
+    assert item["best"]["operation"]["suitability"] in {"unsafe", "insufficient_data"}
+    assert "مناسبة" not in item["advice_ar"]
+
+
+def test_missing_hourly_gust_is_not_replaced_with_wind(monkeypatch):
+    from open_meteo import normalize_tile_sample
+
+    payload = {
+        "current": {"time": "2026-07-08T12:00"},
+        "hourly": {
+            "time": ["2026-07-08T13:00"],
+            "wind_speed_10m": [9],
+            "precipitation": [0],
+            "temperature_2m": [25],
+            "relative_humidity_2m": [55],
+        },
+    }
+    sample = normalize_tile_sample(payload, lat=15, lon=44, time_key="+1h", model="best_match")
+    assert sample["wind_speed_10m_kmh"] == 9
+    assert sample["wind_gusts_10m_kmh"] is None
+    plan = _plan(monkeypatch, sample, "spraying")
+    assert plan["operations"][0]["best"]["operation"]["missing_inputs"] == ["gust"]
+    assert plan["top_recommendation"] is None
+
+
+def test_stale_spray_frame_loses_to_fresh_lower_score():
+    runtime = importlib.import_module("weather_runtime")
+    stale = {"time": "now", "sample": _sample(), "cache_state": "stale_fallback"}
+    fresh = {"time": "+3h", "sample": _sample(temperature_c=27), "cache_state": "fresh"}
+    result = runtime._operation_window_result(15, 44, "spraying", "best_match", [stale, fresh], [])
+    assert result["partial"]
+    assert "frame_stale" in result["frames"][0]["operation"]["limiting_factors"]
+    assert not result["frames"][0]["operation"]["safe"]
+    assert result["frames"][0]["operation"]["suitability"] == "unsafe"
+    assert result["best"]["time"] == "+3h"
+    assert result["best"]["operation"]["safe"]
+
+
+@pytest.mark.asyncio
+async def test_stale_spray_tile_exposes_no_positive_value(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    runtime = importlib.import_module("weather_runtime")
+    stale = {"sample": _sample(), "cache_state": "stale_fallback"}
+    monkeypatch.setattr(runtime, "tile_data", AsyncMock(return_value=stale))
+    tile = await runtime.operation_tile_data(1, 0, 0)
+    assert tile["value"] == 0
+    assert tile["operation"]["suitability"] == "unsafe"
+    assert "frame_stale" in tile["operation"]["limiting_factors"]

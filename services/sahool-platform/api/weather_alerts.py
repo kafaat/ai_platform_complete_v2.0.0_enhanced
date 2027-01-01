@@ -24,6 +24,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+
+from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
 
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
 STRONG_WIND_SPEED_KMH = 25.0  # سرعة رياح مستدامة تُعدّ قويّة
@@ -44,7 +47,23 @@ DISEASE_TEMP_HIGH_C = 30.0
 def _num(sample: dict, key: str, default: float | None = None) -> float | None:
     """يستخرج قيمة عدديّة من العيّنة أو يعيد الافتراضيّ بأمان."""
     value = (sample or {}).get(key)
-    return value if isinstance(value, (int, float)) else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        return value if math.isfinite(value) else default
+    except OverflowError:
+        return default
+
+
+def spray_observations_complete(sample: dict) -> bool:
+    """Require actual readings for every factor before giving positive spray guidance."""
+    return not missing_spray_inputs(
+        wind=sample.get("wind_speed_10m_kmh"),
+        gust=sample.get("wind_gusts_10m_kmh"),
+        precip=sample.get("precipitation_mm"),
+        temp=sample.get("temperature_2m_c"),
+        humidity=sample.get("relative_humidity_2m_pct"),
+    )
 
 
 # The types table ``alerts`` accepts for these (v36). It refuses a type of any other name, and the
@@ -58,7 +77,9 @@ def _window_label(sample: dict) -> str:
     return str(t) if t else "now"
 
 
-def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
+def derive_weather_alerts(
+    sample: dict, plan: dict | None = None, stale: bool = False
+) -> list[dict]:
     """يشتقّ تنبيهات الطقس الزراعيّة من عيّنة Open-Meteo (وخطّة اختياريّة).
 
     منطق نقيّ تماماً: لا I/O، لا قاعدة بيانات. يصلح للاستدعاء من نقطة عامّة
@@ -138,7 +159,7 @@ def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
         or wind > SPRAY_WIND_MAX_KMH
         or gust > SPRAY_GUST_MAX_KMH
         or (rh is not None and rh > SPRAY_HUMIDITY_MAX_PCT)
-        or (temp is not None and (temp >= HEAT_WARNING_C or temp <= FROST_WARNING_C))
+        or (temp is not None and (temp > SPRAY_MAX_C or temp < SPRAY_MIN_C))
     )
     if spray_blocked:
         reasons: list[str] = []
@@ -148,9 +169,9 @@ def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
             reasons.append("رياح/هبّات مرتفعة")
         if rh is not None and rh > SPRAY_HUMIDITY_MAX_PCT:
             reasons.append("رطوبة مرتفعة")
-        if temp is not None and temp >= HEAT_WARNING_C:
+        if temp is not None and temp > SPRAY_MAX_C:
             reasons.append("حرارة مرتفعة")
-        if temp is not None and temp <= FROST_WARNING_C:
+        if temp is not None and temp < SPRAY_MIN_C:
             reasons.append("حرارة منخفضة")
         alerts.append(
             {
@@ -161,7 +182,7 @@ def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
                 "window": window,
             }
         )
-    else:
+    elif not stale and spray_observations_complete(sample):
         alerts.append(
             {
                 "type": "excellent_spray_window",

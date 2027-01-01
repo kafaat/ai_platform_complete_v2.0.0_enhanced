@@ -93,3 +93,11 @@ observables:
 
   # ── معرفة المزارع (Farmer Knowledge) ─────────────────────
   - { id: FK1, group: operational, name_ar: تصحيح المزارع المكاني, source: رسم/وصف المزارع, unit: map, error: -1, ground_truth: "خبرة محلية (Bayesian prior)", type: diagnostic, tier: 1, criticality: C, note: "اختياري — prior لاستيفاء Kriging" }
+
+# ADR-0065. Reviewed transcriptions in the field workspace only. These channels
+# never change the 62-observable readiness denominator or stand in for a lab.
+workspace_only:
+  - { id: C9, sensor: pm1, group: climate, name_ar: تركيز جسيمات الهواء PM1, source: سجل جهاز قياس الجسيمات, ground_truth: مرجع معايرة الجهاز }
+  - { id: C10, sensor: pm2_5, group: climate, name_ar: تركيز جسيمات الهواء PM2.5, source: سجل جهاز قياس الجسيمات, ground_truth: مرجع معايرة الجهاز }
+  - { id: C11, sensor: pm10, group: climate, name_ar: تركيز جسيمات الهواء PM10, source: سجل جهاز قياس الجسيمات, ground_truth: مرجع معايرة الجهاز }
+  - { id: I9, sensor: dissolved_oxygen, group: irrigation, name_ar: الأكسجين الذائب في مياه الري, source: سجل مقياس الأكسجين الذائب, ground_truth: مرجع معايرة المسبار }

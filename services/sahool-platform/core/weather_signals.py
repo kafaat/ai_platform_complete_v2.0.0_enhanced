@@ -213,21 +213,20 @@ def aggregate_cells_to_hourly(rows: list[dict]) -> list[HourlyWeather]:
 #   old reading, so the frame is not current weather (``frame_stale``, basis ``unconfirmed``).
 #   A stale frame is also never chosen as the open window.
 #
-# Drift above the weather-service wind threshold (``wind_speed_high`` > 18 km/h,
-# ``wind_gust_high`` > 29 km/h) is a safety limit, not a quality penalty, so it blocks
-# spraying even when the service score is still "acceptable". ``humidity_high`` and
-# ``vpd_outside_preferred_range`` stay quality penalties: they lower the score and are named
-# in ``cautions`` on an open window.
+# Match the weather-service spray veto even for older cached decisions with a high
+# quality score. VPD outside the preferred range remains a caution.
 
 SPRAY_UNSAFE = "spray_unsafe"
 SPRAY_WINDOW_OPEN = "spray_window_open"
 
-# Limiting factors (weather-service ``operations.operation_suitability``) that make spraying
-# unsafe now, not merely less efficient: drift (wind/gust) and wash-off (rain).
-# A temperature outside 5-30 C (``temperature_outside_spray_window``) blocks as well: above
-# 30 C volatilisation and leaf scorch, below 5 C no uptake; weather-service only scores it down.
 SPRAY_BLOCKING_FACTORS = frozenset(
-    {"wind_speed_high", "wind_gust_high", "rain_present", "temperature_outside_spray_window"}
+    {
+        "wind_speed_high",
+        "wind_gust_high",
+        "rain_present",
+        "humidity_high",
+        "temperature_outside_spray_window",
+    }
 )
 NEXT_HOUR_SUFFIX = "@next_hour"
 _NOW_OFFSET = 0.0
