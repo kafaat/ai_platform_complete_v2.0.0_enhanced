@@ -1,5 +1,5 @@
 {
-  "edge_count": 1820,
+  "edge_count": 1823,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3872,6 +3872,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://commands",
+      "to": "db://commands",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/scheduler.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7043,6 +7053,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_batches",
+      "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/farm_operations_ledger.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -10323,6 +10343,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/field_workspace_weather.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://weather_signals",
+      "to": "db://weather_signals",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/weather_alerts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -18220,7 +18250,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1094,
+    "READS": 1097,
     "ROUTES_TO": 89,
     "WRITES": 562
   },
@@ -18237,8 +18267,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1659,
-      "resolved": 1656,
+      "observed": 1662,
+      "resolved": 1659,
       "unresolved_component_paths": 0
     }
   }
