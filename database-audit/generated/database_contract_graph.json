@@ -25063,7 +25063,6 @@
         "services/sahool-platform/api/weather_alerts.py",
         "services/sahool-platform/tests/test_decision_playbook.py",
         "services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py",
-        "services/sahool-platform/tests/test_spray_evidence_shape.py",
         "services/sahool-platform/tests/test_weather_alerts.py",
         "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",

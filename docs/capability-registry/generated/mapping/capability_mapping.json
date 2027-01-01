@@ -21,19 +21,19 @@
       "database": 470,
       "governance": 92,
       "mobile": 442,
-      "other": 2516,
-      "tests": 3373,
+      "other": 2517,
+      "tests": 3372,
       "web": 818
     },
-    "unmapped_artifacts": 4329,
+    "unmapped_artifacts": 4328,
     "ambiguous_artifacts": 361,
     "files_by_reading": {
       "python_functional": 5028,
       "raw": 4092
     },
-    "test_dependency_files": 2648,
-    "test_dependency_edges": 9902,
-    "test_dependency_bounded_files": 1468,
+    "test_dependency_files": 2647,
+    "test_dependency_edges": 9901,
+    "test_dependency_bounded_files": 1467,
     "test_dependency_unresolved_relations": 50
   },
   "capabilities": [
@@ -5381,7 +5381,7 @@
           "score": 9
         },
         {
-          "value": "task.created @ tests_v9/test_weather_save_point_in_field_live_pg.py:586",
+          "value": "task.created @ tests_v9/test_weather_save_point_in_field_live_pg.py:612",
           "score": 9
         },
         {
@@ -51799,10 +51799,6 @@
       "kind": "tests"
     },
     {
-      "path": "services/sahool-platform/tests/test_spray_evidence_shape.py",
-      "kind": "tests"
-    },
-    {
       "path": "services/sahool-platform/tests/test_spray_readiness.py",
       "kind": "tests"
     },
@@ -88936,24 +88932,6 @@
       "unresolved": []
     },
     {
-      "test": "services/sahool-platform/tests/test_spray_evidence_shape.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/core/weather_signals.py",
-          "kind": "import",
-          "line": 4
-        },
-        {
-          "source": "shared/spray_window.py",
-          "kind": "import",
-          "line": 6
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "services/sahool-platform/tests/test_spray_readiness.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -90416,6 +90394,11 @@
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
           "line": 125
+        },
+        {
+          "source": "services/sahool-platform/api/weather_advice.py",
+          "kind": "import",
+          "line": 364
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",
@@ -138963,52 +138946,52 @@
         {
           "source": "services/decision-service/persistence.py",
           "kind": "source_read",
-          "line": 647
+          "line": 673
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 293
+          "line": 308
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 293
+          "line": 308
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 98
+          "line": 99
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/routers/tasks.py",
           "kind": "import",
-          "line": 243
+          "line": 258
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
-          "line": 100
+          "line": 101
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 107
+          "line": 108
         },
         {
           "source": "tests_v9/field_task_owner_inprocess.py",
           "kind": "import",
-          "line": 133
+          "line": 134
         }
       ],
       "unresolved": []

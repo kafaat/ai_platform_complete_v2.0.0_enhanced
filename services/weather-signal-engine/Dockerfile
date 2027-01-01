@@ -22,6 +22,7 @@ RUN touch /app/core/__init__.py
 COPY services/weather-service/overlay_archive.py /app/services/weather-service/overlay_archive.py
 COPY services/weather-service/owner_commands/weather_signals.py /app/services/weather-service/owner_commands/weather_signals.py
 COPY shared/__init__.py /app/shared/__init__.py
+COPY shared/weather_frame_timing.py /app/shared/weather_frame_timing.py
 COPY shared/spray_window.py /app/shared/spray_window.py
 COPY shared/owner_calls.py /app/shared/owner_calls.py
 COPY shared/process_secrets.py /app/shared/process_secrets.py

@@ -360,3 +360,20 @@ async def test_spray_save_rechecks_both_hours_despite_recommended_flag(monkeypat
         assert result["save_gate"]["allowed"] is False
         assert result["save_gate"]["reason_code"] == "weather_window_not_safe"
     assert task["task"] is None and rec["recommendation"] is None
+
+
+@pytest.mark.parametrize("broken", ["best", "decision", "operations"])
+def test_malformed_spray_recommendation_is_refused_before_saving(broken):
+    from api.weather_advice import _operation_plan_save_refusal
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1.0)
+    plan = {"operations": [item]}
+    if broken == "best":
+        item["best"] = 1
+    elif broken == "decision":
+        item["best"]["operation"] = ["bad"]
+    else:
+        plan["operations"] = 1
+    refusal = _operation_plan_save_refusal(item, plan=plan)
+    assert refusal["reason_code"] == "weather_window_not_safe"
+    assert refusal["safe"] is False

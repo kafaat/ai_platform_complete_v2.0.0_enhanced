@@ -11284,10 +11284,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_spray_evidence_shape.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_spray_readiness.py",
     "kind": "tests"
   },

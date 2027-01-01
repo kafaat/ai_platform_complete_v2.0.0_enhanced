@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,20 @@ async def _journey(monkeypatch) -> dict:
     async def fixed_plan(**_kwargs):
         return plan_at(window["best"]["hour_offset"])
 
+    class ForecastClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            anchor = cls(2026, 11, 16, tzinfo=UTC)
+            return anchor.astimezone(tz) if tz is not None else anchor.replace(tzinfo=None)
+
+    # Match plan_at's UTC origin. Unkeyed saves use the recommended day, so +3..+8
+    # must stay on one date while the keyed +28 retry must still cross midnight.
+    monkeypatch.setattr(weather_router, "datetime", ForecastClock)
+    assert (
+        len({weather_router._recommended_date_from_frame({"hour_offset": h}) for h in range(3, 9)})
+        == 1
+    )
+    assert weather_router._recommended_date_from_frame({"hour_offset": 28}) == "2026-11-17"
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     manager = await owner.fetchval(
         "INSERT INTO users (email, password_hash, full_name, role, tenant_id, active)"
@@ -344,6 +359,17 @@ async def _journey(monkeypatch) -> dict:
             for key in ("wx-key-1", "wx-key-2", "wx-key-1")
         ]
         named = [(r["task"]["task_id"], r["weather_decision_id"]) for r in keyed]
+        # Exercise the UTC boundary without consuming extra HTTP rate-limit slots.
+        from api.routers.tasks import weather_task_key
+
+        request = weather_router.WeatherTaskFromPlanRequest(**body)
+        today, tomorrow = (
+            weather_router._recommended_date_from_frame(plan_at(hour)["top_recommendation"]["best"])
+            for hour in (23, 24)
+        )
+        assert (today, tomorrow) == ("2026-11-16", "2026-11-17")
+        assert weather_task_key(request, None, today) != weather_task_key(request, None, tomorrow)
+        assert weather_task_key(request, "k", today) == weather_task_key(request, "k", tomorrow)
         return at_once, named, len((await stored(notes))[0])
 
     async def _decision_service_owns_the_record(field_id):
