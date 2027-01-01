@@ -24,6 +24,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+
+from shared.weather_input_contract import missing_spray_inputs
 
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
 STRONG_WIND_SPEED_KMH = 25.0  # سرعة رياح مستدامة تُعدّ قويّة
@@ -44,7 +47,23 @@ DISEASE_TEMP_HIGH_C = 30.0
 def _num(sample: dict, key: str, default: float | None = None) -> float | None:
     """يستخرج قيمة عدديّة من العيّنة أو يعيد الافتراضيّ بأمان."""
     value = (sample or {}).get(key)
-    return value if isinstance(value, (int, float)) else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        return value if math.isfinite(value) else default
+    except OverflowError:
+        return default
+
+
+def spray_observations_complete(sample: dict) -> bool:
+    """Require actual readings for every factor before giving positive spray guidance."""
+    return not missing_spray_inputs(
+        wind=sample.get("wind_speed_10m_kmh"),
+        gust=sample.get("wind_gusts_10m_kmh"),
+        precip=sample.get("precipitation_mm"),
+        temp=sample.get("temperature_2m_c"),
+        humidity=sample.get("relative_humidity_2m_pct"),
+    )
 
 
 # The types table ``alerts`` accepts for these (v36). It refuses a type of any other name, and the
@@ -161,7 +180,7 @@ def derive_weather_alerts(sample: dict, plan: dict | None = None) -> list[dict]:
                 "window": window,
             }
         )
-    else:
+    elif spray_observations_complete(sample):
         alerts.append(
             {
                 "type": "excellent_spray_window",

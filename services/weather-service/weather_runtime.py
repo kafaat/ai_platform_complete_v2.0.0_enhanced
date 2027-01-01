@@ -590,6 +590,13 @@ def _operation_window_result(lat, lon, operation, model, samples, errors):
     errors = list(errors)
     for sample in samples:
         decision = operation_suitability(sample["sample"], operation)
+        if operation == "spraying" and (
+            sample.get("upstream_error")
+            or sample.get("cache_state") in {"stale_fallback", "stale", "unavailable"}
+        ):
+            decision["safe"] = False
+            decision["limiting_factors"].append("frame_stale")
+            errors.append(f"{sample['time']}: frame_stale")
         frames.append({**sample, "operation": decision})
         if decision.get("status") == "insufficient_data":
             errors.append(f"{sample['time']}: weather_inputs_incomplete")
@@ -646,7 +653,11 @@ async def operation_plan(
                 "operation": op,
                 "best": best,
                 "frames": window["frames"],
-                "recommended": bool(best and (best.get("operation") or {}).get("score", 0) >= 0.55),
+                "recommended": bool(
+                    best
+                    and best["operation"].get("safe")
+                    and best["operation"].get("score", 0) >= 0.55
+                ),
                 "priority": (best.get("operation") or {}).get("score", 0) if best else 0,
                 "advice_ar": window["advice_ar"],
                 "partial": window["partial"],

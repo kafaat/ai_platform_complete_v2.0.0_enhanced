@@ -115,7 +115,7 @@ def test_independent_review_persists_across_replays_and_disabled_source(monkeypa
     async def run():
         async with scenario(monkeypatch) as (client, db, actor, field, season):
             view = await workspace(client, field)
-            assert len(view["catalog"]) == 51 and not view["stored"]
+            assert len(view["catalog"]) == 55 and not view["stored"]
             assert view["season_id"] == season and view["actor_id"] == actor.user_id
             assert view["can_submit"] and view["can_review"] and view["can_configure"]
             assert "C1" in view["reviewable_codes"] and "C7" not in view["reviewable_codes"]
@@ -622,3 +622,32 @@ async def test_context_change_during_weather_stops_projection(monkeypatch):
         refusal = await client.get(f"/api/v1/fields/{field}/recommendations")
         assert refusal.status_code == 409 and refusal.json()["detail"] == "field_context_changed"
         projection.assert_not_awaited()
+
+
+@pytest.mark.parametrize("code", ["C9", "C10", "C11", "I9"])
+def test_reviewed_concentration_replay_is_workspace_only(monkeypatch, code):
+    async def run():
+        monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
+        async with scenario(monkeypatch) as (client, db, actor, field, _):
+            from api.field_readiness import read_measurements
+            from api.platform_runtime import tenant_connection
+            from api.recommendations_hub import read_field_inputs
+
+            view = await workspace(client, field)
+            await send(client, command(view, code, "configure", mode="auto"), 422)
+            item = submission(view, code, {"value": 0})
+            await send(client, item)
+            await send(client, dict(item))
+            await send(client, {**item, "values": {"value": 9}}, 409)
+            actor.user_id = str(uuid4())
+            await send(client, review(await workspace(client, field), item))
+            current = await workspace(client, field)
+            assert current["facts"][code]["values"] == {"value": 0}
+            assert current["facts"][code]["source"] == "manual"
+            assert not current["facts"][code]["automatic_supported"]
+            assert await db.fetchval("SELECT count(*) FROM field_measurement_events") == 2
+            async with tenant_connection(actor) as conn:
+                inputs = await read_field_inputs(conn, actor, field)
+                assert code not in await read_measurements(conn, inputs, datetime.now(UTC), [])
+
+    asyncio.run(run())

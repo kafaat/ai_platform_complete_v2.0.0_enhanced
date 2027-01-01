@@ -100,8 +100,34 @@ def test_possible_disease_high_humidity_mild_temp():
 
 def test_empty_sample_is_safe():
     alerts = derive_weather_alerts({}, None)
-    # عيّنة فارغة تُعامل كجوّ هادئ → فرصة رشّ ممتازة بلا انهيار.
-    assert "excellent_spray_window" in _types(alerts)
+    assert "excellent_spray_window" not in _types(alerts)
+
+
+@pytest.mark.parametrize("bad", [None, False, "0", float("nan"), float("inf"), 10**400])
+def test_invalid_or_missing_readings_never_grant_a_window(bad):
+    sample = dict(
+        temperature_2m_c=22,
+        relative_humidity_2m_pct=50,
+        wind_speed_10m_kmh=0,
+        wind_gusts_10m_kmh=0,
+        precipitation_mm=0,
+    )
+    assert "excellent_spray_window" in _types(derive_weather_alerts(sample))
+    for key in sample:
+        partial = sample.copy()
+        partial.pop(key)
+        assert "excellent_spray_window" not in _types(derive_weather_alerts(partial))
+        partial[key] = bad
+        assert "excellent_spray_window" not in _types(derive_weather_alerts(partial))
+
+
+def test_incomplete_weather_preserves_negative_evidence():
+    from api.routers.weather import _operation_suitability
+
+    assert "postpone_spray" in _types(derive_weather_alerts({"precipitation_mm": 5}))
+    for sample in [{}, {"temperature_2m_c": 23}, {"wind_speed_10m_kmh": -1}]:
+        result = _operation_suitability(sample, "spraying")
+        assert result["score"] == 0 and "insufficient_spray_data" in result["limiting_factors"]
 
 
 def _load_router():
@@ -127,3 +153,29 @@ def test_weather_alerts_endpoint_registered_as_get():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"wind_speed_10m_kmh": 20},
+        {"wind_gusts_10m_kmh": 30},
+        {"precipitation_mm": 5},
+        {"temperature_2m_c": 38},
+        {"relative_humidity_2m_pct": 90},
+    ],
+)
+def test_postponement_cannot_score_as_a_spray_window(changed):
+    from api.routers.weather import _operation_suitability
+
+    sample = dict(
+        temperature_2m_c=22,
+        relative_humidity_2m_pct=50,
+        wind_speed_10m_kmh=0,
+        wind_gusts_10m_kmh=0,
+        precipitation_mm=0,
+    )
+    assert _operation_suitability(sample, "spraying")["score"] == 1
+    sample.update(changed)
+    assert "postpone_spray" in _types(derive_weather_alerts(sample))
+    assert _operation_suitability(sample, "spraying")["score"] == 0

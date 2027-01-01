@@ -44,7 +44,8 @@ def test_missing_precip_fails_closed_for_spraying():
 
 def test_wind_from_ms_field_is_accepted():
     # الرياح متاحة عبر m/s ⇒ ليست مفقودة (تحويل صحيح).
-    sample = {"temperature_c": 22.0, "wind_speed_ms": 3.0, "precipitation_mm": 0.0}
+    sample = _complete(wind_speed_ms=3.0)
+    sample.pop("wind_speed_10m_kmh")
     out = operation_suitability(sample, "spraying")
     assert out["status"] == "ok"  # 3 m/s = 10.8 km/h < 18 ⇒ لا عقوبة رياح
 

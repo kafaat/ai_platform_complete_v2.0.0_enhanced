@@ -15,7 +15,7 @@ from datetime import date
 from typing import Annotated
 
 from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import build_projection_envelope
 from core.farm_closed_loop import (
@@ -283,8 +283,18 @@ async def list_operation_ledger_records(
     farm_id: str | None = None,
     nursery_batch_id: str | None = None,
     compare_nursery_batch_id: str | None = None,
+    inventory_batch_id: str | None = None,
 ):
     _require_enabled()
+    if inventory_batch_id is not None:
+        if not has_permission(user, Permission.INVENTORY_MANAGE):
+            raise HTTPException(403, "inventory_trace_requires_inventory_manage")
+        if not inventory_batch_id.strip() or len(inventory_batch_id) > 50:
+            raise HTTPException(422, "invalid_inventory_batch_id")
+        if nursery_batch_id is not None or compare_nursery_batch_id is not None:
+            raise HTTPException(422, "mixed_nursery_and_inventory_filters")
+        if platform_runtime._DB_POOL is None:
+            raise HTTPException(503, "inventory_trace_unavailable")
     if nursery_batch_id is not None or compare_nursery_batch_id is not None:
         if not is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", "")):
             raise HTTPException(404, "nursery_disabled")
@@ -315,6 +325,35 @@ async def list_operation_ledger_records(
     if date_to:
         args.append(date_to)
         clauses.append(f"operation_date <= ${len(args)}")
+    trace_join = trace_columns = ""
+    ordering = " ORDER BY operation_date DESC, created_at DESC LIMIT 500"
+    if inventory_batch_id is not None:
+        # A named input alone is not proof of use. Only a successful, persisted
+        # deduction receipt joins the batch to an otherwise visible operation.
+        args.append(inventory_batch_id)
+        trace_join = f"""
+            JOIN LATERAL (
+                SELECT b.batch_id, b.batch_code, b.supplier, b.on_hold,
+                       r->>'quantity_deducted' AS deducted, r->>'unit' AS deducted_unit
+                FROM commands c
+                JOIN inventory_batches b ON b.tenant_id=c.tenant_id AND b.batch_id=${len(args)}
+                CROSS JOIN LATERAL jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(c.result#>'{{inventory_deduction,receipts}}')='array'
+                    THEN c.result#>'{{inventory_deduction,receipts}}' ELSE '[]'::jsonb END
+                ) r
+                WHERE c.tenant_id=farm_operation_ledger.tenant_id
+                  AND c.command_type='farm_ledger.operation.create' AND c.status='succeeded'
+                  AND c.result->>'operation_id'=farm_operation_ledger.operation_id
+                  AND c.result#>'{{inventory_deduction,applied}}'='true'::jsonb
+                  AND r->>'operation_id'=farm_operation_ledger.operation_id
+                  AND r->>'batch_id'=b.batch_id AND r->>'item_id'=b.item_id
+                ORDER BY c.created_at DESC, c.command_id LIMIT 1
+            ) trace ON true """
+        trace_columns = ", trace.* "
+        ordering = " ORDER BY operation_date DESC, created_at DESC, operation_id LIMIT 501"
+        if farm_id is not None:
+            args.append(farm_id)
+            clauses.append(f"farm_id = ${len(args)}")
     try:
         async with tenant_connection(user) as conn:
             if field_id:
@@ -323,18 +362,26 @@ async def list_operation_ledger_records(
                 "SELECT operation_id, season_id, production_unit_id, farm_id, field_id, task_id, "
                 "operation_type, operation_date, execution_mode, contractor_id, status, "
                 "cost_amount, cost_category, currency, sync_status, notes "
-                "FROM farm_operation_ledger WHERE "
+                + trace_columns
+                + " FROM farm_operation_ledger "
+                + trace_join
+                + " WHERE "
                 + " AND ".join(clauses)
-                + " ORDER BY operation_date DESC, created_at DESC LIMIT 500",
+                + ordering,
                 *args,
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("جلب سجل العمليات الزراعية", e) from e
+    coverage = {}
+    if inventory_batch_id is not None:
+        coverage = {"source": "retained_deduction_receipts", "truncated": len(rows) > 500}
+        rows = rows[:500]
     return {
         "entries": [dict(r) | {"operation_date": r["operation_date"].isoformat()} for r in rows],
         "total": len(rows),
+        **coverage,
     }
 
 

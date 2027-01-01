@@ -187,3 +187,53 @@ def test_provenance_and_utc_clock_are_checked_at_read_time():
         m.validate_reading("C1", pair, NOW.replace(tzinfo=None), NOW, REF)
     local = NOW.astimezone(timezone(timedelta(hours=3)))
     assert m.validate_reading("C1", pair, local, NOW, REF) == pair
+
+
+@pytest.mark.parametrize(
+    ("code", "sensor", "unit"),
+    [
+        ("C9", "pm1", "µg/m³"),
+        ("C10", "pm2.5", "µg/m³"),
+        ("C11", "pm10", "µg/m³"),
+        ("I9", "dissolved_oxygen", "mg/L"),
+    ],
+)
+def test_reviewed_transcriptions_share_intake_units_without_decision_authority(code, sensor, unit):
+    from api import field_readiness as owner
+    from core.canonical_field_state import DecisionScope
+
+    spec = next(s for s in m.measurement_catalog(workspace=True) if s["code"] == code)
+    assert spec["usage"] == "workspace_only" and code not in m.MEASUREMENT_CODES
+    assert code in m.WORKSPACE_CODES and code not in owner.AUTOMATIC_CODES
+    assert owner.effective_mode(code, "auto") == "manual"
+    if code == "I9":
+        assert owner._specialty(code) == "water_quality"
+    obs = m.ingest_reading(
+        tenant_id="t", field_id="f", sensor_type=sensor, unit=unit, value=0
+    ).observation
+    assert obs["unit"] == spec["unit"] == spec["components"][0]["unit"] == unit
+    scope = DecisionScope("t", "farm", "f", "s", "m", "p")
+    row = dict(
+        tenant_id="t",
+        field_id="f",
+        farm_id="farm",
+        season_id="s",
+        id="e",
+        values={"value": obs["value"]},
+        observed_at=NOW,
+        evidence_ref=REF,
+        status="approved",
+        submitted_by="operator",
+        reviewed_by="reviewer",
+    )
+
+    def project(**changes):
+        return owner.select_measurements(scope, {code: {"approved": {**row, **changes}}}, {}, NOW)[
+            code
+        ]
+
+    assert project()["values"] == {"value": 0}
+    assert project(reviewed_by="operator")["status"] == "invalid"
+    assert project(observed_at=NOW - timedelta(days=2))["status"] == "stale"
+    for invalid in (-1, True, None, float("inf"), 2**53):
+        assert project(values={"value": invalid})["status"] == "invalid"

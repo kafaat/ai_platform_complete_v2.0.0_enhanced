@@ -356,3 +356,44 @@ def test_r10_cross_field_contradiction_denies_http_writes(
     assert response.status_code == 200, response.text
     assert response.json()["work_order"] is None
     assert writes == []
+
+
+@pytest.mark.parametrize("claim", [None, "approved", "revoked", "expired"])
+def test_spray_plan_never_certifies_a_product_from_recommendation_data(app_mod, monkeypatch, claim):
+    """Neither delivered intent nor a client claim proves current local registration."""
+    from api.routers import agro_intelligence
+
+    saved = []
+
+    async def stored_recommendation(user, rec_id):
+        rec = {"wo_type": "spraying"}
+        if claim:
+            rec.update(product_id="product-1", product_approval={"status": claim})
+        return {"field_id": "fld-1", "crop": "wheat", "delivered": True, "recommendation": rec}
+
+    async def persist(user, wo, idem, **kwargs):
+        saved.append(wo)
+        return "wo-1"
+
+    monkeypatch.setattr(agro_intelligence, "_stored_recommendation", stored_recommendation)
+    monkeypatch.setattr(agro_intelligence, "_persist_work_order", persist)
+    body = {
+        "field_id": "fld-1",
+        "wo_type": "spraying",
+        "season_id": "s-2026",
+        "diagnosis_ref": "diag-1",
+        "recommendation": {
+            "id": "rec-1",
+            "product_approval": {"status": "approved", "execution_authorized": True},
+        },
+    }
+    response = _planner_post(app_mod, body)
+    assert response.status_code == 200, response.text
+    order = response.json()["work_order"]
+    assert saved == [order]
+    assert order["status"] == "planned"
+    review = order["payload"]["product_approval"]
+    assert review["status"] == "unverified"
+    assert review["execution_authorized"] is False
+    assert review["reason"] == "product_registry_unavailable"
+    assert review["warning_ar"]

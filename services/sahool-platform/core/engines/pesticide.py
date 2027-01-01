@@ -284,7 +284,7 @@ def evaluate_harvest_phi(harvest_date: date, sprays: Iterable[SprayRecord]) -> H
 
     * كلّ رشّة معروفة PHI تمرّ على ``phi_gate`` (الحاجز الزمنيّ الصارم)؛ لم يمضِ PHI ⇒
       مرفوض، والرشّة الحاجبة هي ذات **أبعد** تاريخ آمن (عدّة رشّات: الأشدّ يحكم).
-    * أحدث رشّة بلا PHI معروف ⇒ لا حجب (لا نعرف ما نحجب به) لكن قيد صريح
+    * أي رشّة بلا PHI معروف ⇒ لا حجب (لا نعرف ما نحجب به) لكن قيد صريح
       ``phi_unknown`` يُسجَّل مع الحصاد — لا صمت.
     * الرشّات بعد تاريخ الحصاد لا تخصّه فتُهمَل."""
     relevant = sorted(
@@ -305,7 +305,7 @@ def evaluate_harvest_phi(harvest_date: date, sprays: Iterable[SprayRecord]) -> H
             if worst is None or safe > worst[0]:
                 worst = (safe, spray, days)
     latest_day = relevant[0].performed_on
-    unknown = any(s.phi_days is None for s in relevant if s.performed_on == latest_day)
+    unknown = next((s for s in relevant if s.phi_days is None), None)
     limitations = ["phi_unknown"] if unknown else []
     if worst is not None:
         safe, spray, days = worst
@@ -320,21 +320,19 @@ def evaluate_harvest_phi(harvest_date: date, sprays: Iterable[SprayRecord]) -> H
             message_ar=(
                 f"الحصاد مرفوض: لم تمضِ فترة الأمان قبل الحصاد (PHI) للمبيد «{product}» "
                 f"المرشوش في {spray.performed_on.isoformat()} (PHI={spray.phi_days} يوماً؛ "
-                f"مضى {days}). أقرب تاريخ آمن للحصاد: {safe.isoformat()}."
+                f"مضى {days}). أقرب تاريخ وفق الفترات المعلومة: {safe.isoformat()}."
+                + (" توجد أيضًا فترة أمان غير مسجَّلة." if unknown else "")
             ),
         )
     if unknown:
-        product = next(
-            (s.product for s in relevant if s.performed_on == latest_day and s.phi_days is None),
-            None,
-        )
+        product = unknown.product
         return HarvestPhiCheck(
             allowed=True,
             harvest_date=harvest_date,
             days_since_spray=(harvest_date - latest_day).days,
             limitations=limitations,
             message_ar=(
-                f"تحذير: فترة الأمان (PHI) لآخر رشّة ({latest_day.isoformat()}"
+                f"تحذير: فترة الأمان (PHI) لرشّة بتاريخ ({unknown.performed_on.isoformat()}"
                 f"{'، ' + product if product else ''}) غير مسجَّلة — تعذّر التحقّق من "
                 "انقضائها. سجّل PHI المنتج مع الرشّ، ويُستحسن فحص مخبري للمخلّفات."
             ),

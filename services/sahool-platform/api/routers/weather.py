@@ -35,6 +35,7 @@ from api.weather_advice import (  # noqa: E402 — moved out (router size ratche
 )
 from api.weather_alerts import (
     derive_weather_alerts,
+    spray_observations_complete,
     weather_alert_rows_to_persist,
     weather_review_digest,
 )
@@ -1700,11 +1701,14 @@ def _operation_suitability(sample: dict, operation: str) -> dict:
             factors.append(code)
 
     if operation == "spraying":
+        penalize(not spray_observations_complete(sample), 1.0, "insufficient_spray_data")
         penalize(wind > 18, 0.40, "wind_speed_high")
         penalize(gust > 29, 0.25, "wind_gust_high")
         penalize(temp < 5 or temp > 30, 0.25, "temperature_outside_spray_window")
         penalize(rh > 85, 0.18, "humidity_high")
         penalize(rain > 0.1, 0.40, "precipitation_present")
+        if factors:
+            score = 0.0  # A single spray blocker must outweigh the weighted quality score.
     elif operation == "harvesting":
         penalize(wind > 36, 0.25, "wind_high")
         penalize(rh > 70, 0.30, "humidity_high")

@@ -39,7 +39,17 @@ from shared.contracts.soil.moisture_policy import DYNAMIC_PROPERTY_TTL_S
 
 # نطاقات فيزيائية معقولة (حسب نوع المستشعر)
 # قيمة خارج النطاق = خلل في الحسّاس، لا قياس صحيح
+# Mass concentrations have no approved instrument profile here. Bound only
+# representation, not a crop/health threshold. Never infer saturation from mg/L.
+_CONCENTRATION_UNITS = {
+    "pm1": "µg/m³",
+    "pm2_5": "µg/m³",
+    "pm10": "µg/m³",
+    "dissolved_oxygen": "mg/L",
+}
+_CONCENTRATION_ALIASES = {"pm2.5": "pm2_5", "do_mg_l": "dissolved_oxygen"}
 _SENSOR_RANGES = {
+    **{key: (0.0, 2**53 - 1, unit) for key, unit in _CONCENTRATION_UNITS.items()},
     "soil_moisture": (0.0, 100.0, "%"),  # نسبة مئوية
     "soil_temperature": (-10.0, 70.0, "°C"),
     "air_temperature": (-20.0, 60.0, "°C"),
@@ -81,6 +91,10 @@ _OBSERVABLE_MAP = {
     "rainfall": "rainfall_mm",
     "solar_radiation": "solar_radiation_w_m2",
     "wind_speed": "wind_speed_m_s",
+    "pm1": "pm1_ug_m3",
+    "pm2_5": "pm2_5_ug_m3",
+    "pm10": "pm10_ug_m3",
+    "dissolved_oxygen": "dissolved_oxygen_mg_l",
 }
 
 
@@ -117,6 +131,12 @@ def ingest_reading(
         )
 
     # ٢. نوع المستشعر معروف؟
+    if not isinstance(sensor_type, str):
+        return IntakeResult(accepted=False, rejection_reason_ar="نوع المستشعر غير صالح")
+    key = sensor_type.strip().lower()
+    key = _CONCENTRATION_ALIASES.get(key, key)
+    if key in _CONCENTRATION_UNITS:
+        sensor_type = key
     if sensor_type not in _SENSOR_RANGES:
         return IntakeResult(
             accepted=False, rejection_reason_ar=f"نوع المستشعر '{sensor_type}' غير مدعوم"
@@ -125,6 +145,26 @@ def ingest_reading(
     # ٣. الوحدة: المتوقّعة، أو ما يُحوَّل إليها، وإلّا فالرقم ليس هذا القياس
     lo, hi, expected_unit = _SENSOR_RANGES[sensor_type]
     warnings: list[str] = []
+    if sensor_type in _CONCENTRATION_UNITS:
+        if type(value) not in (int, float) or not lo <= value <= hi:
+            return IntakeResult(
+                accepted=False, rejection_reason_ar="تركيز غير صالح أو خارج نطاق التخزين"
+            )
+        if unit is not None and not isinstance(unit, str):
+            return IntakeResult(accepted=False, rejection_reason_ar="وحدة التركيز غير صالحة")
+        # Preserve SI prefix case (Mg != mg). Use the same implicit canonical
+        # unit as the existing intake only when the field was omitted.
+        if unit is None:
+            warnings.append(f"لم تُرسل وحدة التركيز، اعتُمدت وحدة العقد {expected_unit}")
+        else:
+            canonical = unit.strip().replace("μ", "µ").replace("ug/", "µg/").replace("m3", "m³")
+            if canonical == "mg/l":
+                canonical = "mg/L"
+            if canonical != expected_unit:
+                return IntakeResult(
+                    accepted=False, rejection_reason_ar=f"وحدة التركيز المطلوبة {expected_unit}"
+                )
+            unit = canonical
     named = (unit or "").strip().lower()
     named = _UNIT_SPELLINGS.get(named, named)
     if named and named != expected_unit.lower():
@@ -487,8 +527,19 @@ _GUIDANCE = {
 
 
 @cache
+def _catalog_source() -> dict:
+    return yaml.safe_load(MATRIX.read_text(encoding="utf-8"))
+
+
 def _matrix_rows() -> list[dict]:
-    return yaml.safe_load(MATRIX.read_text(encoding="utf-8"))["observables"]
+    return _catalog_source()["observables"]
+
+
+# The owner journal accepts these additional manual readings. Only matrix
+# channels belong to MEASUREMENT_CODES and can enter recommendation evidence.
+WORKSPACE_CODES = MEASUREMENT_CODES | frozenset(
+    item["id"] for item in _catalog_source()["workspace_only"]
+)
 
 
 def load_matrix() -> list[dict]:
@@ -516,12 +567,34 @@ def _specs() -> dict[str, dict]:
                 {"label_ar": row["name_ar"], "unit": row["unit"], **c} for c in _COMPONENTS[code]
             ],
         }
+    for row in _catalog_source()["workspace_only"]:
+        code = row["id"]
+        sensor = row["sensor"]
+        unit = _CONCENTRATION_UNITS[sensor]
+        if code in result:
+            raise ValueError("duplicate_workspace_channel")
+        result[code] = {
+            **row,
+            "code": code,
+            "unit": unit,
+            "usage": "workspace_only",
+            "derived_from": None,
+            "max_age_days": _GROUP_DAYS[row["group"]],
+            "max_age_seconds": _GROUP_DAYS[row["group"]] * _DAY,
+            "guidance_ar": (
+                f"انقل التركيز بوحدة {unit} مع مرجع الجهاز ومعايرته. "
+                "للعرض والمراجعة فقط، ولا يدخل في قرارات الحقل."
+            ),
+            "components": [_sensor(sensor, label=row["name_ar"], unit=unit)],
+        }
     return result
 
 
-def measurement_catalog() -> list[dict]:
+def measurement_catalog(*, workspace=False) -> list[dict]:
     """Serializable schemas for collecting observations, in matrix order."""
-    return deepcopy(list(_specs().values()))
+    return deepcopy(
+        [spec for code, spec in _specs().items() if workspace or code in MEASUREMENT_CODES]
+    )
 
 
 def _normalize_component(component: dict, raw):

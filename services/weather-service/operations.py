@@ -10,6 +10,7 @@ from shared.contracts.soil.moisture_policy import (
     SURFACE_MOISTURE_DRY_M3M3,
     SURFACE_MOISTURE_WET_M3M3,
 )
+from shared.weather_input_contract import missing_spray_inputs
 
 SUPPORTED_OPERATIONS = {"spraying", "harvesting", "sowing", "fertilizing", "irrigation"}
 
@@ -19,7 +20,7 @@ def _num(sample: dict[str, Any], key: str, default: float | None = None) -> floa
     try:
         number = float(value)
         return number if isfinite(number) else default
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -36,7 +37,6 @@ def _status(score: float, unsafe: bool = False) -> str:
 # مدخلات حرِجة للسلامة لكلّ عمليّة — غيابها لا يُعوَّض بافتراض «طبيعيّ» يُوهِم الأمان.
 # (سابقاً: رياح مفقودة ⇒ 0 ⇒ نافذة رشّ «آمنة» زوراً؛ مطر مفقود ⇒ 0 ⇒ «لا مطر».)
 _SAFETY_CRITICAL: dict[str, list[str]] = {
-    "spraying": ["wind", "precip"],
     "harvesting": ["precip"],
     "sowing": ["precip"],
     "fertilizing": ["wind", "precip"],
@@ -72,8 +72,6 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
     rh = _num(sample, "humidity_pct", None)
     wind = _wind_kmh(sample)
     gust = _num(sample, "wind_gusts_10m_kmh", None)
-    if gust is None:
-        gust = wind  # تقدير محافظ من سرعة الرياح إن غابت الهبّة (وإلّا يبقى None)
     precip = _num(sample, "precipitation_mm", None)
     soil_moisture = _num(sample, "soil_moisture_1_to_3cm_m3m3", None)
     soil_temp = _num(sample, "soil_temperature_6cm_c", None)
@@ -83,7 +81,19 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
 
     # fail-closed: أيّ مدخل سلامة حرِج مفقود ⇒ لا حكم بالأمان (لا نافذة زائفة).
     present = {"wind": wind is not None, "precip": precip is not None, "temp": temp is not None}
-    missing = [k for k in _SAFETY_CRITICAL[op] if not present.get(k, True)]
+    if op == "spraying":
+        observed_wind = sample.get("wind_speed_10m_kmh")
+        if observed_wind is None and type(sample.get("wind_speed_ms")) in (int, float):
+            observed_wind = wind
+        missing = missing_spray_inputs(
+            wind=observed_wind,
+            gust=sample.get("wind_gusts_10m_kmh"),
+            precip=sample.get("precipitation_mm"),
+            temp=sample.get("temperature_c"),
+            humidity=sample.get("humidity_pct"),
+        )
+    else:
+        missing = [k for k in _SAFETY_CRITICAL[op] if not present[k]]
     if missing:
         return {
             "operation": op,
@@ -97,6 +107,7 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
 
     factors: list[str] = []
     score = 1.0
+    spray_blocked = False
 
     def penalize(condition: bool, amount: float, factor: str) -> None:
         nonlocal score
@@ -112,6 +123,9 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
         )
         penalize(rh is not None and rh > 85, 0.15, "humidity_high")
         penalize(precip > 0.1, 0.35, "rain_present")
+        # Retain the quality score for existing playbook confidence calculations.
+        # A penalty alone can still score >= 0.55 despite rain or excessive wind.
+        spray_blocked = bool(factors)
         if vpd is not None:
             penalize(vpd < 0.2 or vpd > 3.5, 0.10, "vpd_outside_preferred_range")
     elif op == "harvesting":
@@ -147,7 +161,7 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
         "score": round(max(0.0, min(1.0, score)), 3),
         "suitability": suitability,
         "limiting_factors": factors,
-        "safe": suitability not in {"unsafe"},
+        "safe": suitability != "unsafe" and not spray_blocked,
         "status": "ok",
         # الرطوبة هنا مُنمذَجة سطحيّة لا قراءة حسّاس ولا ماء منطقة الجذور — مُعلَنة.
         "soil_moisture_source": (
@@ -159,7 +173,12 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
 def best_operation_frame(frames: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not frames:
         return None
-    return max(frames, key=lambda f: (f.get("operation") or {}).get("score", 0))
+
+    def rank(frame):
+        decision = frame.get("operation") or {}
+        return (decision.get("safe") is not False, decision.get("score", 0))
+
+    return max(frames, key=rank)
 
 
 def advice_ar(decision: dict[str, Any] | None) -> str:
@@ -169,6 +188,8 @@ def advice_ar(decision: dict[str, Any] | None) -> str:
     suitability = decision.get("suitability", "poor")
     if suitability == "insufficient_data":
         return f"بيانات الطقس ناقصة — لا يمكن تأكيد سلامة {op}."
+    if decision.get("safe") is False:
+        return f"لا ينصح بتنفيذ {op} حالياً."
     if suitability == "optimal":
         return f"النافذة مناسبة جداً لتنفيذ {op}."
     if suitability == "acceptable":

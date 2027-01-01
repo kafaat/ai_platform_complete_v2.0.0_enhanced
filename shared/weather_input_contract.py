@@ -68,3 +68,28 @@ class Et0WeatherInput(BaseModel):
             if errors:
                 raise ValidationError.from_exception_data(cls.__name__, errors)
         return data
+
+
+def missing_spray_inputs(*, wind, precip, temp, gust, humidity) -> list[str]:
+    """Both weather schemas require observed gusts, not estimated sustained wind."""
+    missing = []
+    for name, value in (
+        ("wind", wind),
+        ("precip", precip),
+        ("temp", temp),
+        ("gust", gust),
+        ("humidity", humidity),
+    ):
+        try:
+            valid = (
+                not isinstance(value, bool)
+                and isinstance(value, (int, float))
+                and math.isfinite(value)
+                and (name == "temp" or value >= 0)
+                and (name != "humidity" or value <= 100)
+            )
+        except OverflowError:
+            valid = False
+        if not valid:
+            missing.append(name)
+    return missing

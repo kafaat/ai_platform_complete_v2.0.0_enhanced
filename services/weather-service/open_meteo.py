@@ -870,7 +870,7 @@ def normalize_tile_sample(
         # الافتراضيُّ `None` لا `0` — انظر التعليقَ في `normalize_current`. والفرعُ
         # المقابلُ أعلاه يستعمل `None` للحقول المشتقّة، فهذا يُطابِقه لا يُخالفه.
         wind = _at(hourly.get("wind_speed_10m") or [], idx)
-        gust = _at(hourly.get("wind_gusts_10m") or [], idx, wind)
+        gust = _at(hourly.get("wind_gusts_10m") or [], idx)
         sample = {
             "location": {"lat": lat, "lon": lon},
             "temperature_c": _at(hourly.get("temperature_2m") or [], idx),

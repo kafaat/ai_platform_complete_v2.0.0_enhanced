@@ -82,6 +82,26 @@ def test_unknown_phi_on_last_spray_warns_but_does_not_block():
     assert "PHI" in check.message_ar and "غير مسجَّلة" in check.message_ar
 
 
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("known_days", [1, 14])
+def test_unknown_phi_survives_a_newer_known_spray(reverse, known_days):
+    records = [_spray(None, product="قديم"), _spray(known_days, on=SPRAY + timedelta(days=1))]
+    result = evaluate_harvest_phi(
+        SPRAY + timedelta(days=5), reversed(records) if reverse else records
+    )
+    assert result.limitations == ["phi_unknown"]
+    assert result.allowed is (known_days == 1)
+    assert "غير مسجَّلة" in result.message_ar
+    if result.allowed:
+        assert SPRAY.isoformat() in result.message_ar and "قديم" in result.message_ar
+        assert result.days_since_spray == 4
+
+
+def test_future_unknown_does_not_taint_elapsed_sprays():
+    result = evaluate_harvest_phi(SPRAY, [_spray(0), _spray(None, on=SPRAY + timedelta(days=1))])
+    assert result.allowed and not result.limitations
+
+
 def test_older_spray_with_longer_phi_still_binds():
     # رشّة قديمة PHI=30 تحكم رغم أنّ الأحدث PHI=3 انقضت فترتها.
     old = _spray(30, on=SPRAY, product="قديم", aid="a_old")
