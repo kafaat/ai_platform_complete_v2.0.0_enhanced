@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a83fd511bc3f0346ef446886a304288fde6d1c92f55a98196e747535eeca31a5"
+          "content": "3045d8dff06aeb77b39e7fb34e9d9aa2610bdf59625ee7c13bd5d4673a8617e9"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -11475,7 +11475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6de76eefa301f872a4a19e126e9ff0941e47453304d9fd4cd938c1180e8c754f"
+          "content": "1f6773ceead3b2c1885032dc4fa889bc1e2704fb5e80a0ffc8f9aaa14c59d9c9"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -34235,7 +34235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "01f3e0c5d3932dfb04b1f757c5677f70542a526a441e11aac9de0c72c6688981"
+          "content": "cd629919d6e95fb30b64ac9883452df52adec78c7f680b490eb66fcf79cce33c"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -35265,7 +35265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0cbfcc5c6b499803fd9dfb21e1bb8b8d5b6944a9faf900ca248bb313b194ca91"
+          "content": "a7efbb7aa536234159585ff63cfa25b1a1cd126a8d11b66133c38a5a1d8e4d29"
         }
       ],
       "name": "services/sahool-platform/api/routers/weather.py",
@@ -37895,7 +37895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a12b1ceefbfd1fd61aab6bb8d026fee4b4918013f8a623ed2843db9745a8e67"
+          "content": "2a29ef6697ade713cc19e4584193787ab0f17f1ca92b38eeb7f5d24f3ed8cd03"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",

@@ -14355,7 +14355,7 @@
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_lifecycle.py",
-        "services/sahool-platform/api/routers/farm_operations_ledger.py"
+        "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/command_store.py"
@@ -17995,7 +17995,6 @@
       "code_readers": [
         "services/mcp_servers/market_db_authz.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
-        "services/sahool-platform/api/routers/farm_operations_ledger.py",
         "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],

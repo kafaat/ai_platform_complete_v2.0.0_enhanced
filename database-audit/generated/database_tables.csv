@@ -152,7 +152,7 @@ hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200
 imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,8,0
 inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True,True,True,True,,2,2,2,True,False,5,3
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,4,3
-inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,5,2
+inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,4,2
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
