@@ -76,7 +76,7 @@ def _plan(samples_by_offset: dict[int, dict | None]) -> dict:
             {
                 "hour_offset": offset,
                 "time": "now" if offset == 0 else f"+{offset}h",
-                "weather_time": f"2026-11-16T{offset % 24:02d}:00",
+                "weather_time": f"2026-11-{16 + offset // 24:02d}T{offset % 24:02d}:00",
                 "sample": sample,
                 "cache_state": "refreshed",
                 "operation": ops.operation_suitability(sample, "spraying"),
@@ -557,3 +557,32 @@ def test_ui_decision_playbook_sends_field_id_for_a_selected_field():
     assert "weather_signals: [...pbSignals]" not in card, (
         "the card must not hand-build a caller-supplied weather body"
     )
+
+
+@pytest.mark.parametrize("start", [1, 3, 6, 12, 24, 47])
+@pytest.mark.parametrize("second_hour", ["calm", "missing", "wind"])
+def test_playbook_samples_a_real_future_window_within_the_field_horizon(
+    monkeypatch, start, second_hour
+):
+    _stub_weather(monkeypatch, plan=None)
+    observed = []
+
+    async def operation_plan(lat, lon, *, operations, hours, model):
+        observed.extend(int(n) for n in hours.split(","))
+        samples = dict.fromkeys(observed, _STRONG_WIND)
+        if start in samples:
+            samples[start] = _CALM
+        if second_hour == "missing":
+            samples.pop(start + 1, None)
+        elif second_hour == "calm" and start + 1 in samples:
+            samples[start + 1] = _CALM
+        return _plan(samples)
+
+    monkeypatch.setattr(fdw, "get_operation_plan", operation_plan)
+    out = _call(DecisionPlaybookRequest(field_id="fld-1"))
+    assert observed == sorted(set(observed))
+    assert observed[0] == 0 and observed[-1] == 48 and len(observed) <= 16
+    assert {start, start + 1} <= set(observed)
+    types = {s["signal_type"] for s in out["weather_signals"]}
+    assert SPRAY_UNSAFE in types
+    assert (SPRAY_WINDOW_OPEN in types) is (second_hour == "calm")

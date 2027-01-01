@@ -571,8 +571,8 @@ async def field_disease_risk_facade(
 # product fails the playbook answers 503. Tests replace ``fetch_decision_field_context`` and
 # the weather_service_client names bound in this module (store-function level, no fake DB).
 
-# 48 h ladder: the same series the operation-windows facade uses for its default horizon.
-SPRAY_HOURS = "0,1,3,6,12,24,48"
+# Include the following hour for every spray start. The last pair ends at the 48 h horizon.
+SPRAY_HOURS = "0,1,2,3,4,6,7,12,13,24,25,47,48"
 WEATHER_MODEL = "best_match"
 
 
