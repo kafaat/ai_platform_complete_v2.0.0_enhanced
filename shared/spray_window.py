@@ -94,6 +94,18 @@ SPRAY_BLOCKING_FACTORS = frozenset(
 )
 
 
+def valid_spray_decision_shape(decision: object) -> bool:
+    """Reject malformed evidence before iterating factors or comparing categories."""
+    if not isinstance(decision, dict):
+        return False
+    factors = decision.get("limiting_factors", [])
+    return (
+        isinstance(factors, list)
+        and all(isinstance(item, str) for item in factors)
+        and all(isinstance(decision.get(key, ""), str) for key in ("suitability", "status"))
+    )
+
+
 def confirmed_spray_window(frames: list[dict], start: dict) -> bool:
     """A two-hour spray task requires a unique, fresh and safe pair at the proposed start."""
     offset = start.get("hour_offset")
@@ -109,7 +121,7 @@ def confirmed_spray_window(frames: list[dict], start: dict) -> bool:
             return False
         decision = frame.get("operation") or {}
         if (
-            not isinstance(decision, dict)
+            not valid_spray_decision_shape(decision)
             or decision.get("safe") is not True
             or decision.get("status") == "insufficient_data"
             or decision.get("suitability") in {"unsafe", "insufficient_data"}

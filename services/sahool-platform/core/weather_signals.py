@@ -21,6 +21,7 @@ from shared.spray_window import (
     SPRAY_BLOCKING_FACTORS,
     adjacent_spray_hours,
     confirmed_spray_window,
+    valid_spray_decision_shape,
     weather_frame_stale,
 )
 
@@ -283,7 +284,7 @@ def _frame_at(frames: list[dict[str, Any]], offset: float) -> dict[str, Any] | N
 
 def _decision(frame: dict[str, Any]) -> dict[str, Any]:
     decision = frame.get("operation")
-    return decision if isinstance(decision, dict) else {}
+    return decision if valid_spray_decision_shape(decision) else {}
 
 
 def _blocking_reasons(decision: dict[str, Any]) -> list[str]:
