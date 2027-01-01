@@ -1,5 +1,5 @@
 {
-  "edge_count": 1821,
+  "edge_count": 1820,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -7309,16 +7309,6 @@
       "relation": "READS",
       "resource": "db://irrigation_commissioning_certificates_v2",
       "to": "db://irrigation_commissioning_certificates_v2",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_commissioning_certifications",
-      "to": "db://irrigation_commissioning_certifications",
       "to_kind": "resource"
     },
     {
@@ -18230,7 +18220,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1095,
+    "READS": 1094,
     "ROUTES_TO": 89,
     "WRITES": 562
   },
@@ -18247,8 +18237,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1660,
-      "resolved": 1657,
+      "observed": 1659,
+      "resolved": 1656,
       "unresolved_component_paths": 0
     }
   }

@@ -18314,9 +18314,7 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [
-        "services/sahool-platform/api/irrigation_runtime_orchestrator.py"
-      ],
+      "code_readers": [],
       "code_writers": [],
       "created_in": "v177_irrigation_commissioning_certification.sql",
       "has_tenant_id": true,

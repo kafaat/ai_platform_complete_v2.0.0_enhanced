@@ -162,7 +162,7 @@ irrigation_capability_graph_edges,v175_unified_irrigation_capability_graph.sql,1
 irrigation_capability_graph_nodes,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_closed_loop_records,v181_irrigation_closed_loop_learning_production_certification.sql,186,True,True,False,False,True,,0,0,0,False,True,1,1
 irrigation_commissioning_certificates_v2,v186_irrx1_digital_commissioning_runtime.sql,191,True,True,False,False,True,,0,0,0,False,True,2,1
-irrigation_commissioning_certifications,v177_irrigation_commissioning_certification.sql,182,True,True,False,False,True,,0,0,0,False,True,1,0
+irrigation_commissioning_certifications,v177_irrigation_commissioning_certification.sql,182,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_commissioning_evidence,v177_irrigation_commissioning_certification.sql,182,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_commissioning_tests_v2,v186_irrx1_digital_commissioning_runtime.sql,191,True,True,True,True,True,,0,0,0,False,False,1,1
 irrigation_controller_command_requests,v176_controller_edge_adapter_framework.sql,181,True,True,False,False,True,,0,0,0,False,True,0,0
