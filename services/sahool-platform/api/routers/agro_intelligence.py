@@ -703,6 +703,18 @@ async def _chemical_lineage_gate(
             },
         )
     lineage_payload = {**refs, "crop": crop, "chemical_lineage_audit": lineage.to_dict()}
+    if wo["wo_type"] == "spraying":
+        # A delivered recommendation establishes intent only. Neither its JSON nor
+        # client claims establish current product registration for this crop/region.
+        lineage_payload["product_approval"] = {
+            "status": "unverified",
+            "reason": "product_registry_unavailable",
+            "execution_authorized": False,
+            "warning_ar": (
+                "أمر الرش للتخطيط فقط. تعذّر التحقق من اعتماد المنتج للمحصول والمنطقة "
+                "وسريان التسجيل في تاريخ الاستخدام. لا تعتمد هذا الأمر تصريحًا للتنفيذ."
+            ),
+        }
     return {**wo, "payload": {**(wo.get("payload") or {}), **lineage_payload}}
 
 

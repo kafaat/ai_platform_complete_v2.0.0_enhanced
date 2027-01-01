@@ -24,6 +24,7 @@ _COMPLETE = {
     "temperature_c": 25.0,
     "humidity_pct": 40.0,
     "wind_speed_10m_kmh": 5.0,
+    "wind_gusts_10m_kmh": 8.0,
     "precipitation_mm": 0.0,
 }
 

@@ -129,11 +129,15 @@ async def _journey(monkeypatch) -> dict:
     # so the plan is a fixed spraying window instead of a network call. Only a window the plan
     # recommends and states safe may be saved (G1), so the fixed window carries those flags.
     async def fixed_plan(**_kwargs):
+        frames = [
+            {"hour_offset": h, "operation": {"operation": "spraying", "safe": True}} for h in (0, 1)
+        ]
         return {
             "top_recommendation": {
                 "operation": "spraying",
                 "recommended": True,
-                "best": {"operation": {"operation": "spraying", "safe": True}},
+                "best": frames[0],
+                "frames": frames,
             }
         }
 

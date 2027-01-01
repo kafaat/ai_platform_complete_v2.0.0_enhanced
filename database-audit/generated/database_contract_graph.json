@@ -331,6 +331,8 @@
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
       "v352_shared_battery_reservation_ledger.sql",
+      "v353_inventory_batch_hold.sql",
+      "v354_inventory_assurance.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9976,6 +9978,8 @@
       "v350_extension_events.down.sql",
       "v351_nursery_events.down.sql",
       "v352_shared_battery_reservation_ledger.down.sql",
+      "v353_inventory_batch_hold.down.sql",
+      "v354_inventory_assurance.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10317,6 +10321,8 @@
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
       "v352_shared_battery_reservation_ledger.sql",
+      "v353_inventory_batch_hold.sql",
+      "v354_inventory_assurance.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10505,13 +10511,15 @@
       "v350_extension_events.down.sql",
       "v351_nursery_events.down.sql",
       "v352_shared_battery_reservation_ledger.down.sql",
+      "v353_inventory_batch_hold.down.sql",
+      "v354_inventory_assurance.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 331,
+    "manifest_entries": 333,
     "manifest_missing_count": 0,
     "policies": 263,
     "policy_declarations": 263,
@@ -10519,7 +10527,7 @@
     "rls_enabled": 253,
     "rls_forced": 236,
     "runtime_verified": false,
-    "sql_files": 397,
+    "sql_files": 401,
     "surviving_policies": 256,
     "tables": 384,
     "tenant_column_unknown": 0,
@@ -13239,8 +13247,10 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
+        "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/api/routers/weather.py",
-        "services/sahool-platform/api/scheduler.py"
+        "services/sahool-platform/api/scheduler.py",
+        "services/sahool-platform/tests/test_inventory_disposition.py"
       ],
       "created_in": "v36_alerts.sql",
       "has_tenant_id": true,
@@ -14350,7 +14360,8 @@
         "services/sahool-platform/api/data_lineage.py",
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/farm_scope.py",
-        "services/sahool-platform/api/field_lifecycle.py"
+        "services/sahool-platform/api/field_lifecycle.py",
+        "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/command_store.py"
@@ -15047,7 +15058,9 @@
     {
       "code_readers": [
         "services/sahool-platform/api/routers/documents.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/inventory.py",
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
         "services/rag-retrieval/document_commands.py"
@@ -20282,9 +20295,12 @@
     },
     {
       "code_readers": [
+        "services/mcp_servers/input_supplier_commands.py",
         "services/mcp_servers/market_server.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/mcp_servers/input_supplier_commands.py"
+      ],
       "created_in": "v229_market_mcp_schema.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -25036,8 +25052,10 @@
       "code_readers": [
         "services/sahool-platform/api/routers/agro_intelligence.py",
         "services/sahool-platform/api/routers/field_workspace_weather.py",
+        "services/sahool-platform/api/weather_alerts.py",
         "services/sahool-platform/tests/test_decision_playbook.py",
         "services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py",
+        "services/sahool-platform/tests/test_weather_alerts.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
         "services/sahool-platform/tests/test_weather_signals.py",
         "services/weather-service/owner_commands/weather_signals.py"

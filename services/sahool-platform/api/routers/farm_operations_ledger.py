@@ -15,7 +15,7 @@ from datetime import date
 from typing import Annotated
 
 from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from core.erp_projection_contract import build_projection_envelope
 from core.farm_closed_loop import (
@@ -139,11 +139,9 @@ async def create_operation_ledger_record(
 
     U06: ``Idempotency-Key`` يُسجِّل الأمر مرّةً في ``commands`` (معاملة ``tenant_connection``) ويُعيد النتيجةَ حرفيّاً؛ المفتاحُ نفسه بحمولةٍ مختلفة ⇒ 409 **قبل** كلّ فحوص النطاق (فهي داخل العمل).
 
-    F-D11: an input naming ``inventory_batch_id`` deducts from that batch only when
-    ``FEATURE_LEDGER_INVENTORY_DEDUCTION`` is on (OFF by default; off ⇒ ``applied: false`` and no
-    stock moves). On: an ``Idempotency-Key`` and a ``completed`` status are required, the batch
-    row is locked and reduced in this transaction, and a refusal (another tenant's batch, item or
-    unit mismatch, insufficient stock) writes nothing. The stored result is the receipt.
+    F-D11: With FEATURE_LEDGER_INVENTORY_DEDUCTION enabled (default off), a completed
+    operation with an inventory_batch_id requires an Idempotency-Key. Lock the lot and
+    verify both operation and booking dates. The debit and receipt commit together.
     """
     _require_enabled()
     if platform_runtime._DB_POOL is None:
@@ -168,9 +166,7 @@ async def create_operation_ledger_record(
 
             async def _persist() -> dict:
                 if not (req.field_id or req.production_unit_id or req.farm_id):
-                    raise HTTPException(
-                        status_code=422, detail="field_or_production_unit_or_farm_required"
-                    )
+                    raise HTTPException(422, "field_or_production_unit_or_farm_required")
                 if req.field_id:
                     await _assert_field_in_tenant(conn, req.field_id)
                 if task_error := await ledger_core.task_link_error(
@@ -232,7 +228,11 @@ async def create_operation_ledger_record(
                     )
                     try:  # F-D11: same transaction — a refusal rolls back the record too
                         receipts = await ledger_core.apply_inventory_deduction(
-                            conn, tenant_id=tenant_id, operation_id=operation_id, plan=plan
+                            conn,
+                            tenant_id=tenant_id,
+                            operation_id=operation_id,
+                            plan=plan,
+                            operation_date=req.operation_date,
                         )
                     except ledger_core.InventoryDeductionRefused as e:
                         raise HTTPException(status_code=e.status_code, detail=e.detail) from e
@@ -283,8 +283,24 @@ async def list_operation_ledger_records(
     farm_id: str | None = None,
     nursery_batch_id: str | None = None,
     compare_nursery_batch_id: str | None = None,
+    inventory_batch_id: str | None = None,
+    inventory_cursor: str | None = None,
 ):
+    """For truncated receipt traces, send next_inventory_cursor as inventory_cursor
+    with the same filters. Each page rechecks visibility and retained receipts;
+    total counts only this page. This is a live view, not a frozen snapshot."""
     _require_enabled()
+    if inventory_cursor is not None and inventory_batch_id is None:
+        raise HTTPException(422, "invalid_inventory_cursor")
+    if inventory_batch_id is not None:
+        if not has_permission(user, Permission.INVENTORY_MANAGE):
+            raise HTTPException(403, "inventory_trace_requires_inventory_manage")
+        if not inventory_batch_id.strip() or len(inventory_batch_id) > 50:
+            raise HTTPException(422, "invalid_inventory_batch_id")
+        if nursery_batch_id is not None or compare_nursery_batch_id is not None:
+            raise HTTPException(422, "mixed_nursery_and_inventory_filters")
+        if platform_runtime._DB_POOL is None:
+            raise HTTPException(503, "inventory_trace_unavailable")
     if nursery_batch_id is not None or compare_nursery_batch_id is not None:
         if not is_enabled("FEATURE_NURSERY", os.getenv("FEATURE_NURSERY", "")):
             raise HTTPException(404, "nursery_disabled")
@@ -298,44 +314,28 @@ async def list_operation_ledger_records(
             )
     if platform_runtime._DB_POOL is None:
         return {"entries": [], "total": 0, "note_ar": "القاعدة غير مفعلة"}
-    clauses = ["tenant_id = $1::uuid", on_visible_operation("farm_operation_ledger")]
-    args: list = [str(user.tenant_id)]
-    if field_id:
-        args.append(field_id)
-        clauses.append(f"field_id = ${len(args)}")
-    if task_id is not None:
-        args.append(task_id)
-        clauses.append(f"task_id = ${len(args)}::uuid")
-    if season_id:
-        args.append(season_id)
-        clauses.append(f"season_id = ${len(args)}")
-    if date_from:
-        args.append(date_from)
-        clauses.append(f"operation_date >= ${len(args)}")
-    if date_to:
-        args.append(date_to)
-        clauses.append(f"operation_date <= ${len(args)}")
     try:
         async with tenant_connection(user) as conn:
             if field_id:
                 await _assert_field_in_tenant(conn, field_id)
-            rows = await conn.fetch(
-                "SELECT operation_id, season_id, production_unit_id, farm_id, field_id, task_id, "
-                "operation_type, operation_date, execution_mode, contractor_id, status, "
-                "cost_amount, cost_category, currency, sync_status, notes "
-                "FROM farm_operation_ledger WHERE "
-                + " AND ".join(clauses)
-                + " ORDER BY operation_date DESC, created_at DESC LIMIT 500",
-                *args,
+            return await ledger_core.fetch_operation_records(
+                conn,
+                tenant_id=str(user.tenant_id),
+                visible_operation_sql=on_visible_operation("farm_operation_ledger"),
+                field_id=field_id,
+                task_id=task_id,
+                season_id=season_id,
+                date_range=(date_from, date_to),
+                inventory_batch_id=inventory_batch_id,
+                farm_id=farm_id,
+                inventory_cursor=inventory_cursor,
             )
+    except ledger_core.InvalidInventoryCursor as exc:
+        raise HTTPException(422, "invalid_inventory_cursor") from exc
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("جلب سجل العمليات الزراعية", e) from e
-    return {
-        "entries": [dict(r) | {"operation_date": r["operation_date"].isoformat()} for r in rows],
-        "total": len(rows),
-    }
 
 
 @router.get("/api/v1/farm-ledger/summary")

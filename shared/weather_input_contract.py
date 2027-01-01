@@ -12,6 +12,12 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from shared.weather_frame_timing import (
+    consecutive_spray_hours,
+    spray_time_confirmed,
+    weather_frame_stale,
+)
+
 # Numeric JSON values only: real integer/float zero is accepted; bool and text
 # are not observations. Bounds and scientific completeness remain owner policy.
 Et0Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -68,3 +74,61 @@ class Et0WeatherInput(BaseModel):
             if errors:
                 raise ValidationError.from_exception_data(cls.__name__, errors)
         return data
+
+
+SPRAY_MIN_C = 5.0
+SPRAY_MAX_C = 30.0
+
+
+def confirmed_spray_starts(frames: list[dict]) -> list[dict]:
+    """Return starts backed by two distinct, consecutive, explicitly safe forecasts."""
+    by_hour: dict[int, dict | None] = {}
+    for frame in frames:
+        hour = frame.get("hour_offset") if isinstance(frame, dict) else None
+        if type(hour) is not int or hour < 0:
+            continue
+        decision = frame.get("operation")
+        if (
+            hour in by_hour
+            or not isinstance(decision, dict)
+            or decision.get("safe") is not True
+            or decision.get("status") == "insufficient_data"
+            or decision.get("suitability") in ("unsafe", "insufficient_data")
+            or weather_frame_stale(frame.get("cache_state"), frame.get("upstream_error"))
+            or not spray_time_confirmed(frame)
+        ):
+            by_hour[hour] = None
+        else:
+            by_hour[hour] = frame
+    return [
+        frame
+        for hour, frame in by_hour.items()
+        if frame
+        and (following := by_hour.get(hour + 1))
+        and consecutive_spray_hours(frame, following)
+    ]
+
+
+def missing_spray_inputs(*, wind, precip, temp, gust, humidity) -> list[str]:
+    """Both weather schemas require observed gusts, not estimated sustained wind."""
+    missing = []
+    for name, value in (
+        ("wind", wind),
+        ("precip", precip),
+        ("temp", temp),
+        ("gust", gust),
+        ("humidity", humidity),
+    ):
+        try:
+            valid = (
+                not isinstance(value, bool)
+                and isinstance(value, (int, float))
+                and math.isfinite(value)
+                and (name == "temp" or value >= 0)
+                and (name != "humidity" or value <= 100)
+            )
+        except OverflowError:
+            valid = False
+        if not valid:
+            missing.append(name)
+    return missing

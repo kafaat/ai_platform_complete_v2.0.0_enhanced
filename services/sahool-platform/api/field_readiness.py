@@ -42,6 +42,7 @@ from core.season_phenology import resolve_crop_id
 from core.sensor_intake import (
     DERIVED_CODES,
     MEASUREMENT_CODES,
+    WORKSPACE_CODES,
     derive_c7,
     derive_m3,
     load_matrix,
@@ -462,7 +463,7 @@ class _Command(BaseModel):
     @field_validator("code")
     @classmethod
     def supported(cls, code):
-        if code not in MEASUREMENT_CODES:
+        if code not in WORKSPACE_CODES:
             raise ValueError("unknown_measurement")
         return code
 
@@ -562,6 +563,8 @@ def _scope_digest(user, scope, stored):
 
 
 def _specialty(code):
+    if code == "I9":
+        return "water_quality"
     if code in {"I6", "I8", "P2"}:
         return {"I6": "energy", "I8": "water_quality", "P2": "pesticides"}[code]
     return {"S": "soil", "I": "irrigation", "E": "energy", "R": "geospatial_lab_review"}.get(
@@ -572,7 +575,7 @@ def _specialty(code):
 async def _reviewable_codes(conn, user):
     from api.routers.rbac import load_specialties, specialty_enforcement_requested
 
-    codes = MEASUREMENT_CODES - DERIVED_CODES
+    codes = WORKSPACE_CODES - DERIVED_CODES
     if not specialty_enforcement_requested():
         return sorted(codes)
     held = await load_specialties(conn, user) or set()
@@ -604,7 +607,7 @@ async def read_measurement_workspace(field_id: str, user):
                 "can_review": can_review,
                 "can_configure": setup,
                 "reviewable_codes": await _reviewable_codes(conn, user) if can_review else [],
-                "catalog": measurement_catalog(),
+                "catalog": measurement_catalog(workspace=True),
                 "facts": facts,
                 "stored": {
                     code: {
@@ -827,7 +830,7 @@ def _status(mode, supported, automatic, selected):
 
 def select_measurements(scope, stored, automatic, now):
     facts = {}
-    for code in sorted(MEASUREMENT_CODES - DERIVED_CODES):
+    for code in sorted(WORKSPACE_CODES - DERIVED_CODES):
         entry = stored.get(code, {})
         mode = effective_mode(code, entry.get("mode"))
         instrument = automatic.get(code, {"status": "missing"})
@@ -868,7 +871,8 @@ async def read_measurements(conn, inputs, now, limitations):
     if stored is None:
         # A timeout reading operator settings must never bypass a disabled channel.
         return {code: {"status": "unavailable"} for code in MEASUREMENT_CODES}
-    return await measurement_status(conn, inputs, stored, now=now, limitations=limitations)
+    workspace = await measurement_status(conn, inputs, stored, now=now, limitations=limitations)
+    return {code: row for code, row in workspace.items() if code in MEASUREMENT_CODES}
 
 
 def field_facts(inputs, observed, readings, *, soil, water, sprays, stage):

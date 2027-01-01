@@ -159,8 +159,21 @@ async def _journey(monkeypatch) -> dict:
         },
     }
 
+    def with_next_hour(item):
+        start = item["best"]
+        following = start["hour_offset"] + 1
+        return {
+            **item,
+            "frames": [start, {**start, "time": f"+{following}h", "hour_offset": following}],
+        }
+
     async def fixed_plan(**_kwargs):
-        return {"operations": [window], "recommended_now": [window], "top_recommendation": window}
+        confirmed = with_next_hour(window)
+        return {
+            "operations": [confirmed],
+            "recommended_now": [confirmed],
+            "top_recommendation": confirmed,
+        }
 
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     manager = await owner.fetchval(
@@ -301,7 +314,10 @@ async def _journey(monkeypatch) -> dict:
         hours = iter(range(3, 9))
 
         async def moving_plan(**_kwargs):
-            top = {**window, "best": {**window["best"], "time": f"+{next(hours)}h"}}
+            offset = next(hours)
+            top = with_next_hour(
+                {**window, "best": {**window["best"], "time": f"+{offset}h", "hour_offset": offset}}
+            )
             return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
 
         path, notes = "/api/v1/weather/tasks/from-operation-plan", f"many-{uuid.uuid4().hex[:8]}"

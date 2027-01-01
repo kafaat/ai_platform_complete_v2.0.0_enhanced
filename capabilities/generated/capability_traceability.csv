@@ -15,7 +15,7 @@ FM-003,Field registry and boundaries,farm_management,field-management-service,1,
 FM-004,Season lifecycle,farm_management,field-management-service,1,29,25,2,18,5,100,
 FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,15,8,50,"service,ui,owner"
 FM-006,Farm economics,farm_management,UNASSIGNED,0,15,25,2,0,9,50,"service,mobile,owner"
-FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,19,1,8,6,67,"service,owner"
+FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,21,1,8,10,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,14,0,0,7,67,"ui,mobile"
 GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,7,100,
 GIS-002,Map layers,gis,raster-service,1,11,25,1,14,7,100,
@@ -23,7 +23,7 @@ GIS-003,Terrain and DEM,gis,raster-service,1,11,16,2,0,6,83,mobile
 GIS-004,Spatial analytics,gis,raster-service,1,2,13,0,0,6,67,"ui,mobile"
 INT-001,Public API and SDK,farm_management,sahool-platform,1,1,4,0,0,0,67,"ui,mobile"
 INT-002,Event bus integration,farm_management,sahool-platform,1,0,14,0,0,2,50,"api,ui,mobile"
-INT-003,IoT and sensors,irrigation,actuator-service,1,5,11,0,1,6,83,ui
+INT-003,IoT and sensors,irrigation,actuator-service,1,5,12,0,1,6,83,ui
 INT-004,External machinery integrations,precision,sahool-platform,0,0,0,0,0,1,17,"service,api,test,ui,mobile"
 IRR-001,Water source registry,irrigation,sahool-platform,1,1,2,0,0,5,67,"ui,mobile"
 IRR-002,Water quality samples,irrigation,sahool-platform,1,2,3,0,0,2,67,"ui,mobile"

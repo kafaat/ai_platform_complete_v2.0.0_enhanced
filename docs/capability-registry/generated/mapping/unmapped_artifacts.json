@@ -3940,6 +3940,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v353_inventory_batch_hold.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v353_inventory_batch_hold.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v35_activities.sql",
     "kind": "database"
   },
@@ -6753,6 +6761,10 @@
   },
   {
     "path": "services/mcp_servers/generic_context_server.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/mcp_servers/input_supplier_commands.py",
     "kind": "backend"
   },
   {
@@ -10640,6 +10652,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_inventory_disposition.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
     "kind": "tests"
   },
@@ -11185,6 +11201,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_sensor_intake.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_sensor_intake_concentrations.py",
     "kind": "tests"
   },
   {

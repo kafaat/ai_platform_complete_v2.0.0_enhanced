@@ -35,6 +35,7 @@ from api.weather_advice import (  # noqa: E402 — moved out (router size ratche
 )
 from api.weather_alerts import (
     derive_weather_alerts,
+    spray_observations_complete,
     weather_alert_rows_to_persist,
     weather_review_digest,
 )
@@ -55,6 +56,7 @@ from api.weather_service_client import (
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
+from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, weather_frame_stale
 
 decisions = import_module("services.agriai-engine.decision_commands")
 
@@ -1037,7 +1039,7 @@ async def _get_weather_sample_cached(
     try:
         # W1-22: عيّنةُ النقطة من weather-service (مخبّؤه وقاطعُه) لا من موصّل المزوّد.
         point = await get_point_weather_sample_with_state(lat, lon, time=time, model=model)
-        if point.is_stale:
+        if weather_frame_stale(point.cache_state, point.upstream_error):
             # عيّنةٌ قديمة من مخبّأ الخدمة: تُنقَل بحالتها وعمرها وخطئها، ولا تُخبَّأ هنا
             # طازجةً فتُقدَّم بعمر صفر طوال TTL المنصّة.
             return point.sample, "stale_fallback", point.cache_age_s, point.upstream_error
@@ -1677,7 +1679,7 @@ def _num(sample: dict, key: str, default: float | None = None) -> float | None:
     return value if isinstance(value, (int, float)) else default
 
 
-def _operation_suitability(sample: dict, operation: str) -> dict:
+def _operation_suitability(sample: dict, operation: str, *, stale: bool = False) -> dict:
     """صلاحية عمليات زراعية (score 0..1 + عوامل مانعة) من Open-Meteo لنقطة/بلاطة — طبقة قرار
     قابلة للرسم. رطوبة 1–3 سم مُنمذَجة لا حسّاس؛ عتباتها من moisture_policy كـweather-service."""
     # القراءةُ الصفريّة قراءةٌ لا غياب: ``or 25.0`` كان يحوّل 0°م (صقيعاً) إلى 25°م معتدلة.
@@ -1700,11 +1702,15 @@ def _operation_suitability(sample: dict, operation: str) -> dict:
             factors.append(code)
 
     if operation == "spraying":
+        penalize(stale, 1.0, "frame_stale")
+        penalize(not spray_observations_complete(sample), 1.0, "insufficient_spray_data")
         penalize(wind > 18, 0.40, "wind_speed_high")
         penalize(gust > 29, 0.25, "wind_gust_high")
-        penalize(temp < 5 or temp > 30, 0.25, "temperature_outside_spray_window")
+        penalize(temp < SPRAY_MIN_C or temp > SPRAY_MAX_C, 0.25, "temperature_outside_spray_window")
         penalize(rh > 85, 0.18, "humidity_high")
         penalize(rain > 0.1, 0.40, "precipitation_present")
+        if factors:
+            score = 0.0  # A single spray blocker must outweigh the weighted quality score.
     elif operation == "harvesting":
         penalize(wind > 36, 0.25, "wind_high")
         penalize(rh > 70, 0.30, "humidity_high")
@@ -2247,6 +2253,26 @@ async def weather_operation_tile_data(
     )
 
 
+def _point_summary(lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error):
+    """Keep the probe and field summary on the same weather and freshness decision."""
+    # Keep stale measurements visible for hazard warnings while vetoing positive spray advice.
+    stale = weather_frame_stale(cache_state, upstream_error)
+    return {
+        "location": {"lat": lat, "lon": lon},
+        "time": time,
+        "model": model,
+        "sample": sample,
+        "operations": {
+            op: _operation_suitability(sample, op, stale=stale)
+            for op in ["spraying", "harvesting", "sowing", "irrigation"]
+        },
+        "source": "open-meteo+sahool-rules",
+        "cache_state": cache_state,
+        "cache_age_s": cache_age_s,
+        "upstream_error": upstream_error,
+    }
+
+
 @router.get("/api/v1/weather/probe", dependencies=[Depends(_rate_dependency("probe"))])
 async def weather_probe(
     lat: float = Query(..., ge=-90, le=90),
@@ -2262,22 +2288,8 @@ async def weather_probe(
         )
     except Exception as e:  # noqa: BLE001 — لا عيّنة ولا مخبّأ قديم ⇒ 502 صريح
         raise HTTPException(status_code=502, detail=f"weather-service probe: {e}") from e
-    operations = {
-        op: _operation_suitability(sample, op)
-        for op in ["spraying", "harvesting", "sowing", "irrigation"]
-    }
     _record_weather_observation("probe", cache_state=cache_state, upstream_error=upstream_error)
-    return {
-        "location": {"lat": lat, "lon": lon},
-        "time": time,
-        "model": model,
-        "sample": sample,
-        "operations": operations,
-        "source": "open-meteo+sahool-rules",
-        "cache_state": cache_state,
-        "cache_age_s": cache_age_s,
-        "upstream_error": upstream_error,
-    }
+    return _point_summary(lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error)
 
 
 @router.get(
@@ -2316,26 +2328,14 @@ async def weather_field_summary(
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Open-Meteo field-weather-summary: {e}") from e
-    operations = {
-        op: _operation_suitability(sample, op)
-        for op in ["spraying", "harvesting", "sowing", "irrigation"]
-    }
-    critical = _sample_alerts_ar(sample)
     _record_weather_observation(
         "field-weather-summary", cache_state=cache_state, upstream_error=upstream_error
     )
-    return {
-        "location": {"lat": lat, "lon": lon},
-        "time": time,
-        "model": model,
-        "sample": sample,
-        "operations": operations,
-        "alerts_ar": critical,
-        "cache_state": cache_state,
-        "cache_age_s": cache_age_s,
-        "upstream_error": upstream_error,
-        "source": "open-meteo+sahool-rules",
-    }
+    summary = _point_summary(
+        lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error
+    )
+    summary["alerts_ar"] = _sample_alerts_ar(sample)
+    return summary
 
 
 @router.get(
@@ -2438,7 +2438,7 @@ async def weather_alerts(
         lat=lat, lon=lon, operations="spraying", hours=hours, model=model
     )
     sample, _state, _age, _err = await _get_weather_sample_cached(lat, lon, "now", model, "alerts")
-    alerts = derive_weather_alerts(sample, plan)
+    alerts = derive_weather_alerts(sample, plan, weather_frame_stale(_state, _err))
     _record_weather_observation("weather-action-recommendation", cache_state="served")
 
     # هذه النقطة عامّة (اشتقاق بإحداثيّات، بلا كتابة). لتحويل التنبيهات إلى إشعارات
@@ -2486,7 +2486,7 @@ async def weather_alerts_notify(
     sample, _state, _age, _err = await _get_weather_sample_cached(
         req.lat, req.lon, "now", model, "alerts-notify"
     )
-    derived = derive_weather_alerts(sample, plan)
+    derived = derive_weather_alerts(sample, plan, weather_frame_stale(_state, _err))
     rows = weather_alert_rows_to_persist(derived, req.min_severity)
 
     # The digest detects stale reviews. Tenant authorization is always checked separately.

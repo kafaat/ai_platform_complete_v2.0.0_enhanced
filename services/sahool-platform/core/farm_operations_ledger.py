@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -15,6 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.farm_costing import ActualCostLine, SeasonBudgetLine, compute_variances
@@ -652,26 +655,61 @@ def plan_inventory_deduction(inputs: Iterable[Any]) -> list[InventoryDeductionLi
     return [lines[k] for k in sorted(lines)]
 
 
-_LOCK_BATCH_SQL = """SELECT b.item_id, b.quantity, COALESCE(b.unit, i.unit) AS unit
+LAB_STORAGE_DIGEST_SQL = "encode(sha256(convert_to(storage_ref, 'UTF8')), 'hex')"
+
+
+def current_lab_release_sql(*, lock: bool = False) -> str:
+    """Test batch b against its latest report. Legacy reports only recorded ID and version.
+
+    During consumption, lock the document after the batch, in the same order as release.
+    """
+    return f"""(b.lab_reports = '[]'::jsonb OR EXISTS (
+        SELECT 1 FROM documents d
+        WHERE d.tenant_id = b.tenant_id AND d.category = 'lab_result' AND d.field_id IS NULL
+          AND d.doc_id = b.lab_reports -> -1 -> 'evidence' ->> 'doc_id'
+          AND d.version::text = b.lab_reports -> -1 -> 'evidence' ->> 'version'
+          AND b.lab_reports -> -1 -> 'evidence' ->> 'result' = 'pass'
+          AND d.storage_ref ~ '[^[:space:]]'
+          AND (b.lab_reports -> -1 ->> 'storage_digest' IS NULL
+               OR b.lab_reports -> -1 ->> 'storage_digest' = {LAB_STORAGE_DIGEST_SQL})
+        {"FOR SHARE" if lock else ""}
+    ))"""
+
+
+_LOCK_BATCH_SQL = """SELECT b.item_id, b.quantity, COALESCE(b.unit, i.unit) AS unit,
+          b.lab_reports <> '[]'::jsonb AS lab_required,
+          b.on_hold, b.expiry_date < GREATEST(CURRENT_DATE, $3::date) AS expired,
+          b.received_at > LEAST(CURRENT_DATE, $3::date) AS not_received
    FROM inventory_batches b JOIN inventory_items i ON i.item_id = b.item_id
    WHERE b.batch_id = $1 AND b.tenant_id = $2::uuid AND i.tenant_id = $2::uuid
    FOR UPDATE OF b"""
+_CHECK_BATCH_LAB_SQL = f"""SELECT {current_lab_release_sql(lock=True)}
+   FROM inventory_batches b WHERE b.batch_id = $1 AND b.tenant_id = $2::uuid"""
 _DEDUCT_BATCH_SQL = """UPDATE inventory_batches SET quantity = quantity - $3::numeric
    WHERE batch_id = $1 AND tenant_id = $2::uuid AND quantity >= $3::numeric
+     AND received_at <= LEAST(CURRENT_DATE, $4::date) AND NOT on_hold
+     AND (expiry_date IS NULL OR expiry_date >= GREATEST(CURRENT_DATE, $4::date))
    RETURNING quantity"""
 
 
 async def apply_inventory_deduction(
-    conn, *, tenant_id: str, operation_id: str, plan: Iterable[InventoryDeductionLine]
+    conn,
+    *,
+    tenant_id: str,
+    operation_id: str,
+    plan: Iterable[InventoryDeductionLine],
+    operation_date: date | None = None,
 ) -> list[dict[str, Any]]:
     """Lock, check and deduct each planned batch; return one receipt per batch.
 
     Must run inside the ledger record's transaction: a refusal raises and rolls back the record,
     its inputs and every earlier deduction together. Another tenant's batch reads as absent.
+    A dated operation must be covered on both the consumption and booking dates.
+    PostgreSQL ignores NULL in LEAST/GREATEST for callers booking immediate movements.
     """
     receipts: list[dict[str, Any]] = []
     for line in plan:
-        row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id)
+        row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id, operation_date)
         if row is None:
             raise InventoryDeductionRefused(
                 404, "inventory_batch_not_found_for_tenant", batch_id=line.batch_id
@@ -684,8 +722,25 @@ async def apply_inventory_deduction(
             raise InventoryDeductionRefused(
                 409, "inventory_batch_unit_mismatch", batch_id=line.batch_id, unit=row["unit"]
             )
+        # A return may restore quarantined stock. Only consumption is forbidden.
+        if row["on_hold"]:
+            raise InventoryDeductionRefused(409, "inventory_batch_on_hold", batch_id=line.batch_id)
+        if row["lab_required"] and not await conn.fetchval(
+            _CHECK_BATCH_LAB_SQL, line.batch_id, tenant_id
+        ):
+            raise InventoryDeductionRefused(
+                409, "inventory_lab_document_unavailable", batch_id=line.batch_id
+            )
+        if row["expired"]:
+            raise InventoryDeductionRefused(409, "inventory_batch_expired", batch_id=line.batch_id)
+        if row["not_received"]:
+            raise InventoryDeductionRefused(
+                409, "inventory_batch_not_received", batch_id=line.batch_id
+            )
         before = Decimal(row["quantity"])
-        after = await conn.fetchval(_DEDUCT_BATCH_SQL, line.batch_id, tenant_id, line.quantity)
+        after = await conn.fetchval(
+            _DEDUCT_BATCH_SQL, line.batch_id, tenant_id, line.quantity, operation_date
+        )
         if after is None:
             raise InventoryDeductionRefused(
                 409,
@@ -720,7 +775,7 @@ async def apply_inventory_return(
 
     Same lock, tenant, item and unit checks as a deduction, inside the caller's transaction.
     """
-    row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id)
+    row = await conn.fetchrow(_LOCK_BATCH_SQL, line.batch_id, tenant_id, None)
     if row is None:
         raise InventoryDeductionRefused(
             404, "inventory_batch_not_found_for_tenant", batch_id=line.batch_id
@@ -1748,3 +1803,144 @@ async def record_farm(conn, kind, *args):
     if written is None and kind not in ("budget", "reverse", "custody", "link"):
         raise RuntimeError("farm_ledger_write_unconfirmed")
     return written
+
+
+class InvalidInventoryCursor(ValueError):
+    """A malformed position or one belonging to different trace filters."""
+
+
+def _trace_cursor(scope: bytes, day: date, created: datetime, operation_id: str) -> str:
+    # This checksum detects filter changes and damaged bookmarks. It is not
+    # authorization: the database reapplies visibility and receipts on every page.
+    position = f"{day.isoformat()}|{created.isoformat()}|{operation_id}".encode()
+    token = base64.urlsafe_b64encode(position).decode().rstrip("=")
+    return token + "." + hashlib.sha256(scope + position).hexdigest()
+
+
+def _trace_position(cursor: str, scope: bytes) -> tuple[date, datetime, str]:
+    try:
+        if len(cursor) > 1024:
+            raise InvalidInventoryCursor
+        token = cursor.partition(".")[0]
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        day, stamp, operation_id = raw.decode().split("|", 2)
+        position = date.fromisoformat(day), datetime.fromisoformat(stamp), operation_id
+    except (ValueError, OverflowError) as exc:
+        raise InvalidInventoryCursor from exc
+    if (
+        not operation_id
+        or "\x00" in operation_id
+        or position[1].tzinfo is None
+        or _trace_cursor(scope, *position) != cursor
+    ):
+        raise InvalidInventoryCursor
+    return position
+
+
+async def fetch_operation_records(
+    conn: Any,
+    *,
+    tenant_id: str,
+    visible_operation_sql: str,
+    field_id: str | None,
+    task_id: UUID | None,
+    season_id: str | None,
+    date_range: tuple[date | None, date | None],
+    inventory_batch_id: str | None,
+    farm_id: str | None,
+    inventory_cursor: str | None = None,
+):
+    """List visible operations, optionally tracing a batch through deduction receipts."""
+    date_from, date_to = date_range
+    clauses = ["tenant_id = $1::uuid", visible_operation_sql]
+    args: list = [tenant_id]
+    if field_id:
+        args.append(field_id)
+        clauses.append(f"field_id = ${len(args)}")
+    if task_id is not None:
+        args.append(task_id)
+        clauses.append(f"task_id = ${len(args)}::uuid")
+    if season_id:
+        args.append(season_id)
+        clauses.append(f"season_id = ${len(args)}")
+    if date_from:
+        args.append(date_from)
+        clauses.append(f"operation_date >= ${len(args)}")
+    if date_to:
+        args.append(date_to)
+        clauses.append(f"operation_date <= ${len(args)}")
+    trace_join = trace_columns = ""
+    ordering = " ORDER BY operation_date DESC, created_at DESC LIMIT 500"
+    if inventory_batch_id is not None:
+        # A named input alone is not proof of use. Only a successful, persisted
+        # deduction receipt joins the batch to an otherwise visible operation.
+        args.append(inventory_batch_id)
+        trace_join = f"""
+            JOIN LATERAL (
+                SELECT b.batch_id, b.batch_code, b.supplier, b.on_hold,
+                       r->>'quantity_deducted' AS deducted, r->>'unit' AS deducted_unit
+                FROM commands c
+                JOIN inventory_batches b ON b.tenant_id=c.tenant_id AND b.batch_id=${len(args)}
+                CROSS JOIN LATERAL jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(c.result#>'{{inventory_deduction,receipts}}')='array'
+                    THEN c.result#>'{{inventory_deduction,receipts}}' ELSE '[]'::jsonb END
+                ) r
+                WHERE c.tenant_id=farm_operation_ledger.tenant_id
+                  AND c.command_type='farm_ledger.operation.create' AND c.status='succeeded'
+                  AND c.result->>'operation_id'=farm_operation_ledger.operation_id
+                  AND c.result#>'{{inventory_deduction,applied}}'='true'::jsonb
+                  AND r->>'operation_id'=farm_operation_ledger.operation_id
+                  AND r->>'batch_id'=b.batch_id AND r->>'item_id'=b.item_id
+                ORDER BY c.created_at DESC, c.command_id LIMIT 1
+            ) trace ON true """
+        trace_columns = ", trace.*, created_at AS trace_created_at "
+        ordering = " ORDER BY operation_date DESC, created_at DESC, operation_id LIMIT 501"
+        if farm_id is not None:
+            args.append(farm_id)
+            clauses.append(f"farm_id = ${len(args)}")
+        scope = json.dumps(
+            [
+                tenant_id,
+                farm_id,
+                inventory_batch_id,
+                field_id,
+                task_id,
+                season_id,
+                date_from,
+                date_to,
+            ],
+            default=str,
+        ).encode()
+        if inventory_cursor is not None:
+            n = len(args)
+            args.extend(_trace_position(inventory_cursor, scope))
+            # Descending dates, then ascending unique operation ID on exact ties.
+            clauses.append(
+                f"((operation_date, created_at) < (${n + 1}, ${n + 2}) OR "
+                f"((operation_date, created_at) = (${n + 1}, ${n + 2}) AND operation_id > ${n + 3}))"
+            )
+    rows = await conn.fetch(
+        "SELECT operation_id, season_id, production_unit_id, farm_id, field_id, task_id, "
+        "operation_type, operation_date, execution_mode, contractor_id, status, "
+        "cost_amount, cost_category, currency, sync_status, notes "
+        + trace_columns
+        + " FROM farm_operation_ledger "
+        + trace_join
+        + " WHERE "
+        + " AND ".join(clauses)
+        + ordering,
+        *args,
+    )
+    entries = [dict(row) for row in rows[:500]]
+    page = {"entries": entries, "total": len(entries)}
+    if inventory_batch_id is not None:
+        page.update(source="retained_deduction_receipts", truncated=len(rows) > 500)
+        if page["truncated"]:
+            last = entries[-1]
+            page["next_inventory_cursor"] = _trace_cursor(
+                scope, last["operation_date"], last["trace_created_at"], last["operation_id"]
+            )
+    for entry in entries:
+        entry.pop("trace_created_at", None)
+        entry["operation_date"] = entry["operation_date"].isoformat()
+    return page
