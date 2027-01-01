@@ -139,7 +139,9 @@ def test_calm_forecast_opens_a_spray_window_now():
 
 
 def test_wind_now_and_calm_later_gives_unsafe_now_and_a_later_window():
-    signals = spray_signals_from_operation_plan(_plan({0: _STRONG_WIND, 1: _STRONG_WIND, 6: _CALM}))
+    signals = spray_signals_from_operation_plan(
+        _plan({0: _STRONG_WIND, 1: _STRONG_WIND, 6: _CALM, 7: _CALM})
+    )
     assert _types(signals) == {SPRAY_UNSAFE, SPRAY_WINDOW_OPEN}, f"both expected: {signals}"
     window = next(s for s in signals if s.signal_type == SPRAY_WINDOW_OPEN)
     assert window.payload["hour_offset"] == 6, f"the later frame opens: {window.payload}"
@@ -171,7 +173,7 @@ def test_missing_wind_reading_fails_closed():
 def test_partial_plan_without_the_hour_zero_frame_never_says_spray_now():
     """Review finding: weather-service drops an hour whose fetch failed (partial plan). The
     nearest frame left (+6 h, calm) must not be judged as "now"."""
-    signals = spray_signals_from_operation_plan(_plan({6: _CALM, 12: _CALM}))
+    signals = spray_signals_from_operation_plan(_plan({6: _CALM, 7: _CALM, 12: _CALM}))
     unsafe = next((s for s in signals if s.signal_type == SPRAY_UNSAFE), None)
     assert unsafe is not None, f"unknown current weather must block spraying: {signals}"
     assert unsafe.payload["basis"] == "unconfirmed", f"absence, not measurement: {unsafe}"
@@ -187,7 +189,7 @@ def test_partial_plan_without_the_hour_zero_frame_never_says_spray_now():
 
 
 def test_missing_next_hour_frame_blocks_spraying_now():
-    signals = spray_signals_from_operation_plan(_plan({0: _CALM, 3: _CALM}))
+    signals = spray_signals_from_operation_plan(_plan({0: _CALM, 3: _CALM, 4: _CALM}))
     unsafe = next((s for s in signals if s.signal_type == SPRAY_UNSAFE), None)
     assert unsafe is not None, f"unknown next hour must block spraying now: {signals}"
     assert unsafe.payload["reasons"] == ["next_hour_frame_missing"], f"reason: {unsafe.payload}"
@@ -275,7 +277,7 @@ def test_uncalibrated_weather_disease_rule_is_advisory_not_a_spray_action():
 
 
 def test_stale_fallback_now_frame_is_not_current_weather():
-    plan = _plan({0: _CALM, 1: _CALM, 3: _CALM})
+    plan = _plan({0: _CALM, 1: _CALM, 2: _CALM, 3: _CALM})
     frames = plan["operations"][0]["frames"]
     frames[0]["cache_state"] = "stale_fallback"
     frames[0]["upstream_error"] = "weather_provider_unavailable"

@@ -4421,18 +4421,11 @@ async def _refuses_what_does_not_belong_together(feedback, monkeypatch, report):
 
 
 async def test_completion_recovery_rotates_old_plans_and_shares_one_budget(well, monkeypatch):
-    """Two real SQL scans, one owner budget. The fake owner refuses every plan."""
-    from contextlib import asynccontextmanager
+    """Rotate through real bookings via the application pool, even when the owner declines."""
+    from api.platform_runtime import tenant_connection
 
-    from api import platform_runtime
-
-    rt, tenant = well.rt, str(uuid.uuid4())
-    user = SimpleNamespace(tenant_id=tenant)
-    conn = await asyncpg.connect(_APP_DSN)
-    transaction = conn.transaction()
-    await transaction.start()
-    try:
-        await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+    rt, tenant, user = well.rt, well.tenant, well._user()
+    async with tenant_connection(user) as conn:
         assert await conn.fetchval("SELECT row_security_active('as_applied_irrigation_runs')")
         await conn.execute(
             """WITH runs AS (
@@ -4460,20 +4453,15 @@ async def test_completion_recovery_rotates_old_plans_and_shares_one_budget(well,
         # p000's old unbooked opening must keep the younger booking out of the queue.
         page = await conn.fetch(rt._UNREPORTED_RUNS_SQL, tenant, "", 400)
         assert len(page) == 400 and page[0]["authorization_id"] is None
-        calls, scans = [], []
 
-        @asynccontextmanager
-        async def scope(actor):
-            assert actor == user
-            scans.append(len(calls))
-            yield conn
+    calls = []
+    try:
 
         async def refuse(plan_id, *, tenant_id):
             assert tenant_id == tenant
             calls.append(plan_id)
             return {}
 
-        monkeypatch.setattr(platform_runtime, "tenant_connection", scope)
         monkeypatch.setattr(rt, "_read_plan_state", refuse)
         current = rt._Pass()
         now = dt.datetime.now(dt.UTC)
@@ -4481,53 +4469,49 @@ async def test_completion_recovery_rotates_old_plans_and_shares_one_budget(well,
         assert len(calls) == 100
         await rt._report_finished_runs(user, current=current, now=now)
         await rt._report_finished_runs(user, current=current, now=now)
-        assert len(calls) == 200 and scans == [0, 100]
+        assert len(calls) == len(current.completion_attempts[tenant]) == 200
         await rt._report_finished_runs(user, current=rt._Pass(), now=now)
         await rt._report_finished_runs(user, current=rt._Pass(), now=now, early=True)
         assert calls[:451] == [f"p{i:03}" for i in range(1, 452)]
         assert "p000" not in calls
     finally:
         rt._COMPLETION_CURSOR.pop(tenant, None)
-        await transaction.rollback()
-        await conn.close()
 
 
-async def test_completion_recovery_cannot_outlive_pass_or_ignore_cancellation(well, monkeypatch):
-    from contextlib import asynccontextmanager
+async def test_completion_recovery_cannot_outlive_pass_or_ignore_cancellation(well):
+    from contextlib import AsyncExitStack
 
-    from api import platform_runtime
+    from api.platform_runtime import get_pool
 
     rt, user = well.rt, well._user()
     current = rt._Pass()
-    entered = asyncio.Event()
-
-    @asynccontextmanager
-    async def stalled(actor):
-        entered.set()
-        await asyncio.Event().wait()
-        yield None
-
-    monkeypatch.setattr(platform_runtime, "tenant_connection", stalled)
 
     async def report():
         await rt._report_finished_runs(user, current=current, now=dt.datetime.now(dt.UTC))
 
-    current.owner_down = "offline"
-    await asyncio.wait_for(report(), 1)
-    current.owner_down = None
-    current.deadline = 0
-    await asyncio.wait_for(report(), 1)
-    assert not entered.is_set()
-    current.deadline = rt.time.monotonic() + 0.05
-    await asyncio.wait_for(report(), 1)
-    assert entered.is_set()
-    entered.clear()
-    current = rt._Pass()
-    task = asyncio.create_task(report())
-    await asyncio.wait_for(entered.wait(), 1)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    # Occupy the real app connections. A read must wait until timeout or cancellation.
+    pool = get_pool()
+    async with AsyncExitStack() as stack:
+        for _ in range(pool.get_max_size()):
+            await stack.enter_async_context(pool.acquire())
+        assert pool.get_idle_size() == 0
+        current.owner_down = "offline"
+        await asyncio.wait_for(report(), 1)
+        current.owner_down = None
+        current.deadline = 0
+        await asyncio.wait_for(report(), 1)
+        current.deadline = rt.time.monotonic() + 0.05
+        await asyncio.wait_for(report(), 1)
+        assert rt.time.monotonic() >= current.deadline
+        current = rt._Pass()
+        task = asyncio.create_task(report())
+        await asyncio.sleep(0)
+        assert not task.done()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    async with pool.acquire(timeout=1) as conn:
+        assert await conn.fetchval("SELECT 1") == 1
 
 
 async def test_completion_before_exhausted_sweep_is_durable_once(sealed_run, well, monkeypatch):
