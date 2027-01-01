@@ -1,5 +1,5 @@
 {
-  "edge_count": 1816,
+  "edge_count": 1821,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2312,6 +2312,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/mcp_servers/input_supplier_commands.py",
+      "from": "mcp_servers",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://market_suppliers",
+      "to": "db://market_suppliers",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/mcp_servers/market_server.py",
       "from": "mcp_servers",
       "from_kind": "component",
@@ -4273,6 +4283,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/documents.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://documents",
+      "to": "db://documents",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/inventory.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13732,6 +13752,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/mcp_servers/input_supplier_commands.py",
+      "from": "mcp_servers",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://market_suppliers",
+      "to": "db://market_suppliers",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/rag-retrieval/document_commands.py",
       "from": "rag-retrieval",
       "from_kind": "component",
@@ -14432,6 +14462,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/inventory.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://alerts",
+      "to": "db://alerts",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/weather.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14443,6 +14483,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/scheduler.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://alerts",
+      "to": "db://alerts",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_inventory_disposition.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -18180,9 +18230,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1094,
+    "READS": 1096,
     "ROUTES_TO": 89,
-    "WRITES": 558
+    "WRITES": 561
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -18197,8 +18247,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1655,
-      "resolved": 1652,
+      "observed": 1660,
+      "resolved": 1657,
       "unresolved_component_paths": 0
     }
   }

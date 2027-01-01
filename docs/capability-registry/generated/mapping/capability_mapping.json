@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9108,
+    "files_scanned": 9111,
     "files_by_kind": {
-      "backend": 1408,
-      "database": 468,
+      "backend": 1409,
+      "database": 470,
       "governance": 92,
       "mobile": 442,
       "other": 2513,
       "tests": 3367,
       "web": 818
     },
-    "unmapped_artifacts": 4325,
+    "unmapped_artifacts": 4326,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5019,
-      "raw": 4089
+      "python_functional": 5020,
+      "raw": 4091
     },
     "test_dependency_files": 2643,
-    "test_dependency_edges": 9860,
+    "test_dependency_edges": 9862,
     "test_dependency_bounded_files": 1466,
     "test_dependency_unresolved_relations": 48
   },
@@ -11573,75 +11573,75 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:212",
+          "value": "/api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:233",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:117",
+          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:128",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:65",
+          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:74",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:137",
+          "value": "/api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:148",
           "score": 14
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:938",
+          "value": "/health @ services/mcp_servers/market_server.py:940",
           "score": 12
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:937",
+          "value": "/healthz @ services/mcp_servers/market_server.py:939",
           "score": 12
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:951",
+          "value": "/readyz @ services/mcp_servers/market_server.py:953",
           "score": 12
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:931",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:933",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:757",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:759",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:816",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:818",
           "score": 12
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:758",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:760",
           "score": 12
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:924",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:926",
           "score": 12
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:886",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:888",
           "score": 12
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:894",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:896",
           "score": 12
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:869",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:871",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:901",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:903",
           "score": 12
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:907",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:909",
           "score": 12
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:881",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:883",
           "score": 12
         },
         {
@@ -11711,6 +11711,46 @@
         {
           "value": "workflow_transitions @ migrations/v9_odoo_bridge.sql:17",
           "score": 16
+        },
+        {
+          "value": "inventory_batches @ migrations/v354_inventory_assurance.down.sql:21",
+          "score": 14
+        },
+        {
+          "value": "market_suppliers @ migrations/v354_inventory_assurance.down.sql:31",
+          "score": 14
+        },
+        {
+          "path": "migrations/v354_inventory_assurance.down.sql",
+          "score": 14,
+          "signals": [
+            "path:inventory",
+            "content:inventory"
+          ]
+        },
+        {
+          "value": "inventory_batches @ migrations/v354_inventory_assurance.sql:29",
+          "score": 12
+        },
+        {
+          "value": "inventory_batches @ migrations/v354_inventory_assurance.sql:34",
+          "score": 12
+        },
+        {
+          "value": "market_suppliers @ migrations/v354_inventory_assurance.sql:11",
+          "score": 12
+        },
+        {
+          "value": "market_suppliers @ migrations/v354_inventory_assurance.sql:5",
+          "score": 12
+        },
+        {
+          "path": "migrations/v354_inventory_assurance.sql",
+          "score": 12,
+          "signals": [
+            "path:inventory",
+            "content:inventory"
+          ]
         }
       ],
       "events": [
@@ -11745,6 +11785,10 @@
         {
           "value": "sahool.erp_purchase_order_attempt.v2 @ tests_v9/test_odoo_bridge_tenant_honesty.py:1808",
           "score": 18
+        },
+        {
+          "value": "documents.field_id @ services/sahool-platform/api/routers/inventory.py:475",
+          "score": 14
         }
       ],
       "web": [
@@ -11930,8 +11974,8 @@
       "evidence_counts": {
         "backend": 9,
         "routes": 19,
-        "database": 13,
-        "events": 8,
+        "database": 21,
+        "events": 9,
         "web": 1,
         "mobile": 4,
         "tests": 10,
@@ -12078,7 +12122,7 @@
           "score": 10
         },
         {
-          "value": "/health @ services/mcp_servers/market_server.py:938",
+          "value": "/health @ services/mcp_servers/market_server.py:940",
           "score": 10
         },
         {
@@ -12086,7 +12130,7 @@
           "score": 10
         },
         {
-          "value": "/healthz @ services/mcp_servers/market_server.py:937",
+          "value": "/healthz @ services/mcp_servers/market_server.py:939",
           "score": 10
         },
         {
@@ -12098,51 +12142,51 @@
           "score": 10
         },
         {
-          "value": "/readyz @ services/mcp_servers/market_server.py:951",
+          "value": "/readyz @ services/mcp_servers/market_server.py:953",
           "score": 10
         },
         {
-          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:931",
+          "value": "/v1/analytics/{tenant_id} @ services/mcp_servers/market_server.py:933",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:757",
+          "value": "/v1/mcp/tools @ services/mcp_servers/market_server.py:759",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:816",
+          "value": "/v1/mcp/tools/call @ services/mcp_servers/market_server.py:818",
           "score": 10
         },
         {
-          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:758",
+          "value": "/v1/mcp/tools/list @ services/mcp_servers/market_server.py:760",
           "score": 10
         },
         {
-          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:924",
+          "value": "/v1/price-history/{category} @ services/mcp_servers/market_server.py:926",
           "score": 10
         },
         {
-          "value": "/v1/procurement @ services/mcp_servers/market_server.py:886",
+          "value": "/v1/procurement @ services/mcp_servers/market_server.py:888",
           "score": 10
         },
         {
-          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:894",
+          "value": "/v1/procurement/{order_id} @ services/mcp_servers/market_server.py:896",
           "score": 10
         },
         {
-          "value": "/v1/products @ services/mcp_servers/market_server.py:869",
+          "value": "/v1/products @ services/mcp_servers/market_server.py:871",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:901",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:903",
           "score": 10
         },
         {
-          "value": "/v1/sales @ services/mcp_servers/market_server.py:907",
+          "value": "/v1/sales @ services/mcp_servers/market_server.py:909",
           "score": 10
         },
         {
-          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:881",
+          "value": "/v1/suppliers/{supplier_id} @ services/mcp_servers/market_server.py:883",
           "score": 10
         },
         {
@@ -47228,6 +47272,10 @@
     },
     {
       "path": "services/mcp_servers/generic_context_server.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/mcp_servers/input_supplier_commands.py",
       "kind": "backend"
     },
     {
@@ -83392,7 +83440,7 @@
         {
           "source": "services/sahool-platform/api/routers/inventory.py",
           "kind": "import",
-          "line": 8
+          "line": 13
         }
       ],
       "unresolved": []
@@ -84308,14 +84356,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/inventory_models.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
           "source": "services/sahool-platform/core/irrigation_water_analysis.py",
           "kind": "import",
-          "line": 92
+          "line": 95
         },
         {
           "source": "services/sahool-platform/core/lab_sampling.py",
           "kind": "import",
-          "line": 3
+          "line": 5
         }
       ],
       "unresolved": []
@@ -111238,6 +111291,11 @@
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
           "line": 84
+        },
+        {
+          "source": "services/sahool-platform/api/routers/alerts.py",
+          "kind": "import",
+          "line": 1084
         },
         {
           "source": "services/sahool-platform/api/routers/farm_operations_ledger.py",

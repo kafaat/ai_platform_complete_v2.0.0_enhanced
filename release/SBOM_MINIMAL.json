@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc2438979b8124c3867e241daec51030b27d1756297ff5f29372731443e7e12e"
+          "content": "b9c236f2feb050a5a70a0939b826cc252c1497c31cf4235bcf96a2fdef70e584"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99b4b03fc9752f48edd2fd1ee718cd219d3da4297af63580c02b7c2b0ea9abc4"
+          "content": "6a90a27c48848b274e43c7646195185e9aadec8b510961791a9afa05cc629e95"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8ab319d0bbf951e1da9689f7459c0fffe05ded52895d1c3d4e9baf021b76e806"
+          "content": "29ab339f97158dbc8ba8cd280cfa73224f4336d3b7fcbda07065fe625b4a949d"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -11105,7 +11105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a488a8f8fad53650ea837a6bfcffbc7945771105ab83d2a4244cf17f1bd663a"
+          "content": "e922586ceca44595ee902c4919263ea063c4d17b95b0f2da63e512bf7e00603a"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -11355,7 +11355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2c05f90453a44c26dd5c393d2d771c499366b6ee2bcd4afb5ea558afa3621801"
+          "content": "181a5cb038be0e442afc5fce9704786d4e4b60072977bff493dec81285c0d896"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -14639,6 +14639,26 @@
         }
       ],
       "name": "migrations/v353_inventory_batch_hold.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3caf7cce6ae51f3b5a87a934849abe2e8f53a011e6896e15301ecb2042d78022"
+        }
+      ],
+      "name": "migrations/v354_inventory_assurance.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffd571082de40c8d28af0451bc2a4c15d489c47545c550b85781497f2a9d0890"
+        }
+      ],
+      "name": "migrations/v354_inventory_assurance.sql",
       "type": "file"
     },
     {
@@ -26965,6 +26985,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "945242c2f8efc2b5fad7be3f59a189f0527a67c67bd37fa08f7d2c2202554139"
+        }
+      ],
+      "name": "services/mcp_servers/input_supplier_commands.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "8f44e8495d03d5adc678304b6b6ed57cc107aedc592b2dde6ac8edeca68ceea2"
         }
       ],
@@ -26975,7 +27005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "359f47933bb7e37ce0c5cce06513f1e6fef064cac4767231a6464c26ea606473"
+          "content": "d048bcf5de9d887ed78e632607231e38034a47894ab494a57a9df0e37d6b190c"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -31435,7 +31465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "66377e70f1ae868b5de4e194bc1d672df9680a5962924a4458d95727bd89fb63"
+          "content": "94e80ca1d7b92454794961cfd1abae864b1cb6a10692424c3d79e9179ae5ca96"
         }
       ],
       "name": "services/sahool-platform/Dockerfile",
@@ -32875,7 +32905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aee9f5408e92793162bfcde1e1785132b4224789abec88e20ec4b810988569f6"
+          "content": "f86faa8a0bc25f929e7b9c9130714a71f88156d4d7a671f3ce73e36c566b8059"
         }
       ],
       "name": "services/sahool-platform/api/inventory_models.py",
@@ -34505,7 +34535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05c16eccd5c7b874bf2a2de00cddd844281ea58501e1eca33a2c1ac7ecef48e5"
+          "content": "20f65e007810ac3378571c0e4e0e89e0cfad5b3eebbf448353e7d064d6d016b1"
         }
       ],
       "name": "services/sahool-platform/api/routers/inventory.py",
@@ -42765,7 +42795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a50523073bd1e457b56f26d8a07330a9199ad6de9af4be9f003007667a66bc9c"
+          "content": "4576098b83ea7623a105fb6f8db45392c24de55627f6cd58ea16307d4fe2f71b"
         }
       ],
       "name": "services/sahool-platform/tests/test_inventory_composition.py",
@@ -42775,7 +42805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68893cac28e28489b0096b6646b571e54b8b0ab5293b8f9ee8e9120192b24239"
+          "content": "b7f40dd1a01b9cea9340e4047db68d101947421573db767d8f56e623d01238b3"
         }
       ],
       "name": "services/sahool-platform/tests/test_inventory_disposition.py",
@@ -43155,7 +43185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a357ace50095756937d6e0e04409c1ebe7a4b658a6c446f7ad70cb247863cf5c"
+          "content": "98b6621c4c8482f4f7b6f8e40927aacc5c6dd0aa8abcf0784c36a4644af0adc8"
         }
       ],
       "name": "services/sahool-platform/tests/test_lab_sampling.py",
