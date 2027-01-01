@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,20 @@ async def _journey(monkeypatch) -> dict:
     async def fixed_plan(**_kwargs):
         return plan_at(window["best"]["hour_offset"])
 
+    class ForecastClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            anchor = cls(2026, 11, 16, tzinfo=UTC)
+            return anchor.astimezone(tz) if tz is not None else anchor.replace(tzinfo=None)
+
+    # Match plan_at's UTC origin. Unkeyed saves use the recommended day, so +3..+8
+    # must stay on one date while the keyed +28 retry must still cross midnight.
+    monkeypatch.setattr(weather_router, "datetime", ForecastClock)
+    assert (
+        len({weather_router._recommended_date_from_frame({"hour_offset": h}) for h in range(3, 9)})
+        == 1
+    )
+    assert weather_router._recommended_date_from_frame({"hour_offset": 28}) == "2026-11-17"
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     manager = await owner.fetchval(
         "INSERT INTO users (email, password_hash, full_name, role, tenant_id, active)"
