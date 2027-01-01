@@ -41,7 +41,7 @@ from shared.agronomy.numeric_validation import (
     validate_finite_result,
     validate_optional_numbers,
 )
-from shared.spray_window import confirmed_spray_window
+from shared.spray_window import confirmed_spray_window, single_spray_item
 
 
 class _SaltToleranceShim:
@@ -747,7 +747,7 @@ def _operation_plan_save_refusal(
     Both handlers supply the complete plan to check the selected spraying interval against
     its source frames. Standalone summary callers can check recommendation and safety flags.
     """
-    if not plan_item:
+    if not isinstance(plan_item, dict) or not plan_item:
         return {
             "reason_code": "no_recommended_weather_window",
             "message_ar": "لا توجد نافذة طقس موصى بها لهذه العملية؛ لا يُحفَظ شيء.",
@@ -755,7 +755,10 @@ def _operation_plan_save_refusal(
             "recommended": False,
             "safe": None,
         }
-    decision = (plan_item.get("best") or {}).get("operation") or {}
+    best = plan_item.get("best")
+    decision = best.get("operation") if isinstance(best, dict) else None
+    if not isinstance(decision, dict):
+        decision = {}
     facts = {
         "operation": plan_item.get("operation"),
         "suitability": decision.get("suitability"),
@@ -769,12 +772,10 @@ def _operation_plan_save_refusal(
             **facts,
         }
     if facts["operation"] == "spraying" and (plan is not None or plan_item.get("frames")):
-        items = (plan.get("operations") or []) if plan is not None else [plan_item]
-        spraying = [i for i in items if isinstance(i, dict) and i.get("operation") == "spraying"]
         facts["safe"] = (
             facts["safe"]
-            and spraying == [plan_item]
-            and confirmed_spray_window(plan_item.get("frames") or [], plan_item["best"])
+            and (plan is None or single_spray_item(plan) == plan_item)
+            and confirmed_spray_window(plan_item.get("frames") or [], best)
         )
     if not facts["safe"]:
         return {
