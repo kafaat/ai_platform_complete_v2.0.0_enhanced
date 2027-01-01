@@ -382,7 +382,11 @@ def test_diagnosis_referral_matches_immutable_crop_and_cultivar(source):
         )
 
     if source not in {"context", "manifest"}:
-        assert save() == {"status": "rejected", "reason": "referral_crop_mismatch"}
+        refused = {"status": "rejected", "reason": "referral_crop_mismatch"}
+        assert save() == refused
+        if source == "contradiction":
+            # Matching the manifest alone must not override the context snapshot.
+            assert save(crop_id="barley") == refused
         return
     assert save()["decision_id"]
     for key in ("crop_id", "cultivar_id"):
