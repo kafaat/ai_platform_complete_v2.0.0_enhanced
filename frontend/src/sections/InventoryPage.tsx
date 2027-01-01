@@ -4,19 +4,20 @@
 // على الانتهاء. الكتابة (إضافة صنف/دفعة) مُقيَّدة بالدور (canMutate). لا أرقام
 // مُلفَّقة — عند الخطأ/الفراغ تُعرض حالة صادقة (StateViews). 503 عند تعطيل DB.
 // ═══════════════════════════════════════════════════════════════
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Boxes, PackagePlus, PlusCircle, AlertTriangle, CalendarClock } from 'lucide-react';
 import {
   useInventoryItems, useExpiringBatches,
   useCreateInventoryItem, useAddInventoryBatch,
 } from '../hooks/useApi';
-import { useAuthStore } from '../hooks/useAuth';
-import { canMutate } from '../lib/permissions';
-import type { InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
-import { asApiError } from '../services/api';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { getAuthScope } from '../lib/authStorage';
+import { canManage, canMutate } from '../lib/permissions';
+import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
+import { asApiError, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
-import { Input } from '../components/ds/forms';
+import { Input, Select } from '../components/ds/forms';
 import { Modal } from '../components/ds/modal';
 import { DataTable, type Column } from '../components/ds/table';
 import { T } from '../components/ds/tokens';
@@ -44,11 +45,41 @@ const INVENTORY_CATEGORIES = [
 ] as const;
 
 // ── نموذج إضافة صنف (داخل Modal) ─────────────────────────────────
+type LabelUnit = InventoryComposition['active_ingredients'][number]['unit'];
+const labelUnits: LabelUnit[] = ['g/L', 'g/kg', '% w/w', '% w/v', '% v/v'];
+type IngredientDraft = { name: string; concentration: string; unit: LabelUnit | '' };
+const blankIngredient: IngredientDraft = { name: '', concentration: '', unit: '' };
+
+function readLabel(formulation: string, rows: IngredientDraft[]): InventoryComposition | null {
+  const active_ingredients: InventoryComposition['active_ingredients'] = [];
+  const names = new Set<string>();
+  if (!formulation.trim() || formulation.trim().length > 80) return null;
+  for (const row of rows) {
+    const name = row.name.trim();
+    const key = name.toLowerCase().replace(/\s+/g, ' ');
+    const concentration = Number(row.concentration);
+    if (!name || name.length > 120 || names.has(key) || !row.unit ||
+        !Number.isFinite(concentration) || concentration <= 0) return null;
+    names.add(key);
+    active_ingredients.push({ name, concentration, unit: row.unit });
+  }
+  return { formulation: formulation.trim(), active_ingredients };
+}
+
 function AddItemForm({ onClose, existingItems }: { onClose: () => void; existingItems: InventoryItem[] }) {
   const mut = useCreateInventoryItem();
   const [f, setF] = useState<{ category: string; name: string; unit: string; reorder_level: string; notes: string }>({
     category: '', name: '', unit: '', reorder_level: '', notes: '',
   });
+  const [formulation, setFormulation] = useState('');
+  const [rows, setRows] = useState([blankIngredient]);
+  const changeRow = (index: number, changes: Partial<IngredientDraft>) =>
+    setRows(prev => prev.map((row, i) => i === index ? { ...row, ...changes } : row));
+  const pesticide = f.category === 'pesticide';
+  const composition = pesticide ? readLabel(formulation, rows) : null;
+  const reorder = f.reorder_level.trim() === '' ? undefined : Number(f.reorder_level);
+  const validReorder = reorder === undefined || (Number.isFinite(reorder) && reorder >= 0);
+  const canSave = !!f.category && !!f.name.trim() && validReorder && (!pesticide || !!composition);
   // اقتراحات الاسم من أصناف الفئة المختارة (datalist: اقتراح لا قيد).
   const nameSuggestions = Array.from(new Set(
     existingItems
@@ -57,12 +88,13 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
   )).slice(0, 30);
 
   const onSubmit = () => {
-    if (!f.category.trim() || !f.name.trim()) return;
+    if (!canSave) return;
     const payload: NewInventoryItem = {
       category: f.category.trim(),
+      ...(composition ? { composition } : {}),
       name: f.name.trim(),
       ...(f.unit.trim() ? { unit: f.unit.trim() } : {}),
-      ...(f.reorder_level.trim() !== '' && !isNaN(Number(f.reorder_level)) ? { reorder_level: Number(f.reorder_level) } : {}),
+      ...(reorder !== undefined ? { reorder_level: reorder } : {}),
       ...(f.notes.trim() ? { notes: f.notes.trim() } : {}),
     };
     mut.mutate(payload, { onSuccess: () => onClose() });
@@ -78,7 +110,7 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
           <Button tone="gold" full={false} onClick={onClose} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}` }}>
             إلغاء
           </Button>
-          <Button full={false} onClick={onSubmit} disabled={mut.isPending || !f.category.trim() || !f.name.trim()}
+          <Button full={false} onClick={onSubmit} disabled={mut.isPending || !canSave}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <PlusCircle className="w-4 h-4" />
             {mut.isPending ? 'جارٍ الحفظ…' : 'حفظ الصنف'}
@@ -106,7 +138,34 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
           {nameSuggestions.map((n) => <option key={n} value={n} />)}
         </datalist>
         <Input label="الوحدة" value={f.unit} onChange={val => setF(v => ({ ...v, unit: val }))} placeholder="مثال: كيس" />
+        {pesticide && (
+          <fieldset className="sm:col-span-2 space-y-3">
+            <legend className="text-sm font-semibold">تركيبة المبيد حسب الملصق</legend>
+            <Input label="صيغة المستحضر" required value={formulation} onChange={setFormulation} placeholder="مثال EC" />
+            {rows.map((row, i) => (
+              <div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Input label={`المادة الفعالة ${i + 1}`} required value={row.name}
+                  onChange={name => changeRow(i, { name })} />
+                <Input label={`التركيز ${i + 1}`} required type="number" inputMode="decimal" value={row.concentration}
+                  onChange={concentration => changeRow(i, { concentration })} />
+                <Select<LabelUnit> label={`وحدة التركيز ${i + 1}`} required value={row.unit}
+                  options={labelUnits.map(value => ({ value, label: value }))}
+                  placeholder="اختر الوحدة" onChange={unit => changeRow(i, { unit })} />
+                {rows.length > 1 && (
+                  <Button tone="gold" full={false} onClick={() => setRows(prev => prev.filter((_, j) => i !== j))}>
+                    حذف المادة {i + 1}
+                  </Button>
+                )}
+              </div>
+            ))}
+            <Button full={false} disabled={rows.length >= 32} onClick={() => setRows(prev => [...prev, blankIngredient])}>
+              إضافة مادة فعالة
+            </Button>
+            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة.</p>}
+          </fieldset>
+        )}
         <Input label="حدّ إعادة الطلب" type="number" inputMode="decimal"
+          error={validReorder ? undefined : 'أدخل حدًا لا يقل عن صفر.'}
           value={f.reorder_level} onChange={val => setF(v => ({ ...v, reorder_level: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
@@ -122,15 +181,21 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
 // ── نموذج إضافة دفعة لصنف ─────────────────────────────────────────
 function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => void }) {
   const mut = useAddInventoryBatch();
-  const [f, setF] = useState<{ quantity: string; batch_code: string; production_date: string; expiry_date: string; supplier: string; notes: string }>({
-    quantity: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
+  const [f, setF] = useState<{ quantity: string; received_at: string; batch_code: string; production_date: string; expiry_date: string; supplier: string; notes: string }>({
+    quantity: '', received_at: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
   });
 
+  const traceRequired = item.category === 'pesticide' && !!item.composition;
+  const complete = !traceRequired || !!(f.batch_code.trim() && f.supplier.trim() && f.production_date && f.expiry_date);
+  const dates = [f.production_date, f.received_at, f.expiry_date].filter(Boolean);
+  const outOfOrder = dates.some((date, i) => i > 0 && date < dates[i - 1]);
+  const qty = Number(f.quantity);
+  const canSave = complete && !outOfOrder && !!f.quantity.trim() && Number.isFinite(qty) && qty >= 0;
   const onSubmit = () => {
-    const qty = Number(f.quantity);
-    if (f.quantity.trim() === '' || isNaN(qty)) return;
+    if (!canSave) return;
     const batch: NewInventoryBatch = {
       quantity: qty,
+      ...(f.received_at ? { received_at: f.received_at } : {}),
       ...(item.unit ? { unit: item.unit } : {}),
       ...(f.batch_code.trim() ? { batch_code: f.batch_code.trim() } : {}),
       ...(f.production_date ? { production_date: f.production_date } : {}),
@@ -151,7 +216,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
           <Button tone="gold" full={false} onClick={onClose} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}` }}>
             إلغاء
           </Button>
-          <Button tone="gold" full={false} onClick={onSubmit} disabled={mut.isPending || f.quantity.trim() === '' || isNaN(Number(f.quantity))}
+          <Button tone="gold" full={false} onClick={onSubmit} disabled={mut.isPending || !canSave}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <PackagePlus className="w-4 h-4" />
             {mut.isPending ? 'جارٍ الحفظ…' : 'حفظ الدفعة'}
@@ -162,23 +227,26 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Input label={`الكميّة${item.unit ? ` (${item.unit})` : ''}`} required type="number" inputMode="decimal"
           value={f.quantity} onChange={val => setF(v => ({ ...v, quantity: val }))} />
-        <Input label="رمز الدفعة" value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
-        <Input label="تاريخ الإنتاج" type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
-        <Input label="تاريخ الانتهاء" type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
-        <Input label="المورّد" value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
+        <Input label="رمز الدفعة" required={traceRequired} value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
+        <Input label="تاريخ الإنتاج" required={traceRequired} type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
+        <Input label="تاريخ الاستلام" type="date" hint="اتركه فارغًا لاستلام اليوم." value={f.received_at}
+          onChange={val => setF(v => ({ ...v, received_at: val }))} />
+        <Input label="تاريخ الانتهاء" required={traceRequired} type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
+        <Input label="المورّد" required={traceRequired} value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
         </div>
       </div>
+      {outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
       {mut.isError && (
-        <p className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. حاول مرّة أخرى.')}</p>
+        <p role="alert" className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. تحقّق من البيانات ومن أن تاريخ الاستلام ليس في المستقبل.')}</p>
       )}
     </Modal>
   );
 }
 
 // ── الأصناف القاربة على الانتهاء ──────────────────────────────────
-function ExpiringSection() {
+function ExpiringSection({ onTrace }: { onTrace?: (id: string) => void }) {
   const { data, isLoading, isError, error, refetch } = useExpiringBatches(30);
 
   if (isLoading) return <LoadingState message="جارٍ تحميل الأصناف القاربة على الانتهاء…" />;
@@ -202,13 +270,132 @@ function ExpiringSection() {
     },
   ];
 
+  if (onTrace) {
+    columns.push({
+      key: 'batch_id', label: 'معرّف الدفعة',
+      render: b => <div className="flex flex-wrap items-center gap-2">
+        <bdi>{b.batch_id}</bdi>
+        <Button full={false} onClick={() => onTrace(b.batch_id)}>تتبّع الدفعة</Button>
+      </div>,
+    });
+  }
+
   return <DataTable<ExpiringRow> columns={columns} rows={batches as ExpiringRow[]} rowKey={b => b.batch_id} />;
+}
+
+type TraceRow = InventoryTraceEntry & Record<string, unknown>;
+const traceColumns: Column<TraceRow>[] = [
+  { key: 'operation_date', label: 'تاريخ العملية' },
+  { key: 'operation_id', label: 'معرّف العملية' },
+  { key: 'farm_id', label: 'المزرعة' },
+  { key: 'field_id', label: 'الحقل' },
+  { key: 'season_id', label: 'الموسم' },
+  { key: 'deducted', label: 'الكمية المصروفة', render: r =>
+    r.deducted == null ? '—' : <bdi>{r.deducted} {r.deducted_unit || 'وحدة غير محددة'}</bdi> },
+];
+
+type TraceState =
+  | { status: 'loading' }
+  | { status: 'failed'; message: string }
+  | { status: 'ready'; page: InventoryTracePage; number: number };
+
+// The parent remounts this section on account, tenant, role or session change.
+// Keep only the current page in memory and discard superseded responses.
+function BatchSection({ scope }: { scope: string | null }) {
+  const [id, setId] = useState('');
+  const [trace, setTrace] = useState<TraceState | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = !!scope && scope === getAuthScope();
+  useEffect(() => () => request.current?.abort(), []);
+
+  function edit(value: string) {
+    request.current?.abort();
+    setTrace(null);
+    setId(value);
+  }
+
+  async function search(value: string, cursor?: string, number = 1) {
+    const batch = value.trim();
+    edit(batch);
+    if (!scope || scope !== getAuthScope() || !batch || batch.length > 50) return;
+    const controller = new AbortController();
+    request.current = controller;
+    heading.current?.focus();
+    setTrace({ status: 'loading' });
+    try {
+      const page = await getInventoryTrace(batch, cursor, controller.signal, scope);
+      if (!controller.signal.aborted && getAuthScope() === scope) {
+        setTrace({ status: 'ready', page, number });
+      }
+    } catch (err) {
+      if (controller.signal.aborted || getAuthScope() !== scope) return;
+      const status = asApiError(err).response?.status;
+      const message = status === 403 ? 'لا تملك صلاحية تتبّع الدفعات.'
+        : status === 404 || status === 503 ? 'خدمة تتبّع الدفعات غير متاحة حاليًا.'
+        : 'تعذّر تحميل الإيصالات. تحقّق من المعرّف وأعد البحث من البداية.';
+      setTrace({ status: 'failed', message });
+    }
+  }
+
+  const tooLong = id.trim().length > 50;
+  const page = trace?.status === 'ready' ? trace.page : null;
+  const first = page?.entries[0];
+  return (
+    <>
+      {/* الأصناف القاربة على الانتهاء */}
+      <Card style={{ background: T.card2 }}>
+        <div className="flex items-center gap-2 mb-3">
+          <CalendarClock className="w-4 h-4" style={{ color: T.warn }} />
+          <span className="text-sm font-semibold" style={{ color: T.ink }}>قاربت على الانتهاء (خلال 30 يوماً)</span>
+        </div>
+        <ExpiringSection onTrace={visible ? batchId => search(batchId) : undefined} />
+      </Card>
+      {visible && (
+        <Card style={{ background: T.card2 }}>
+          <div className="space-y-3">
+            <h3 ref={heading} tabIndex={-1} className="font-semibold">تتبّع صرف الدفعات</h3>
+            <p className="text-sm" style={{ color: T.muted }}>
+              يعرض البحث إيصالات الصرف الناجحة المحفوظة ضمن صلاحياتك، حتى 500 إيصال في الصفحة.
+              قد تتغيّر النتائج أثناء التصفّح. لا يرسل البحث إشعارات استدعاء.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <Input label="معرّف الدفعة" required value={id} onChange={edit}
+                placeholder="المعرّف الداخلي للدفعة" error={tooLong ? 'الحد الأقصى 50 حرفًا.' : undefined} />
+              <Button full={false} disabled={!id.trim() || tooLong || trace?.status === 'loading'}
+                onClick={() => search(id)}>عرض الإيصالات</Button>
+            </div>
+            {trace?.status === 'loading' && <LoadingState message="جارٍ تحميل إيصالات الصرف…" />}
+            {trace?.status === 'failed' && <p role="alert" style={{ color: T.warn }}>{trace.message}</p>}
+            {page && trace?.status === 'ready' && (
+              <>
+                <p role="status">الصفحة {trace.number} · عدد الإيصالات في هذه الصفحة {page.total}</p>
+                {first && <p className="text-sm">
+                  رمز الدفعة <bdi>{first.batch_code || '—'}</bdi> · المورّد <bdi>{first.supplier || '—'}</bdi>
+                  {' · '}{first.on_hold ? 'الدفعة محجوزة حاليًا' : 'الدفعة غير محجوزة حاليًا'}
+                </p>}
+                <DataTable<TraceRow> columns={traceColumns} rows={page.entries as TraceRow[]}
+                  rowKey={r => r.operation_id} emptyTitle="لا توجد إيصالات محفوظة لهذه الدفعة ضمن نطاقك." />
+                {page.truncated && page.next_inventory_cursor && (
+                  <Button full={false} onClick={() => search(id, page.next_inventory_cursor, trace.number + 1)}>
+                    الصفحة التالية
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </Card>
+      )}
+    </>
+  );
 }
 
 // ── الصفحة ────────────────────────────────────────────────────────
 export default function InventoryPage() {
   const role = useAuthStore(s => s.user?.role);
   const mayMutate = canMutate(role);
+  const identity = useAuthSessionQueryIdentity();
+  const scope = identity && canManage(role) ? JSON.stringify([identity[0], String(identity[1])]) : null;
 
   const { data, isLoading, isError, error, refetch } = useInventoryItems();
   const [showAddItem, setShowAddItem] = useState(false);
@@ -307,14 +494,7 @@ export default function InventoryPage() {
         )}
       </Card>
 
-      {/* الأصناف القاربة على الانتهاء */}
-      <Card style={{ background: T.card2 }}>
-        <div className="flex items-center gap-2 mb-3">
-          <CalendarClock className="w-4 h-4" style={{ color: T.warn }} />
-          <span className="text-sm font-semibold" style={{ color: T.ink }}>قاربت على الانتهاء (خلال 30 يوماً)</span>
-        </div>
-        <ExpiringSection />
-      </Card>
+      <BatchSection key={JSON.stringify(identity)} scope={scope} />
     </div>
   );
 }

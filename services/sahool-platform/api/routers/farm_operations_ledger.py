@@ -284,8 +284,14 @@ async def list_operation_ledger_records(
     nursery_batch_id: str | None = None,
     compare_nursery_batch_id: str | None = None,
     inventory_batch_id: str | None = None,
+    inventory_cursor: str | None = None,
 ):
+    """For truncated receipt traces, send next_inventory_cursor as inventory_cursor
+    with the same filters. Each page rechecks visibility and retained receipts;
+    total counts only this page. This is a live view, not a frozen snapshot."""
     _require_enabled()
+    if inventory_cursor is not None and inventory_batch_id is None:
+        raise HTTPException(422, "invalid_inventory_cursor")
     if inventory_batch_id is not None:
         if not has_permission(user, Permission.INVENTORY_MANAGE):
             raise HTTPException(403, "inventory_trace_requires_inventory_manage")
@@ -312,7 +318,7 @@ async def list_operation_ledger_records(
         async with tenant_connection(user) as conn:
             if field_id:
                 await _assert_field_in_tenant(conn, field_id)
-            rows = await ledger_core.fetch_operation_records(
+            return await ledger_core.fetch_operation_records(
                 conn,
                 tenant_id=str(user.tenant_id),
                 visible_operation_sql=on_visible_operation("farm_operation_ledger"),
@@ -322,20 +328,14 @@ async def list_operation_ledger_records(
                 date_range=(date_from, date_to),
                 inventory_batch_id=inventory_batch_id,
                 farm_id=farm_id,
+                inventory_cursor=inventory_cursor,
             )
+    except ledger_core.InvalidInventoryCursor as exc:
+        raise HTTPException(422, "invalid_inventory_cursor") from exc
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("جلب سجل العمليات الزراعية", e) from e
-    coverage = {}
-    if inventory_batch_id is not None:
-        coverage = {"source": "retained_deduction_receipts", "truncated": len(rows) > 500}
-        rows = rows[:500]
-    return {
-        "entries": [dict(r) | {"operation_date": r["operation_date"].isoformat()} for r in rows],
-        "total": len(rows),
-        **coverage,
-    }
 
 
 @router.get("/api/v1/farm-ledger/summary")

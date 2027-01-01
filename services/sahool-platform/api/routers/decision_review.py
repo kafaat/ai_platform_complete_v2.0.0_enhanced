@@ -382,10 +382,20 @@ async def verify_execution_outcome_boundary(
     await refuse_unbound_advice(req)
     from api.decision_service_client import verify_execution_outcome as ds_verify_execution_outcome
 
+    async def submit(request_id, payload, **identity):
+        # Internal only. Undeclared public input can never supply the attestation.
+        payload.pop("irrigation_receipt", None)
+        if payload["verification_state"] == "verified_success" and payload[
+            "evidence_snapshot_id"
+        ].startswith("irrigation_"):
+            from api.irrigation_closed_loop_runtime import metered_outcome_receipt
+
+            if receipt := await metered_outcome_receipt(user, request_id, payload):
+                payload["irrigation_receipt"] = receipt
+        return await ds_verify_execution_outcome(request_id, payload, **identity)
+
     try:
-        result = await farm_scope.granted(
-            user, ds_verify_execution_outcome, decision_id=req.decision_id
-        )(
+        result = await farm_scope.granted(user, submit, decision_id=req.decision_id)(
             execution_request_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,

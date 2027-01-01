@@ -1368,10 +1368,8 @@ async def test_another_tenant_sees_and_changes_nothing(farm):
 
 # ── 10. the outcome, for learning ───────────────────────────────────────────────────────────
 async def test_a_successful_automatic_run_cannot_be_recorded_as_a_success(farm):
-    """FARM180-AUTOMATIC-SUCCESS-OUTCOME-IMPOSSIBLE-01. The valve acked, the meter was read and
-    the ledger is booked, yet decision-service refuses the outcome: its receipt is written when
-    the command is published and never learns of the device's ack. Every equipment success is
-    refused by this branch, so only failures can teach."""
+    """FARM180-AUTOMATIC-SUCCESS-OUTCOME-IMPOSSIBLE-01. An arbitrary reference
+    and a broker receipt still do not prove device acknowledgement or delivery."""
     await farm.budget(SHARE_M3)
     run, _ = await _irrigate_a(farm)
     await farm.tick()
@@ -1392,6 +1390,137 @@ async def test_a_successful_automatic_run_cannot_be_recorded_as_a_success(farm):
     assert "receipt_lacks_device_ack" in json.dumps(refused)
     failure = {**body, "verification_state": "verified_failure", "idempotency_key": "o2"}
     assert (await farm.call("verifier", "POST", path, failure))["success"] is False
+
+
+async def test_metered_outcome_needs_the_matching_owner_and_is_recorded_once(farm, monkeypatch):
+    from workers.canonical_execution_learning_worker import handle_envelope
+
+    from tests_v9.test_automatic_settlement_sweep_live_pg import OUTCOME_TEST_KEY
+
+    await farm.budget(SHARE_M3)
+    run, _ = await _irrigate_a(farm)
+    await farm.tick()
+    (event,) = await farm.completions(run["plan_id"])
+    envelope = await farm.envelope(event)
+    row = await farm.decision_row(run)
+    path = f"/api/v1/execution-requests/{run['command_id']}/verify-outcome"
+    body = {
+        "execution_plan_id": run["plan_id"],
+        "dispatch_authorization_id": run["authorization_id"],
+        "decision_id": run["decision_id"],
+        "receipt_id": row["receipt_id"],
+        "verification_state": "verified_success",
+        "evidence_snapshot_id": "irrigation_" + envelope["payload"]["ledger_event_digest"],
+        "actual": {"m3": A_USED_M3},
+        "idempotency_key": "metered",
+    }
+
+    async def counts():
+        conn = await asyncpg.connect(farm.decision_dsn)
+        try:
+            return tuple(
+                await conn.fetchrow(
+                    """SELECT (SELECT count(*) FROM outcome_record WHERE tenant_id=$1::uuid AND execution_request_id=$2),
+                          (SELECT count(*) FROM decision_outbox_events WHERE tenant_id=$1::uuid
+                           AND event_type='EXECUTION_OUTCOME_VERIFIED' AND payload->>'execution_request_id'=$2)""",
+                    farm.tenant,
+                    run["command_id"],
+                )
+            )
+        finally:
+            await conn.close()
+
+    monkeypatch.delenv("IRRIGATION_OUTCOME_SIGNING_KEY", raising=False)
+    await farm.call("verifier", "POST", path, body, expect=409)
+    monkeypatch.setenv("IRRIGATION_OUTCOME_SIGNING_KEY", OUTCOME_TEST_KEY)
+    for change in (
+        {"evidence_snapshot_id": "irrigation_" + "0" * 64},
+        {"receipt_id": "other"},
+        {"execution_plan_id": "other"},
+        {"actual": {"m3": A_USED_M3 + 1}},
+        {"metrics": {"unverified": 1}},
+    ):
+        await farm.call("verifier", "POST", path, {**body, **change}, expect=409)
+    await farm.call("verifier", "POST", path, body, tenant=farm.other, expect=404)
+    assert await counts() == (0, 0)
+    first = await farm.call("verifier", "POST", path, body)
+    replay = await farm.call("verifier", "POST", path, body)
+    assert first["success"] and not first["replay"]
+    assert replay["replay"] and replay["outcome_id"] == first["outcome_id"]
+    assert await counts() == (1, 1)
+    assert len(await farm.completions(run["plan_id"])) == 1
+    results = [await handle_envelope(farm.app_pool, envelope) for _ in range(2)]
+    assert [r["status"] for r in results] == ["completed", "replayed"]
+
+
+@pytest.mark.parametrize("gap", ["meter", "broker", "simulated", "command_digest"])
+async def test_metered_outcome_refuses_lost_or_inconsistent_evidence(farm, monkeypatch, gap):
+    """Only the broker case stops before the device ACK. The others use a real booking."""
+    from tests_v9.test_automatic_settlement_sweep_live_pg import OUTCOME_TEST_KEY
+
+    monkeypatch.setenv("IRRIGATION_OUTCOME_SIGNING_KEY", OUTCOME_TEST_KEY)
+    await farm.budget(SHARE_M3)
+    if gap == "broker":
+        _, run = await farm.prepared("A", mm=A_DOSE_MM, opened=_local_noon(1))
+        run["execute"] = await farm.execute("A", run, duration=1800)
+        assert await farm.dispatch() == 1
+        assert not await farm.completions(run["plan_id"])
+        pointer = {"ledger_event_digest": "0" * 64}
+    else:
+        run, _ = await _irrigate_a(farm)
+        await farm.tick()
+        (event,) = await farm.completions(run["plan_id"])
+        pointer = (await farm.envelope(event))["payload"]
+    row = await farm.decision_row(run)
+    path = f"/api/v1/execution-requests/{run['command_id']}/verify-outcome"
+    body = {
+        "execution_plan_id": run["plan_id"],
+        "dispatch_authorization_id": run["authorization_id"],
+        "decision_id": run["decision_id"],
+        "receipt_id": row["receipt_id"],
+        "verification_state": "verified_success",
+        "evidence_snapshot_id": "irrigation_" + pointer["ledger_event_digest"],
+        "actual": {"m3": A_USED_M3},
+        "idempotency_key": "incomplete",
+    }
+    conn = await asyncpg.connect(farm.decision_dsn)
+    try:
+        if gap == "meter":
+            # The observation ledger is append-only. Exercise an unavailable
+            # read at the owner boundary without modifying that history.
+            from api import irrigation_closed_loop_runtime as runtime
+
+            async def no_measurements(*args, **kwargs):
+                return []
+
+            monkeypatch.setattr(runtime, "_load_observations", no_measurements)
+        elif gap == "command_digest":
+            assert (
+                await farm.admin.execute(
+                    """UPDATE device_commands_log SET payload=payload||'{"duration_sec":2}'::jsonb
+                   WHERE command_id=$1""",
+                    run["command_id"],
+                )
+                == "UPDATE 1"
+            )
+        elif gap == "simulated":
+            assert (
+                await conn.execute(
+                    """UPDATE decision_execution_requests SET receipt_payload=receipt_payload ||
+                   '{"actuator_mode":"simulation","simulated":true}'::jsonb WHERE execution_request_id=$1""",
+                    run["command_id"],
+                )
+                == "UPDATE 1"
+            )
+        await farm.call("verifier", "POST", path, body, expect=409)
+        for query in (
+            "SELECT count(*) FROM outcome_record WHERE execution_request_id=$1",
+            """SELECT count(*) FROM decision_outbox_events WHERE event_type='EXECUTION_OUTCOME_VERIFIED'
+               AND payload->>'execution_request_id'=$1""",
+        ):
+            assert await conn.fetchval(query, run["command_id"]) == 0
+    finally:
+        await conn.close()
 
 
 async def test_a_settled_automatic_run_tells_the_learning_worker(farm):

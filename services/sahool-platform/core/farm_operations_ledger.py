@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -1763,6 +1765,38 @@ async def record_farm(conn, kind, *args):
     return written
 
 
+class InvalidInventoryCursor(ValueError):
+    """A malformed position or one belonging to different trace filters."""
+
+
+def _trace_cursor(scope: bytes, day: date, created: datetime, operation_id: str) -> str:
+    # This checksum detects filter changes and damaged bookmarks. It is not
+    # authorization: the database reapplies visibility and receipts on every page.
+    position = f"{day.isoformat()}|{created.isoformat()}|{operation_id}".encode()
+    token = base64.urlsafe_b64encode(position).decode().rstrip("=")
+    return token + "." + hashlib.sha256(scope + position).hexdigest()
+
+
+def _trace_position(cursor: str, scope: bytes) -> tuple[date, datetime, str]:
+    try:
+        if len(cursor) > 1024:
+            raise InvalidInventoryCursor
+        token = cursor.partition(".")[0]
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        day, stamp, operation_id = raw.decode().split("|", 2)
+        position = date.fromisoformat(day), datetime.fromisoformat(stamp), operation_id
+    except (ValueError, OverflowError) as exc:
+        raise InvalidInventoryCursor from exc
+    if (
+        not operation_id
+        or "\x00" in operation_id
+        or position[1].tzinfo is None
+        or _trace_cursor(scope, *position) != cursor
+    ):
+        raise InvalidInventoryCursor
+    return position
+
+
 async def fetch_operation_records(
     conn: Any,
     *,
@@ -1774,6 +1808,7 @@ async def fetch_operation_records(
     date_range: tuple[date | None, date | None],
     inventory_batch_id: str | None,
     farm_id: str | None,
+    inventory_cursor: str | None = None,
 ):
     """List visible operations, optionally tracing a batch through deduction receipts."""
     date_from, date_to = date_range
@@ -1818,12 +1853,33 @@ async def fetch_operation_records(
                   AND r->>'batch_id'=b.batch_id AND r->>'item_id'=b.item_id
                 ORDER BY c.created_at DESC, c.command_id LIMIT 1
             ) trace ON true """
-        trace_columns = ", trace.* "
+        trace_columns = ", trace.*, created_at AS trace_created_at "
         ordering = " ORDER BY operation_date DESC, created_at DESC, operation_id LIMIT 501"
         if farm_id is not None:
             args.append(farm_id)
             clauses.append(f"farm_id = ${len(args)}")
-    return await conn.fetch(
+        scope = json.dumps(
+            [
+                tenant_id,
+                farm_id,
+                inventory_batch_id,
+                field_id,
+                task_id,
+                season_id,
+                date_from,
+                date_to,
+            ],
+            default=str,
+        ).encode()
+        if inventory_cursor is not None:
+            n = len(args)
+            args.extend(_trace_position(inventory_cursor, scope))
+            # Descending dates, then ascending unique operation ID on exact ties.
+            clauses.append(
+                f"((operation_date, created_at) < (${n + 1}, ${n + 2}) OR "
+                f"((operation_date, created_at) = (${n + 1}, ${n + 2}) AND operation_id > ${n + 3}))"
+            )
+    rows = await conn.fetch(
         "SELECT operation_id, season_id, production_unit_id, farm_id, field_id, task_id, "
         "operation_type, operation_date, execution_mode, contractor_id, status, "
         "cost_amount, cost_category, currency, sync_status, notes "
@@ -1835,3 +1891,16 @@ async def fetch_operation_records(
         + ordering,
         *args,
     )
+    entries = [dict(row) for row in rows[:500]]
+    page = {"entries": entries, "total": len(entries)}
+    if inventory_batch_id is not None:
+        page.update(source="retained_deduction_receipts", truncated=len(rows) > 500)
+        if page["truncated"]:
+            last = entries[-1]
+            page["next_inventory_cursor"] = _trace_cursor(
+                scope, last["operation_date"], last["trace_created_at"], last["operation_id"]
+            )
+    for entry in entries:
+        entry.pop("trace_created_at", None)
+        entry["operation_date"] = entry["operation_date"].isoformat()
+    return page

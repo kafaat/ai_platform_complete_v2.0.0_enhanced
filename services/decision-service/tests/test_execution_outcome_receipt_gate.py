@@ -252,3 +252,53 @@ def test_task_receipts_keep_the_existing_contract(monkeypatch):
         receipt_payload={"provider_task_id": "t-1"},
     )
     assert _verify(monkeypatch, conn, "verified_success")["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "tenant",
+        "field",
+        "season",
+        "device",
+        "execution_request",
+        "verified_by",
+        "plan",
+        "authorization",
+        "decision",
+        "receipt",
+        "snapshot",
+        "idempotency",
+        "ack",
+        "truth",
+        "measured_m3",
+        "signature",
+    ],
+)
+def test_metered_receipt_cannot_move_to_another_scope_or_measurement(monkeypatch, field):
+    import secrets
+
+    from shared import irrigation_outcome_receipt as proof
+
+    monkeypatch.setenv("IRRIGATION_OUTCOME_SIGNING_KEY", secrets.token_urlsafe(48))
+    scope = proof.binding(
+        tenant_id=TENANT,
+        field_id="field",
+        season_id="season",
+        device_id="device",
+        request_id="exec_1",
+        verified_by="operator",
+        request=vars(_payload("verified_success")),
+    )
+    receipt = proof.issue(scope, ack_digest="a" * 64, truth_digest="b" * 64, volume_m3=10)
+    claim = {"actual": {"m3": 10}, "metrics": {}}
+    assert proof.matches(scope, receipt, **claim)
+    assert not proof.matches(scope, receipt, actual={"m3": True}, metrics={})
+    with monkeypatch.context() as clock:
+        clock.setattr(proof.time, "time", lambda: receipt["issued_at"] + 61)
+        assert not proof.matches(scope, receipt, **claim)
+    if field in scope:
+        scope[field] = "other"
+    else:
+        receipt[field] = "c" * 64
+    assert not proof.matches(scope, receipt, **claim)

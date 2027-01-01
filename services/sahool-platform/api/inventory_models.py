@@ -7,9 +7,9 @@ self-contained: تعتمد على pydantic + stdlib فقط.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 
 # ─── المخزون (Inventory) — الطبقة ١٠ (v22) ───────────────────────
@@ -47,17 +47,29 @@ class InventoryComposition(BaseModel):
         return self
 
 
+def _reject_boolean_quantity(value):
+    if isinstance(value, bool):
+        raise ValueError("inventory_boolean_quantity")
+    return value
+
+
+# Retain numeric strings accepted by existing clients, but never turn true into one unit.
+StockQuantity = Annotated[
+    float, Field(ge=0, allow_inf_nan=False), BeforeValidator(_reject_boolean_quantity)
+]
+
+
 class InventoryItemRequest(BaseModel):
     composition: InventoryComposition | None = None
     category: str = Field(pattern="^(fertilizer|pesticide|seed|spare_part|other)$")
     name: str = Field(min_length=1, max_length=120)
     unit: str = "unit"
-    reorder_level: float | None = Field(default=None, ge=0)
+    reorder_level: StockQuantity | None = None
     notes: str | None = None
 
 
 class InventoryBatchRequest(BaseModel):
-    quantity: float = Field(ge=0)
+    quantity: StockQuantity
     unit: str | None = None
     batch_code: str | None = Field(default=None, max_length=80)
     production_date: str | None = None

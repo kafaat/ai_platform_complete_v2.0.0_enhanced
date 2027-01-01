@@ -1,4 +1,5 @@
 import { fieldBoundary } from '../lib/fieldBoundary';
+import { getAuthScope } from '../lib/authStorage';
 import type { ScoutPhotoEvidenceContext } from '../lib/pestEscalationLineage';
 import type { InspectionPlanReference } from '../lib/inspectionMaintenancePlan';
 // ═══════════════════════════════════════════════════════════════
@@ -1830,7 +1831,16 @@ export * from './api/reports';
 // ربط حقيقيّ عبر البوابة (kong). لا fallback وهميّ — كميّات/مخزون حقيقيّة، الخطأ
 // يُعلَن للـUI (حالة خطأ/فراغ). 503 يُرمى عند تعطيل قاعدة البيانات على الخادم.
 // ══════════════════════════════════════════════════════════════════
+export interface InventoryComposition {
+  formulation: string;
+  active_ingredients: {
+    name: string;
+    concentration: number;
+    unit: 'g/L' | 'g/kg' | '% w/w' | '% w/v' | '% v/v';
+  }[];
+}
 export interface InventoryItem {
+  composition?: InventoryComposition | null;
   item_id:        string;
   category:       string;
   name:           string;
@@ -1849,6 +1859,7 @@ export interface ExpiringBatch {
   expiry_date: string;
 }
 export interface NewInventoryItem {
+  composition?: InventoryComposition;
   category:       string;
   name:           string;
   unit?:          string;
@@ -1878,6 +1889,55 @@ export const createInventoryItem = (payload: NewInventoryItem): Promise<Inventor
 
 export const addInventoryBatch = (itemId: string, payload: NewInventoryBatch): Promise<unknown> =>
   kongApi.post(`/api/v1/inventory/items/${itemId}/batches`, payload).then(r => r.data);
+
+export interface InventoryTraceEntry {
+  operation_id: string;
+  operation_type: string;
+  operation_date: string;
+  batch_id: string;
+  batch_code: string | null;
+  supplier: string | null;
+  farm_id: string | null;
+  field_id: string | null;
+  season_id: string | null;
+  deducted: string | null;
+  deducted_unit: string | null;
+  on_hold: boolean;
+}
+export interface InventoryTracePage {
+  source: 'retained_deduction_receipts';
+  entries: InventoryTraceEntry[];
+  total: number; // Count for this page only.
+  truncated: boolean;
+  next_inventory_cursor?: string;
+}
+
+// Older servers may ignore the batch filter and return an ordinary operation list.
+// Only a retained deduction receipt is evidence of inventory use.
+export async function getInventoryTrace(
+  batchId: string, cursor?: string, signal?: AbortSignal, expectedAuthScope = getAuthScope(),
+): Promise<InventoryTracePage> {
+  if (!expectedAuthScope || expectedAuthScope !== getAuthScope()) throw new Error('Inventory session unavailable');
+  if (!batchId.trim() || batchId.length > 50 || (cursor !== undefined && !cursor.trim())) {
+    throw new Error('Invalid inventory trace request');
+  }
+  const { data } = await kongApi.get<InventoryTracePage>('/api/v1/farm-ledger/operations', {
+    params: { inventory_batch_id: batchId, ...(cursor ? { inventory_cursor: cursor } : {}) },
+    expectedAuthScope, signal,
+  });
+  if (signal?.aborted || getAuthScope() !== expectedAuthScope) throw new Error('Inventory session changed');
+  const next = data?.next_inventory_cursor;
+  if (data?.source !== 'retained_deduction_receipts' || !Array.isArray(data.entries)
+    || data.total !== data.entries.length || typeof data.truncated !== 'boolean'
+    || (data.truncated ? !data.total || typeof next !== 'string' || !next.trim() || next === cursor : next !== undefined)
+    || !data.entries.every(row => row?.batch_id === batchId && typeof row.on_hold === 'boolean'
+      && [row.operation_id, row.operation_type, row.operation_date].every(v => typeof v === 'string' && v.trim())
+      && [row.farm_id, row.field_id, row.season_id, row.batch_code, row.supplier, row.deducted, row.deducted_unit]
+        .every(v => v === null || typeof v === 'string'))) {
+    throw new Error('Invalid inventory trace response');
+  }
+  return data;
+}
 
 // ══════════════════════════════════════════════════════════════════
 // EQUIPMENT — إدارة المعدّات وسجلّ الصيانة (حيّ، مُقيَّد بالدور والمستأجِر)

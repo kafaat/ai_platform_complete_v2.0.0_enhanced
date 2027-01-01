@@ -766,3 +766,91 @@ def test_trace_inventory_receipts(monkeypatch):
         assert await live.stock() == 6.0
 
     _run(monkeypatch, case, flag=True)
+
+
+def test_inventory_trace_continues_across_ties_without_replaying_newer_rows(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        owner = _user(live.tenant)
+
+        async def seed(first, last):
+            # Cross the boundary within a timestamp tie, then across both older
+            # timestamps and earlier operation dates. Row 504 has no valid receipt.
+            await live.owner.execute(
+                """
+                WITH operations AS (
+                    INSERT INTO farm_operation_ledger
+                        (operation_id, tenant_id, farm_id, operation_type, operation_date, created_at)
+                    SELECT $1::text || '-' || lpad(i::text, 3, '0'), $2::uuid, $1, 'fertilization',
+                           date '2026-01-02' - CASE WHEN i = 503 THEN 1 ELSE 0 END,
+                           timestamptz '2026-01-03 00:00:00.123456+00'
+                               - CASE WHEN i = 502 THEN interval '1 sec' ELSE interval '0' END
+                      FROM generate_series($3::int, $4::int) AS i
+                    RETURNING operation_id, tenant_id
+                )
+                INSERT INTO commands
+                    (command_id, command_type, actor_id, tenant_id, payload, source, status, result)
+                SELECT gen_random_uuid(), 'farm_ledger.operation.create', 'tester', tenant_id, '{}',
+                       'web', CASE WHEN operation_id LIKE '%-504' THEN 'failed' ELSE 'succeeded' END,
+                       jsonb_build_object(
+                           'operation_id', operation_id,
+                           'inventory_deduction', jsonb_build_object(
+                               'applied', true, 'receipts', jsonb_build_array(jsonb_build_object(
+                                   'operation_id', operation_id, 'batch_id', $5::text,
+                                   'item_id', $6::text, 'quantity_deducted', 1, 'unit', 'kg'
+                               ))
+                           )
+                       )
+                  FROM operations
+                """,
+                live.farm_id,
+                live.tenant,
+                first,
+                last,
+                live.batch_id,
+                live.item_id,
+            )
+
+        async def trace(cursor=None, **changes):
+            params = dict(
+                user=owner,
+                inventory_batch_id=live.batch_id,
+                farm_id=live.farm_id,
+                date_from=None,
+                date_to=None,
+                inventory_cursor=cursor,
+            )
+            return await router.list_operation_ledger_records(**(params | changes))
+
+        await seed(1, 504)
+        first = await trace()
+        assert first["truncated"] and first["total"] == 500
+        cursor = first["next_inventory_cursor"]
+        assert isinstance(cursor, str) and cursor
+        await seed(0, 0)  # sorts before page one, so OFFSET would repeat row 500
+        second = await trace(cursor)
+        assert not second["truncated"] and second["total"] == 3
+        assert "next_inventory_cursor" not in second
+        assert [r["operation_id"] for r in first["entries"] + second["entries"]] == [
+            f"{live.farm_id}-{i:03}" for i in range(1, 504)
+        ]
+
+        for changes in (
+            {"user": _user(live.other_tenant)},
+            {"farm_id": None},
+            {"inventory_batch_id": live.foreign_batch},
+            {"inventory_batch_id": None},
+            {"date_to": date(2026, 1, 2)},
+            {"inventory_cursor": "!invalid!"},
+            {"inventory_cursor": "x" * 8192},
+        ):
+            with pytest.raises(HTTPException) as invalid:
+                await trace(cursor, **changes)
+            assert invalid.value.status_code == 422
+            assert invalid.value.detail == "invalid_inventory_cursor"
+        with pytest.raises(HTTPException) as denied:
+            await trace(cursor, user=_user(live.tenant, "worker"))
+        assert denied.value.status_code == 403
+
+    _run(monkeypatch, case, flag=True)

@@ -25,6 +25,7 @@ import importlib.util
 import itertools
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -75,6 +76,7 @@ DECISION = ROOT / "services" / "decision-service"
 ACTUATOR = ROOT / "services" / "actuator-service"
 TOKEN = "settlement-test-" + uuid.uuid4().hex
 MASTER = "settlement-master-key-" + "m" * 32
+OUTCOME_TEST_KEY = secrets.token_urlsafe(48)
 UTC = dt.UTC
 MIN = dt.timedelta(minutes=1)
 
@@ -102,7 +104,11 @@ def decision_service():
         finally:
             await conn.close()
 
-    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "IRRIGATION_OUTCOME_SIGNING_KEY": OUTCOME_TEST_KEY,
+    }
     asyncio.run(admin(f'CREATE DATABASE "{name}"'))
     process = None
     try:
