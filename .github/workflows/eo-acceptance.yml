@@ -5,6 +5,9 @@ on:
       - 'tools/eo_acceptance/**'
       - 'services/raster-service/stac_vrt.py'
       - 'services/raster-service/band_math.py'
+      - 'services/raster-service/cog_writer.py'
+      - 'services/raster-service/object_store.py'
+      - 'tests_v9/required_passes.py'
       - '.github/workflows/eo-acceptance.yml'
   workflow_dispatch:
 permissions:
@@ -41,7 +44,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r tools/eo_acceptance/requirements.txt
-      - run: python -m pytest -q tools/eo_acceptance/tests --confcutdir=tools/eo_acceptance --junitxml=/tmp/eo-tests.xml
+      - run: >-
+          python -m pytest -q tools/eo_acceptance/tests --confcutdir=tools/eo_acceptance
+          --ignore=tools/eo_acceptance/tests/test_qualify_raster_zarr.py --junitxml=/tmp/eo-tests.xml
+      - name: Qualify physical COG-to-Zarr readback
+        env:
+          GEO_ZARR_LIVE_REQUIRED: "1"
+        run: |
+          python -m pip install -r tools/eo_acceptance/requirements-zarr.txt
+          python -m pytest -q tools/eo_acceptance/tests/test_qualify_raster_zarr.py \
+            --confcutdir=tools/eo_acceptance -m 'not integration' \
+            -p tests_v9.required_passes --required-passes 18 --junitxml=/tmp/eo-zarr.xml
       - run: python -m tools.eo_acceptance.run spatial --output /tmp/eo-spatial.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

@@ -30,7 +30,12 @@ from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole
-from core.impact_measurement import ImpactObservation, ImpactStudy, evaluate_impact
+from core.impact_measurement import (
+    ImpactObservation,
+    ImpactStudy,
+    evaluate_impact,
+    validate_period_references,
+)
 from core.work_order_from_recommendation import OUTCOME_RESULTS, classify_recommendation
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints
@@ -404,6 +409,7 @@ class Register(_Command):
     group_id: _Key
     farmer_id: _Key
     lead_farmer: StrictBool
+    trial_arm: Literal["B", "C"] | None = None
     agronomist_id: _Key
 
 
@@ -445,6 +451,7 @@ class Verification(_Command):
 
 class Impact(_Command):
     kind: Literal["impact"]
+    owner_economics: StrictBool = False
     current: ImpactObservation
     control: ImpactObservation
 
@@ -662,7 +669,7 @@ async def _check_untreated(conn, tenant, field_id, *windows):
     )
 
 
-async def _study(conn, user, events, scope, field, after, now):
+async def _study(conn, user, events, scope, field, after, now, *, calendar=None):
     from api.task_irrigation_observations import validate_withdrawals, validate_yield_reports
 
     before = _last(events, "baseline")
@@ -688,6 +695,11 @@ async def _study(conn, user, events, scope, field, after, now):
         for row in (study.baseline, study.control_baseline, study.current, study.control)
     ]
     _paired_windows(*windows)
+    if calendar is not None:
+        for pair in (windows[:2], windows[2:]):
+            calendar.append(
+                (max(x["sowing_date"] for x in pair), min(x["season_end"] for x in pair))
+            )
     # A running season still gathers yield, water and cost. Only two finished seasons compare.
     _check(
         all(window["status"] == "closed" for window in windows),
@@ -717,17 +729,28 @@ async def _study(conn, user, events, scope, field, after, now):
     await validate_yield_reports(
         conn, user, (study.baseline, study.control_baseline, study.current, study.control)
     )
+    if after.get("owner_economics"):
+        from api.farm_ledger_amounts import owner_economics
+
+        result["owner_economics"] = await owner_economics(
+            conn, study, field["farm_id"], selected["task_id"], now, windows=windows
+        )
     return result
 
 
-async def _still_as_recorded(conn, user, events, scope, field, impact, now) -> bool:
+async def _still_as_recorded(
+    conn, user, events, scope, field, impact, now, *, calendar=None
+) -> bool:
     """Whether today's records still give the comparison that was recorded.
 
     A later edit of the field, the season or the task does not erase a finished study: the
     stored result stays readable and is marked, and nobody can approve it until it matches.
     """
     try:
-        return await _study(conn, user, events, scope, field, impact, now) == impact["result"]
+        return (
+            await _study(conn, user, events, scope, field, impact, now, calendar=calendar)
+            == impact["result"]
+        )
     except HTTPException as exc:
         if exc.status_code >= 500:
             raise
@@ -981,6 +1004,7 @@ async def _decide(conn, user, scope, field, events, cmd, now):
 
         from api.task_irrigation_observations import validate_periods, validate_yield_reports
 
+        validate_period_references(left, right)
         resolve_report_currency([left.currency, right.currency], None)
         prior = await _match_row(conn, user, left, field["farm_id"])
         prior_control = await _match_row(conn, user, right, field["farm_id"])
@@ -1087,7 +1111,13 @@ async def _decide(conn, user, scope, field, events, cmd, now):
 async def record_extension(user, req: ExtensionRequest):
     _require_enabled()
     scope = (str(user.tenant_id), req.field_id, req.season_id)
-    digest = request_digest(req.model_dump(mode="json"))
+    # Keep pre-upgrade retries byte-compatible without dropping existing null fields.
+    document = req.model_dump(mode="json")
+    command = document["extension"]
+    for key in ("trial_arm", "seasonal_budget", "owner_economics"):
+        if not command.get(key):
+            command.pop(key, None)
+    digest = request_digest(document)
     try:
         async with tenant_connection(user) as conn:
             await take_lock(
@@ -1162,6 +1192,53 @@ async def record_extension(user, req: ExtensionRequest):
         raise _db_unavailable("حفظ سجل الإرشاد", exc) from exc
 
 
+async def _owner_cohort(conn, user, farm_id, group_id, now):
+    from core.impact_measurement import summarize_cohort
+
+    tenant = str(user.tenant_id)
+    rows = await conn.fetch(
+        """SELECT field_id, season_id FROM extension_events
+           WHERE tenant_id=$1::uuid AND kind='register'
+             AND payload->>'farm_id'=$2 AND payload->>'group_id'=$3
+           ORDER BY field_id, season_id LIMIT 101""",
+        tenant,
+        farm_id,
+        group_id,
+    )
+    if len(rows) > 100:
+        return None  # Never present a truncated cohort as the complete group.
+    journals = []
+    for row in rows:
+        scope = tenant, row["field_id"], row["season_id"]
+        try:
+            field = await _scope(conn, user, *scope[1:])
+            if field["farm_id"] != farm_id:
+                return None
+            history = await _history(conn, scope, farm_id)
+        except HTTPException as exc:
+            if exc.status_code not in (403, 404):
+                raise
+            return None
+        impact = _last(history, "impact")
+        calendar = []
+        journals.append(
+            dict(
+                row,
+                tenant_id=tenant,
+                farm_id=farm_id,
+                events=history,
+                calendar=calendar,
+                impact_evidence_current=bool(impact)
+                and await _still_as_recorded(
+                    conn, user, history, scope, field, impact, now, calendar=calendar
+                ),
+            )
+        )
+    return summarize_cohort(
+        journals, tenant_id=tenant, farm_id=farm_id, group_id=group_id, role=user.role.value
+    )
+
+
 async def read_extension(user, field_id, season_id):
     _require_enabled()
     _check(field_id and field_id.strip() and season_id.strip(), "field_and_season_required", 422)
@@ -1175,7 +1252,7 @@ async def read_extension(user, field_id, season_id):
     )
     scope = (str(user.tenant_id), field_id, season_id)
     try:
-        async with tenant_connection(user, read_only=True) as conn:
+        async with tenant_connection(user, read_only=True, consistent_snapshot=True) as conn:
             field = await _scope(conn, user, field_id, season_id)
             events = await _history(conn, scope, field["farm_id"])
             now = await conn.fetchval("SELECT clock_timestamp()")
@@ -1237,6 +1314,17 @@ async def read_extension(user, field_id, season_id):
                 conn, user, events, scope, field, impact, now
             )
             review = _last(events, "review")
+            public_result = dict(impact["result"]) if impact else None
+            if user.role == UserRole.OWNER and enrollment:
+                if enrollment.get("group_id"):
+                    private["cohort"] = await _owner_cohort(
+                        conn, user, field["farm_id"], enrollment["group_id"], now
+                    )
+                soil = _last(events, "soil_plan")
+                if soil and soil.get("seasonal_plan"):
+                    private["seasonal_plan"] = soil["seasonal_plan"]
+            elif public_result:
+                public_result.pop("owner_economics", None)
             return {
                 **private,
                 "field_id": field_id,
@@ -1249,7 +1337,7 @@ async def read_extension(user, field_id, season_id):
                 if review
                 else ("pending" if events else "unregistered"),
                 "counts": dict(Counter(e["kind"] for e in events)),
-                "impact": impact["result"] if impact else None,
+                "impact": public_result,
                 "impact_evidence_current": bool(unchanged) if impact else None,
                 "events": [
                     {

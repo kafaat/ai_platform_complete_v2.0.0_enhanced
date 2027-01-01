@@ -127,6 +127,7 @@ from shared.ai.advice_audit_receipt import (
     refuse_unbound_advice,
 )
 from shared.ai.advice_farm_age import VALID_UNTIL_KEY
+from shared.contracts.decision_identity import candidate_decision_id
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.refused_request import refused_request
@@ -789,8 +790,8 @@ def derive_decision_id(
         return payload.decision_id
     lineage = (payload.decision_value or {}).get("candidate_lineage_id")
     if payload.stage == "candidate" and isinstance(lineage, str) and lineage.strip():
-        material = f"{tenant_id}:candidate:{lineage.strip()}"
-    elif idempotency_key and idempotency_key.strip():
+        return candidate_decision_id(tenant_id, lineage)
+    if idempotency_key and idempotency_key.strip():
         material = f"{tenant_id}:idempotency:{idempotency_key.strip()}"
     else:
         return "dec_" + uuid4().hex[:16]

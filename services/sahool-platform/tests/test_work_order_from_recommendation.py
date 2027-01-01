@@ -583,3 +583,96 @@ def test_text_after_or_beside_the_inspection_cannot_hide_a_second_action(wo_type
 
     result, _ = classify_recommendation({"wo_type": wo_type, "title": title})
     assert (result == wo_type) is allowed
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title"),
+    [
+        ("spraying", "الرش لاحقا"),
+        ("spraying", "ما في داعي للرش"),
+        ("spraying", "الرش خطر اليوم"),
+        ("spraying", "بعد الرش"),
+        ("spraying", "ترش؟"),
+        ("spraying", "الرَّشّ لاحقًا"),
+        ("spraying", "الرش في وقت لاحق"),
+        ("spraying", "مافي داعي للرش"),
+        ("spraying", "الرش خطير اليوم"),
+        ("spraying", "قبل الرش"),
+        ("spraying", "هل ترش"),
+        ("spraying", "متى نرش"),
+        ("spraying", "Spraying later"),
+        ("spraying", "spraying is dangerous today"),
+        ("spraying", "after spraying"),
+        ("spraying", "Should I spray?"),
+        # The same question without punctuation must still be refused; the
+        # modal + pronoun clause is independent of the punctuation guard.
+        pytest.param("spraying", "Should I spray", id="modal_without_qmark_spray"),
+        pytest.param("fertilization", "Can we fertilize", id="modal_without_qmark_fert"),
+        pytest.param("fertilization", "Could you apply fertilizer", id="modal_without_qmark_apply"),
+        ("spraying", "Spray?"),
+        ("spraying", "رش المبيد، خطر اليوم"),
+        ("spraying", "خطر اليوم، رش المبيد"),
+        ("spraying", "الرش، لاحقا"),
+        ("spraying", "Spray, danger today"),
+        ("spraying", "رش المبيد. خطر اليوم"),
+        ("spraying", "تنبيه، رش المبيد قد يسبب حروقًا."),
+        ("spraying", "Warning, spray causes burns."),
+        ("spraying", "Spray; unsafe today"),
+        ("spraying", "Spray, dangerous today"),
+        ("spraying", "Spray, after review, unsafe today"),
+        ("spraying", "رش مبيد، الرش خطر اليوم"),
+        ("spraying", "رش مبيد، هل نرش؟"),
+        ("fertilization", "التسميد لاحقا"),
+        ("fertilization", "ما في داعي للتسميد"),
+        ("fertilization", "التسميد خطر اليوم"),
+        ("fertilization", "بعد التسميد"),
+        ("fertilization", "تسمد؟"),
+        ("fertilization", "fertilize later"),
+        ("fertilization", "after fertilizing"),
+    ],
+)
+def test_r12_nonaffirmative_chemical_phrase_never_authorizes_stored_type(wo_type, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    # The existing declaration cannot turn a question, deferral, danger signal,
+    # or temporal fragment into the positive intent needed at the route gate.
+    for key in ("title", "action"):
+        assert not stored_recommendation_authorizes({"wo_type": wo_type, key: title}, wo_type)
+
+
+@pytest.mark.parametrize(
+    ("wo_type", "title"),
+    [
+        ("spraying", "رش المبيد اليوم"),
+        ("spraying", "رش المبيد بعد تأكيد التشخيص"),
+        ("spraying", "رش وقائي، ما مدة الانتظار؟"),
+        ("spraying", "Spray after review"),
+        ("fertilization", "تسميد الحقل بعد الفحص"),
+        ("fertilization", "apply fertilizer after review"),
+    ],
+)
+def test_r12_affirmative_operations_keep_nonconflicting_conditions(wo_type, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert stored_recommendation_authorizes({"wo_type": wo_type, "title": title}, wo_type)
+
+
+@pytest.mark.parametrize(
+    ("action", "title"),
+    [
+        ("رش المبيد", "خطر اليوم"),
+        ("Spray", "Warning: unsafe today"),
+        ("تحذير", "رش المبيد"),
+        ("Would you spray", "Field A"),
+        ("رش المبيد", "لاحقاً"),
+        ("Spray", "Later"),
+        ("Spray", "Later today"),
+        ("رش المبيد", "لاحقاً اليوم"),
+    ],
+)
+def test_chemical_warning_in_another_stored_field_does_not_authorize(action, title):
+    from core.work_order_from_recommendation import stored_recommendation_authorizes
+
+    assert not stored_recommendation_authorizes(
+        {"wo_type": "spraying", "action": action, "title": title}, "spraying"
+    )

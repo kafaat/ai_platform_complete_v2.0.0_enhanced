@@ -17,6 +17,8 @@ import pytest
 from decision_bridge import DecisionBridge, candidate_lineage_id, snapshot_quality_gate
 from diagnosis_engine import build_diagnosis
 
+from shared.contracts.decision_identity import candidate_decision_id
+
 pytestmark = pytest.mark.unit
 
 TENANT = "88ddb9f8-cf89-4398-a404-fe88ec4d4bb6"
@@ -75,8 +77,25 @@ def _fake_client(posts: list):
         async def post(self, url, headers=None, json=None):
             posts.append((url, json))
             if url.endswith("/v1/evidence/vegetation-snapshots"):
-                return _Response({"snapshot_id": "veg_1"})
-            return _Response({"decision_id": "dec_1", "stage": json["stage"]})
+                return _Response(
+                    {
+                        "persisted": True,
+                        "snapshot_id": "veg_1",
+                        "snapshot_hash": json["snapshot_hash"],
+                    }
+                )
+            return _Response(
+                {
+                    "accepted": True,
+                    "authoritative": True,
+                    "persisted": True,
+                    "tenant_id": headers["X-Tenant-Id"],
+                    "decision_id": candidate_decision_id(
+                        headers["X-Tenant-Id"], json["decision_value"]["candidate_lineage_id"]
+                    ),
+                    "stage": json["stage"],
+                }
+            )
 
     return _Client
 

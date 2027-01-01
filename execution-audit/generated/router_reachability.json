@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 169,
+      "line": 170,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 76,
@@ -2494,7 +2494,7 @@
     },
     {
       "kind": "router",
-      "line": 13,
+      "line": 26,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,
@@ -3055,7 +3055,7 @@
     },
     {
       "expression": "observations.router",
-      "line": 593,
+      "line": 594,
       "module": "services/sahool-platform/tests/test_extension_program.py",
       "prefix": null,
       "resolved": false,
@@ -3064,7 +3064,7 @@
     },
     {
       "expression": "decision_impact.router",
-      "line": 594,
+      "line": 595,
       "module": "services/sahool-platform/tests/test_extension_program.py",
       "prefix": null,
       "resolved": false,
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "5d9ab31e90935ad5deab05d93346ddbee57c06be84357b192a062cc606f686c6",
+  "inventory_sha256": "70b7496ed651d624cbc9f2b73a064c218e374c728e6b5f61f38b837df268cd8f",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -6048,7 +6048,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 13,
+      "line": 26,
       "module": "services.vegetation-analysis-service.routers.diagnoses",
       "node_id": "services.vegetation-analysis-service.routers.diagnoses:router",
       "route_count": 2,
@@ -6488,7 +6488,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_extension_program.py",
-      "line": 593,
+      "line": 594,
       "module": "services.sahool-platform.tests.test_extension_program",
       "source": null,
       "target_expression": "observations.router"
@@ -6496,7 +6496,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_extension_program.py",
-      "line": 594,
+      "line": 595,
       "module": "services.sahool-platform.tests.test_extension_program",
       "source": null,
       "target_expression": "decision_impact.router"

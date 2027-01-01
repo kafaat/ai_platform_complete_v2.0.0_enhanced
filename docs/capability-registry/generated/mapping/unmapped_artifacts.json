@@ -5904,10 +5904,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/ai_agronomist/evidence_contract.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/ai_agronomist/fallback_strategies.py",
     "kind": "backend"
   },
@@ -16964,6 +16960,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_vision_g27_r18_bridge.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_visual_fixme_baseline_guard.py",
     "kind": "tests"
   },
@@ -17245,6 +17245,10 @@
   },
   {
     "path": "tools/eo_acceptance/tests/test_experiments.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
     "kind": "tests"
   },
   {

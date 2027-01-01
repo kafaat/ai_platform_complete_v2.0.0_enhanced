@@ -45,17 +45,15 @@ def _num(value: Any) -> float | None:
         return None
     try:
         out = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return out if math.isfinite(out) else None
 
 
 def _ratio(value: Any) -> float | None:
-    """A metric expected in [0,1]; clamps to bounds, rejects non-finite/non-numeric."""
+    """Reject ratios outside [0,1] as invalid measurements."""
     out = _num(value)
-    if out is None:
-        return None
-    return max(0.0, min(out, 1.0))
+    return out if out is not None and 0.0 <= out <= 1.0 else None
 
 
 def _iso_date(value: Any) -> str | None:
@@ -77,19 +75,32 @@ def _iso_datetime(value: Any) -> str | None:
 
 
 def _normalize_grid(grid: Any) -> dict[str, Any] | None:
-    """Accepts a 2D list ``[[..],[..]]`` or a ``{width,height,values}`` dict; returns the
-    canonical ``{width,height,values}`` or None when no usable grid is present."""
-    values: Any = None
-    if isinstance(grid, dict):
-        values = grid.get("values")
-    elif isinstance(grid, list):
-        values = grid
+    """Validate a rectangular NDVI grid with JSON null for missing pixels."""
+    values = grid.get("values") if isinstance(grid, dict) else grid
     if not isinstance(values, list) or not values:
         return None
-    rows = [r for r in values if isinstance(r, list)]
-    if not rows:
+    if not isinstance(values[0], list) or not values[0]:
         return None
-    return {"width": len(rows[0]), "height": len(rows), "values": rows}
+    width, height = len(values[0]), len(values)
+    if isinstance(grid, dict) and any(
+        key in grid and (type(grid[key]) is not int or grid[key] != size)
+        for key, size in (("width", width), ("height", height))
+    ):
+        return None
+
+    has_observation = False
+    for row in values:
+        if not isinstance(row, list) or len(row) != width:
+            return None
+        for pixel in row:
+            if pixel is None:
+                continue
+            if type(pixel) not in (int, float) or not -1 <= pixel <= 1:
+                return None
+            has_observation = True
+    if not has_observation:
+        return None
+    return {"width": width, "height": height, "values": values}
 
 
 def build_ndvi_grid_evidence(
@@ -113,7 +124,7 @@ def build_ndvi_grid_evidence(
     """Normalise raster evidence into the canonical v62.3 contract object.
 
     Never fabricates: unknown numeric metrics → None, unknown flags → []. ``cloud_cover`` is
-    a ratio in [0,1] (convert cloud_pct/100 at the caller); values are clamped, not guessed.
+    a ratio in [0,1] (convert cloud_pct/100 at the caller). Invalid ratios become None.
     """
     return {
         "field_id": str(field_id) if field_id is not None else None,
@@ -170,12 +181,13 @@ def evaluate_machine_readiness(
 ) -> dict[str, Any]:
     """Fail-closed gate: is this evidence strong enough to anchor VRA / machine export?
 
-    Blocking (⇒ not machine-ready): valid_pixel_ratio missing or < 0.7; coverage_ratio
-    missing or < 0.75; zones seeded from geometry-only fallback. Advisory warnings: cloud
+    Blocking (⇒ not machine-ready): missing or invalid NDVI grid, valid_pixel_ratio
+    missing or < 0.7, coverage_ratio missing or < 0.75, or geometry-only zones. Advisory warnings: cloud
     cover > 0.35; scene older than 14 days; unknown scene age. Missing metrics block (we
     never assume unseen quality).
     """
-    quality = (evidence or {}).get("quality") if isinstance(evidence, dict) else None
+    evidence = evidence if isinstance(evidence, dict) else {}
+    quality = evidence.get("quality")
     quality = quality if isinstance(quality, dict) else {}
     vpr = _ratio(quality.get("valid_pixel_ratio"))
     cov = _ratio(quality.get("coverage_ratio"))
@@ -184,6 +196,8 @@ def evaluate_machine_readiness(
     blocking: list[str] = []
     warnings: list[str] = []
 
+    if _normalize_grid(evidence.get("grid")) is None:
+        blocking.append("missing_or_invalid_ndvi_grid")
     if vpr is None:
         blocking.append("missing_valid_pixel_ratio")
     elif vpr < MIN_VALID_PIXEL_RATIO:
@@ -196,7 +210,7 @@ def evaluate_machine_readiness(
     if cloud is not None and cloud > MAX_CLOUD_COVER:
         warnings.append("high_cloud_cover")
 
-    age = _scene_age_days((evidence or {}).get("acquisition_date"), now)
+    age = _scene_age_days(evidence.get("acquisition_date"), now)
     if age is None:
         warnings.append("unknown_scene_age")
     elif age > MAX_SCENE_AGE_DAYS:

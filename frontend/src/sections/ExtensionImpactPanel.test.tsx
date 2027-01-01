@@ -371,3 +371,91 @@ it('cancels a delayed owner withdrawal on account change and does not read the n
   expect(get).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button',{name:withdrawName})).toBeNull();
 });
+
+const economics = {
+  causal_attribution: false,
+  pump_registry: {revision:'pump-v2',matched_readings:4,sha256:'a'.repeat(64)},
+  task_bookings: [
+    {currency:'YER',income:'9007199254740993.11',cost:'9007199254740993.11',booked_margin:'0.00',entries_sha256:'b'.repeat(64)},
+    {currency:'USD',income:null,cost:'8.20',booked_margin:null,entries_sha256:'c'.repeat(64)},
+  ],
+};
+const balance = {
+  assumptions:{nutrient_basis:'N',supply_reference:'sample-7',fertilizer_grade_pct:46},
+  product_kg_ha:25, uptake_curve:{stages:[
+    {stage:'initial',budget_product_kg_ha:5}, {stage:'development',budget_product_kg_ha:20},
+  ]},
+};
+const plan = {
+  crop:'wheat',target_yield_t_ha:5,evidence_ids:{pH:'lab-17'},balances:[balance],
+  advisory_only:true,requires_agronomist_review:true,
+};
+const cohort = {
+  group_id:'farm180',
+  network:{
+    farmer_count:6,lead_count:1,member_count:5,lead_fields:[{field_id:'demo-12',season_id:'spring'}],
+    registered_fields:6,recommended_fields:6,accepted_fields:6,observed_fields:6,adoption_rate:1,
+  },
+  comparison:{
+    status:'partial',assignment:'declared',reason:null,causal_claim:false,promotion_signal:false,
+    min_replications:3,matched_pairs:{B:3,C:3},currency:null,
+    metrics:Object.fromEntries(Object.keys(metrics).map(key => [key, key === 'yield_kg_ha'
+      ? {B_minus_A:-10,C_minus_A:5,C_minus_B:15} : null])),
+  },
+};
+const ownerView = {...report, can_review:false, impact:{...report.impact,owner_economics:economics}, cohort, seasonal_plan:plan};
+
+it('shows owner contrasts, seasonal stage amounts and separate ledger currencies without rounding', async () => {
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:ownerView});
+  render(panel);
+  inspect();
+  await screen.findByText('farm180');
+  expect(screen.getByText('demo-12')).toBeInTheDocument();
+  expect(screen.getByText('100%')).toBeInTheDocument();
+  const contrasts = screen.getByRole('table',{name:/متوسط الفروق/});
+  expect(contrasts).toHaveTextContent('المقارنة وصفية');
+  expect(Array.from(contrasts.querySelectorAll('tbody tr:first-child td'), cell => cell.textContent)).toEqual(['-10','5','15']);
+  expect(screen.getByText(/تتطلب مراجعة المهندس/)).toBeInTheDocument();
+  expect(screen.getByText(/البداية · 5 كجم/)).toBeInTheDocument();
+  expect(screen.getByText('lab-17')).toBeInTheDocument();
+  expect(screen.getByText('pump-v2')).toBeInTheDocument();
+  const rows = screen.getByRole('table',{name:/الهامش الدفتري/}).querySelectorAll('tbody tr');
+  expect(Array.from(rows[0].children, cell => cell.textContent)).toEqual(['YER','9007199254740993.11','9007199254740993.11','0.00']);
+  expect(Array.from(rows[1].children, cell => cell.textContent)).toEqual(['USD','—','8.20','—']);
+});
+
+it('explains a blocked cohort without claiming an effect or inventing a rate', async () => {
+  const network = {...cohort.network,recommended_fields:0,accepted_fields:0,observed_fields:0,adoption_rate:null};
+  const comparison = {...cohort.comparison,status:'blocked',reason:'insufficient_replication',matched_pairs:{B:0,C:0},metrics:{}};
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:{...report,cohort:{...cohort,network,comparison}}});
+  render(panel);
+  inspect();
+  expect(await screen.findByText(/المقارنة معلّقة/)).toHaveTextContent('لم يكتمل الحد الأدنى');
+  expect(screen.getByText(/نسبة التنفيذ/)).toHaveTextContent('—');
+  expect(screen.queryByText('C − B')).toBeNull();
+});
+
+it.each(['manager','agronomist'])('hides owner data for %s even if present in the response', async role => {
+  login('t1',16,role);
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:ownerView});
+  render(panel);
+  inspect();
+  await screen.findByRole('table');
+  for (const label of ['farm180','lab-17','pump-v2','USD']) expect(screen.queryByText(label)).toBeNull();
+});
+
+it.each([
+  {cohort:{...cohort,comparison:{...cohort.comparison,causal_claim:true}}},
+  {cohort:{...cohort,comparison:{...cohort.comparison,matched_pairs:{B:3,C:2}}}},
+  {cohort:{...cohort,network:{...cohort.network,adoption_rate:0.5}}},
+  {seasonal_plan:{...plan,requires_agronomist_review:false}},
+  {seasonal_plan:{...plan,balances:[{...balance,product_kg_ha:99}]}},
+  {impact:{...report.impact,owner_economics:{...economics,causal_attribution:true}}},
+  {impact:{...report.impact,owner_economics:{...economics,task_bookings:[{...economics.task_bookings[1],booked_margin:'0'}]}}},
+])('rejects inconsistent owner evidence %#', async patch => {
+  vi.spyOn(kongApi,'get').mockResolvedValue({data:{...ownerView,...patch}});
+  render(panel);
+  inspect();
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('table')).toBeNull();
+});

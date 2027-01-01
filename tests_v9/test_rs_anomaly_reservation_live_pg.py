@@ -311,3 +311,63 @@ async def test_another_tenant_cannot_reserve_attach_or_release():
         assert current["payload"]["verification_reservation"]["state"] == "pending", current
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_referral_claim_is_exclusive_across_pg_pools_and_tenants():
+    errors, backend, tenant, ref = await _seeded()
+    from anomaly_runtime import AnomalyStoreFacade
+    from anomaly_store_pg import PostgresAnomalyStore
+
+    first = AnomalyStoreFacade(backend)
+    second = AnomalyStoreFacade(PostgresAnomalyStore(DSN))
+    diagnosis = {"diagnosis_ref": "urn:sahool:diagnosis:test"}
+    context = {"field_state_ref": "urn:sahool:field-state:1"}
+
+    async def claim(store, version=4, who=tenant, refs=None):
+        return await store.reserve_referral(
+            ref,
+            expected_version=version,
+            tenant_id=who,
+            diagnosis=diagnosis,
+            context=refs or context,
+        )
+
+    try:
+        for version, state in enumerate(
+            ("verification_requested", "confirmed", "diagnosis_proposed"), 1
+        ):
+            await first.transition(
+                ref,
+                state,
+                expected_version=version,
+                tenant_id=tenant,
+                patch={"diagnosis": diagnosis} if version == 3 else None,
+            )
+        with pytest.raises(errors.AnomalyNotFound):
+            await claim(second, who=str(uuid.uuid4()))
+        with pytest.raises(errors.InvalidTransition, match="aggregate_version_conflict"):
+            await claim(first, 3)
+        results = await asyncio.gather(claim(first), claim(second), return_exceptions=True)
+        assert sum(isinstance(r, errors.InvalidTransition) for r in results) == 1
+        assert [r["aggregate_version"] for r in results if isinstance(r, dict)] == [5]
+        with pytest.raises(errors.InvalidTransition, match="referral_reservation_pending"):
+            await claim(second, 5)
+        with pytest.raises(errors.InvalidTransition, match="referral_reservation_pending"):
+            await second.transition(ref, "resolved", expected_version=5, tenant_id=tenant)
+        await first.finish_referral(ref, reserved_version=5, tenant_id=tenant, result=None)
+        with pytest.raises(errors.InvalidTransition, match="context_changed"):
+            await claim(second, 6, refs={"field_state_ref": "urn:sahool:field-state:2"})
+        await claim(second, 6)
+        with pytest.raises(errors.InvalidTransition, match="aggregate_version_conflict"):
+            await first.finish_referral(ref, reserved_version=5, tenant_id=tenant, result=None)
+        done = await second.finish_referral(
+            ref,
+            reserved_version=7,
+            tenant_id=tenant,
+            result={"referral": {"ref": "test"}, "decision_service": {"stage": "candidate"}},
+        )
+        assert done["status"] == "decision_referred"
+        assert "referral_pending" not in done["payload"]
+    finally:
+        await asyncio.gather(first.close(), second.close())

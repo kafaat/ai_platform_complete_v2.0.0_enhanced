@@ -418,7 +418,8 @@ async def test_a_recorded_comparison_is_current_only_while_it_recomputes_the_sam
     impact = {"result": {"status": "complete", "matched_pairs": 1}}
 
     async def ask(answer):
-        async def study(*_):
+        async def study(*_, calendar=None):
+            assert calendar is None
             if isinstance(answer, Exception):
                 raise answer
             return answer

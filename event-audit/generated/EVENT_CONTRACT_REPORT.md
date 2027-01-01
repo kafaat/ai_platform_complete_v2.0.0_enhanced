@@ -8,7 +8,7 @@ Conservative static inventory of literal NATS/JetStream subjects (a name argumen
 
 | Metric | Value |
 |---|---:|
-| Python files scanned | 1474 |
+| Python files scanned | 1475 |
 | Resolved literal contracts | 7 |
 | Dynamic contracts | 22 |
 | Unique literal subjects | 7 |
