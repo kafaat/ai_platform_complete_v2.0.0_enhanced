@@ -39075,7 +39075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cde1af7c076d578c719fa24aa274fc651df08794ef7dbb6aab97153fa83d5bb5"
+          "content": "ff62cb950e1e1419a30f257588efd6225576a7043bc40b82053e58740e479741"
         }
       ],
       "name": "services/sahool-platform/core/weather_signals.py",
@@ -49645,7 +49645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7acffd64824f0eeb1ec5cb4d68b0558c9a56768e4cb45f27ebf0524535bc906b"
+          "content": "8626c3651a0524c0c0f2026c92b699c93bf71bf2fafeca30f7e05549f981333b"
         }
       ],
       "name": "services/weather-signal-engine/Dockerfile",
@@ -52135,7 +52135,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dd67c7e3d6af4346132c20354b26e2196bf0ef948ff0dcecdc75ed42fb34cf90"
+          "content": "a35d63fb76393c1fc29c4bf2bf2098b3f1be0696f8ddf80df6a67664cfdf288a"
+        }
+      ],
+      "name": "shared/weather_frame_timing.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f737f7d56ce278c63e94d57a4137c5fcb215a58def93e3299ae747745a435839"
         }
       ],
       "name": "shared/weather_input_contract.py",
