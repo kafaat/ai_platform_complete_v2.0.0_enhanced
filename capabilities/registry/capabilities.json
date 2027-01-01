@@ -875,11 +875,11 @@
       "services": [],
       "apis": [
         "GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:756",
-        "GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:175",
-        "GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:93",
+        "GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:213",
+        "GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:118",
         "GET /v1/procurement/{order_id} @ services/mcp_servers/market_server.py:895",
-        "POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:42",
-        "POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:111",
+        "POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:66",
+        "POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:138",
         "POST /v1/procurement @ services/mcp_servers/market_server.py:887"
       ],
       "ui_consumers": [
@@ -904,6 +904,8 @@
         "services/raster-service/test_ndvi_revision_inventory.py",
         "services/sahool-platform/tests/test_data_inventory.py",
         "services/sahool-platform/tests/test_farm_ledger_inventory_boundary.py",
+        "services/sahool-platform/tests/test_inventory_composition.py",
+        "services/sahool-platform/tests/test_inventory_disposition.py",
         "tests/architecture/test_generate_service_inventory.py",
         "tests/runtime/test_v27_db_inventory.py",
         "tests/test_workflow_inventory.py",
@@ -946,9 +948,17 @@
         {
           "type": "repository",
           "path": "services/raster-service/ndvi_revision_inventory.py"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v353_inventory_batch_hold.down.sql"
+        },
+        {
+          "type": "repository",
+          "path": "migrations/v353_inventory_batch_hold.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=7, tests=19, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=7, tests=21, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -1226,7 +1236,7 @@
         "GET /api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:322",
         "GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:288",
         "GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:55",
-        "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1927",
+        "GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1933",
         "GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:296",
         "GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62",
         "GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29",
@@ -1950,7 +1960,7 @@
         "GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/sahool-platform/api/routers/fields.py:917",
         "GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:95",
         "GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30",
-        "GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1916",
+        "GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1922",
         "GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:160",
         "GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:129",
         "GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:243",
@@ -2209,10 +2219,10 @@
         "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:467",
         "GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:490",
         "GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:218",
-        "GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2235",
-        "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2106",
-        "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2120",
-        "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2211",
+        "GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2241",
+        "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2112",
+        "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2126",
+        "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2217",
         "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2767",
         "GET /healthz @ services/raster-service/routers/observability.py:41",
         "GET /internal/v1/observation-outbox @ services/raster-service/routers/observation_feed.py:105",
@@ -2344,7 +2354,7 @@
         "services/weather-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1904",
+        "GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1910",
         "GET /v1/weather/current @ services/weather-service/main.py:34"
       ],
       "ui_consumers": [],
@@ -2384,7 +2394,7 @@
         "services/weather-service/main.py"
       ],
       "apis": [
-        "GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1910",
+        "GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1916",
         "GET /v1/weather/forecast @ services/weather-service/main.py:35"
       ],
       "ui_consumers": [
@@ -2714,7 +2724,7 @@
       ],
       "apis": [
         "GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:289",
-        "GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2286",
+        "GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2298",
         "GET /v1/weather/operation-window @ services/weather-service/main.py:37"
       ],
       "ui_consumers": [],
@@ -6750,6 +6760,7 @@
       ],
       "tests": [
         "services/sahool-platform/tests/test_sensor_intake.py",
+        "services/sahool-platform/tests/test_sensor_intake_concentrations.py",
         "services/sahool-platform/tests/test_water_twin_sensor_join.py",
         "services/soil-service/test_soil_sensor_calibration_live_pg.py",
         "tests/runtime/test_phase9_iot_execution_runtime.py",
@@ -6793,7 +6804,7 @@
           "path": "services/actuator-service/mqtt_transport.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=12, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": "5",
