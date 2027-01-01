@@ -41,6 +41,7 @@ from shared.agronomy.numeric_validation import (
     validate_finite_result,
     validate_optional_numbers,
 )
+from shared.weather_input_contract import confirmed_spray_window
 
 
 class _SaltToleranceShim:
@@ -738,11 +739,13 @@ async def decision_of_stored_task(conn, user, record: dict, decision_id: str | N
     return decision_id
 
 
-def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
+def _operation_plan_save_refusal(
+    plan_item: dict | None, *, plan: dict | None = None
+) -> dict | None:
     """Why a plan item may not be saved as a task or recommendation; None when it may.
 
-    Pure. It reads only the weather engine's own flags: the plan's ``recommended`` and the
-    best window's ``safe``. A flag that is absent is not taken as true. No threshold here.
+    Both handlers supply the complete plan to check the selected spraying interval against
+    its source frames. Standalone summary callers can check recommendation and safety flags.
     """
     if not plan_item:
         return {
@@ -765,6 +768,14 @@ def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
             "message_ar": "نافذة الطقس غير موصى بها؛ لا تُحفَظ كمهمّة ولا كتوصية.",
             **facts,
         }
+    if facts["operation"] == "spraying" and (plan is not None or plan_item.get("frames")):
+        items = (plan.get("operations") or []) if plan is not None else [plan_item]
+        spraying = [i for i in items if isinstance(i, dict) and i.get("operation") == "spraying"]
+        facts["safe"] = (
+            facts["safe"]
+            and spraying == [plan_item]
+            and confirmed_spray_window(plan_item.get("frames") or [], plan_item["best"])
+        )
     if not facts["safe"]:
         return {
             "reason_code": "weather_window_not_safe",

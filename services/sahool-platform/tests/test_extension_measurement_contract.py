@@ -318,6 +318,14 @@ def test_owner_pump_registry(monkeypatch, case):
             pump = ledger._pump_evidence([row], registry)
             return ledger._task_emissions(registry, row, task, period, _NOW.date(), pump)
 
+        assert emissions() is None
+        for source, other in ((_DIESEL, fertilizer), (fertilizer, _DIESEL)):
+            zero = emissions(dict(source, quantity=0))
+            assert zero["matched_activities"] == 1
+            assert zero[f"{source['kind']}_kg_co2e"] == zero["covered_total_kg_co2e"] == 0
+            assert zero[f"{other['kind']}_kg_co2e"] is None
+            with pytest.raises(ValueError, match="invalid_pump_registry"):
+                emissions(dict(source, quantity=-1))
         partial = emissions(_DIESEL, fertilizer)
         assert partial["grid_kg_co2e"] is None
         assert partial["covered_total_kg_co2e"] == 25

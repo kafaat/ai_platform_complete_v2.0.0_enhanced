@@ -114,24 +114,25 @@ def _index_record(data: dict, index: str, field_id: str) -> dict | None:
     grid = data.get("grid_identity")
     grid = grid if isinstance(grid, dict) else {}
     try:
-        provenance_date = provenance.get("acquisition_datetime") or provenance.get(
-            "capture_datetime"
-        )
-        product_date = product.get("date")
-        # A day-only legacy alias must not conceal contradictory precise timestamps.
-        _lineage_text(product_date, provenance_date, acquisition=True)
-        acquisition = _lineage_text(data.get("date"), product_date, acquisition=True)
+        # Day-only aliases are not transitive. Compare every supplied pair
+        # before selecting the legacy display value, including both precise clocks.
+        clocks = [
+            data.get("date"),
+            product.get("date"),
+            provenance.get("acquisition_datetime"),
+            provenance.get("capture_datetime"),
+        ]
+        for i, clock in enumerate(clocks):
+            for other in clocks[:i]:
+                _lineage_text(clock, other, acquisition=True)
+        acquisition = next((_text(value) for value in clocks if _text(value)), None)
         record = {
             "value": mean,
             "scene_id": _lineage_text(data.get("scene_id"), provenance.get("scene_id")),
             # Neither the nested product nor its scene id is a catalogue asset id.
             "asset_id": _text(data.get("asset_id")),
             "product_id": _text(data.get("product_id")),
-            "acquisition_date": _lineage_text(
-                acquisition,
-                provenance_date,
-                acquisition=True,
-            ),
+            "acquisition_date": acquisition,
             "quality_status": quality,
             "source": _text(data.get("source")),
             "real_data": True,

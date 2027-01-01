@@ -808,6 +808,7 @@ async def _check_seed_certificate(conn, tenant, body, batch):
 
 
 async def _seed_stock(conn, scope, body, state, at, key):
+    sowing_day = lifecycle.local_day(state, at)
     batch = await conn.fetchrow(
         """SELECT b.item_id, b.batch_code, b.supplier, b.expiry_date, coalesce(b.unit,i.unit) AS unit
            FROM inventory_batches b JOIN inventory_items i ON i.item_id=b.item_id AND i.tenant_id=b.tenant_id
@@ -817,7 +818,7 @@ async def _seed_stock(conn, scope, body, state, at, key):
            FOR UPDATE OF b FOR SHARE OF i""",
         scope[0],
         body.inventory_batch_id,
-        lifecycle.local_day(state, at),
+        sowing_day,
     )
     if not batch or batch["unit"] not in {"unit", "seed", "seeds"}:
         raise HTTPException(409, "verified_counted_seed_lot_required")
@@ -827,7 +828,7 @@ async def _seed_stock(conn, scope, body, state, at, key):
     )
     try:
         (receipt,) = await ledger_core.apply_inventory_deduction(
-            conn, tenant_id=scope[0], operation_id=str(key), plan=[line]
+            conn, tenant_id=scope[0], operation_id=str(key), operation_date=sowing_day, plan=[line]
         )
     except ledger_core.InventoryDeductionRefused as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
@@ -1222,7 +1223,7 @@ class _EmissionActivity(BaseModel):
     occurred_on: date
     kind: Literal["diesel", "fertilizer"]
     unit: Literal["L", "kg_N"]
-    quantity: float = Field(gt=0)
+    quantity: float = Field(ge=0)
     factor_ref: UUID
     source: str = Field(pattern=r"^\S.*$")
     valid_from: date
@@ -1377,7 +1378,8 @@ def _task_emissions(registry, row, task, period, cutoff, pump):
         ):
             raise ValueError("activity_scope_mismatch")
         kg = a.quantity * a.kg_co2e_per_unit
-        if not kg > 0:
+        # A recorded zero is evidence. A positive product rounded down to zero is not.
+        if a.quantity > 0 and kg == 0:
             raise ValueError("invalid_emissions_total")
         amounts[a.kind].append(kg)
     grid = None

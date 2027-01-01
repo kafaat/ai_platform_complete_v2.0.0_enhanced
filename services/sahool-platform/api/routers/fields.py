@@ -2809,7 +2809,7 @@ async def create_activity(
                 details_out = await activity_details_with_phi_gate(conn, user, field_id, req)
                 # أعمدة v319 لنشاطٍ يُسجَّل مُنفَّذاً؛ بلا v319 يُدرَج كما كان قبلها.
                 extra = await agg.create_time_completion(
-                    conn, user, activity_id, details_out, status, idem
+                    conn, user, activity_id, details_out, performed, idem
                 )
                 row = await conn.fetchrow(
                     f"""INSERT INTO activities

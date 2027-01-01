@@ -17,6 +17,13 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from shared.weather_input_contract import (
+    SPRAY_BLOCKING_FACTORS,
+    adjacent_spray_hours,
+    spray_frame_time,
+    weather_frame_stale,
+)
+
 from .weather_overlay import FieldWeatherScores, HourlyWeather
 
 # عتبات إطلاق الإشارات (قابلة للمعايرة).
@@ -219,25 +226,12 @@ def aggregate_cells_to_hourly(rows: list[dict]) -> list[HourlyWeather]:
 SPRAY_UNSAFE = "spray_unsafe"
 SPRAY_WINDOW_OPEN = "spray_window_open"
 
-SPRAY_BLOCKING_FACTORS = frozenset(
-    {
-        "wind_speed_high",
-        "wind_gust_high",
-        "rain_present",
-        "humidity_high",
-        "temperature_outside_spray_window",
-    }
-)
 NEXT_HOUR_SUFFIX = "@next_hour"
 _NOW_OFFSET = 0.0
 _NEXT_HOUR_OFFSET = 1.0
 _SPRAY_BLOCKING_SUITABILITY = frozenset({"unsafe", "insufficient_data"})
 # Same threshold the weather-service uses for ``recommended`` in the operation plan.
 _SPRAY_OPEN_SCORE = 0.55
-# Cache states weather-service marks on a frame (``weather_runtime._cached_sample``) that mean
-# the reading is not a current fetch: the provider failed and an old sample was served.
-_STALE_CACHE_STATES = frozenset({"stale_fallback", "stale", "unavailable"})
-
 # The disease rule (three weather factors) is not a calibrated probability; its confidence
 # is a declared constant, labelled as such in the payload, not a measured value. Because it
 # is uncalibrated and weather-only, it is emitted as the advisory ``disease_conditions_
@@ -308,9 +302,7 @@ def _blocking_reasons(decision: dict[str, Any]) -> list[str]:
 
 def _frame_is_stale(frame: dict[str, Any]) -> bool:
     """True when weather-service served this frame from an old cache entry or with an error."""
-    return str(frame.get("cache_state") or "") in _STALE_CACHE_STATES or bool(
-        frame.get("upstream_error")
-    )
+    return weather_frame_stale(frame.get("cache_state"), frame.get("upstream_error"))
 
 
 def _frame_facts(frame: dict[str, Any]) -> dict[str, Any]:
@@ -362,6 +354,12 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
     reasons: list[str] = []
     unconfirmed = False
     measured_scores: list[float] = []
+    # Legacy decision-only summaries carry offsets alone. A plan with observations
+    # must also prove that the two readings cover the requested hours.
+    timed = any("weather_time" in f or "sample" in f for f in frames)
+    if timed and now and next_hour and not adjacent_spray_hours(now, next_hour):
+        reasons.append("unconfirmed_next_hour")
+        unconfirmed = True
     for frame, missing_reason, suffix in (
         (now, "now_frame_missing", ""),
         (next_hour, "next_hour_frame_missing", NEXT_HOUR_SUFFIX),
@@ -370,6 +368,9 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
             reasons.append(missing_reason)
             unconfirmed = True
             continue
+        if sum(_num(f.get("hour_offset")) == _num(frame.get("hour_offset")) for f in frames) != 1:
+            reasons.append(f"duplicate_frame{suffix}")
+            unconfirmed = True
         if _frame_is_stale(frame):
             # An old reading served after a failed refresh is not current weather.
             reasons.append(f"frame_stale{suffix}")
@@ -404,8 +405,10 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
 
     open_frames = []
     for frame in frames:
-        if reasons and frame is now:
+        if reasons and _num(frame.get("hour_offset")) == _NOW_OFFSET:
             # Spraying now is not safe (or not confirmed); the hour-0 frame cannot be the window.
+            continue
+        if timed and spray_frame_time(frame) is None:
             continue
         if _num(frame.get("hour_offset")) is None or _frame_is_stale(frame):
             continue

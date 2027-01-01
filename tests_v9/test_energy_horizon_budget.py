@@ -920,6 +920,32 @@ def test_simulation_respects_bms_discharge_power_and_validity_even_with_sun():
     assert result["unscheduled_request_ids"] == ["b"]
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("offset", [23, 24, 48])
+def test_sparse_reference_horizon_bounds_latest_run_and_replay(offset):
+    start = datetime(2026, 7, 13, 20, tzinfo=UTC)
+    now = start - timedelta(minutes=1)
+    last = start + timedelta(hours=offset)
+    weather = _hours(start.isoformat(), last.isoformat(), sun=0)
+    product, _, _ = _horizon_product(
+        now=now,
+        weather_hours=weather,
+        battery_changes={"valid_until": (last + timedelta(hours=1)).isoformat()},
+        system_changes={"maximum_battery_reading_age_seconds": (offset + 1) * 3600 + 61},
+    )
+    request = _shared_requests(weather, minutes=60)[0]
+    request["eligible_hours"] = [weather[-1]["hour"]]
+    plan = plan_shared_battery_recommendation(product, [request], now=now)
+    assert reproduce_shared_battery_recommendation(product.to_dict(), [request], now=now) == plan
+    if offset == 23:
+        assert plan["status"] == "available"
+        assert datetime.fromisoformat(plan["actions"][0]["hour"]) == last
+        assert plan["execution_allowed"] is False
+    else:
+        assert plan["reason"] == "reference_solver_scope_exceeded"
+        assert plan["status"] == "blocked"
+
+
 def test_real_plan_boundary_uses_an_explicit_24_hour_horizon():
     start = datetime(2026, 7, 13, 20, tzinfo=UTC)
     now = start - timedelta(minutes=1)

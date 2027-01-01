@@ -70,6 +70,7 @@ class AnomalyStoreFacade:
         tenant_id: str,
         diagnosis: dict,
         context: dict,
+        attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """Commit the claim before HTTP. Both stores check the version under a write lock."""
         from anomaly_store import InvalidTransition, validate_transition
@@ -81,6 +82,8 @@ class AnomalyStoreFacade:
             if payload.get("referral_retry_context", context) != context:
                 raise InvalidTransition("referral_context_changed")
             payload["referral_pending"] = {"version": expected_version + 1, "context": context}
+            if attempt_id is not None:
+                payload["referral_pending"]["attempt_id"] = attempt_id
             payload.pop("referral_retry_context", None)
             return current, payload, task_ref
 

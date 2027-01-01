@@ -892,7 +892,9 @@ def _shared_energy_reference(
     if valid_until is None:
         return blocked("qualified_positive_battery_budget_required")
     origin = hours[0]
-    if simulation and hours[-1] - origin >= timedelta(hours=max_hours):
+    # Sparse forecasts still consume elapsed time. Whole-hour starts and the
+    # 60-minute runtime cap put the last possible end at the end of this slot.
+    if hours[-1] - origin >= timedelta(hours=max_hours):
         return blocked("reference_solver_scope_exceeded")
     starts = [int((h - origin).total_seconds() // 60) for h in hours]
     profiles = evidence["load_profiles"]

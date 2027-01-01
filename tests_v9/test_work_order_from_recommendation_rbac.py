@@ -179,6 +179,12 @@ def test_explicit_non_chemical_type_and_unknown_type(app_mod):
         ({"wo_type": "spraying", "title": "لاترش"}, "spraying", False),
         # R12: short expressions are not an affirmative stored operation.
         ({"wo_type": "spraying", "title": "الرش لاحقا"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "يجب ألّا ترش المبيد"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "ينبغي ألا ترش المبيد"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "رش المبيد. لاحقاً"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "Spray. Later."}, "spraying", False),
+        ({"wo_type": "spraying", "title": "Do you spray"}, "spraying", False),
+        ({"wo_type": "spraying", "title": "Did you spray"}, "spraying", False),
         ({"wo_type": "spraying", "title": "ما في داعي للرش"}, "spraying", False),
         ({"wo_type": "spraying", "title": "الرش خطر اليوم"}, "spraying", False),
         ({"wo_type": "spraying", "title": "بعد الرش"}, "spraying", False),

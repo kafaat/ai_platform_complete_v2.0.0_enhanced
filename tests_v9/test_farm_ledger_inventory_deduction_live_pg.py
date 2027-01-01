@@ -573,10 +573,56 @@ def test_return_restores_expired_held_stock_without_reopening_consumption(monkey
             assert (result["quantity_before"], result["quantity_after"]) == (10, 12)
             with pytest.raises(ledger.InventoryDeductionRefused) as refused:
                 await ledger.apply_inventory_deduction(
-                    conn, tenant_id=live.tenant, operation_id="consume", plan=[line]
+                    conn,
+                    tenant_id=live.tenant,
+                    operation_id="consume",
+                    operation_date=date.today(),
+                    plan=[line],
                 )
             assert refused.value.detail["reason"] == "inventory_batch_on_hold"
         assert await live.stock() == 12
+
+    _run(monkeypatch, case, flag=True)
+
+
+def test_backdated_operation_requires_stock_received_by_execution(monkeypatch):
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        received = await live.owner.fetchval(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE-7 WHERE batch_id=$1 RETURNING received_at",
+            live.batch_id,
+        )
+        user = _user(live.tenant)
+        req = _request(router, live, item=live.item_id)
+
+        async def deduct(day, key):
+            return await router.create_operation_ledger_record(
+                req.model_copy(update={"operation_date": day}), user=user, idem=key
+            )
+
+        async def trace_count():
+            trace = await router.list_operation_ledger_records(
+                user=user, date_from=None, date_to=None, inventory_batch_id=live.batch_id
+            )
+            return trace["total"]
+
+        before = received - timedelta(days=1)
+        with pytest.raises(HTTPException) as exc:
+            await deduct(before, str(uuid.uuid4()))
+        assert exc.value.status_code == 409
+        assert exc.value.detail["reason"] == "inventory_batch_not_received"
+        assert (await live.stock(), await live.operations(), await trace_count()) == (10, 0, 0)
+
+        key = str(uuid.uuid4())
+        receipt = await deduct(received, key)
+        assert receipt == await deduct(received, key)
+        with pytest.raises(HTTPException) as conflict:
+            await deduct(before, key)
+        assert conflict.value.status_code == 409
+        assert (await live.stock(), await live.operations(), await trace_count()) == (6, 1, 1)
 
     _run(monkeypatch, case, flag=True)
 

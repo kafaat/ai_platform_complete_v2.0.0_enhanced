@@ -52,3 +52,22 @@ def test_flat_grid_cannot_inherit_an_unrelated_scene():
     assert not evaluate_machine_readiness(ev, zoning_method="ndvi_kmeans_clustering")[
         "machine_ready"
     ]
+
+
+@pytest.mark.parametrize("grid", [[], [[]], [[0.7], [0.2, 0.4]]])
+def test_invalid_current_observation_displaces_cached_readiness(grid):
+    from services.ai_agronomist.ai_evidence_runtime import _build_agent_tool_fetcher
+    from tests_v9.test_evidence_contract_v62_3 import _OWNER_LAB, _lab_zones_params
+
+    pack = context()
+    pack["approved_soil_lab"] = _OWNER_LAB
+    pack["ndvi_grid_evidence"] = pack_ndvi_grid_evidence(pack)
+    pack["imagery_timeline"]["ndvi_grid"] = grid
+    tools = _build_agent_tool_fetcher(
+        field_state={"field_id": "plot"}, ai_pack=pack, annotations={}
+    )
+    result = tools("generate_vra_prescription", _lab_zones_params())
+    quality = result["readiness_gate"]["raster_quality"]
+    assert not (quality and quality["machine_ready"])
+    assert not result["ready_for_machine_export"]
+    assert pack["ndvi_grid_evidence"]["scene_id"] == "nested"

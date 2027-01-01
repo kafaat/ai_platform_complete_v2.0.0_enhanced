@@ -1175,7 +1175,7 @@ _LIVESTOCK_CONTEXT_EN = (
 # Require a care verb and a direct object, without consuming a new subject.
 _LIVESTOCK_CARE_AR = rf"(?:طعم|حلب|سقي|رعي|عالج|نظف) (?:{_ANIMAL})"
 _CARER_AR = rf"{_HUMAN}(?: (?:الذي|التي|كان|كانت)){{0,2}}"
-_AFTER_CARE_AR = r"[،,]? (?:ثم |عندما |[وف])?"
+_AFTER_CARE_AR = r"[،,]? (?:ثم |عندما |[وف])?(?:فجا[هة] )?"
 _PERSON_LOST_CONSCIOUSNESS = re.compile(
     # Keep person and possessive agreement. In «كنت أطعم البقرة ثم فقدت
     # وعيها» the last pronoun refers to the cow, unlike «فقدت وعيي».
@@ -1186,6 +1186,12 @@ _PERSON_LOST_CONSCIOUSNESS = re.compile(
     rf"|{_HUMAN}(?: (?:فجا[هة]|الان|كان|كانت|الذي|التي)){{0,2}}"
     rf"(?: {_LIVESTOCK_CONTEXT_AR})?"
     rf" (?:فقدت? (?:الوعي|وعي(?:ه|ها|ي))|{_UNCONSCIOUS_STATE_AR})\b"
+    # A first-person possessive is explicit even before a reference to livestock.
+    rf"|\b[وف]?فقدت وعيي\b"
+    # Keep the patient across punctuation or a sudden change after a location,
+    # but never consume another subject or a witness verb.
+    rf"|{_CARER_AR} {_LIVESTOCK_CONTEXT_AR}[،,]? (?:[وف]?فجا[هة] )?"
+    rf"(?:فقدت? (?:الوعي|وعي(?:ه|ها))|لا [يت]تنفس|{_UNCONSCIOUS_STATE_AR})\b"
     # A stand-alone report of unconsciousness can mention livestock only as the location.
     rf"|^\s*{_UNCONSCIOUS_STATE_AR} {_LIVESTOCK_CONTEXT_AR}"
     rf"|\bفقدت? {_HUMAN} (?:الوعي|وعي(?:ه|ها))\b"
@@ -1194,7 +1200,7 @@ _PERSON_LOST_CONSCIOUSNESS = re.compile(
     rf"|{_CARER_EN}"
     rf"(?: (?:who|was|were|has|had|just|suddenly)){{0,3}}"
     rf"(?: {_LIVESTOCK_CONTEXT_EN},?(?: and)?(?: then)?(?: (?:has|have|had|just|suddenly)){{0,3}})?"
-    r" lost consciousness\b"
+    r"(?: (?:when (?:he|she) )?lost consciousness| (?:is|was) unconscious)\b"
     rf"|^\s*(?:he|she) (?:just )?lost consciousness (?:while |after )?{_LIVESTOCK_CONTEXT_EN}"
 )
 _PERSON_CLAUSE_BOUNDARY = re.compile(rf"[،,؛;.?!؟\n]+|(?<=\s)(?=(?=[وف]){_HUMAN})")

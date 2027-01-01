@@ -520,7 +520,14 @@ def stock_movement_enabled() -> bool:
 
 
 async def move_activity_stock(
-    conn, user, activity_id: str, entry: dict, details: dict, idem, amount: float | None
+    conn,
+    user,
+    activity_id: str,
+    entry: dict,
+    details: dict,
+    idem,
+    amount: float | None,
+    performed: date,
 ):
     """يحرّك دفعة المخزون المسمّاة في details بفرق القيد مرّةً (داخل معاملة الكتابة).
 
@@ -553,7 +560,11 @@ async def move_activity_stock(
     try:
         if delta > 0:
             (receipt,) = await ledger_core.apply_inventory_deduction(
-                conn, tenant_id=str(user.tenant_id), operation_id=activity_id, plan=[line]
+                conn,
+                tenant_id=str(user.tenant_id),
+                operation_id=activity_id,
+                operation_date=performed,
+                plan=[line],
             )
         else:
             receipt = await ledger_core.apply_inventory_return(
@@ -655,8 +666,28 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
             changes.get("details", {}),
             idem,
             plan.stock_delta,
+            changes.get("performed_on", row["performed_on"]),
         )
         journal.append(entry)
+        # A date-only correction or partial return can move an earlier debit
+        # without issuing another deduction. A full return leaves no consumption.
+        if (
+            "performed_on_to" in entry
+            and entry.get("inventory_batch_id")
+            and (entry.get("stock_quantity") or 0) <= 0
+            and sum(_number(e.get("stock_quantity")) or 0 for e in journal) >= _STOCK_EPSILON
+        ):
+            batch_id = entry["inventory_batch_id"]
+            received = await conn.fetchval(
+                """SELECT received_at FROM inventory_batches
+                   WHERE batch_id=$1 AND tenant_id=$2::uuid FOR UPDATE""",
+                batch_id,
+                str(user.tenant_id),
+            )
+            if received is None or received > changes["performed_on"]:
+                raise HTTPException(
+                    409, {"reason": "inventory_batch_not_received", "batch_id": batch_id}
+                )
         changes["input_journal"] = journal
     for key in ("details", "actuals", "input_journal"):
         if key in changes:
@@ -710,7 +741,7 @@ class InsertExtra:
     values: tuple = ()
 
 
-async def create_time_completion(conn, user, activity_id, details, status, idem) -> InsertExtra:
+async def create_time_completion(conn, user, activity_id, details, performed, idem) -> InsertExtra:
     """نشاطٌ يُسجَّل مُنفَّذاً عند إنشائه إنجازٌ أيضاً: من/متى وقيد إنجاز واحد وحركة مخزونه.
 
     على قاعدةٍ بلا v319 يُسجَّل النشاط كما كان قبلها (بلا قيدٍ ولا حركة مخزون)."""
@@ -723,7 +754,7 @@ async def create_time_completion(conn, user, activity_id, details, status, idem)
         refuse_bad_amounts(details)
     except FieldInvariantError as e:
         raise HTTPException(status_code=e.http_status, detail=e.detail()) from e
-    if status != "done" or not await conn.fetchval(
+    if performed is None or not await conn.fetchval(
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'activities'::regclass "
         "AND attname = 'input_journal' AND NOT attisdropped"
     ):
@@ -731,7 +762,9 @@ async def create_time_completion(conn, user, activity_id, details, status, idem)
     now = datetime.now(UTC)
     entry = completion_entry(details, revision=1, actor_id=str(user.user_id), at=now.isoformat())
     amount = completion_stock(entry, details)
-    entry = await move_activity_stock(conn, user, activity_id, entry, details, idem, amount)
+    entry = await move_activity_stock(
+        conn, user, activity_id, entry, details, idem, amount, performed
+    )
     return InsertExtra(
         ", completed_at, completed_by, input_journal",
         ", $11, $12, $13::jsonb",

@@ -84,6 +84,7 @@ class FakeOdoo:
     ):
         self._partners = partners if partners is not None else []
         self._products = products if products is not None else []
+        self.currencies = [{"id": 1, "name": "USD"}]
         self.created: list[tuple[str, dict]] = []
         self.fail = fail
         self.expected_origin = expected_origin
@@ -97,6 +98,9 @@ class FakeOdoo:
             rows = self._partners
         elif model == "product.product":
             rows = self._products
+        elif model == "res.currency":
+            assert domain == [["name", "=", "USD"]]
+            rows = self.currencies
         elif model == "purchase.order":
             if self.expected_origin is not None:
                 assert domain == [["origin", "=", self.expected_origin]]
@@ -1807,6 +1811,7 @@ async def test_legacy_plain_notes_reconcile_without_resending(monkeypatch):
     detail = json.loads(record["details"])
     assert detail["schema"] == "sahool.erp_purchase_order_attempt.v2"
     detail["schema"] = "sahool.erp_purchase_order_attempt.v1"
+    detail.pop("currency_id")
     record.update(details=json.dumps(detail), status="reconciliation_required")
     provider.heads[0]["notes"] = "Field A & B\nSynced from SAHOOL"
     local.status = "failed"
@@ -1884,3 +1889,104 @@ async def test_cancel_after_last_line_preserves_owner_state_and_intent(monkeypat
     assert local.order["status"] == "cancelled"
     assert local.status == "pending"
     assert local.attempts["PO-1"]["status"] == "reconciliation_required"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        "reordered",
+        "swap",
+        "lost_ack_swap",
+        "wrong_currency",
+        "missing_currency",
+        "wrong_currency_name",
+        "cancelled",
+    ],
+)
+async def test_purchase_terms_bind_to_receipts_on_readback_and_retry(monkeypatch, change):
+    provider = _procurement_provider()
+    provider.currencies = [{"id": 37, "name": "USD"}]
+    mod, local = _wire_procurement(monkeypatch, provider)
+    local.items.append({**local.items[0], "quantity": 5, "unit_cost_usd": 20})
+    create = provider.create
+
+    async def send(model, values):
+        receipt = await create(model, values)
+        head = provider.heads[0]
+        if model == "purchase.order":
+            head["currency_id"] = [37, "USD"]
+            return receipt
+        # The provider may allocate opaque IDs and return lines in any order.
+        receipt = 300 - receipt
+        provider.lines[-1]["id"] = receipt
+        head["order_line"][-1] = receipt
+        if len(provider.lines) == 2:
+            first, second = provider.lines
+            if change in ("swap", "lost_ack_swap"):
+                for field in ("product_qty", "price_unit"):
+                    first[field], second[field] = second[field], first[field]
+                if change == "lost_ack_swap":
+                    raise TimeoutError("lost final receipt")
+            elif change == "wrong_currency":
+                head["currency_id"] = [38, "EUR"]
+            elif change == "missing_currency":
+                del head["currency_id"]
+            elif change == "wrong_currency_name":
+                head["currency_id"] = [37, "EUR"]
+            elif change == "cancelled":
+                head["state"] = "cancel"
+            else:
+                provider.lines.reverse()
+                head["order_line"].reverse()
+        return receipt
+
+    monkeypatch.setattr(provider, "create", send)
+    failed = int(change != "reordered")
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == failed
+    if not failed:
+        assert local.status == "synced"
+        local.status = "failed"  # Verify an existing receipt after a local reset.
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == failed
+    assert local.status == ("failed" if failed else "synced")
+    assert local.attempts["PO-1"]["status"] == ("reconciliation_required" if failed else "success")
+    assert len(provider.created) == 3
+    assert provider.created[0][1]["currency_id"] == 37
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "currencies",
+    [
+        [],
+        [{"id": 2, "name": "EUR"}],
+        [{"id": True, "name": "USD"}],
+        [{"id": 2, "name": "USD"}, {"id": 3, "name": "USD"}],
+    ],
+)
+async def test_unknown_or_ambiguous_usd_blocks_before_send(monkeypatch, currencies):
+    provider = _procurement_provider()
+    provider.currencies = currencies
+    mod, local = _wire_procurement(monkeypatch, provider)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert local.history == ["preflight_failed"]
+    assert not provider.created and not local.attempts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [True, 99])
+async def test_purchase_currency_checkpoint_must_match_on_retry(monkeypatch, recorded):
+    import json
+
+    provider = _procurement_provider()
+    mod, local = _wire_procurement(monkeypatch, provider)
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 0
+    attempt = local.attempts["PO-1"]
+    detail = json.loads(attempt["details"])
+    assert detail["currency_id"] == 1
+    detail["currency_id"] = recorded
+    attempt["details"] = json.dumps(detail)
+    local.status = "failed"
+    assert (await mod.sync_procurement_orders_to_odoo()).failed_rows == 1
+    assert "currency mismatch" in local.error
+    assert len(provider.created) == 2

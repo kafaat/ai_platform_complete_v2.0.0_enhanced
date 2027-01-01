@@ -311,6 +311,10 @@ def _http_error(exc_info):
 
 def test_complete_updates_the_same_row_and_consumes_the_actual_once(monkeypatch):
     async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET received_at=DATE '2026-03-01' WHERE batch_id=$1",
+            live.batch,
+        )
         planned = await api.plan()
         status, done = await api.command(
             planned, "complete", 1, performed_on="2026-03-02", actual_quantity=42
@@ -972,6 +976,38 @@ def test_a_quantity_corrected_from_nothing_is_deducted(monkeypatch, quantity):
         assert await live.stock() == 60.0
         await api.command(planned, "correct", 3, actual_quantity=0, reason="لم يُنفَّذ")
         assert await live.stock() == 100.0
+
+    _run(monkeypatch, case)
+
+
+def test_no_activity_can_assign_consumption_before_batch_receipt(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE-1 WHERE batch_id=$1", live.batch
+        )
+        with pytest.raises(HTTPException) as direct:
+            await api.done("fertilization", 3, quantity=5, unit="kg", inventory_batch_id=live.batch)
+        assert direct.value.detail["reason"] == "inventory_batch_not_received"
+        assert await live.rows() == [] and await live.stock() == 100
+
+        planned = await api.plan()
+        with pytest.raises(HTTPException) as complete:
+            await api.command(planned, "complete", 1, performed_on=_day(3))
+        assert complete.value.detail["reason"] == "inventory_batch_not_received"
+        assert await live.stock() == 100
+
+        await api.command(planned, "complete", 1, performed_on=_day(0))
+        assert await live.stock() == 50
+        for amounts in ({}, {"actual_quantity": 60}, {"actual_quantity": 40}):
+            with pytest.raises(HTTPException) as moved:
+                await api.command(
+                    planned, "correct", 2, reason="date", performed_on=_day(3), **amounts
+                )
+            assert moved.value.detail["reason"] == "inventory_batch_not_received"
+            assert await live.stock() == 50
+            assert (await live.rows())[0]["version"] == 2
 
     _run(monkeypatch, case)
 

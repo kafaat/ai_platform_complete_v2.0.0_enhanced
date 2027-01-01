@@ -1147,6 +1147,47 @@ def simulate_shared_battery_approved_demand(
         raise SharedBatteryReservationUnavailable("energy_simulation_invalid_input") from exc
 
 
+def _validate_settlement_actions(
+    ledger: dict[str, Any], intervals: list[tuple[datetime, datetime, str]]
+) -> None:
+    """Recheck v352 action constraints from the offline ledger in hold order."""
+    from datetime import timedelta
+
+    seen_requests = set()
+    previous_end = None
+    previous_rest = 0
+    for _, _, key in intervals:
+        hold = ledger[key]
+        rest = hold["minimum_off_minutes"]
+        # Preserve the recorded action order. Adjacent checks suffice because
+        # each gap must already cover both actions' rest requirements.
+        for action in hold["actions"]:
+            start = _energy_hold_time(action["hour"])
+            runtime = action["runtime_minutes"]
+            if action["request_id"] in seen_requests:
+                raise SharedBatteryReservationUnavailable("energy_simulation_duplicate_request")
+            seen_requests.add(action["request_id"])
+            if previous_end is not None and start - previous_end < timedelta(
+                minutes=max(previous_rest, rest)
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_rest_conflict")
+            previous_end = start + timedelta(minutes=runtime)
+            previous_rest = rest
+
+            power = action.get("expected_total_power_kw")
+            energy = action["battery_energy_kwh"]
+            if type(power) not in (int, float) or type(energy) not in (int, float):
+                raise SharedBatteryReservationUnavailable("energy_simulation_invalid_action_units")
+            kw = Decimal(str(power))
+            # Integer micro-kWh must cover the full demand, including fractions.
+            if (
+                not kw.is_finite()
+                or kw <= 0
+                or _energy_hold_units(energy) * 60 < kw * runtime * 1_000_000
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_action_underfunded")
+
+
 def simulate_shared_battery_measured_settlement(
     *,
     scope: dict[str, str],
@@ -1187,6 +1228,8 @@ def simulate_shared_battery_measured_settlement(
         intervals.sort()
         if any(a[1] > b[0] for a, b in pairwise(intervals)):
             raise SharedBatteryReservationUnavailable("energy_simulation_ambiguous_hold_intervals")
+
+        _validate_settlement_actions(ledger, intervals)
 
         seen_holds, seen_ids, seen_samples = set(), set(), set()
         measured = hypothetical_unused = settled_charge = 0

@@ -227,6 +227,7 @@ def _hold(key, start, charge):
                 "runtime_minutes": 30,
                 "hour": start.isoformat(),
                 "required_load_ids": ["pump"],
+                "expected_total_power_kw": 2 * charge / 1_000_000,
                 "battery_energy_kwh": charge / 1_000_000,
             }
         ],
@@ -373,4 +374,79 @@ def test_invalid_measurement_cannot_project_credit(measurements, case):
         authority.simulate_shared_battery_measured_settlement(
             scope=SCOPE, ledger=ledger, final_measurements=readings, now=NOW
         )
+    assert (ledger, readings) == before
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "overlap",
+        "reversed_actions",
+        "short_rest",
+        "previous_hold_rest",
+        "next_hold_rest",
+        "duplicate_request",
+        "missing_power",
+        "boolean_power",
+        "numeric_text",
+        "zero_power",
+        "understated_energy",
+    ],
+)
+def test_settlement_rechecks_action_constraints_before_credit(case):
+    start = NOW - timedelta(hours=6)
+    first = _hold("first", start, 2_000_000)
+    first["valid_until"] = (start + timedelta(hours=3)).isoformat()
+    first["minimum_off_minutes"] = 90
+    action = first["actions"][0]
+    action.update(expected_total_power_kw=2, battery_energy_kwh=1)
+    later = dict(action, request_id="later", hour=(start + timedelta(hours=2)).isoformat())
+    first["actions"].append(later)
+    second = _hold("second", start + timedelta(hours=4), 1_000_000)
+    if case == "overlap":
+        later["hour"] = action["hour"]
+    elif case == "reversed_actions":
+        first["actions"].reverse()
+    elif case == "short_rest":
+        later["hour"] = (start + timedelta(minutes=119)).isoformat()
+    elif case == "previous_hold_rest":
+        second = _hold("second", start + timedelta(minutes=239), 1_000_000)
+    elif case == "next_hold_rest":
+        second["minimum_off_minutes"] = 91
+    elif case == "duplicate_request":
+        second["actions"][0]["request_id"] = action["request_id"]
+    elif case == "missing_power":
+        del action["expected_total_power_kw"]
+    elif case == "boolean_power":
+        action["expected_total_power_kw"] = True
+    elif case == "numeric_text":
+        action["expected_total_power_kw"] = "2"
+    elif case == "zero_power":
+        action["expected_total_power_kw"] = 0
+    elif case == "understated_energy":
+        action["expected_total_power_kw"] = 2.000001  # Half a micro-kWh must round up.
+
+    # Re-seal both layers; ledger map order is irrelevant, action order is binding.
+    ledger = {"second": second, "first": first}
+    for hold in ledger.values():
+        del hold["reservation_digest"]
+        hold["reservation_digest"] = authority._energy_hold_digest(hold)
+    readings = [
+        _measurement(first, "first", 0, "1" * 64),
+        _measurement(second, "second", 0, "2" * 64),
+    ]
+    before = deepcopy((ledger, readings))
+    if case == "valid":
+        result = authority.simulate_shared_battery_measured_settlement(
+            scope=SCOPE, ledger=ledger, final_measurements=readings, now=NOW
+        )
+        assert result["hypothetical_unused_micro_kwh"] == 3_000_000
+        assert result["applied_release_micro_kwh"] == 0
+    else:
+        with pytest.raises(authority.SharedBatteryReservationUnavailable):
+            authority.simulate_shared_battery_measured_settlement(
+                scope=SCOPE, ledger=ledger, final_measurements=readings, now=NOW
+            )
     assert (ledger, readings) == before

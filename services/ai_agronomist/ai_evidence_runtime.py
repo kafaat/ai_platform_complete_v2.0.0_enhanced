@@ -798,6 +798,8 @@ def _build_agent_tool_fetcher(
             ndvi_ev = runtime_evidence.pack_ndvi_grid_evidence(pack)
             if ndvi_ev is not None:
                 zoning_ctx["ndvi_grid_evidence"] = ndvi_ev
+            elif runtime_evidence.has_observation_grid(pack):
+                zoning_ctx.pop("ndvi_grid_evidence", None)
             zoning = propose_productivity_zones(
                 params,
                 field_id=str(field_id) if field_id is not None else None,
@@ -818,6 +820,8 @@ def _build_agent_tool_fetcher(
             ndvi_ev = runtime_evidence.pack_ndvi_grid_evidence(pack)
             if ndvi_ev is not None:
                 vra_ctx["ndvi_grid_evidence"] = ndvi_ev
+            elif runtime_evidence.has_observation_grid(pack):
+                vra_ctx.pop("ndvi_grid_evidence", None)
             return generate_vra_prescription(
                 with_proposed_outlines(params, proposed),
                 field_id=str(field_id) if field_id is not None else None,

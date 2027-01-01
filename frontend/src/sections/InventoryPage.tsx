@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL — InventoryPage (ربط حيّ بـ /api/v1/inventory/*)
 // مخزون المدخلات: أصناف (كميّة/وحدة/إعادة طلب) + شارة نقص + الأصناف القاربة
-// على الانتهاء. الكتابة (إضافة صنف/دفعة) مُقيَّدة بالدور (canMutate). لا أرقام
+// على الانتهاء. الكتابة (إضافة صنف/دفعة) مُقيَّدة بالدور (canManage). لا أرقام
 // مُلفَّقة — عند الخطأ/الفراغ تُعرض حالة صادقة (StateViews). 503 عند تعطيل DB.
 // ═══════════════════════════════════════════════════════════════
 import { useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import {
 } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
 import { getAuthScope } from '../lib/authStorage';
-import { canManage, canMutate } from '../lib/permissions';
+import { canManage } from '../lib/permissions';
 import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
 import { asApiError, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
@@ -53,6 +53,8 @@ const blankIngredient: IngredientDraft = { name: '', concentration: '', unit: ''
 function readLabel(formulation: string, rows: IngredientDraft[]): InventoryComposition | null {
   const active_ingredients: InventoryComposition['active_ingredients'] = [];
   const names = new Set<string>();
+  let gramsPerKg = 0;
+  let volumePercent = 0;
   if (!formulation.trim() || formulation.trim().length > 80) return null;
   for (const row of rows) {
     const name = row.name.trim();
@@ -60,9 +62,16 @@ function readLabel(formulation: string, rows: IngredientDraft[]): InventoryCompo
     const concentration = Number(row.concentration);
     if (!name || name.length > 120 || names.has(key) || !row.unit ||
         !Number.isFinite(concentration) || concentration <= 0) return null;
+    // Only fractions with the same denominator can be combined.
+    if (row.unit === 'g/kg') gramsPerKg += concentration;
+    if (row.unit === '% w/w') gramsPerKg += 10 * concentration;
+    if (row.unit === '% v/v') volumePercent += concentration;
     names.add(key);
     active_ingredients.push({ name, concentration, unit: row.unit });
   }
+  // The owner checks exact decimal totals. Avoid rejecting a rounded sum at the boundary.
+  const tolerance = 1 + rows.length * Number.EPSILON;
+  if (gramsPerKg > 1000 * tolerance || volumePercent > 100 * tolerance) return null;
   return { formulation: formulation.trim(), active_ingredients };
 }
 
@@ -161,7 +170,7 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
             <Button full={false} disabled={rows.length >= 32} onClick={() => setRows(prev => [...prev, blankIngredient])}>
               إضافة مادة فعالة
             </Button>
-            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة.</p>}
+            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة. لا يتجاوز مجموع النسب الوزنية أو الحجمية 100٪ لكل منهما.</p>}
           </fieldset>
         )}
         <Input label="حدّ إعادة الطلب" type="number" inputMode="decimal"
@@ -187,10 +196,12 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
 
   const traceRequired = item.category === 'pesticide' && !!item.composition;
   const complete = !traceRequired || !!(f.batch_code.trim() && f.supplier.trim() && f.production_date && f.expiry_date);
-  const dates = [f.production_date, f.received_at, f.expiry_date].filter(Boolean);
+  const today = new Date().toISOString().slice(0, 10);
+  const futureReceipt = f.received_at > today;
+  const dates = [f.production_date, f.received_at || today, f.expiry_date].filter(Boolean);
   const outOfOrder = dates.some((date, i) => i > 0 && date < dates[i - 1]);
   const qty = Number(f.quantity);
-  const canSave = complete && !outOfOrder && !!f.quantity.trim() && Number.isFinite(qty) && qty >= 0;
+  const canSave = complete && !futureReceipt && !outOfOrder && !!f.quantity.trim() && Number.isFinite(qty) && qty >= 0;
   const onSubmit = () => {
     if (!canSave) return;
     const batch: NewInventoryBatch = {
@@ -237,7 +248,8 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
         </div>
       </div>
-      {outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
+      {futureReceipt && <p role="alert" className="text-xs mt-3">لا يمكن تسجيل استلام في المستقبل.</p>}
+      {!futureReceipt && outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
       {mut.isError && (
         <p role="alert" className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. تحقّق من البيانات ومن أن تاريخ الاستلام ليس في المستقبل.')}</p>
       )}
@@ -393,7 +405,7 @@ function BatchSection({ scope }: { scope: string | null }) {
 // ── الصفحة ────────────────────────────────────────────────────────
 export default function InventoryPage() {
   const role = useAuthStore(s => s.user?.role);
-  const mayMutate = canMutate(role);
+  const mayMutate = canManage(role);
   const identity = useAuthSessionQueryIdentity();
   const scope = identity && canManage(role) ? JSON.stringify([identity[0], String(identity[1])]) : null;
 

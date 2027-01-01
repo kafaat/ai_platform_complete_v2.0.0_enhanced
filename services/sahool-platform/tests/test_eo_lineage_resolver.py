@@ -277,3 +277,18 @@ def test_top_scope_absence_preserves_compatible_nested_and_legacy_observations(m
     body["quality_status"] = "validated"
     install(monkeypatch, {"ndvi": body})
     assert resolve()["index_provenance"]["ndvi"]["scene_id"] == "scene-native"
+
+
+@pytest.mark.parametrize(
+    "captured,valid",
+    [
+        ("2026-10-27T11:30:00+03:00", True),
+        ("2026-10-28T08:30:00Z", False),
+        ("2026-10-27T09:30:00Z", False),
+    ],
+)
+def test_capture_and_acquisition_identify_one_instant(monkeypatch, captured, valid):
+    body = _nested_reply()
+    body["indicator_product"]["provenance"]["capture_datetime"] = captured
+    install(monkeypatch, {"ndvi": body})
+    assert (resolve() is not None) is valid

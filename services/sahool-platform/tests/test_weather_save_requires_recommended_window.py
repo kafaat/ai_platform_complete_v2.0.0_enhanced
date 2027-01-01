@@ -240,3 +240,58 @@ def test_both_save_paths_gate_and_check_the_point_before_inserting():
         writes = {"fetchrow", "execute", "owner_create_task", "create_weather_task", "issue"}
         insert = min(i for i, n in enumerate(names) if n in writes)
         assert gate < conn < point < insert, (handler.__name__, names)
+
+
+@pytest.mark.parametrize(
+    "issue", ["calm", "missing", "rain", "nearest", "duplicate", "distant", "stale"]
+)
+@pytest.mark.asyncio
+async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch, issue):
+    from api.routers import weather
+    from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+    start = item["best"]
+    start.update(hour_offset=0, time="now", weather_time="2026-07-08T12:15")
+    end = dict(
+        start,
+        hour_offset=1,
+        time="+1h",
+        weather_time="2026-07-08T13:00",
+        operation=dict(start["operation"]),
+    )
+    item["frames"] = [start, end]
+    if issue == "rain":
+        end["operation"].update(safe=False, limiting_factors=["rain_present"])
+    elif issue == "missing":
+        item["frames"].pop()
+    elif issue == "duplicate":
+        end["weather_time"] = start["weather_time"]
+    elif issue == "distant":
+        end["weather_time"] = "2026-07-08T16:00"
+    elif issue == "nearest":
+        end["sample"] = {"time_resolution": {"policy": "nearest"}}
+    elif issue == "stale":
+        end["cache_state"] = "stale_fallback"
+
+    allowed = issue == "calm"
+    signals = spray_signals_from_operation_plan({"operations": [item]})
+    assert any(s.signal_type == SPRAY_UNSAFE for s in signals) is not allowed
+    monkeypatch.setattr(weather, "get_operation_plan", _plan_with(item))
+    common = dict(field_id="field-1", lat=15, lon=44, hours="0,1", dry_run=True)
+    for handler, req in (
+        (
+            weather.weather_create_task_from_operation_plan,
+            weather.WeatherTaskFromPlanRequest(operation="spraying", **common),
+        ),
+        (
+            weather.weather_recommendation_from_operation_plan,
+            weather.WeatherRecommendationFromPlanRequest(operations="spraying", **common),
+        ),
+    ):
+        assert (await handler(req, _user()))["save_gate"]["allowed"] is allowed
+        if not allowed:
+            with pytest.raises(HTTPException) as exc:
+                await handler(req.model_copy(update={"dry_run": False}), _user())
+            assert exc.value.status_code == 422
+            assert exc.value.detail["reason_code"] == "weather_window_not_safe"
