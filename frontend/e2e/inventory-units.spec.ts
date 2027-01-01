@@ -19,6 +19,7 @@ test('inventory shows separate batch quantities and preserves comparable and leg
   await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [] }));
   await page.goto('/ops/inventory');
   const mixed = page.getByRole('row').filter({ hasText: 'صنف متعدد الوحدات' });
+  await expect(page.getByLabel(/معرّف الدفعة/)).toHaveCount(0);
   await expect(mixed.getByRole('cell', { name: '2 kg · 1.25 L · 0.0001 وحدة غير محددة', exact: true })).toBeVisible();
   await expect(mixed.getByText('تعذّر تقييم حدّ الطلب')).toBeVisible();
   await expect(mixed.getByText('مخزون منخفض')).toHaveCount(0);
@@ -117,4 +118,58 @@ test('pesticide labels carry explicit concentration units and require traceable 
     production_date: '2026-01-01', received_at: '2026-01-02', expiry_date: '2026-12-31',
   });
   await expect(dialog).toHaveCount(0);
+});
+
+test('inventory trace follows scoped receipts and clears old results on a denied lookup', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'manager');
+  await page.route(url => ['/api/v1/inventory/items', '/api/v1/inventory/expiring'].includes(url.pathname),
+    route => route.fulfill({ json: [] }));
+  const batchId = 'batch+1/2';
+  const cursor = 'opaque+page/2=';
+  const seen: (string | null)[][] = [];
+  await page.route(url => url.pathname === '/api/v1/farm-ledger/operations', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const id = params.get('inventory_batch_id');
+    const position = params.get('inventory_cursor');
+    seen.push([id, position]);
+    if (id !== batchId) return route.fulfill({ status: 403, json: { detail: 'inventory_trace_requires_inventory_manage' } });
+    const second = position === cursor;
+    return route.fulfill({ json: {
+      source: 'retained_deduction_receipts', total: 1, truncated: !second,
+      ...(!second ? { next_inventory_cursor: cursor } : {}),
+      entries: [{
+        operation_id: second ? 'op2' : 'op1', operation_date: '2026-12-28', operation_type: 'spray',
+        batch_id: id, batch_code: 'L01', farm_id: 'farm-1', field_id: second ? 'field-B' : 'field-A',
+        season_id: 'season-1', supplier: 'supplier-1', on_hold: true, deducted: '1.25', deducted_unit: 'L',
+      }],
+    } });
+  });
+  await page.goto('/ops/inventory');
+  const input = page.getByLabel(/معرّف الدفعة/);
+  const search = page.getByRole('button', { name: 'عرض الإيصالات' });
+  await input.fill(batchId);
+  await search.click();
+  await expect(page.getByText(/field-A/)).toBeVisible();
+  await page.getByRole('button', { name: 'الصفحة التالية' }).click();
+  await expect(page.getByText(/field-B/)).toBeVisible();
+  await input.fill('other');
+  await expect(page.getByText(/field-B/)).toHaveCount(0);
+  await search.click();
+  await expect(page.getByText(/لا تملك صلاحية تتبّع الدفعات/)).toBeVisible();
+  expect(seen).toEqual([[batchId, null], [batchId, cursor], ['other', null]]);
+});
+
+test('expiring batch shortcut rejects a legacy unfiltered ledger instead of showing unrelated operations', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'manager');
+  await page.route(url => url.pathname === '/api/v1/inventory/items', route => route.fulfill({ json: [] }));
+  await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [
+    { batch_id: 'L12', item_id: 'p1', name: 'مبيد', quantity: 2, unit: 'L', expiry_date: '2027-01-22' },
+  ] }));
+  await page.route(url => url.pathname === '/api/v1/farm-ledger/operations', route =>
+    route.fulfill({ json: { total: 1, entries: [{ field_id: 'unrelated-field' }] } }));
+  await page.goto('/ops/inventory');
+  await page.getByRole('button', { name: 'تتبّع الدفعة' }).click();
+  await expect(page.getByLabel(/معرّف الدفعة/)).toHaveValue('L12');
+  await expect(page.getByText(/تعذّر تحميل الإيصالات/)).toBeVisible();
+  await expect(page.getByText(/unrelated-field/)).toHaveCount(0);
 });

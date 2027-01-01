@@ -4,16 +4,17 @@
 // على الانتهاء. الكتابة (إضافة صنف/دفعة) مُقيَّدة بالدور (canMutate). لا أرقام
 // مُلفَّقة — عند الخطأ/الفراغ تُعرض حالة صادقة (StateViews). 503 عند تعطيل DB.
 // ═══════════════════════════════════════════════════════════════
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Boxes, PackagePlus, PlusCircle, AlertTriangle, CalendarClock } from 'lucide-react';
 import {
   useInventoryItems, useExpiringBatches,
   useCreateInventoryItem, useAddInventoryBatch,
 } from '../hooks/useApi';
-import { useAuthStore } from '../hooks/useAuth';
-import { canMutate } from '../lib/permissions';
+import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { getAuthScope } from '../lib/authStorage';
+import { canManage, canMutate } from '../lib/permissions';
 import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
-import { asApiError } from '../services/api';
+import { asApiError, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
 import { Input, Select } from '../components/ds/forms';
@@ -245,7 +246,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
 }
 
 // ── الأصناف القاربة على الانتهاء ──────────────────────────────────
-function ExpiringSection() {
+function ExpiringSection({ onTrace }: { onTrace?: (id: string) => void }) {
   const { data, isLoading, isError, error, refetch } = useExpiringBatches(30);
 
   if (isLoading) return <LoadingState message="جارٍ تحميل الأصناف القاربة على الانتهاء…" />;
@@ -269,13 +270,132 @@ function ExpiringSection() {
     },
   ];
 
+  if (onTrace) {
+    columns.push({
+      key: 'batch_id', label: 'معرّف الدفعة',
+      render: b => <div className="flex flex-wrap items-center gap-2">
+        <bdi>{b.batch_id}</bdi>
+        <Button full={false} onClick={() => onTrace(b.batch_id)}>تتبّع الدفعة</Button>
+      </div>,
+    });
+  }
+
   return <DataTable<ExpiringRow> columns={columns} rows={batches as ExpiringRow[]} rowKey={b => b.batch_id} />;
+}
+
+type TraceRow = InventoryTraceEntry & Record<string, unknown>;
+const traceColumns: Column<TraceRow>[] = [
+  { key: 'operation_date', label: 'تاريخ العملية' },
+  { key: 'operation_id', label: 'معرّف العملية' },
+  { key: 'farm_id', label: 'المزرعة' },
+  { key: 'field_id', label: 'الحقل' },
+  { key: 'season_id', label: 'الموسم' },
+  { key: 'deducted', label: 'الكمية المصروفة', render: r =>
+    r.deducted == null ? '—' : <bdi>{r.deducted} {r.deducted_unit || 'وحدة غير محددة'}</bdi> },
+];
+
+type TraceState =
+  | { status: 'loading' }
+  | { status: 'failed'; message: string }
+  | { status: 'ready'; page: InventoryTracePage; number: number };
+
+// The parent remounts this section on account, tenant, role or session change.
+// Keep only the current page in memory and discard superseded responses.
+function BatchSection({ scope }: { scope: string | null }) {
+  const [id, setId] = useState('');
+  const [trace, setTrace] = useState<TraceState | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = !!scope && scope === getAuthScope();
+  useEffect(() => () => request.current?.abort(), []);
+
+  function edit(value: string) {
+    request.current?.abort();
+    setTrace(null);
+    setId(value);
+  }
+
+  async function search(value: string, cursor?: string, number = 1) {
+    const batch = value.trim();
+    edit(batch);
+    if (!scope || scope !== getAuthScope() || !batch || batch.length > 50) return;
+    const controller = new AbortController();
+    request.current = controller;
+    heading.current?.focus();
+    setTrace({ status: 'loading' });
+    try {
+      const page = await getInventoryTrace(batch, cursor, controller.signal, scope);
+      if (!controller.signal.aborted && getAuthScope() === scope) {
+        setTrace({ status: 'ready', page, number });
+      }
+    } catch (err) {
+      if (controller.signal.aborted || getAuthScope() !== scope) return;
+      const status = asApiError(err).response?.status;
+      const message = status === 403 ? 'لا تملك صلاحية تتبّع الدفعات.'
+        : status === 404 || status === 503 ? 'خدمة تتبّع الدفعات غير متاحة حاليًا.'
+        : 'تعذّر تحميل الإيصالات. تحقّق من المعرّف وأعد البحث من البداية.';
+      setTrace({ status: 'failed', message });
+    }
+  }
+
+  const tooLong = id.trim().length > 50;
+  const page = trace?.status === 'ready' ? trace.page : null;
+  const first = page?.entries[0];
+  return (
+    <>
+      {/* الأصناف القاربة على الانتهاء */}
+      <Card style={{ background: T.card2 }}>
+        <div className="flex items-center gap-2 mb-3">
+          <CalendarClock className="w-4 h-4" style={{ color: T.warn }} />
+          <span className="text-sm font-semibold" style={{ color: T.ink }}>قاربت على الانتهاء (خلال 30 يوماً)</span>
+        </div>
+        <ExpiringSection onTrace={visible ? batchId => search(batchId) : undefined} />
+      </Card>
+      {visible && (
+        <Card style={{ background: T.card2 }}>
+          <div className="space-y-3">
+            <h3 ref={heading} tabIndex={-1} className="font-semibold">تتبّع صرف الدفعات</h3>
+            <p className="text-sm" style={{ color: T.muted }}>
+              يعرض البحث إيصالات الصرف الناجحة المحفوظة ضمن صلاحياتك، حتى 500 إيصال في الصفحة.
+              قد تتغيّر النتائج أثناء التصفّح. لا يرسل البحث إشعارات استدعاء.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <Input label="معرّف الدفعة" required value={id} onChange={edit}
+                placeholder="المعرّف الداخلي للدفعة" error={tooLong ? 'الحد الأقصى 50 حرفًا.' : undefined} />
+              <Button full={false} disabled={!id.trim() || tooLong || trace?.status === 'loading'}
+                onClick={() => search(id)}>عرض الإيصالات</Button>
+            </div>
+            {trace?.status === 'loading' && <LoadingState message="جارٍ تحميل إيصالات الصرف…" />}
+            {trace?.status === 'failed' && <p role="alert" style={{ color: T.warn }}>{trace.message}</p>}
+            {page && trace?.status === 'ready' && (
+              <>
+                <p role="status">الصفحة {trace.number} · عدد الإيصالات في هذه الصفحة {page.total}</p>
+                {first && <p className="text-sm">
+                  رمز الدفعة <bdi>{first.batch_code || '—'}</bdi> · المورّد <bdi>{first.supplier || '—'}</bdi>
+                  {' · '}{first.on_hold ? 'الدفعة محجوزة حاليًا' : 'الدفعة غير محجوزة حاليًا'}
+                </p>}
+                <DataTable<TraceRow> columns={traceColumns} rows={page.entries as TraceRow[]}
+                  rowKey={r => r.operation_id} emptyTitle="لا توجد إيصالات محفوظة لهذه الدفعة ضمن نطاقك." />
+                {page.truncated && page.next_inventory_cursor && (
+                  <Button full={false} onClick={() => search(id, page.next_inventory_cursor, trace.number + 1)}>
+                    الصفحة التالية
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </Card>
+      )}
+    </>
+  );
 }
 
 // ── الصفحة ────────────────────────────────────────────────────────
 export default function InventoryPage() {
   const role = useAuthStore(s => s.user?.role);
   const mayMutate = canMutate(role);
+  const identity = useAuthSessionQueryIdentity();
+  const scope = identity && canManage(role) ? JSON.stringify([identity[0], String(identity[1])]) : null;
 
   const { data, isLoading, isError, error, refetch } = useInventoryItems();
   const [showAddItem, setShowAddItem] = useState(false);
@@ -374,14 +494,7 @@ export default function InventoryPage() {
         )}
       </Card>
 
-      {/* الأصناف القاربة على الانتهاء */}
-      <Card style={{ background: T.card2 }}>
-        <div className="flex items-center gap-2 mb-3">
-          <CalendarClock className="w-4 h-4" style={{ color: T.warn }} />
-          <span className="text-sm font-semibold" style={{ color: T.ink }}>قاربت على الانتهاء (خلال 30 يوماً)</span>
-        </div>
-        <ExpiringSection />
-      </Card>
+      <BatchSection key={JSON.stringify(identity)} scope={scope} />
     </div>
   );
 }
