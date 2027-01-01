@@ -12,7 +12,8 @@ agent_proposals,v120_phase11_federated_agents.sql,126,True,True,True,True,True,,
 agent_queries,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
 agent_reputation_scores,v111_phase11_federated_agent_runtime.sql,117,True,True,True,True,True,,1,1,1,True,False,0,0
 agent_tool_audit,v126_agent_tool_audit.sql,132,True,True,True,True,True,,0,0,0,False,False,0,0
-alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,11,7
+alert_investigations,v355_alert_investigations.sql,331,True,True,True,True,True,,1,1,1,True,False,1,1
+alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,13,7
 approval_workflows,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,1,1
 as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,4,3
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,7,4
@@ -66,7 +67,7 @@ device_telemetry,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,
 digital_twin_scenarios,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 dispatch_decisions,v66_dispatch_decisions.sql,71,True,True,False,False,True,,0,0,0,False,True,10,5
 distributed_raster_jobs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
-documents,v29_documents.sql,33,True,True,False,False,True,,0,0,0,False,True,4,1
+documents,v29_documents.sql,33,True,True,False,False,True,,0,0,0,False,True,5,1
 drawing_features,v230_drawing_features.sql,227,True,True,True,True,True,,1,1,1,True,False,3,1
 drone_missions,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 drone_quality_events,v336_drone_quality_records.sql,313,True,True,True,True,True,,1,1,1,True,False,3,2
@@ -133,7 +134,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,19,7
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,4,2
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,137,26
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,139,26
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -152,7 +153,7 @@ hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200
 imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,8,0
 inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True,True,True,True,,2,2,2,True,False,5,3
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,4,3
-inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,4,2
+inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,5,2
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
@@ -224,9 +225,9 @@ market_analytics_snapshots,v229_market_mcp_schema.sql,226,True,True,True,True,Tr
 market_price_history,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,0
 market_procurement_items,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
 market_procurement_orders,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
-market_products,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,0
+market_products,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,3,0
 market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,True,2,1
-market_suppliers,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,2,1
+market_suppliers,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,3,1
 marketplace_apps,v121_marketplace_ecosystem.sql,127,False,False,True,True,False,,1,1,1,True,False,0,0
 marketplace_installations,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 marketplace_plugin_execution_runs,v110_phase12_plugin_sandbox_runtime.sql,116,True,True,True,True,True,,2,2,2,True,False,1,1

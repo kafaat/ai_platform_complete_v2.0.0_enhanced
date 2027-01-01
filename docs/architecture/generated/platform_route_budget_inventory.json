@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "510cb331c9f6e4a909dab0244fbda72c7d6f5fc49d25dc53b97116ac3704f780",
+  "inventory_sha256": "2e03f81fdc1c20a1ea5767ffe900e9190e0fe3279d37c2596c2428233e989f80",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "e58421c502715753ca9fd3f901e9824192d0a0510e763c7f7e654aeca433deb4"
+    "policy_sha256": "f147a55daa243ed89d4553f1bc51e166ebdad0a5230efbb08cb88fc4f8640e6a"
   },
   "routes": [
     {
@@ -234,7 +234,7 @@
     {
       "classification": "domain",
       "function": "list_alerts",
-      "line": 53,
+      "line": 54,
       "method": "GET",
       "path": "/api/v1/alerts",
       "source": "api/routers/alerts.py"
@@ -722,7 +722,7 @@
     {
       "classification": "domain",
       "function": "list_devices",
-      "line": 189,
+      "line": 191,
       "method": "GET",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -730,7 +730,7 @@
     {
       "classification": "domain",
       "function": "devices_fleet_health",
-      "line": 416,
+      "line": 454,
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
       "source": "api/routers/devices.py"
@@ -738,7 +738,7 @@
     {
       "classification": "domain",
       "function": "device_twin_endpoint",
-      "line": 75,
+      "line": 118,
       "method": "GET",
       "path": "/api/v1/devices/twin",
       "source": "api/routers/device_twin.py"
@@ -746,7 +746,7 @@
     {
       "classification": "domain",
       "function": "list_telemetry",
-      "line": 353,
+      "line": 391,
       "method": "GET",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -1562,7 +1562,7 @@
     {
       "classification": "domain",
       "function": "list_expiring_batches",
-      "line": 235,
+      "line": 298,
       "method": "GET",
       "path": "/api/v1/inventory/expiring",
       "source": "api/routers/inventory.py"
@@ -1570,7 +1570,7 @@
     {
       "classification": "domain",
       "function": "list_inventory_items",
-      "line": 129,
+      "line": 156,
       "method": "GET",
       "path": "/api/v1/inventory/items",
       "source": "api/routers/inventory.py"
@@ -2162,7 +2162,7 @@
     {
       "classification": "domain",
       "function": "list_sharing_keys",
-      "line": 59,
+      "line": 61,
       "method": "GET",
       "path": "/api/v1/sharing/keys",
       "source": "api/routers/sharing.py"
@@ -2778,7 +2778,7 @@
     {
       "classification": "domain",
       "function": "acknowledge_alert",
-      "line": 210,
+      "line": 229,
       "method": "PATCH",
       "path": "/api/v1/alerts/{alert_id}/acknowledge",
       "source": "api/routers/alerts.py"
@@ -2882,7 +2882,7 @@
     {
       "classification": "domain",
       "function": "crop_risk_endpoint",
-      "line": 181,
+      "line": 183,
       "method": "POST",
       "path": "/api/v1/agro/crop-risk",
       "source": "api/routers/agro_intelligence.py"
@@ -2890,7 +2890,7 @@
     {
       "classification": "domain",
       "function": "crop_rotation_endpoint",
-      "line": 216,
+      "line": 218,
       "method": "POST",
       "path": "/api/v1/agro/crop-rotation",
       "source": "api/routers/agro_intelligence.py"
@@ -2898,7 +2898,7 @@
     {
       "classification": "domain",
       "function": "decision_playbook_endpoint",
-      "line": 241,
+      "line": 243,
       "method": "POST",
       "path": "/api/v1/agro/decision-playbook",
       "source": "api/routers/agro_intelligence.py"
@@ -2914,7 +2914,7 @@
     {
       "classification": "domain",
       "function": "plant_soil_feedback_endpoint",
-      "line": 194,
+      "line": 196,
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback",
       "source": "api/routers/agro_intelligence.py"
@@ -2922,7 +2922,7 @@
     {
       "classification": "domain",
       "function": "plant_soil_feedback_trend_endpoint",
-      "line": 202,
+      "line": 204,
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback/trend",
       "source": "api/routers/agro_intelligence.py"
@@ -2930,7 +2930,7 @@
     {
       "classification": "domain",
       "function": "season_comparison_endpoint",
-      "line": 233,
+      "line": 235,
       "method": "POST",
       "path": "/api/v1/agro/season-comparison",
       "source": "api/routers/agro_intelligence.py"
@@ -2938,7 +2938,7 @@
     {
       "classification": "domain",
       "function": "create_alert",
-      "line": 100,
+      "line": 119,
       "method": "POST",
       "path": "/api/v1/alerts",
       "source": "api/routers/alerts.py"
@@ -3234,7 +3234,7 @@
     {
       "classification": "domain",
       "function": "register_device",
-      "line": 55,
+      "line": 57,
       "method": "POST",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -3242,7 +3242,7 @@
     {
       "classification": "domain",
       "function": "ingest_telemetry",
-      "line": 223,
+      "line": 225,
       "method": "POST",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -3850,7 +3850,7 @@
     {
       "classification": "domain",
       "function": "create_inventory_item",
-      "line": 75,
+      "line": 78,
       "method": "POST",
       "path": "/api/v1/inventory/items",
       "source": "api/routers/inventory.py"
@@ -3858,7 +3858,7 @@
     {
       "classification": "domain",
       "function": "add_inventory_batch",
-      "line": 150,
+      "line": 213,
       "method": "POST",
       "path": "/api/v1/inventory/items/{item_id}/batches",
       "source": "api/routers/inventory.py"
@@ -4314,7 +4314,7 @@
     {
       "classification": "domain",
       "function": "revoke_sharing_key",
-      "line": 71,
+      "line": 73,
       "method": "POST",
       "path": "/api/v1/sharing/keys/{key_id}/revoke",
       "source": "api/routers/sharing.py"
@@ -4442,7 +4442,7 @@
     {
       "classification": "domain",
       "function": "work_order_from_recommendation_endpoint",
-      "line": 379,
+      "line": 381,
       "method": "POST",
       "path": "/api/v1/work-orders/from-recommendation",
       "source": "api/routers/agro_intelligence.py"

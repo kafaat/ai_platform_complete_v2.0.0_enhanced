@@ -3538,7 +3538,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 182,
+    "line": 184,
     "method": "POST",
     "path": "/api/v1/agro/crop-risk",
     "function": "crop_risk_endpoint"
@@ -3546,7 +3546,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 195,
+    "line": 197,
     "method": "POST",
     "path": "/api/v1/agro/plant-soil-feedback",
     "function": "plant_soil_feedback_endpoint"
@@ -3554,7 +3554,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 203,
+    "line": 205,
     "method": "POST",
     "path": "/api/v1/agro/plant-soil-feedback/trend",
     "function": "plant_soil_feedback_trend_endpoint"
@@ -3562,7 +3562,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 217,
+    "line": 219,
     "method": "POST",
     "path": "/api/v1/agro/crop-rotation",
     "function": "crop_rotation_endpoint"
@@ -3570,7 +3570,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 234,
+    "line": 236,
     "method": "POST",
     "path": "/api/v1/agro/season-comparison",
     "function": "season_comparison_endpoint"
@@ -3578,7 +3578,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 242,
+    "line": 244,
     "method": "POST",
     "path": "/api/v1/agro/decision-playbook",
     "function": "decision_playbook_endpoint"
@@ -3586,7 +3586,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/agro_intelligence.py",
-    "line": 380,
+    "line": 382,
     "method": "POST",
     "path": "/api/v1/work-orders/from-recommendation",
     "function": "work_order_from_recommendation_endpoint"
@@ -3658,7 +3658,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/alerts.py",
-    "line": 54,
+    "line": 55,
     "method": "GET",
     "path": "/api/v1/alerts",
     "function": "list_alerts"
@@ -3666,7 +3666,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/alerts.py",
-    "line": 101,
+    "line": 120,
     "method": "POST",
     "path": "/api/v1/alerts",
     "function": "create_alert"
@@ -3674,7 +3674,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/alerts.py",
-    "line": 211,
+    "line": 232,
     "method": "PATCH",
     "path": "/api/v1/alerts/{alert_id}/acknowledge",
     "function": "acknowledge_alert"
@@ -4690,7 +4690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/device_twin.py",
-    "line": 76,
+    "line": 119,
     "method": "GET",
     "path": "/api/v1/devices/twin",
     "function": "device_twin_endpoint"
@@ -4698,7 +4698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 56,
+    "line": 58,
     "method": "POST",
     "path": "/api/v1/devices",
     "function": "register_device"
@@ -4706,7 +4706,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 190,
+    "line": 192,
     "method": "GET",
     "path": "/api/v1/devices",
     "function": "list_devices"
@@ -4714,7 +4714,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 224,
+    "line": 226,
     "method": "POST",
     "path": "/api/v1/devices/{device_id}/telemetry",
     "function": "ingest_telemetry"
@@ -4722,7 +4722,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 354,
+    "line": 392,
     "method": "GET",
     "path": "/api/v1/devices/{device_id}/telemetry",
     "function": "list_telemetry"
@@ -4730,7 +4730,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/devices.py",
-    "line": 417,
+    "line": 455,
     "method": "GET",
     "path": "/api/v1/devices/fleet-health",
     "function": "devices_fleet_health"
@@ -6154,7 +6154,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/inventory.py",
-    "line": 76,
+    "line": 79,
     "method": "POST",
     "path": "/api/v1/inventory/items",
     "function": "create_inventory_item"
@@ -6162,7 +6162,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/inventory.py",
-    "line": 130,
+    "line": 157,
     "method": "GET",
     "path": "/api/v1/inventory/items",
     "function": "list_inventory_items"
@@ -6170,7 +6170,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/inventory.py",
-    "line": 151,
+    "line": 214,
     "method": "POST",
     "path": "/api/v1/inventory/items/{item_id}/batches",
     "function": "add_inventory_batch"
@@ -6178,7 +6178,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/inventory.py",
-    "line": 236,
+    "line": 299,
     "method": "GET",
     "path": "/api/v1/inventory/expiring",
     "function": "list_expiring_batches"
@@ -7490,7 +7490,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/sharing.py",
-    "line": 60,
+    "line": 62,
     "method": "GET",
     "path": "/api/v1/sharing/keys",
     "function": "list_sharing_keys"
@@ -7498,7 +7498,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/sharing.py",
-    "line": 72,
+    "line": 74,
     "method": "POST",
     "path": "/api/v1/sharing/keys/{key_id}/revoke",
     "function": "revoke_sharing_key"

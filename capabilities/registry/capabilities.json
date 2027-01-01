@@ -499,7 +499,7 @@
         "GET /v1/imagery/search/season @ services/raster-service/routers/imagery_search.py:44",
         "PATCH /api/v1/fields/{field_id}/seasons/{season_id} @ services/sahool-platform/api/routers/fields.py:2165",
         "PATCH /internal/seasons/{season_id} @ services/scout-ingest-service/season_api.py:264",
-        "POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:234",
+        "POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:236",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:453",
         "POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1931",
         "POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:681",
@@ -635,8 +635,8 @@
         "GET /api/v1/propagation/crop @ services/sahool-platform/api/routers/propagation.py:42",
         "GET /api/v1/varieties/food-grains/{variety_id} @ services/sahool-platform/api/routers/varieties.py:48",
         "GET /api/v1/wofost/crop-types @ services/sahool-platform/api/routers/wofost.py:27",
-        "POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:182",
-        "POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:217",
+        "POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:184",
+        "POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:219",
         "POST /api/v1/crop-suitability @ services/sahool-platform/api/routers/crop_suitability.py:25",
         "POST /api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:261",
         "POST /api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:523",
@@ -875,11 +875,11 @@
       "services": [],
       "apis": [
         "GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:756",
-        "GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:236",
-        "GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:130",
+        "GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:299",
+        "GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:157",
         "GET /v1/procurement/{order_id} @ services/mcp_servers/market_server.py:897",
-        "POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:76",
-        "POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:151",
+        "POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:79",
+        "POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:214",
         "POST /v1/procurement @ services/mcp_servers/market_server.py:889"
       ],
       "ui_consumers": [
@@ -2783,6 +2783,7 @@
         "mobile/sahool_app/test/features/scouting/disease_symptoms_dialog_test.dart",
         "services/sahool-platform/tests/test_advice_host_disease_unknown_crop_and_knowledge.py",
         "services/sahool-platform/tests/test_weather_engine_disease_window_layers.py",
+        "tests_v9/test_disease_differential.py",
         "tests_v9/test_disease_field_state_feed.py"
       ],
       "runtime": {
@@ -2797,7 +2798,7 @@
           "path": "services/sahool-platform/api/disease_diagnosis.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=4, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=5, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": "4",
@@ -3461,7 +3462,7 @@
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:115",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:518",
         "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2666",
-        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
+        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:382",
         "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1389"
       ],
       "ui_consumers": [],
@@ -4238,8 +4239,8 @@
       ],
       "services": [],
       "apis": [
-        "GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:354",
-        "POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:224",
+        "GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:392",
+        "POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:226",
         "POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:286"
       ],
       "ui_consumers": [],
@@ -4456,7 +4457,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380"
+        "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:382"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5407,7 +5408,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 23
+        "tests": 25
       }
     },
     {

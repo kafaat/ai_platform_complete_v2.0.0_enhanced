@@ -4,13 +4,13 @@
 
 ## Summary
 
-- Python files parsed: **2652**
+- Python files parsed: **2655**
 - FastAPI-style route handlers: **1131**
-- Static function-call edges: **189529**
+- Static function-call edges: **189948**
 - Registration/dynamic-import edges (not tool executions): **1218**
-- Unresolved decorator applications for review: **3805**
-- Dead-code candidates: **705**
-- Duplicate function groups: **71**
+- Unresolved decorator applications for review: **3806**
+- Dead-code candidates: **707**
+- Duplicate function groups: **72**
 - Automatic deletions: **0**
 
 ## Highest-confidence dead-code candidates
@@ -26,6 +26,7 @@
 | `raster-service` | `_require_layer_tenant_authorized` | function | `services/raster-service/raster_main_runtime.py` | 93 |
 | `sahool-platform` | `_require_field_in_caller_tenant` | function | `services/sahool-platform/api/routers/automation.py` | 54 |
 | `sahool-platform` | `_latest_published_soil` | function | `services/sahool-platform/api/routers/season_workspace.py` | 104 |
+| `sahool-platform` | `_alert_key` | function | `services/sahool-platform/core/alert_delivery.py` | 34 |
 | `sahool-platform` | `_min_conf` | function | `services/sahool-platform/core/crop_inference.py` | 42 |
 | `sahool-platform` | `_Day` | class | `services/sahool-platform/tests/test_season_spatial_provenance.py` | 95 |
 
@@ -48,13 +49,14 @@
 | `2ed8e51be38a65b6` | 9 |
 | `32d2f14c2fac8b6a` | 2 |
 | `3565ba6cb7cbd2dd` | 3 |
+| `37df591c1908fe42` | 2 |
 | `38f3e26a90604c6a` | 3 |
 | `3bdaa4de02900ca1` | 2 |
 | `3fa331af9f9461ea` | 9 |
 | `40b1c55020ad6fb0` | 2 |
 | `40b9faafbad5a23d` | 2 |
 | `449d333a8f42efab` | 4 |
-| `451e12ae0877302a` | 6 |
+| `451e12ae0877302a` | 5 |
 | `49b18910194fee42` | 2 |
 | `4cb77c1b81129bbe` | 2 |
 | `4d3489c6804536ee` | 2 |
@@ -82,7 +84,6 @@
 | `914184c711383573` | 5 |
 | `9160c907b799819a` | 2 |
 | `9975dc50917af5bc` | 2 |
-| `9a56f9ef2c0b10cb` | 2 |
 
 ## Interpretation
 
