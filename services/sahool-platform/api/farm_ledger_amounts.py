@@ -20,6 +20,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     TypeAdapter,
     ValidationError,
     WrapValidator,
@@ -1230,6 +1231,7 @@ class _EmissionActivity(BaseModel):
 
 
 class _PumpRegistry(BaseModel):
+    _source_pin: str | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
     tenant_id: UUID
     farm_id: str
@@ -1270,10 +1272,11 @@ def _pinned_registry(tenant_id, farm_id, *, required):
             ):
                 raise ValueError("invalid_activity_evidence")
             evidence.add(a.evidence_id)
+    scopes[0]._source_pin = pin
     return scopes[0]
 
 
-def _pump_evidence(rows, registry, *, windows=None, meter_spans=None):
+def _pump_evidence(rows, registry, *, windows=None, meter_spans=None, recorded_sha256=None):
     measured = [row for row in rows if row.energy_ref or row.factor_ref]
     if not measured:
         return None
@@ -1351,6 +1354,10 @@ def _pump_evidence(rows, registry, *, windows=None, meter_spans=None):
     digest = hashlib.sha256(
         json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+    # R9 pinned the complete document. Replay only the exact pin verified above,
+    # after all current checks. New receipts always use the study-specific digest.
+    if recorded_sha256 is not None and recorded_sha256 == registry._source_pin:
+        digest = registry._source_pin
     return {"revision": registry.revision, "sha256": digest, "matched_readings": len(measured)}
 
 
@@ -1404,7 +1411,9 @@ def _task_emissions(registry, row, task, period, cutoff, pump):
     }
 
 
-async def owner_economics(conn, study, farm_id, task_id, now, *, windows, meter_spans=None):
+async def owner_economics(
+    conn, study, farm_id, task_id, now, *, windows, meter_spans=None, recorded_pump_sha256=None
+):
     """Task bookings only. Payments settle existing amounts and are never additional costs."""
     row = study.current
     rows = (study.baseline, study.control_baseline, row, study.control)
@@ -1413,7 +1422,13 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows, meter_
     registry = _pinned_registry(
         row.tenant_id, farm_id, required=any(r.energy_ref or r.factor_ref for r in rows)
     )
-    pump = _pump_evidence(rows, registry, windows=periods, meter_spans=meter_spans)
+    pump = _pump_evidence(
+        rows,
+        registry,
+        windows=periods,
+        meter_spans=meter_spans,
+        recorded_sha256=recorded_pump_sha256,
+    )
     emissions = _task_emissions(registry, row, UUID(str(task_id)), windows[2], cutoff, pump)
     entries = await conn.fetch(
         f"""SELECT e.currency,

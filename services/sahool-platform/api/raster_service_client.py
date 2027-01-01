@@ -369,6 +369,15 @@ async def get_field_timeseries_or_none(
         return None
 
 
+def _series_gaps(data: dict[str, Any], field_id: str, index: str) -> set[str]:
+    if data.get("field_id", field_id) != field_id or data.get("index", index) != index:
+        raise ValueError("wrong raster series")
+    gaps = data.get("unreadable_dates", [])
+    if not isinstance(gaps, list) or not all(isinstance(day, str) for day in gaps):
+        raise ValueError("invalid raster gaps")
+    return {datetime.fromisoformat(day).date().isoformat() for day in gaps}
+
+
 async def _read_field_timeseries(
     field_id: str,
     tenant_id: str | None,
@@ -410,9 +419,7 @@ async def _read_field_timeseries(
         and p.get("quality_gate_passed") is not False
         and (drone_images or not p.get("drone_image"))
     ]
-    gaps = data.get("unreadable_dates", [])
-    whole = isinstance(gaps, list) and all(isinstance(d, str) for d in gaps)
-    unread = {d[:10] for d in gaps} if whole else set()
+    unread = _series_gaps(data, field_id, index)
     if start or end:
         # Keep the season boundary even when a rolling upgrade leaves an older provider in use.
         def in_window(day):
@@ -420,13 +427,9 @@ async def _read_field_timeseries(
                 "before" not in params or day < params["before"]
             )
 
-        if data.get("field_id", field_id) != field_id or data.get("index", index) != index:
-            raise ValueError("wrong raster series")
         if any(not isinstance(p, dict) or not p.get("datetime") for p in points):
             raise ValueError("invalid raster point")
         selected = [p for p in selected if in_window(str(p["datetime"])[:10])]
-        if not whole:
-            raise ValueError("invalid raster gaps")
         unread = {day for day in unread if in_window(day)}
         if unread:
             # As raster itself judges NDVI: only a usable image makes an unread one "older".
@@ -634,10 +637,11 @@ async def _latest_index_points_unbounded(
     raw = body.get("points") if isinstance(body, dict) else None
     if not isinstance(raw, list):
         return None
-    unread_mask = body.get("unreadable_dates", [])
-    if not isinstance(unread_mask, list) or not all(isinstance(d, str) for d in unread_mask):
+    try:
+        unread_mask = _series_gaps(body, field_id, index)
+    except ValueError:
         return None
-    if any(d[:10] in selected for d in unread_mask):
+    if unread_mask.intersection(selected):
         return None
     cm = body.get("common_mask")
     mask_summary: dict[str, Any] | None = None

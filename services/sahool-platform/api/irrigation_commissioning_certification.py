@@ -308,7 +308,11 @@ def build_irrigation_commissioning_certification(
         blockers.append(f"COMMISSIONING_CERTIFICATION_{certification_status.upper()}")
 
     evidence_digests = sorted(item.evidence_digest for item in by_type.values())
-    scope = sorted(set(certification_scope or ["irrigation_execution"]))
+    scope = (
+        ["irrigation_execution"]
+        if certification_scope is None
+        else sorted(set(certification_scope))
+    )
     blockers = sorted(set(blockers))
     eligible = not blockers
     digest_payload = {

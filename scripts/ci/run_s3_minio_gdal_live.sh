@@ -69,8 +69,11 @@ fi
 # have been provisioned by the isolated CI workflow.
 if [[ "${SAHOOL_GEO_R16_UNIFIED_LIVE:-0}" == 1 ]]; then
   cd "$ROOT"
+  # The shared COG fixture reads the R14 variable in both suites. Give
+  # this process its own destination so the seven S3 cases stay on disk.
+  GEO_R14_S3_REPORT="${GEO_R16_UNIFIED_REPORT:-}" \
   GEO_R16_UNIFIED_LIVE_REQUIRED=1 GEO_R16_PG_LIVE_REQUIRED=1 PYTHONPATH="$ROOT:$ROOT/services/raster-service" \
     python3 -m pytest -q -rs -p no:cacheprovider -o addopts= -p tests_v9.required_passes --required-passes 2 \
       tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py \
-      --junitxml="${GEO_R14_S3_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-pg-zarr-${S3_TEST_PROJECT}.xml}"
+      --junitxml="${GEO_R16_UNIFIED_JUNIT:-${TMPDIR:-/tmp}/sahool-geo-pg-zarr-${S3_TEST_PROJECT}.xml}"
 fi

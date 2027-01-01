@@ -169,6 +169,33 @@ async def test_latest_points_refuses_another_fields_catalogue(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"field_id": "OTHER"},
+        {"index": "ndmi"},
+        {"unreadable_dates": "2026-11-03"},
+        {"unreadable_dates": [None]},
+        {"unreadable_dates": ["invalid"]},
+    ],
+)
+async def test_explicit_dates_reject_wrong_series_or_malformed_gaps(monkeypatch, masked, conflict):
+    async def fake(path, *, params, **kwargs):
+        if path.endswith("/available-dates"):
+            return {
+                "field_id": "F-1",
+                "dates": [{"date": day, "has_cog": True} for day in ("2026-11-02", "2026-11-03")],
+            }
+        data = {"points": [{"datetime": "2026-11-02", "mean": 0.6}]}
+        if bool(params.get("common_mask")) == masked:
+            data.update(conflict)
+        return data
+
+    monkeypatch.setattr(rsc, "raster_get_json", fake)
+    assert await rsc.latest_index_points("F-1", tenant_id="t", common_mask=masked) is None
+
+
 @pytest.mark.parametrize(
     "unread,count,expected",
     [

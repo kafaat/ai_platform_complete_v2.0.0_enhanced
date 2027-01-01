@@ -107,3 +107,15 @@ def test_ci_runs_the_live_gate_on_a_docker_runner():
                 "SAHOOL_GEO_R16_UNIFIED_LIVE",
             ):
                 assert step["env"][switch] == "1"
+
+
+def test_geo_live_suites_retain_separate_reports_and_case_counts():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    runner = RUNNER.read_text(encoding="utf-8")
+    for prefix, suite in (("GEO_R14_S3", "s3"), ("GEO_R16_UNIFIED", "unified")):
+        for suffix, extension in (("REPORT", "json"), ("JUNIT", "xml")):
+            var = f"{prefix}_{suffix}"
+            assert f'export {var}="$RUNNER_TEMP/geo-live-evidence/{suite}.{extension}"' in workflow
+        assert f'--junitxml="${{{prefix}_JUNIT:-' in runner
+    assert 'GEO_R14_S3_REPORT="${GEO_R16_UNIFIED_REPORT:-}"' in runner
+    assert "('ready', 19), ('s3', 7), ('unified', 2)" in workflow

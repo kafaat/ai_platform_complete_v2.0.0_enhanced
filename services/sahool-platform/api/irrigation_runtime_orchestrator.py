@@ -209,9 +209,26 @@ async def _latest_executability_gate(
     row = await conn.fetchrow(
         """
         SELECT snapshot, execution_allowed, valid_until, blocking_reasons,
-               executability_digest, commissioning_certification_digest
+               executability_digest, commissioning_certification_digest,
+               CASE WHEN snapshot->'shared_battery_recommendation_eligible' = 'true'::jsonb
+                    THEN EXISTS (
+                      SELECT 1 FROM irrigation_commissioning_certifications c
+                       WHERE c.tenant_id = latest.tenant_id AND c.project_id = latest.project_id
+                         AND c.field_id = latest.field_id AND c.season_id = latest.season_id
+                         AND c.machine_id = latest.machine_id
+                         AND c.controller_id::text = latest.snapshot->>'controller_id'
+                         AND c.energy_system_id::text = latest.snapshot->>'energy_system_id'
+                         AND c.irrigation_capability_digest = latest.irrigation_capability_digest
+                         AND c.certification_digest = latest.commissioning_certification_digest
+                         AND c.status = 'certified' AND c.operational_eligible
+                         AND c.certification_scope @> '["shared_battery_recommendation"]'::jsonb
+                         AND c.certified_at <= statement_timestamp()
+                         AND c.valid_until = latest.valid_until
+                         AND c.valid_until > statement_timestamp()
+                    ) ELSE false END AS current_shared_certificate
           FROM (
-            SELECT snapshot, execution_allowed, valid_until, blocking_reasons,
+            SELECT tenant_id, project_id, field_id, season_id, machine_id,
+                   irrigation_capability_digest, snapshot, execution_allowed, valid_until, blocking_reasons,
                    executability_digest, commissioning_certification_digest,
                    count(*) OVER (PARTITION BY created_at) AS same_time_count
               FROM irrigation_executability_gates
@@ -229,6 +246,13 @@ async def _latest_executability_gate(
     if row is None:
         return None
     payload = _jsonb_object(row["snapshot"], column="irrigation_executability_gates.snapshot")
+    # A revoked certificate can leave the immutable gate snapshot unchanged.
+    # Never fall back to an older gate when the latest one no longer qualifies.
+    if (
+        payload.get("shared_battery_recommendation_eligible") is True
+        and row.get("current_shared_certificate") is not True
+    ):
+        return None
     valid_until = row["valid_until"]
     expired = valid_until is not None and valid_until <= datetime.now(UTC)
     allowed = bool(row["execution_allowed"]) and not expired
@@ -1011,6 +1035,8 @@ async def orchestrate_irrigation_recommendation(
             return _blocked(field_id=field_id, reason=graph_blocker)
         solver_capability = capability
         if shared_battery:
+            if horizon_hours > 24:
+                return _blocked(field_id=field_id, reason="shared_battery_horizon_exceeds_24_hours")
             solver_capability = await _read_shared_battery_mpc_constraints(
                 conn,
                 graph=capability,

@@ -271,6 +271,21 @@ def test_owner_pump_registry(monkeypatch, case):
         original = checked_pump([row], "farm-a", windows=windows, meter_spans={key: (start, end)})
         assert original["matched_readings"] == 1 and original["revision"] == "v1"
         assert len(original["sha256"]) == 64 and original["sha256"] != pin
+
+        # R9 receipts bound the entire input. An unchanged, validated deployment
+        # may replay that pin, but a different pin must never pass as current.
+        def replay(previous):
+            return checked_pump(
+                [row],
+                "farm-a",
+                windows=windows,
+                meter_spans={key: (start, end)},
+                recorded_sha256=previous,
+            )
+
+        assert replay(pin) == dict(original, sha256=pin)
+        assert replay(original["sha256"]) == original
+        assert replay("0" * 64) == original
         for changed, same in [
             (json.loads(raw) + [dict(json.loads(raw)[0], farm_id="other")], True),
             (json.loads(raw.replace("pump-1", "pump-2")), False),
@@ -280,6 +295,7 @@ def test_owner_pump_registry(monkeypatch, case):
             monkeypatch.setenv(
                 "SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(updated.encode()).hexdigest()
             )
+            assert replay(pin)["sha256"] != pin
             assert (checked_pump([row], "farm-a") == original) is same
         from uuid import UUID
 

@@ -920,6 +920,25 @@ def test_simulation_respects_bms_discharge_power_and_validity_even_with_sun():
     assert result["unscheduled_request_ids"] == ["b"]
 
 
+def test_real_plan_boundary_uses_an_explicit_24_hour_horizon():
+    start = datetime(2026, 7, 13, 20, tzinfo=UTC)
+    now = start - timedelta(minutes=1)
+    for hours in (24, 25):
+        weather = _hours(*[(start + timedelta(hours=i)).isoformat() for i in range(hours)], sun=0)
+        product, _, _ = _horizon_product(
+            now=now,
+            weather_hours=weather,
+            battery_changes={"valid_until": (start + timedelta(hours=hours)).isoformat()},
+            system_changes={"maximum_battery_reading_age_seconds": hours * 3600 + 61},
+        )
+        plan = plan_shared_battery_recommendation(product, _shared_requests(weather), now=now)
+        if hours == 24:
+            assert plan["status"] == "available" and len(plan["actions"]) == 2
+            assert plan["recommendation_only"] and not plan["execution_allowed"]
+        else:
+            assert plan["reason"] == "reference_solver_scope_exceeded"
+
+
 def test_simulation_extended_10_request_48_hour_scope_stays_nonreservable():
     start = datetime(2026, 7, 13, 20, tzinfo=UTC)
     now = start - timedelta(minutes=1)

@@ -734,6 +734,8 @@ async def _study(conn, user, events, scope, field, after, now, *, calendar=None)
     if after.get("owner_economics"):
         from api.farm_ledger_amounts import owner_economics
 
+        # Only a persisted impact has a previous result. New submissions have none.
+        previous = after.get("result", {}).get("owner_economics", {}).get("pump_registry")
         result["owner_economics"] = await owner_economics(
             conn,
             study,
@@ -742,6 +744,7 @@ async def _study(conn, user, events, scope, field, after, now, *, calendar=None)
             now,
             windows=windows,
             meter_spans=spans,
+            recorded_pump_sha256=previous.get("sha256") if previous else None,
         )
     return result
 

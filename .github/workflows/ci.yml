@@ -3928,16 +3928,22 @@ jobs:
           # tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py and
           # tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py.
           export S3_TEST_REPORT="$RUNNER_TEMP/geo-live-evidence/minio.json"
-          export GEO_R14_S3_REPORT="$RUNNER_TEMP/geo-live-evidence/unified.json"
-          export GEO_R14_S3_JUNIT="$RUNNER_TEMP/geo-live-evidence/unified.xml"
+          export GEO_R14_S3_REPORT="$RUNNER_TEMP/geo-live-evidence/s3.json"
+          export GEO_R14_S3_JUNIT="$RUNNER_TEMP/geo-live-evidence/s3.xml"
+          export GEO_R16_UNIFIED_REPORT="$RUNNER_TEMP/geo-live-evidence/unified.json"
+          export GEO_R16_UNIFIED_JUNIT="$RUNNER_TEMP/geo-live-evidence/unified.xml"
           export GEO_R17_ADVISOR_PYTHON="$RUNNER_TEMP/geo-advisor-venv/bin/python"
           export GEO_R17_ADVISOR_REPORT="$RUNNER_TEMP/geo-live-evidence/advisor.json"
           bash scripts/ci/run_s3_minio_gdal_live.sh
           python - <<'PY'
           import json, os, pathlib, xml.etree.ElementTree as ET
           p=pathlib.Path(os.environ['RUNNER_TEMP'])/'geo-live-evidence'
-          cases=ET.parse(p/'unified.xml').findall('.//testcase')
-          assert len(cases)==2 and all(c.find(k) is None for c in cases for k in ('failure','error','skipped'))
+          for suite, expected in (('ready', 19), ('s3', 7), ('unified', 2)):
+              cases=ET.parse(p/f'{suite}.xml').findall('.//testcase')
+              assert len(cases)==expected and all(c.find(k) is None for c in cases for k in ('failure','error','skipped')), suite
+          s3=json.loads((p/'s3.json').read_text())
+          assert s3['result']=='PASS_SCOPED' and s3['actual_remote_ready_asset'] is False
+          assert s3['tampered_chunk_recovered_and_reread'] is True and s3['production_activation'] is False
           proof=json.loads((p/'unified.json').read_text())
           assert proof['unified_pg16_minio_identity'] is True
           assert proof['tampered_chunk_recovered_and_reread'] is True and proof['stale_generation_rejected'] is True

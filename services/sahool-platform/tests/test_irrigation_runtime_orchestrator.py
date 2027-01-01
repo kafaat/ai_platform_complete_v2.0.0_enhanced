@@ -381,6 +381,29 @@ async def test_scope_change_while_resolving_daily_weather_stops_hourly_weather(
 
 
 @pytest.mark.asyncio
+async def test_shared_gate_rechecks_certificate_even_when_snapshot_is_unchanged():
+    class GateConn(FakeConn):
+        current = True
+
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            row.update(
+                snapshot={"shared_battery_recommendation_eligible": True},
+                execution_allowed=False,
+                current_shared_certificate=self.current,
+            )
+            return row
+
+    db = GateConn()
+    params = dict(field_id="f1", season_id="s1", capability_digest=D)
+    first = await mod._latest_executability_gate(db, **params)
+    assert first["shared_battery_recommendation_eligible"] is True
+    assert first["execution_allowed"] is False
+    db.current = False
+    assert await mod._latest_executability_gate(db, **params) is None
+
+
+@pytest.mark.asyncio
 async def test_gate_decodes_blocking_reasons_without_splitting_characters():
     class BlockedConn(FakeConn):
         async def fetchrow(self, sql, *args):
@@ -1520,6 +1543,7 @@ async def test_hourly_blocks_assignment_transitions_in_planning_window(
     [
         ("missing", "shared_battery_reservation_required"),
         ("uncommissioned", "shared_battery_commissioning_gate_required"),
+        ("too_long", "shared_battery_horizon_exceeds_24_hours"),
         ("net_only", "shared_battery_application_efficiency_required"),
         ("expired", "shared_battery_reservation_changed"),
         ("replaced", "shared_battery_reservation_changed"),
@@ -1567,7 +1591,7 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
         ),
     )
     out = await mod.orchestrate_irrigation_recommendation(
-        conn, tenant_id="t1", field_id="f1", horizon_hours=24
+        conn, tenant_id="t1", field_id="f1", horizon_hours=48 if case == "too_long" else 24
     )
     assert out["execution_allowed"] is False
     if reason:
@@ -1580,6 +1604,9 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
         assert out["persistence_status"] == "recommendation_only_not_persisted"
         assert out["shared_battery_recommendation_gate"] == proof
         saved.assert_not_awaited()
+    if case == "too_long":
+        reader.assert_not_awaited()
+        return
     assert reader.await_count == (
         2 if case in {"expired", "replaced", "gate_changed", "held"} else 1
     )

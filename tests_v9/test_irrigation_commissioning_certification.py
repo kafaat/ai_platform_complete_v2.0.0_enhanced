@@ -102,6 +102,14 @@ def test_verified_commissioning_allows_executability_gate():
     assert len(gate["executability_digest"]) == 64
 
 
+def test_explicit_empty_scope_never_defaults_to_execution():
+    cert = certification(certification_scope=[])
+    gate = apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)
+    assert gate["execution_allowed"] is False
+    assert "COMMISSIONING_EXECUTION_SCOPE_REQUIRED" in gate["blocking_reasons"]
+    assert "shared_battery_recommendation_eligible" not in gate
+
+
 def test_recommendation_only_scope_never_grants_execution():
     cert = certification(certification_scope=["shared_battery_recommendation"])
     assert cert.operational_eligible

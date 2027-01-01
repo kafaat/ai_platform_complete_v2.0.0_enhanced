@@ -30,3 +30,5 @@ Numerical witnesses (synthetic, not commissioning):
 - Owner scope, gate digest, expiry including end of runtime, non-operational state, stale/changed hold and malformed evidence must deny an operational path.
 
 No certified real BMS sample, PG credential, field consent or authorized physical actuation is part of this evidence. The prior carrier CI is historical evidence and cannot qualify this candidate. The local subset is not a full checkout; generated outputs must be reproduced by canonical scripts, never edited manually.
+
+Shared battery callers must set `horizon_hours` explicitly to 1–24 hours covered by the held windows. The general 48-hour default is rejected for this path. A current certificate with the shared recommendation scope is required at both gate reads. An empty scope grants no execution.
