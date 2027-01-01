@@ -15059,7 +15059,8 @@
       "code_readers": [
         "services/sahool-platform/api/routers/documents.py",
         "services/sahool-platform/api/routers/inventory.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/core/farm_operations_ledger.py"
       ],
       "code_writers": [
         "services/rag-retrieval/document_commands.py"

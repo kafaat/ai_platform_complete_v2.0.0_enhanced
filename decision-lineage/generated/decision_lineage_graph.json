@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1192,
+      "evidence_count": 1193,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1229,6 +1229,7 @@
         "shared/security/forwarded_client.py",
         "shared/security/scout_photo.py",
         "shared/soil_sampling_guidance.py",
+        "shared/spray_window.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "shared/test_federated_agent_runtime.py",
         "shared/test_field_runtime_cohesion.py",
@@ -4623,7 +4624,7 @@
         "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py"
       ],
-      "source_evidence_count": 1192,
+      "source_evidence_count": 1193,
       "target_evidence_count": 747,
       "static_supported": true,
       "runtime_verified": false
@@ -5244,5 +5245,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "36aadb7157736be53acc4aac27b62026c1113441c7e0ff104c54a62d0330d2e6"
+  "content_sha256": "9b5e69ebc04c7df6c20ec36a67b646142ac49c1be076012cb09aa224a5841dfa"
 }
