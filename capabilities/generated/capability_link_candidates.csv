@@ -51,6 +51,7 @@ DEC-001,test,services/sahool-platform/tests/test_human_task_evidence.py,3,applie
 DEC-001,test,services/sahool-platform/tests/test_irrigation_decision_evidence_chain.py,7,applied
 DEC-001,test,services/sahool-platform/tests/test_p0_raster_weather_decision_evidence_guard.py,7,applied
 DEC-001,test,services/sahool-platform/tests/test_season_evidence_truth_v26.py,3,applied
+DEC-001,test,services/sahool-platform/tests/test_spray_evidence_shape.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_yield_estimate_unknown_evidence.py,3,applied
 DEC-001,test,services/scout-ingest-service/tests/test_evidence_ledgers_live.py,3,applied
