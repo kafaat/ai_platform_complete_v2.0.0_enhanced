@@ -25,6 +25,7 @@ def spray_frame_time(frame: dict) -> datetime | None:
     offset = frame.get("hour_offset")
     if not isinstance(sample, dict) or type(offset) is not int or offset < 0:
         return None
+    expected_policy = "current" if offset == 0 else "exact"
     if "time" in frame:
         key = frame["time"]
         # Tile keys can pad the hour (+03h). Require the same offset, without
@@ -33,13 +34,14 @@ def spray_frame_time(frame: dict) -> datetime | None:
             match = re.fullmatch(r"\+([0-9]+)h", key) if isinstance(key, str) else None
             if not match or (match[1].lstrip("0") or "0") != str(offset):
                 return None
+            expected_policy = "exact"
     observed = _hour_stamp(frame.get("weather_time", sample.get("time")))
     if observed is None or _hour_stamp(sample.get("time", frame.get("weather_time"))) != observed:
         return None
     if "time_resolution" in sample:
         resolution = sample["time_resolution"]
         if not isinstance(resolution, dict) or (
-            resolution.get("policy") != ("current" if offset == 0 else "exact")
+            resolution.get("policy") != expected_policy
             or type(resolution.get("requested_offset_hours")) is not int
             or resolution.get("requested_offset_hours") != offset
             or isinstance(resolution.get("delta_hours"), bool)
@@ -53,7 +55,7 @@ def spray_frame_time(frame: dict) -> datetime | None:
             if anchor is None:
                 return None
             # Current observations retain minutes. Forecast offsets use the hour boundary.
-            if offset:
+            if expected_policy == "exact":
                 anchor = anchor.replace(minute=0, second=0, microsecond=0)
             try:
                 if anchor + timedelta(hours=offset) != observed:

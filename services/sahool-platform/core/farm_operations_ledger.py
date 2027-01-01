@@ -659,7 +659,7 @@ LAB_STORAGE_DIGEST_SQL = "encode(sha256(convert_to(storage_ref, 'UTF8')), 'hex')
 
 
 def current_lab_release_sql(*, lock: bool = False) -> str:
-    """Test batch b against its latest report. Legacy reports only recorded ID and version.
+    """Test batch b against its latest report. Require a recorded storage reference digest.
 
     During consumption, lock the document after the batch, in the same order as release.
     """
@@ -670,8 +670,7 @@ def current_lab_release_sql(*, lock: bool = False) -> str:
           AND d.version::text = b.lab_reports -> -1 -> 'evidence' ->> 'version'
           AND b.lab_reports -> -1 -> 'evidence' ->> 'result' = 'pass'
           AND d.storage_ref ~ '[^[:space:]]'
-          AND (b.lab_reports -> -1 ->> 'storage_digest' IS NULL
-               OR b.lab_reports -> -1 ->> 'storage_digest' = {LAB_STORAGE_DIGEST_SQL})
+          AND b.lab_reports -> -1 ->> 'storage_digest' = {LAB_STORAGE_DIGEST_SQL}
         {"FOR SHARE" if lock else ""}
     ))"""
 
