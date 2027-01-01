@@ -3181,8 +3181,8 @@
         },
         {
           "expect": "test_plan_propagates_partial_frames_and_does_not_fill_missing_rain",
-          "find": "        decision = operation_suitability(sample[\"sample\"], operation)\n",
-          "replace": "        decision = operation_suitability({**sample[\"sample\"], \"precipitation_mm\": sample[\"sample\"].get(\"precipitation_mm\") or 0.0}, operation)\n",
+          "find": "    decision = operation_suitability(frame[\"sample\"], operation)\n",
+          "replace": "    decision = operation_suitability({**frame[\"sample\"], \"precipitation_mm\": frame[\"sample\"].get(\"precipitation_mm\") or 0.0}, operation)\n",
           "test": "services/weather-service/tests/test_p3_4_weather_service_runtime_coverage.py",
           "why": "Absent precipitation must never become observed zero rainfall and a recommended operation."
         }
