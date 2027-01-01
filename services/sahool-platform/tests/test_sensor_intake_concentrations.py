@@ -78,3 +78,22 @@ def test_duplicate_workspace_channel_cannot_overwrite_existing_measurement(monke
     )
     with pytest.raises(ValueError, match="duplicate_workspace_channel"):
         sensor_intake._specs.__wrapped__()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [None, True, 10**5000, float("inf"), "4.5", {}],
+    ids=["none", "bool", "huge", "inf", "string", "object"],
+)
+def test_bad_generic_measurements_do_not_drop_automatic_concentrations(bad):
+    result = ingest_batch(
+        [
+            None,
+            {**_SCOPE, "type": "air_temperature", "value": bad, "unit": "F"},
+            {**_SCOPE, "type": "soil_ec", "value": 1, "unit": {}},
+            {**_SCOPE, "type": "pm2.5", "value": 0.3, "unit": "µg/m³"},
+        ]
+    )
+    assert [r["index"] for r in result["rejections"]] == [0, 1, 2]
+    assert result["accepted_count"] == 1
+    assert result["observations"][0]["observable_id"] == "pm2_5_ug_m3"

@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+import math
+
 # أوزان عوامل الصحّة (تُطبَّع على المتوفّر فقط). ⚠ تقديريّة موسومة، غير معايَرة.
 _WEIGHTS = {
     "freshness": 0.5,  # نضارة آخر إرسال — أقوى إشارة (جهاز صامت = قراءة قديمة)
@@ -39,6 +41,19 @@ _LEVEL_AR = {
     "poor": "ضعيف",
     "unknown": "غير معروف (يحتاج بيانات)",
 }
+
+
+def _signal(raw, maximum: float | None = None) -> float | None:
+    """Invalid device metadata is missing evidence, never optimal health."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(value) or value < 0 or (maximum is not None and value > maximum):
+        return None
+    return value
 
 
 def _band(value: float, bands: tuple, below_floor: float) -> float:
@@ -107,11 +122,12 @@ def score_device_health(device: dict) -> dict:
     poor/unknown) + ``level_ar``، ``factors`` (العوامل المحسوبة)، ``missing_signals``
     (المُستبعَدة صراحةً)، و``note_ar``. صدق: الدرجة على المتوفّر فقط؛ بلا إشارة ⇒ unknown.
     """
+    age_sec = _signal(device.get("age_sec"))
     raw_factors = {
-        "freshness": _freshness_score(device.get("age_sec")),
-        "battery": _battery_score(device.get("battery_pct")),
-        "calibration": _calibration_score(device.get("calibration_age_days")),
-        "signal": _signal_score(device.get("signal_quality")),
+        "freshness": _freshness_score(age_sec),
+        "battery": _battery_score(_signal(device.get("battery_pct"), 100)),
+        "calibration": _calibration_score(_signal(device.get("calibration_age_days"))),
+        "signal": _signal_score(_signal(device.get("signal_quality"), 100)),
     }
     factors = {k: round(v, 3) for k, v in raw_factors.items() if v is not None}
     missing = [k for k, v in raw_factors.items() if v is None]
@@ -125,7 +141,6 @@ def score_device_health(device: dict) -> dict:
         health = None
 
     status = (device.get("status") or "unknown").lower()
-    age_sec = device.get("age_sec")
 
     # المستوى: الحالة الصريحة والانقطاع أوّلاً، ثمّ الدرجة.
     if status == "offline" or (age_sec is not None and age_sec >= _OFFLINE_AFTER_SEC):
