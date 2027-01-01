@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1193,
+      "evidence_count": 1194,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1234,6 +1234,7 @@
         "shared/test_federated_agent_runtime.py",
         "shared/test_field_runtime_cohesion.py",
         "shared/water_ledger_version.py",
+        "shared/weather_frame_timing.py",
         "shared/weather_input_contract.py"
       ],
       "runtime_verified": false
@@ -4624,7 +4625,7 @@
         "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py"
       ],
-      "source_evidence_count": 1193,
+      "source_evidence_count": 1194,
       "target_evidence_count": 747,
       "static_supported": true,
       "runtime_verified": false
@@ -5245,5 +5246,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9b5e69ebc04c7df6c20ec36a67b646142ac49c1be076012cb09aa224a5841dfa"
+  "content_sha256": "4fbcddfdd909ff4a7bd6ca8a59e69069023167cf3d45648407805855d44571cf"
 }

@@ -35805,7 +35805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c4625b03b9a8045c6cf374fa72f61eb203c8f31da7ca6d4fb6a4dbcd393cb745"
+          "content": "65a7c211b530bfb613db724bf3e4654c12c3d2f9452af49d874eea0e7f59070a"
         }
       ],
       "name": "services/sahool-platform/api/weather_advice.py",
@@ -39075,7 +39075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fff38a4b410e72e41ebae2dc74c427c1cb8444b1d6882a6dc8ed30b511e7639"
+          "content": "7a683d30902f944d99f628f031d281be1c8a7e12ed20caf2aa3bb923673ac0e5"
         }
       ],
       "name": "services/sahool-platform/core/weather_signals.py",
@@ -45815,7 +45815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0abe84d04d9c285307836fb6bf13a66c1492122daa4852a05082ab5aa445bf73"
+          "content": "578815acc98a201538f2a863bdd6a512308b030de28c04d5608f200750b78c96"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_alerts.py",
@@ -46035,7 +46035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d1154da2505a8257e1e9e35a0d52c675afcf013cd634cd18b1e79a0d78ed277"
+          "content": "6e7dde8efa5cbd3d5037567567d9455f92aaad634379869511fbdcdf8ee24a2b"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
@@ -49625,7 +49625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "28ee5f04e16773e83556d45d1b9b4d4e5ce14ef7096da087b0d27ecb223428c3"
+          "content": "87a9d5fc0a39f40d83d8c30fb915167f8ee639a973f579e160d6c841a08508f4"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
@@ -49645,7 +49645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ec09785a859239b5efbba5c772bee048a71f54c507e728fc63dd3f4be7b19827"
+          "content": "0bf108f2675e6586a3ecd8303e31cd4b25dcaa379ffc987f2a75e8583e249782"
         }
       ],
       "name": "services/weather-signal-engine/Dockerfile",
@@ -52005,7 +52005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4f8acfe8961f31ffd6ad8406e9458a5e68c0af3f4b9f4efd31393150dfe4d194"
+          "content": "44acff782ab7392a53b14a38918468fed17e65a81668d424a48f68c43ea2d3d5"
         }
       ],
       "name": "shared/spray_window.py",
@@ -52149,6 +52149,16 @@
         }
       ],
       "name": "shared/water_ledger_version.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "66854af5c2e1736872390a32f0dbed74d310d191c82996ce961ca6596e48340f"
+        }
+      ],
+      "name": "shared/weather_frame_timing.py",
       "type": "file"
     },
     {

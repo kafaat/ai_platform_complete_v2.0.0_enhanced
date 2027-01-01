@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9119,
+    "files_scanned": 9120,
     "files_by_kind": {
       "backend": 1409,
       "database": 470,
       "governance": 92,
       "mobile": 442,
-      "other": 2516,
+      "other": 2517,
       "tests": 3372,
       "web": 818
     },
     "unmapped_artifacts": 4328,
     "ambiguous_artifacts": 361,
     "files_by_reading": {
-      "python_functional": 5027,
+      "python_functional": 5028,
       "raw": 4092
     },
     "test_dependency_files": 2647,
-    "test_dependency_edges": 9900,
+    "test_dependency_edges": 9901,
     "test_dependency_bounded_files": 1467,
     "test_dependency_unresolved_relations": 50
   },
@@ -90394,6 +90394,11 @@
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
           "line": 125
+        },
+        {
+          "source": "services/sahool-platform/api/weather_advice.py",
+          "kind": "import",
+          "line": 362
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",
