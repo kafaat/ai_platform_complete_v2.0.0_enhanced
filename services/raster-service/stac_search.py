@@ -9,6 +9,7 @@ creating a second client or changing runtime behaviour.
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any
 from urllib.parse import urlparse
@@ -307,7 +308,13 @@ async def stac_search_cdse(
         }
         if upstream_status is not None:
             detail["upstream_status"] = upstream_status
-        raise HTTPException(status_code=503, detail=detail) from exc
+        headers = None
+        if isinstance(exc, _cdse.CdseCatalogError):
+            # The client already normalised Sentinel Hub 429 milliseconds to seconds.
+            delay = exc.retry_after_seconds
+            if delay is not None and math.isfinite(delay) and delay >= 0:
+                headers = {"Retry-After": str(math.ceil(delay))}
+        raise HTTPException(status_code=503, detail=detail, headers=headers) from exc
 
     items = []
     for feat in features:
