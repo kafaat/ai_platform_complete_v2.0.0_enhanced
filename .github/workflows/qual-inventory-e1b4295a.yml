@@ -1,0 +1,86 @@
+name: Inventory follow-up isolated canonical generated-artifact qualification
+on:
+  push:
+    branches:
+      - codex/qual-inventory-e1b4295a
+    paths:
+      - '.github/workflows/qual-inventory-e1b4295a.yml'
+permissions: {}
+jobs:
+  generate-and-transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: e1b4295af12d0d3fac3e0b468f0392241b5b7df5
+          fetch-depth: 1
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing governance runner dependencies
+        run: python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9 ruff==0.15.8
+      - name: Generate and check canonical artifacts from exact source tree
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'e1b4295af12d0d3fac3e0b468f0392241b5b7df5'
+          python -u scripts/ci/verify_all_generated.py --fix
+          python scripts/ci/compose_runtime_target_resolver.py --generate
+          python scripts/ci/path3_runtime_readiness_closure.py --generate
+          python scripts/release/build_release_bundle.py
+          python scripts/release/validate_release_package.py --root .
+          python scripts/migrations/validate_migration_manifest.py
+          git -c core.whitespace=cr-at-eol diff --check
+          python - <<'PY'
+          import os, pathlib, subprocess
+          allowed = set(["docs/architecture/tenant_guc_scope_baseline.json","docs/architecture/db_writer_ownership_baseline.json","docs/architecture/fake_connection_debt.json","docs/architecture/PLATFORM_CATALOG.generated.md","dependency_graph.generated.json","runtime_capability_manifest.generated.json","frontend/src/lib/platformCatalog.generated.ts","route_inventory.csv","route_inventory.generated.json","route_mount_inventory.csv","route_mount_inventory.generated.json","platform_main_subinventory.csv","platform_main_subinventory.generated.json","capabilities/registry/capabilities.json","capability_inventory.generated.csv","component_inventory.generated.csv","platform_catalog.generated.json","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json","api_versioning_inventory.generated.json","api_versioning_inventory.csv","runtime-verification/generated/compose_runtime_targets.json","runtime-verification/generated/compose_runtime_targets.env","runtime-verification/generated/path3_runtime_readiness_closure.json","SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","database-audit/generated/DATABASE_CONTRACT_REPORT.md","database-audit/generated/database_contract_graph.json","database-audit/generated/database_contract_summary.json","database-audit/generated/database_tables.csv"])
+          paths = subprocess.check_output(["git","diff","--name-only","-z"]).split(b"\0")
+          paths = [x.decode() for x in paths if x]
+          unexpected = {p for p in paths if p not in allowed and "/generated/" not in p and not p.startswith("governance/path2-generated/") and p != "docs/runbooks/GUARD_CATALOGUE.md"}
+          print("Generated changed paths:", paths, flush=True)
+          if unexpected or not paths:
+              raise SystemExit(f"Unexpected output paths or no changes: {unexpected}")
+          if subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z"]):
+              raise SystemExit("Unexpected untracked files")
+          pathlib.Path(os.environ["RUNNER_TEMP"],"qual2307-generated-paths").write_bytes(b"\0".join(x.encode() for x in paths))
+          for path in paths:
+              print(subprocess.check_output(["git","hash-object",path],text=True).strip(),path)
+          PY
+      - name: Checkout isolated transfer target
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          path: delivery
+      - name: Store only verified generated outputs
+        working-directory: delivery
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git ls-remote origin refs/heads/codex/qual-inventory-e1b4295a | cut -f1)" = "$EXPECTED_HEAD"
+          python - <<'PY'
+          import os, pathlib, shutil, subprocess
+          paths = pathlib.Path(os.environ["RUNNER_TEMP"],"qual2307-generated-paths").read_bytes().decode().split("\0")
+          for path in paths:
+              target = pathlib.Path(path)
+              assert target.is_file() and not target.is_symlink()
+              source = pathlib.Path("..","source",path)
+              assert source.is_file() and not source.is_symlink()
+              shutil.copyfile(source,target)
+          subprocess.run(["git","add","--",*paths],check=True)
+          staged = {x.decode() for x in subprocess.check_output(["git","diff","--cached","--name-only","-z"]).split(b"\0") if x}
+          assert staged == set(paths), (staged,paths)
+          PY
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: store verified Inventory follow-up generated artifacts on isolated qualification branch'
+          git push origin HEAD:refs/heads/codex/qual-inventory-e1b4295a
