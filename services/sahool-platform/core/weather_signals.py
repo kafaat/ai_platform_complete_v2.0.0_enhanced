@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from shared.weather_input_contract import (
+from shared.weather_frame_timing import (
     consecutive_spray_hours,
     spray_time_confirmed,
     weather_frame_stale,

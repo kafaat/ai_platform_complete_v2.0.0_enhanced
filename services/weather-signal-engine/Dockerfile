@@ -25,6 +25,7 @@ COPY shared/__init__.py /app/shared/__init__.py
 COPY shared/owner_calls.py /app/shared/owner_calls.py
 COPY shared/process_secrets.py /app/shared/process_secrets.py
 COPY shared/startup_retry.py /app/shared/startup_retry.py
+COPY shared/weather_frame_timing.py /app/shared/weather_frame_timing.py
 # thresholds.py imports the shared salinity constant (ADR-0062).
 COPY shared/contracts/soil/salinity_evidence.py /app/shared/contracts/soil/salinity_evidence.py
 COPY services/weather-signal-engine/src/ /app/
