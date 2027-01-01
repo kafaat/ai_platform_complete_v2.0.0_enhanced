@@ -358,6 +358,37 @@ test('an unverified lab release does not imply the document changed', async ({ p
   await expect(page.getByText(/تغيّرت وثيقة الفحص/)).toHaveCount(0);
 });
 
+for (const [label, patch] of [
+  ['hold before the first revision', { on_hold: true, hold_revision: 0 }],
+  ['recall without a hold', { recalled: true }],
+  ['invalidated release without a report', { lab_release_invalidated: true }],
+  ['invalidated release during a hold', { on_hold: true, lab_release_invalidated: true, lab_report_count: 1 }],
+] as const) {
+  test(`inventory rejects an inconsistent review: ${label}`, async ({ page }) => {
+    await seedAuthAndRoutes(page, 'owner');
+    await openBatchReview(page, () => ({ ...reviewLot, ...patch }));
+    await expect(page.getByText(/تعذّر التحقق من الدفعة/)).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /الإجراء/ })).toHaveCount(0);
+  });
+}
+
+for (const status of [201, 422]) {
+  test(`release cannot confirm a recall or an unverified document (${status})`, async ({ page }) => {
+    await seedAuthAndRoutes(page, 'owner');
+    await page.route(url => url.pathname === '/api/v1/inventory/items/p1/batches', route =>
+      route.fulfill({ status, json: status === 422 ? { detail: 'inventory_lab_document_unavailable' } : {
+        batch_id: reviewLot.batch_id, item_id: 'p1', hold_revision: 8, on_hold: false,
+        recall_alert_id: 'alr_recall_conflict',
+      } }));
+    await openBatchReview(page, () => ({ ...reviewLot, on_hold: true, lab_report_count: 1 }));
+    await page.getByRole('combobox', { name: /الإجراء/ }).selectOption('release');
+    await page.getByLabel(/سبب الإجراء/).fill('مراجعة نتيجة المختبر');
+    await page.getByRole('button', { name: 'تأكيد الإفراج' }).click();
+    await expect(page.getByText(status === 422 ? /تعذّر التحقق من وثيقة الفحص/ : /لم يتأكد حفظ الإجراء/)).toBeVisible();
+    await expect(page.getByText(/رُفع الحجز عن الدفعة/)).toHaveCount(0);
+  });
+}
+
 test('a passing lab report requires explicit release on a fresh revision', async ({ page }) => {
   await seedAuthAndRoutes(page, 'owner');
   const requests: { key: string; body: unknown }[] = [];

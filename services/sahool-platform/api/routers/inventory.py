@@ -463,14 +463,20 @@ async def _supplier_snapshot(conn, req, tenant, received):
 
 async def _check_lab(conn, user, row, evidence):
     """Serialize reuse checks on the tenant document. Revalidate the last report at release."""
+    from pydantic import ValidationError
+
     _require_owner(user)
     if not has_permission(user, Permission.DOCUMENT_VIEW):
         raise HTTPException(403, "inventory_document_view_required")
+    # Older rows only constrained the outer JSON array, not the report inside it.
     record = json.loads(row["last_report"]) if row["last_report"] else {}
-    previous = record.get("evidence")
+    previous = record.get("evidence") if isinstance(record, dict) else None
     releasing = evidence is None
     if releasing:
-        evidence = InventoryLabEvidence.model_validate(previous)
+        try:
+            evidence = InventoryLabEvidence.model_validate(previous)
+        except ValidationError as exc:
+            raise HTTPException(422, "inventory_lab_document_unavailable") from exc
         if evidence.result != "pass":
             raise HTTPException(409, "inventory_lab_release_blocked")
     tenant = str(user.tenant_id)
@@ -496,11 +502,15 @@ async def _check_lab(conn, user, row, evidence):
         if record.get("storage_digest") != document["storage_digest"]:
             raise HTTPException(422, "inventory_lab_document_unavailable")
         return None
-    if previous and (
-        evidence.reported_on < previous["reported_on"]
-        or evidence.sampled_on < previous["sampled_on"]
-    ):
-        raise HTTPException(409, "inventory_lab_older_report")
+    if isinstance(previous, dict):
+        # Retain each known lower bound when replacing incomplete legacy evidence.
+        for field in ("sampled_on", "reported_on"):
+            try:
+                lower_bound = date.fromisoformat(previous.get(field))
+            except (TypeError, ValueError):
+                continue
+            if date.fromisoformat(getattr(evidence, field)) < lower_bound:
+                raise HTTPException(409, "inventory_lab_older_report")
     if await conn.fetchval(
         """SELECT EXISTS(SELECT 1 FROM inventory_batches
         WHERE tenant_id=$1::uuid AND lab_reports @> $2::jsonb)""",

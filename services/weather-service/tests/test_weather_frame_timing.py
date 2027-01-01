@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pytest
 
+from shared.spray_window import confirmed_spray_window
 from shared.weather_frame_timing import adjacent_spray_hours, spray_frame_time
 
 
@@ -74,3 +75,38 @@ def test_cached_zero_hour_boundary_without_anchor(key, policy, time, valid):
     next_hour = {"time": "+1h", "hour_offset": 1, "weather_time": "2026-07-08T13:00"}
     assert spray_frame_time(frame) == (datetime.fromisoformat(stamp) if valid else None)
     assert adjacent_spray_hours(frame, next_hour) is valid
+
+
+@pytest.mark.parametrize(
+    ("key", "stamp", "resolution", "valid"),
+    [
+        ("+1h", "13:00", True, True),
+        ("+01h", "13:00", False, True),
+        ("+1h", "13:15", True, False),
+        ("+01h", "13:00:01", True, False),
+        ("+1h", "13:00:00.000001", True, False),
+        ("+1h", "13:15", False, False),
+        (None, "13:15", False, False),
+    ],
+)
+def test_cached_future_spray_window_requires_hour_boundary(key, stamp, resolution, valid):
+    stamp = f"2026-07-08T{stamp}"
+    sample = {"time": stamp}
+    if resolution:
+        sample["time_resolution"] = {
+            "policy": "exact",
+            "requested_offset_hours": 1,
+            "target": stamp,
+            "resolved": stamp,
+            "delta_hours": 0,
+        }
+    frame = {"hour_offset": 1, "sample": sample, "operation": {"safe": True}}
+    if key is not None:
+        frame["time"] = key
+    following = {
+        "time": "+2h",
+        "hour_offset": 2,
+        "weather_time": "2026-07-08T14:00",
+        "operation": {"safe": True},
+    }
+    assert confirmed_spray_window([frame, following], frame) is valid
