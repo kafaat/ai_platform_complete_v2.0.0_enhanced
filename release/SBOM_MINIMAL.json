@@ -34265,7 +34265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2fc402855b6904e2bbe77db5e1b46d7b42fad6d64fee7f552c3bc23303aa796"
+          "content": "4c9efcf01272e966521b59c3f867f52883e6c896d751b0fae445a42fe5fc2b85"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -34535,7 +34535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f94f9186de7f1278c932f69888fb86e6342fbc13578ebed600712855722b35c5"
+          "content": "029bfd7f20e7ae71c1a21fbf2d68e1daeb3d266e698086c7ffabb53e4f49e890"
         }
       ],
       "name": "services/sahool-platform/api/routers/inventory.py",
@@ -37925,7 +37925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "405b95748526436bfe601d9cd932992a4ec17fd918ae2b6a32b6be8ddff7bc56"
+          "content": "16d62b6e7b391185baa638eb359d1b4ac764cadc7e86c7b2f5ba50840f07a299"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -38189,16 +38189,6 @@
         }
       ],
       "name": "services/sahool-platform/core/internal_orchestrator.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "3a4e6a9a0996d2b5e3e70cf06849b8774ba491eb6ddefda8f93ed98d8531560a"
-        }
-      ],
-      "name": "services/sahool-platform/core/inventory_assurance.py",
       "type": "file"
     },
     {
