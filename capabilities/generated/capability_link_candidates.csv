@@ -182,6 +182,8 @@ DEC-003,test,tests_v9/test_farmland_water_review.py,3,applied
 DEC-003,test,tests_v9/test_fv_scout_review.py,3,applied
 DEC-003,test,tests_v9/test_governed_learning_review_contract.py,3,applied
 DEC-003,test,tests_v9/test_governed_learning_review_live_pg.py,3,applied
+DEC-003,test,tests_v9/test_input_review.py,3,applied
+DEC-003,test,tests_v9/test_input_review_live_pg.py,3,applied
 DEC-003,test,tests_v9/test_lab_water_review_live_pg.py,3,applied
 DEC-003,test,tests_v9/test_learning_review_persistence_gap.py,3,applied
 DEC-003,test,tests_v9/test_learning_review_readback_live_pg.py,3,applied
@@ -1288,7 +1290,7 @@ FM-004,api,GET /v1/auth/edge-sign @ services/auth/routers/season_edge_sign.py:42
 FM-004,api,GET /v1/imagery/search/season @ services/raster-service/routers/imagery_search.py:44,2,applied
 FM-004,api,PATCH /api/v1/fields/{field_id}/seasons/{season_id} @ services/sahool-platform/api/routers/fields.py:2165,2,applied
 FM-004,api,PATCH /internal/seasons/{season_id} @ services/scout-ingest-service/season_api.py:264,2,applied
-FM-004,api,POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:234,2,applied
+FM-004,api,POST /api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:236,2,applied
 FM-004,api,POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:453,2,applied
 FM-004,api,POST /api/v1/fields/{field_id}/seasons @ services/sahool-platform/api/routers/fields.py:1931,2,applied
 FM-004,api,POST /api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation @ services/sahool-platform/api/routers/harvest_traceability.py:681,2,applied
@@ -1396,8 +1398,8 @@ FM-005,api,GET /api/v1/market/crop-gap @ services/sahool-platform/api/routers/ma
 FM-005,api,GET /api/v1/propagation/crop @ services/sahool-platform/api/routers/propagation.py:42,2,applied
 FM-005,api,GET /api/v1/varieties/food-grains/{variety_id} @ services/sahool-platform/api/routers/varieties.py:48,2,applied
 FM-005,api,GET /api/v1/wofost/crop-types @ services/sahool-platform/api/routers/wofost.py:27,2,applied
-FM-005,api,POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:182,2,applied
-FM-005,api,POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:217,2,applied
+FM-005,api,POST /api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:184,2,applied
+FM-005,api,POST /api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:219,2,applied
 FM-005,api,POST /api/v1/crop-suitability @ services/sahool-platform/api/routers/crop_suitability.py:25,2,applied
 FM-005,api,POST /api/v1/crop-twin/compose @ services/sahool-platform/api/routers/crop_twin.py:261,2,applied
 FM-005,api,POST /api/v1/crop-twin/decision @ services/sahool-platform/api/routers/crop_twin.py:523,2,applied
@@ -1524,11 +1526,11 @@ FM-006,test,tests_v9/test_tool_loop_budget_v58_2c.py,3,applied
 FM-006,ui,frontend/src/components/fieldview/WhatIfScenariosCard.economics.test.tsx,2,applied
 FM-006,ui,frontend/src/sections/TasksPage.cost.test.tsx,2,applied
 FM-007,api,GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:756,2,applied
-FM-007,api,GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:236,2,applied
-FM-007,api,GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:130,2,applied
+FM-007,api,GET /api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:299,2,applied
+FM-007,api,GET /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:157,2,applied
 FM-007,api,GET /v1/procurement/{order_id} @ services/mcp_servers/market_server.py:897,2,applied
-FM-007,api,POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:76,2,applied
-FM-007,api,POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:151,2,applied
+FM-007,api,POST /api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:79,2,applied
+FM-007,api,POST /api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:214,2,applied
 FM-007,api,POST /v1/procurement @ services/mcp_servers/market_server.py:889,2,applied
 FM-007,mobile,mobile/sahool_app/lib/features/inventory/data/inventory_api.dart,2,applied
 FM-007,mobile,mobile/sahool_app/lib/features/inventory/data/inventory_models.dart,2,applied
@@ -1881,7 +1883,7 @@ IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ servi
 IRR-005,api,POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:115,7,applied
 IRR-005,api,POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:518,3,applied
 IRR-005,api,POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2666,3,applied
-IRR-005,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380,3,applied
+IRR-005,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:382,3,applied
 IRR-005,api,POST /v1/recommendation-outcomes @ services/decision-service/main.py:1389,2,applied
 IRR-005,mobile,mobile/sahool_app/lib/features/advisor/presentation/recommendation_detail_screen.dart,2,applied
 IRR-005,mobile,mobile/sahool_app/lib/features/advisor/presentation/widgets/recommendation_widgets.dart,2,applied
@@ -2107,7 +2109,7 @@ OPS-001,test,tests_v9/test_field_task_scouting_anomaly_live_pg.py,3,applied
 OPS-001,test,tests_v9/test_task_list_paging_filters.py,3,applied
 OPS-001,test,tests_v9/test_tasks_endpoints.py,3,applied
 OPS-001,test,tests_v9/test_work_order_field_task_link_live_pg.py,3,applied
-OPS-002,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380,5,applied
+OPS-002,api,POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:382,5,applied
 OPS-002,service,services/sahool-platform/api/main.py,10,applied
 OPS-002,test,services/sahool-platform/tests/test_work_order.py,5,applied
 OPS-002,test,services/sahool-platform/tests/test_work_order_from_recommendation.py,5,applied
@@ -2394,8 +2396,8 @@ PA-003,test,tests_v9/test_v215_yield_map_ingestion_static.py,5,applied
 PA-004,test,tests_v9/test_automatic_as_applied_measurement.py,5,applied
 PA-004,test,tests_v9/test_automatic_as_applied_producer_live_pg.py,5,applied
 PA-004,test,tests_v9/test_canonical_as_applied_irrigation.py,5,applied
-PA-005,api,GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:354,2,applied
-PA-005,api,POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:224,2,applied
+PA-005,api,GET /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:392,2,applied
+PA-005,api,POST /api/v1/devices/{device_id}/telemetry @ services/sahool-platform/api/routers/devices.py:226,2,applied
 PA-005,api,POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:286,2,applied
 PA-005,test,services/sahool-platform/tests/test_soil_telemetry.py,3,applied
 PA-005,test,tests_v9/test_device_telemetry_time_identity.py,3,applied
@@ -3285,6 +3287,7 @@ WX-009,service,services/weather-service/main.py,10,applied
 WX-009,test,mobile/sahool_app/test/features/scouting/disease_symptoms_dialog_test.dart,3,applied
 WX-009,test,services/sahool-platform/tests/test_advice_host_disease_unknown_crop_and_knowledge.py,3,applied
 WX-009,test,services/sahool-platform/tests/test_weather_engine_disease_window_layers.py,3,applied
+WX-009,test,tests_v9/test_disease_differential.py,3,applied
 WX-009,test,tests_v9/test_disease_field_state_feed.py,3,applied
 WX-010,service,services/weather-service/main.py,10,applied
 WX-010,test,services/decision-service/tests/test_decision_provenance_integrity.py,3,applied
