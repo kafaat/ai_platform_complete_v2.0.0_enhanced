@@ -139,11 +139,9 @@ async def create_operation_ledger_record(
 
     U06: ``Idempotency-Key`` يُسجِّل الأمر مرّةً في ``commands`` (معاملة ``tenant_connection``) ويُعيد النتيجةَ حرفيّاً؛ المفتاحُ نفسه بحمولةٍ مختلفة ⇒ 409 **قبل** كلّ فحوص النطاق (فهي داخل العمل).
 
-    F-D11: an input naming ``inventory_batch_id`` deducts from that batch only when
-    ``FEATURE_LEDGER_INVENTORY_DEDUCTION`` is on (OFF by default; off ⇒ ``applied: false`` and no
-    stock moves). On: an ``Idempotency-Key`` and a ``completed`` status are required, the batch
-    row is locked and reduced in this transaction, and a refusal (another tenant's batch, item or
-    unit mismatch, insufficient stock) writes nothing. The stored result is the receipt.
+    F-D11: With FEATURE_LEDGER_INVENTORY_DEDUCTION enabled (default off), a completed
+    operation with an inventory_batch_id requires an Idempotency-Key. Lock the lot and
+    verify both operation and booking dates. The debit and receipt commit together.
     """
     _require_enabled()
     if platform_runtime._DB_POOL is None:
@@ -168,9 +166,7 @@ async def create_operation_ledger_record(
 
             async def _persist() -> dict:
                 if not (req.field_id or req.production_unit_id or req.farm_id):
-                    raise HTTPException(
-                        status_code=422, detail="field_or_production_unit_or_farm_required"
-                    )
+                    raise HTTPException(422, "field_or_production_unit_or_farm_required")
                 if req.field_id:
                     await _assert_field_in_tenant(conn, req.field_id)
                 if task_error := await ledger_core.task_link_error(
