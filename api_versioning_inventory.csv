@@ -544,7 +544,7 @@ sahool-platform,services/sahool-platform/api/routers/cultural_calendar.py,24,GET
 sahool-platform,services/sahool-platform/api/routers/data_readiness.py,28,POST,/api/v1/data-readiness,data_readiness,versioned
 sahool-platform,services/sahool-platform/api/routers/decision.py,32,GET,/api/v1/decision/for-location,decision_for_location_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision.py,50,GET,/api/v1/decision/explain,decision_explain_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/decision_confidence.py,97,GET,/api/v1/fields/{field_id}/decision-confidence,decision_confidence_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/decision_confidence.py,102,GET,/api/v1/fields/{field_id}/decision-confidence,decision_confidence_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,123,POST,/api/v1/decision/unified,unified_decision_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,217,POST,/api/v1/decision/dispatch/evaluate,evaluate_dispatch_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/decision_dispatch.py,308,POST,/api/v1/decision/dispatch/execute,execute_dispatch_endpoint,versioned

@@ -1,7 +1,7 @@
 {
   "fail_closed": true,
-  "ledger_sha256": "a2c07c169a22e650c87a9f3a9d87befd56da46812b854537c4b30faa0e05ff15",
-  "plan_sha256": "898ba3ddec4039e6ac1f7a88f943006e665e74c45bdbda5aa4c727038e4f1cc7",
+  "ledger_sha256": "894d9e15dec73e19e21fd6f59aa907c422fc3f4ea1f9d4bf0c688eaa25f2bacb",
+  "plan_sha256": "a9dd8914e5cb5b93842f9f1907d5d4e8aa5ca5234fda4523365c6d39f7bfc4b4",
   "schema_version": "2.0",
   "services": [
     {
