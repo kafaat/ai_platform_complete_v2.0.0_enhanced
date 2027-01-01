@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e39527bd1825284b6be6232d89d30d7f43cdcc32a73d3ed3e0e52aaff4fc480"
+          "content": "efd537366e177302563f65edc517849ead71c48bc587554031296bef46fdfbf9"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7d24438a3ad660db70a93172a339be8d9326989043a69b251da8b9730109488"
+          "content": "a8df58b444c2aa84fa0423bef1d4c7dfa6e1fac3739ea10355fbb625d50c3c35"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -11105,7 +11105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dcbc5a5dece78295aae4c9ff460542722b9dd647c4850f16d10b62a778b13d21"
+          "content": "b78b6e4e9dc55abdb0721065c7eba7a6cf0dfd44e27da8b42866ba6cb51b6d63"
         }
       ],
       "name": "frontend/src/services/api.ts",
@@ -32875,7 +32875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca8ebccc80f2877a618bc7833fe506c34ce2702739d05463a4eb1ab0394f2ed7"
+          "content": "aee9f5408e92793162bfcde1e1785132b4224789abec88e20ec4b810988569f6"
         }
       ],
       "name": "services/sahool-platform/api/inventory_models.py",
@@ -34235,7 +34235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cd629919d6e95fb30b64ac9883452df52adec78c7f680b490eb66fcf79cce33c"
+          "content": "9d57e40944cc847561195ffba028af609faaa3f168b7e67e932ac4b4a47a8689"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -37895,7 +37895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a29ef6697ade713cc19e4584193787ab0f17f1ca92b38eeb7f5d24f3ed8cd03"
+          "content": "fd4855c6f810142acbf0fa4bc481b23bba9fdf9bcbf1aa05b7af88e89921f4a2"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -42765,7 +42765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "850c62e37ffa4809185d77c9e03de398a6375acd1c4bebdb4aeef6106d0e5054"
+          "content": "a50523073bd1e457b56f26d8a07330a9199ad6de9af4be9f003007667a66bc9c"
         }
       ],
       "name": "services/sahool-platform/tests/test_inventory_composition.py",
