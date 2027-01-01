@@ -87,3 +87,21 @@ def test_nonfinite_safety_readings_fail_closed(reading, field, operation, missin
     assert out["status"] == "insufficient_data"
     assert out["safe"] is False
     assert missing in out["limiting_factors"]
+
+
+@pytest.mark.parametrize("key", ["wind_speed_10m", "wind_gusts_10m"])
+@pytest.mark.parametrize("malformed", [False, "0", float("inf"), 10**500])
+def test_current_invalid_wind_cannot_become_calm(key, malformed):
+    from open_meteo import normalize_current
+
+    current = dict(
+        temperature_2m=22,
+        relative_humidity_2m=50,
+        wind_speed_10m=8,
+        wind_gusts_10m=11,
+        precipitation=0,
+    )
+    current[key] = malformed
+    sample = normalize_current(current, lat=15, lon=44)
+    assert sample[key + "_kmh"] is None
+    assert operation_suitability(sample, "spraying")["status"] == "insufficient_data"

@@ -54,7 +54,11 @@ def _check_receipt(req, production, received, expiry, trace_required):
         production and expiry and (req.batch_code or "").strip() and (req.supplier or "").strip()
     ):
         raise HTTPException(422, "inventory_pesticide_trace_required")
-    if (production and production > received) or (expiry and received > expiry):
+    if (
+        received > date.today()
+        or (production and production > received)
+        or (expiry and received > expiry)
+    ):
         raise HTTPException(422, "inventory_invalid_batch_chronology")
 
 
@@ -122,7 +126,8 @@ async def list_inventory_items(
                       COALESCE(b.unit, i.unit) AS batch_unit, SUM(b.quantity) AS quantity
                FROM inventory_items i
                LEFT JOIN inventory_batches b ON b.item_id = i.item_id AND b.tenant_id = i.tenant_id
-                   AND NOT b.on_hold AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)
+                   AND b.received_at <= CURRENT_DATE AND NOT b.on_hold
+                   AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)
                GROUP BY i.item_id, COALESCE(b.unit, i.unit)
                ORDER BY i.category, i.name, i.item_id, batch_unit"""
         )

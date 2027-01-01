@@ -72,3 +72,10 @@ def test_receipt_chronology_and_identity(production, expiry, code, supplier, tra
         assert err.value.status_code == 422 and err.value.detail == reason
     else:
         _check_receipt(body, production, DATE, expiry, trace)
+
+
+def test_future_batch_is_not_a_receipt():
+    tomorrow = date.today() + DAY
+    body = InventoryBatchRequest(quantity=1, batch_code="B", supplier="S")
+    with pytest.raises(HTTPException, match="inventory_invalid_batch_chronology"):
+        _check_receipt(body, tomorrow, tomorrow, tomorrow + DAY, True)

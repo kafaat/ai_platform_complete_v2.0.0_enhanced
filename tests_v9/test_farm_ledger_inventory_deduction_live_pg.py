@@ -627,8 +627,20 @@ def test_disposition_and_expiry_rollback(monkeypatch):
             await debit()
         assert expired.value.detail["reason"] == "inventory_batch_expired"
         assert (await live.stock(), await live.operations()) == (10.0, 0)
+        from api.routers.inventory import list_inventory_items
+
         await live.owner.execute(
-            "UPDATE inventory_batches SET expiry_date=CURRENT_DATE WHERE batch_id=$1",
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE+1, expiry_date=CURRENT_DATE+2 WHERE batch_id=$1",
+            live.batch_id,
+        )
+        (item,) = await list_inventory_items(user, unit_breakdown=True)
+        assert item["total_quantity"] == 0
+        with pytest.raises(HTTPException) as future:
+            await debit()
+        assert future.value.detail["reason"] == "inventory_batch_not_received"
+        assert (await live.stock(), await live.operations()) == (10.0, 0)
+        await live.owner.execute(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE, expiry_date=CURRENT_DATE WHERE batch_id=$1",
             live.batch_id,
         )
         await debit()

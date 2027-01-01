@@ -236,7 +236,7 @@ def _finite_number(value: Any) -> float | None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -469,13 +469,17 @@ def normalize_current(
 ) -> dict[str, Any]:
     source_payload = source_payload or {}
     provenance = provider_location_provenance(source_payload, lat=lat, lon=lon)
+
     # قراءةٌ غائبة ليست صفراً: رياحٌ مفقودةٌ تصير «هدوءاً» وهي أكثرُ الحالات
     # إذناً بالرشّ، ومطرٌ مفقودٌ يصير «جفافاً». والقَسرُ إلى صفرٍ لا يُنتِج قيمةً
     # محافظة بل قيمةً **متساهلة** — يُقرَأ غيابُ القياس إذناً. و`operation_suitability`
     # مبنيٌّ على `None = مفقود` سلفاً، فالصدقُ هنا يبلغ آليّةَ الفشل المغلق القائمة.
-    wind_raw = current.get("wind_speed_10m")
-    wind_kmh = float(wind_raw) if wind_raw is not None else None
-    gust_kmh = current.get("wind_gusts_10m")
+    def observed_speed(name: str) -> float | None:
+        value = current.get(name)
+        return _finite_number(value) if isinstance(value, (int, float)) else None
+
+    wind_kmh = observed_speed("wind_speed_10m")
+    gust_kmh = observed_speed("wind_gusts_10m")
     return {
         "location": {"lat": lat, "lon": lon},
         "temperature_c": current.get("temperature_2m"),

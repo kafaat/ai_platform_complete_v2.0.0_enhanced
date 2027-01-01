@@ -299,6 +299,8 @@ def _blocking_reasons(decision: dict[str, Any]) -> list[str]:
         _SPRAY_BLOCKING_SUITABILITY
     ):
         reasons.append(str(decision.get("suitability") or decision.get("status")))
+    if decision.get("safe") is False and not reasons:
+        reasons.append("unsafe")
     if not decision:
         reasons.append("no_operation_decision")
     return list(dict.fromkeys(reasons))

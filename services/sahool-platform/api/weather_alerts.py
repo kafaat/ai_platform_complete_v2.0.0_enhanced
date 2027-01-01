@@ -26,6 +26,8 @@ import hashlib
 import json
 import math
 
+from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
+
 from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
 
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
@@ -182,7 +184,18 @@ def derive_weather_alerts(
                 "window": window,
             }
         )
-    elif not stale and spray_observations_complete(sample):
+    elif (
+        not stale
+        and spray_observations_complete(sample)
+        # A supplied plan must confirm both this hour and the next one.
+        and (
+            plan is None
+            or not any(
+                signal.signal_type == SPRAY_UNSAFE
+                for signal in spray_signals_from_operation_plan(plan)
+            )
+        )
+    ):
         alerts.append(
             {
                 "type": "excellent_spray_window",
