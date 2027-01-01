@@ -54,3 +54,67 @@ test('the Arabic category choices submit the inventory API enum', async ({ page 
   expect((await posted).postDataJSON()).toMatchObject({ category: 'seed', name: 'بذور الاختبار' });
   await expect(form).toHaveCount(0);
 });
+
+test('pesticide labels carry explicit concentration units and require traceable receipts', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'manager');
+  const items = '/api/v1/inventory/items';
+  const batches = `${items}/pest-test/batches`;
+  const composition = {
+    formulation: 'SC',
+    active_ingredients: [
+      { name: 'Alpha', concentration: 12.5, unit: 'g/L' },
+      { name: 'Beta', concentration: 4, unit: '% w/v' },
+    ],
+  };
+  await page.route(url => url.pathname === items, route =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 201, json: { item_id: 'pest-test' } })
+      : route.fulfill({ json: [
+        { item_id: 'pest-test', name: 'مبيد تجريبي', category: 'pesticide', composition, unit: 'L', total_quantity: 0 },
+      ] }));
+  await page.route(url => url.pathname === batches, route => route.fulfill({ status: 201, json: {} }));
+  await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [] }));
+  await page.goto('/ops/inventory');
+  await page.getByRole('button', { name: 'إضافة صنف', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: /الفئة/ }).selectOption('pesticide');
+  await dialog.getByLabel(/الاسم/).fill('مبيد تجريبي');
+  const save = dialog.getByRole('button', { name: 'حفظ الصنف' });
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/صيغة المستحضر/).fill(' SC ');
+  await dialog.getByLabel(/المادة الفعالة 1/).fill(' Alpha ');
+  await dialog.getByLabel(/^التركيز 1/).fill('12.5');
+  await dialog.getByLabel(/وحدة التركيز 1/).selectOption('g/L');
+  await dialog.getByRole('button', { name: 'إضافة مادة فعالة' }).click();
+  await dialog.getByLabel(/المادة الفعالة 2/).fill('alpha');
+  await dialog.getByLabel(/^التركيز 2/).fill('4');
+  await dialog.getByLabel(/وحدة التركيز 2/).selectOption('% w/v');
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/المادة الفعالة 2/).fill('Beta');
+  await dialog.getByLabel(/حدّ إعادة الطلب/).fill('-1');
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/حدّ إعادة الطلب/).fill('0');
+  const itemPost = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === items);
+  await save.click();
+  expect((await itemPost).postDataJSON()).toMatchObject({ category: 'pesticide', composition, reorder_level: 0 });
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'إضافة دفعة' }).click();
+  const receive = dialog.getByRole('button', { name: 'حفظ الدفعة' });
+  await dialog.getByLabel(/الكميّة/).fill('3');
+  await expect(receive).toBeDisabled();
+  await dialog.getByLabel(/رمز الدفعة/).fill(' X-1 ');
+  await dialog.getByLabel(/المورّد/).fill(' مورد ');
+  await dialog.getByLabel(/تاريخ الإنتاج/).fill('2026-01-01');
+  await dialog.getByLabel(/تاريخ الانتهاء/).fill('2026-12-31');
+  await dialog.getByLabel(/تاريخ الاستلام/).fill('2025-12-31');
+  await expect(receive).toBeDisabled();
+  await dialog.getByLabel(/تاريخ الاستلام/).fill('2026-01-02');
+  const batchPost = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === batches);
+  await receive.click();
+  expect((await batchPost).postDataJSON()).toEqual({
+    quantity: 3, unit: 'L', batch_code: 'X-1', supplier: 'مورد',
+    production_date: '2026-01-01', received_at: '2026-01-02', expiry_date: '2026-12-31',
+  });
+  await expect(dialog).toHaveCount(0);
+});

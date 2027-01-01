@@ -12,11 +12,11 @@ import {
 } from '../hooks/useApi';
 import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
-import type { InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
+import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
 import { asApiError } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
-import { Input } from '../components/ds/forms';
+import { Input, Select } from '../components/ds/forms';
 import { Modal } from '../components/ds/modal';
 import { DataTable, type Column } from '../components/ds/table';
 import { T } from '../components/ds/tokens';
@@ -44,11 +44,41 @@ const INVENTORY_CATEGORIES = [
 ] as const;
 
 // ── نموذج إضافة صنف (داخل Modal) ─────────────────────────────────
+type LabelUnit = InventoryComposition['active_ingredients'][number]['unit'];
+const labelUnits: LabelUnit[] = ['g/L', 'g/kg', '% w/w', '% w/v', '% v/v'];
+type IngredientDraft = { name: string; concentration: string; unit: LabelUnit | '' };
+const blankIngredient: IngredientDraft = { name: '', concentration: '', unit: '' };
+
+function readLabel(formulation: string, rows: IngredientDraft[]): InventoryComposition | null {
+  const active_ingredients: InventoryComposition['active_ingredients'] = [];
+  const names = new Set<string>();
+  if (!formulation.trim() || formulation.trim().length > 80) return null;
+  for (const row of rows) {
+    const name = row.name.trim();
+    const key = name.toLowerCase().replace(/\s+/g, ' ');
+    const concentration = Number(row.concentration);
+    if (!name || name.length > 120 || names.has(key) || !row.unit ||
+        !Number.isFinite(concentration) || concentration <= 0) return null;
+    names.add(key);
+    active_ingredients.push({ name, concentration, unit: row.unit });
+  }
+  return { formulation: formulation.trim(), active_ingredients };
+}
+
 function AddItemForm({ onClose, existingItems }: { onClose: () => void; existingItems: InventoryItem[] }) {
   const mut = useCreateInventoryItem();
   const [f, setF] = useState<{ category: string; name: string; unit: string; reorder_level: string; notes: string }>({
     category: '', name: '', unit: '', reorder_level: '', notes: '',
   });
+  const [formulation, setFormulation] = useState('');
+  const [rows, setRows] = useState([blankIngredient]);
+  const changeRow = (index: number, changes: Partial<IngredientDraft>) =>
+    setRows(prev => prev.map((row, i) => i === index ? { ...row, ...changes } : row));
+  const pesticide = f.category === 'pesticide';
+  const composition = pesticide ? readLabel(formulation, rows) : null;
+  const reorder = f.reorder_level.trim() === '' ? undefined : Number(f.reorder_level);
+  const validReorder = reorder === undefined || (Number.isFinite(reorder) && reorder >= 0);
+  const canSave = !!f.category && !!f.name.trim() && validReorder && (!pesticide || !!composition);
   // اقتراحات الاسم من أصناف الفئة المختارة (datalist: اقتراح لا قيد).
   const nameSuggestions = Array.from(new Set(
     existingItems
@@ -57,12 +87,13 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
   )).slice(0, 30);
 
   const onSubmit = () => {
-    if (!f.category.trim() || !f.name.trim()) return;
+    if (!canSave) return;
     const payload: NewInventoryItem = {
       category: f.category.trim(),
+      ...(composition ? { composition } : {}),
       name: f.name.trim(),
       ...(f.unit.trim() ? { unit: f.unit.trim() } : {}),
-      ...(f.reorder_level.trim() !== '' && !isNaN(Number(f.reorder_level)) ? { reorder_level: Number(f.reorder_level) } : {}),
+      ...(reorder !== undefined ? { reorder_level: reorder } : {}),
       ...(f.notes.trim() ? { notes: f.notes.trim() } : {}),
     };
     mut.mutate(payload, { onSuccess: () => onClose() });
@@ -78,7 +109,7 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
           <Button tone="gold" full={false} onClick={onClose} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}` }}>
             إلغاء
           </Button>
-          <Button full={false} onClick={onSubmit} disabled={mut.isPending || !f.category.trim() || !f.name.trim()}
+          <Button full={false} onClick={onSubmit} disabled={mut.isPending || !canSave}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <PlusCircle className="w-4 h-4" />
             {mut.isPending ? 'جارٍ الحفظ…' : 'حفظ الصنف'}
@@ -106,7 +137,34 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
           {nameSuggestions.map((n) => <option key={n} value={n} />)}
         </datalist>
         <Input label="الوحدة" value={f.unit} onChange={val => setF(v => ({ ...v, unit: val }))} placeholder="مثال: كيس" />
+        {pesticide && (
+          <fieldset className="sm:col-span-2 space-y-3">
+            <legend className="text-sm font-semibold">تركيبة المبيد حسب الملصق</legend>
+            <Input label="صيغة المستحضر" required value={formulation} onChange={setFormulation} placeholder="مثال EC" />
+            {rows.map((row, i) => (
+              <div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Input label={`المادة الفعالة ${i + 1}`} required value={row.name}
+                  onChange={name => changeRow(i, { name })} />
+                <Input label={`التركيز ${i + 1}`} required type="number" inputMode="decimal" value={row.concentration}
+                  onChange={concentration => changeRow(i, { concentration })} />
+                <Select<LabelUnit> label={`وحدة التركيز ${i + 1}`} required value={row.unit}
+                  options={labelUnits.map(value => ({ value, label: value }))}
+                  placeholder="اختر الوحدة" onChange={unit => changeRow(i, { unit })} />
+                {rows.length > 1 && (
+                  <Button tone="gold" full={false} onClick={() => setRows(prev => prev.filter((_, j) => i !== j))}>
+                    حذف المادة {i + 1}
+                  </Button>
+                )}
+              </div>
+            ))}
+            <Button full={false} disabled={rows.length >= 32} onClick={() => setRows(prev => [...prev, blankIngredient])}>
+              إضافة مادة فعالة
+            </Button>
+            {!composition && <p role="status" className="text-xs">أدخل الصيغة (حتى 80 حرفًا) وأسماء غير مكررة (حتى 120 حرفًا) وتركيزًا موجبًا ووحدته لكل مادة.</p>}
+          </fieldset>
+        )}
         <Input label="حدّ إعادة الطلب" type="number" inputMode="decimal"
+          error={validReorder ? undefined : 'أدخل حدًا لا يقل عن صفر.'}
           value={f.reorder_level} onChange={val => setF(v => ({ ...v, reorder_level: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
@@ -122,15 +180,21 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
 // ── نموذج إضافة دفعة لصنف ─────────────────────────────────────────
 function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => void }) {
   const mut = useAddInventoryBatch();
-  const [f, setF] = useState<{ quantity: string; batch_code: string; production_date: string; expiry_date: string; supplier: string; notes: string }>({
-    quantity: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
+  const [f, setF] = useState<{ quantity: string; received_at: string; batch_code: string; production_date: string; expiry_date: string; supplier: string; notes: string }>({
+    quantity: '', received_at: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
   });
 
+  const traceRequired = item.category === 'pesticide' && !!item.composition;
+  const complete = !traceRequired || !!(f.batch_code.trim() && f.supplier.trim() && f.production_date && f.expiry_date);
+  const dates = [f.production_date, f.received_at, f.expiry_date].filter(Boolean);
+  const outOfOrder = dates.some((date, i) => i > 0 && date < dates[i - 1]);
+  const qty = Number(f.quantity);
+  const canSave = complete && !outOfOrder && !!f.quantity.trim() && Number.isFinite(qty) && qty >= 0;
   const onSubmit = () => {
-    const qty = Number(f.quantity);
-    if (f.quantity.trim() === '' || isNaN(qty)) return;
+    if (!canSave) return;
     const batch: NewInventoryBatch = {
       quantity: qty,
+      ...(f.received_at ? { received_at: f.received_at } : {}),
       ...(item.unit ? { unit: item.unit } : {}),
       ...(f.batch_code.trim() ? { batch_code: f.batch_code.trim() } : {}),
       ...(f.production_date ? { production_date: f.production_date } : {}),
@@ -151,7 +215,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
           <Button tone="gold" full={false} onClick={onClose} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}` }}>
             إلغاء
           </Button>
-          <Button tone="gold" full={false} onClick={onSubmit} disabled={mut.isPending || f.quantity.trim() === '' || isNaN(Number(f.quantity))}
+          <Button tone="gold" full={false} onClick={onSubmit} disabled={mut.isPending || !canSave}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <PackagePlus className="w-4 h-4" />
             {mut.isPending ? 'جارٍ الحفظ…' : 'حفظ الدفعة'}
@@ -162,16 +226,19 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Input label={`الكميّة${item.unit ? ` (${item.unit})` : ''}`} required type="number" inputMode="decimal"
           value={f.quantity} onChange={val => setF(v => ({ ...v, quantity: val }))} />
-        <Input label="رمز الدفعة" value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
-        <Input label="تاريخ الإنتاج" type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
-        <Input label="تاريخ الانتهاء" type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
-        <Input label="المورّد" value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
+        <Input label="رمز الدفعة" required={traceRequired} value={f.batch_code} onChange={val => setF(v => ({ ...v, batch_code: val }))} />
+        <Input label="تاريخ الإنتاج" required={traceRequired} type="date" value={f.production_date} onChange={val => setF(v => ({ ...v, production_date: val }))} />
+        <Input label="تاريخ الاستلام" type="date" hint="اتركه فارغًا لاستلام اليوم." value={f.received_at}
+          onChange={val => setF(v => ({ ...v, received_at: val }))} />
+        <Input label="تاريخ الانتهاء" required={traceRequired} type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
+        <Input label="المورّد" required={traceRequired} value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
         </div>
       </div>
+      {outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
       {mut.isError && (
-        <p className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. حاول مرّة أخرى.')}</p>
+        <p role="alert" className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. تحقّق من البيانات ومن أن تاريخ الاستلام ليس في المستقبل.')}</p>
       )}
     </Modal>
   );

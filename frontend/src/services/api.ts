@@ -1830,7 +1830,16 @@ export * from './api/reports';
 // ربط حقيقيّ عبر البوابة (kong). لا fallback وهميّ — كميّات/مخزون حقيقيّة، الخطأ
 // يُعلَن للـUI (حالة خطأ/فراغ). 503 يُرمى عند تعطيل قاعدة البيانات على الخادم.
 // ══════════════════════════════════════════════════════════════════
+export interface InventoryComposition {
+  formulation: string;
+  active_ingredients: {
+    name: string;
+    concentration: number;
+    unit: 'g/L' | 'g/kg' | '% w/w' | '% w/v' | '% v/v';
+  }[];
+}
 export interface InventoryItem {
+  composition?: InventoryComposition | null;
   item_id:        string;
   category:       string;
   name:           string;
@@ -1849,6 +1858,7 @@ export interface ExpiringBatch {
   expiry_date: string;
 }
 export interface NewInventoryItem {
+  composition?: InventoryComposition;
   category:       string;
   name:           string;
   unit?:          string;
