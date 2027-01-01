@@ -1867,6 +1867,7 @@ export interface NewInventoryItem {
   notes?:         string;
 }
 export interface NewInventoryBatch {
+  supplier_id?: string;
   production_date?: string;
   quantity:     number;
   unit?:        string;
@@ -1889,6 +1890,27 @@ export const createInventoryItem = (payload: NewInventoryItem): Promise<Inventor
 
 export const addInventoryBatch = (itemId: string, payload: NewInventoryBatch): Promise<unknown> =>
   kongApi.post(`/api/v1/inventory/items/${itemId}/batches`, payload).then(r => r.data);
+
+export type SupplierReview = {
+  supplier_id: string;
+  approval_ref: string;
+  expected_revision: number;
+} & (
+  | { action: 'approve_supplier'; approved_from: string; approved_until: string }
+  | { action: 'revoke_supplier' }
+);
+
+export async function reviewInventorySupplier(payload: SupplierReview, key: string, expectedAuthScope: string) {
+  if (!expectedAuthScope || expectedAuthScope !== getAuthScope()) throw new Error('Inventory session unavailable');
+  const { data } = await kongApi.post<{ supplier_id: string; revision: number; action: string }>(
+    '/api/v1/inventory/items', payload, { headers: { 'Idempotency-Key': key }, expectedAuthScope },
+  );
+  if (getAuthScope() !== expectedAuthScope || data?.supplier_id !== payload.supplier_id ||
+      data.action !== payload.action || data.revision !== payload.expected_revision + 1) {
+    throw new Error('Unexpected supplier review receipt');
+  }
+  return data;
+}
 
 export interface InventoryTraceEntry {
   operation_id: string;

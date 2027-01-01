@@ -36,3 +36,40 @@ def test_key_required():
             )
         )
     assert e.value.status_code == 428
+
+
+def test_recall_notice_is_in_app_and_identifies_one_tenant_batch_revision():
+    statements = []
+
+    async def execute(sql, *args):
+        statements.append((sql, args))
+
+    def record(tenant, batch, revision):
+        conn = SimpleNamespace(execute=execute)
+        return asyncio.run(inventory._record_recall_alert(conn, tenant, batch, revision))
+
+    alert_id = record("tenant-a", "bat_01", 3)
+    assert len(statements) == 1
+    sql, args = statements[0]
+    assert "INSERT INTO alerts" in sql
+    assert "$2::uuid, NULL, 'other', 'critical', $3, $4, 'active'" in sql
+    assert "bat_01" not in sql and "tenant-a" not in sql
+    assert args[:2] == (alert_id, "tenant-a")
+    assert "استدعاء" in args[2] and "bat_01" in args[3]
+    assert len(alert_id) <= 50
+    assert alert_id == record("tenant-a", "bat_01", 3)
+    assert alert_id != record("tenant-b", "bat_01", 3)
+    assert alert_id != record("tenant-a", "bat_02", 3)
+    assert alert_id != record("tenant-a", "bat_01", 4)
+
+
+def test_recall_notice_failure_propagates_to_disposition_transaction():
+    async def execute(*args):
+        raise RuntimeError("alerts unavailable")
+
+    with pytest.raises(RuntimeError, match="alerts unavailable"):
+        asyncio.run(
+            inventory._record_recall_alert(
+                SimpleNamespace(execute=execute), "tenant-a", "bat_01", 3
+            )
+        )

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { seedAuthAndRoutes } from './support/seed';
 
+const supplierId = '768b843b-fbe2-4192-922a-b33ec7379757';
 const baseItem = { category: 'seed', unit: 'kg', reorder_level: 5 };
 
 test('inventory shows separate batch quantities and preserves comparable and legacy stock', async ({ page }) => {
@@ -105,16 +106,22 @@ test('pesticide labels carry explicit concentration units and require traceable 
   await dialog.getByLabel(/الكميّة/).fill('3');
   await expect(receive).toBeDisabled();
   await dialog.getByLabel(/رمز الدفعة/).fill(' X-1 ');
-  await dialog.getByLabel(/المورّد/).fill(' مورد ');
+  await dialog.getByLabel(/اسم المورّد/).fill(' مورد ');
   await dialog.getByLabel(/تاريخ الإنتاج/).fill('2026-01-01');
   await dialog.getByLabel(/تاريخ الانتهاء/).fill('2026-12-31');
   await dialog.getByLabel(/تاريخ الاستلام/).fill('2025-12-31');
   await expect(receive).toBeDisabled();
   await dialog.getByLabel(/تاريخ الاستلام/).fill('2026-01-02');
+  await expect(receive).toBeDisabled();
+  await dialog.getByLabel(/معرّف المورّد/).fill('not-a-uuid');
+  await expect(receive).toBeDisabled();
+  await dialog.getByLabel(/معرّف المورّد/).fill(supplierId.toUpperCase());
+  await expect(receive).toBeEnabled();
+  await dialog.getByLabel(/اسم المورّد/).fill('');
   const batchPost = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === batches);
   await receive.click();
   expect((await batchPost).postDataJSON()).toEqual({
-    quantity: 3, unit: 'L', batch_code: 'X-1', supplier: 'مورد',
+    quantity: 3, unit: 'L', batch_code: 'X-1', supplier_id: supplierId,
     production_date: '2026-01-01', received_at: '2026-01-02', expiry_date: '2026-12-31',
   });
   await expect(dialog).toHaveCount(0);
@@ -172,4 +179,60 @@ test('expiring batch shortcut rejects a legacy unfiltered ledger instead of show
   await expect(page.getByLabel(/معرّف الدفعة/)).toHaveValue('L12');
   await expect(page.getByText(/تعذّر تحميل الإيصالات/)).toBeVisible();
   await expect(page.getByText(/unrelated-field/)).toHaveCount(0);
+});
+
+test('owner reviews suppliers with retry-safe keys and uses the returned revision for revocation', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'owner');
+  const requests: { key: string; body: unknown }[] = [];
+  await page.route(url => url.pathname === '/api/v1/inventory/items', route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fulfill({ json: [] });
+    const body = req.postDataJSON();
+    requests.push({ key: req.headers()['idempotency-key'], body });
+    if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { supplier_id: supplierId, action: body.action, revision: requests.length - 1 } });
+  });
+  await page.goto('/ops/inventory');
+  await page.getByText('مراجعة اعتماد المورّد').click();
+  await page.getByLabel(/معرّف المورّد/).fill(supplierId);
+  await page.getByLabel(/رقم المراجعة الحالي/).fill('0');
+  await page.getByLabel(/مرجع قرار/).fill(' R-01 ');
+  const approve = page.getByRole('button', { name: 'حفظ الاعتماد' });
+  await page.getByLabel(/بداية الاعتماد/).fill('2027-01-01');
+  await page.getByLabel(/نهاية الاعتماد/).fill('2026-12-31');
+  await expect(approve).toBeDisabled();
+  await page.getByLabel(/نهاية الاعتماد/).fill('2028-01-01');
+  await approve.click();
+  await expect(page.getByText(/لم يتأكد حفظ المراجعة/)).toBeVisible();
+  await approve.click();
+  await expect(page.getByLabel(/رقم المراجعة الحالي/)).toHaveValue('1');
+  expect(requests[0].key).toBeTruthy();
+  expect(requests[0].body).toEqual({
+    supplier_id: supplierId, action: 'approve_supplier', approval_ref: 'R-01', expected_revision: 0,
+    approved_from: '2027-01-01', approved_until: '2028-01-01',
+  });
+  expect(requests[1]).toEqual(requests[0]);
+  await page.getByLabel('إلغاء الاعتماد الحالي').check();
+  await page.getByLabel(/مرجع قرار/).fill('R-02');
+  await page.getByRole('button', { name: 'تأكيد إلغاء الاعتماد' }).click();
+  await expect(page.getByLabel(/رقم المراجعة الحالي/)).toHaveValue('2');
+  expect(requests[2].key).not.toEqual(requests[0].key);
+  expect(requests[2].body).toEqual({
+    supplier_id: supplierId, action: 'revoke_supplier', approval_ref: 'R-02', expected_revision: 1,
+  });
+});
+
+test('manager can receive ordinary stock without a supplier but cannot review approval', async ({ page }) => {
+  await seedAuthAndRoutes(page, 'manager');
+  await page.route(url => url.pathname === '/api/v1/inventory/items', route =>
+    route.fulfill({ json: [{ ...baseItem, item_id: 'seed1', name: 'بذور', total_quantity: 1 }] }));
+  await page.goto('/ops/inventory');
+  await page.getByRole('button', { name: 'إضافة دفعة' }).click();
+  await expect(page.getByText('مراجعة اعتماد المورّد')).toHaveCount(0);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/الكميّة/).fill('2');
+  const receive = dialog.getByRole('button', { name: 'حفظ الدفعة' });
+  await expect(receive).toBeEnabled();
+  await dialog.getByLabel(/معرّف المورّد/).fill('invalid');
+  await expect(receive).toBeDisabled();
 });

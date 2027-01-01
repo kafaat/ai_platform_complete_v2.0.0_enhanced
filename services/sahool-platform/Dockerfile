@@ -54,6 +54,7 @@ COPY services/sahool-platform/ /app/
 COPY services/agriai-engine/decision_commands.py services/agriai-engine/model_commands.py /app/services/agriai-engine/
 COPY services/field-management-service/feature_candidates.py /app/services/field-management-service/
 COPY services/field-management-service/field_commands/ /app/services/field-management-service/field_commands/
+COPY services/mcp_servers/input_supplier_commands.py /app/services/mcp_servers/
 COPY services/odoo-bridge/plugin_commands.py services/odoo-bridge/workflow_commands.py /app/services/odoo-bridge/
 COPY services/rag-retrieval/document_commands.py /app/services/rag-retrieval/
 COPY services/raster-service/evidence_commands.py /app/services/raster-service/

@@ -276,11 +276,13 @@ async def tool_get_supplier(args: dict) -> dict:
     async with tenant_connection(tenant_id) as conn:
         if sid:
             row = await conn.fetchrow(
-                "SELECT * FROM market_suppliers WHERE supplier_id=$1::uuid", sid
+                "SELECT supplier_id, tenant_id, name, country, rating, contact_email, active, odoo_partner_id, created_at, updated_at FROM market_suppliers WHERE supplier_id=$1::uuid",
+                sid,
             )
         else:
             row = await conn.fetchrow(
-                "SELECT * FROM market_suppliers WHERE name ILIKE $1", f"%{sname}%"
+                "SELECT supplier_id, tenant_id, name, country, rating, contact_email, active, odoo_partner_id, created_at, updated_at FROM market_suppliers WHERE name ILIKE $1",
+                f"%{sname}%",
             )
         if not row:
             return {"supplier": None, "products": []}
