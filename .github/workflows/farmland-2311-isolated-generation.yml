@@ -1,0 +1,67 @@
+name: Farmland 2311 isolated official generation
+on:
+  push:
+    branches: [qualification/farmland-2311-gen-90d35e64]
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/qualification/farmland-2311-gen-90d35e64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '90d35e64e7f651b4521073d48ceda9754b75dda7'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Confirm exact source and test weather timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '90d35e64e7f651b4521073d48ceda9754b75dda7'
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD^{tree}
+          python -m pip install -c constraints-ci-tools.txt ruff pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          ruff check shared/weather_frame_timing.py services/weather-service/tests/test_weather_frame_timing.py
+          ruff format --check shared/weather_frame_timing.py services/weather-service/tests/test_weather_frame_timing.py
+          mkdir -p "$RUNNER_TEMP/farmland-2311"
+          PYTHONPATH="$PWD" python -m pytest -q services/weather-service/tests/test_weather_frame_timing.py --junitxml="$RUNNER_TEMP/farmland-2311/timing.xml"
+      - name: Official regeneration and final validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+      - name: Package generated changes for review only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check HEAD
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          def names(*args):
+              return [s for s in git(*args).decode().split("\0") if s]
+          extra=names("ls-files","-z","--others","--exclude-standard")
+          assert not extra, ("unexpected untracked files", extra)
+          paths=names("diff","--name-only","-z","HEAD")
+          assert paths
+          assert all(pathlib.Path(p).is_file() and not pathlib.Path(p).is_symlink() for p in paths), paths
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"farmland-2311"
+          rows=[{"path":p,"blob":git("hash-object",p).decode().strip(),"sha256":hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in sorted(paths)]
+          patch=git("diff","--binary","HEAD","--",*paths)
+          (out/"generated.patch").write_bytes(patch)
+          manifest={"source":git("rev-parse","HEAD").decode().strip(),"tree":git("rev-parse","HEAD^{tree}").decode().strip(),"patch_sha256":hashlib.sha256(patch).hexdigest(),"files":rows}
+          (out/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-2311-generated
+          path: ${{ runner.temp }}/farmland-2311/
+          if-no-files-found: error
+          retention-days: 7
