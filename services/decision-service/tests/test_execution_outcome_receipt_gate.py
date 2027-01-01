@@ -262,6 +262,7 @@ def test_task_receipts_keep_the_existing_contract(monkeypatch):
         "season",
         "device",
         "execution_request",
+        "wire_id",
         "verified_by",
         "plan",
         "authorization",
@@ -287,6 +288,7 @@ def test_metered_receipt_cannot_move_to_another_scope_or_measurement(monkeypatch
         season_id="season",
         device_id="device",
         request_id="exec_1",
+        wire_id="wire_1",
         verified_by="operator",
         request=vars(_payload("verified_success")),
     )

@@ -519,6 +519,8 @@ class Farm(WellWorld):
         payload = {"execution_plan_id": req["plan_id"]}
         if verb == "open":
             payload["duration_sec"] = duration
+            if req.get("wire_id"):
+                payload["idempotency_key"] = req["wire_id"]
         command = {
             "device_id": req["device"],
             "command": verb,
@@ -1392,13 +1394,27 @@ async def test_a_successful_automatic_run_cannot_be_recorded_as_a_success(farm):
     assert (await farm.call("verifier", "POST", path, failure))["success"] is False
 
 
-async def test_metered_outcome_needs_the_matching_owner_and_is_recorded_once(farm, monkeypatch):
+@pytest.mark.parametrize("distinct_wire_id", [False, True])
+async def test_metered_outcome_needs_the_matching_owner_and_is_recorded_once(
+    farm, monkeypatch, distinct_wire_id
+):
     from workers.canonical_execution_learning_worker import handle_envelope
 
     from tests_v9.test_automatic_settlement_sweep_live_pg import OUTCOME_TEST_KEY
 
     await farm.budget(SHARE_M3)
-    run, _ = await _irrigate_a(farm)
+    if distinct_wire_id:
+        noon = _local_noon(1)
+        _, run = await farm.prepared("A", mm=A_DOSE_MM, opened=noon)
+        run["wire_id"] = "meter-" + run["plan_id"]
+        run["execute"] = await farm.execute("A", run)
+        assert await farm.dispatch() == 1
+        assert run["wire_id"] != run["command_id"]
+        await farm.device_ack({**run, "command_id": run["wire_id"]}, noon)
+        await farm.closed("A", noon + 25 * MIN)
+        await farm.metered(noon - 2 * MIN, noon + 27 * MIN, A_USED_M3)
+    else:
+        run, _ = await _irrigate_a(farm)
     await farm.tick()
     (event,) = await farm.completions(run["plan_id"])
     envelope = await farm.envelope(event)

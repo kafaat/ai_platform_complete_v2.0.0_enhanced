@@ -28,13 +28,23 @@ def _signature(key, binding, evidence):
     return hmac.digest(key, b"sahool.irrigation.outcome.v1\0" + message.encode(), "sha256").hex()
 
 
-def binding(*, tenant_id, field_id, season_id, device_id, request_id, verified_by, request):
+def open_wire_id(command, request_id):
+    """Match the actuator's OPEN identity, including pre-existing envelope keys."""
+    raw = command if isinstance(command, dict) else {}
+    inner = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
+    return str(inner.get("idempotency_key") or raw.get("idempotency_key") or request_id)
+
+
+def binding(
+    *, tenant_id, field_id, season_id, device_id, request_id, wire_id, verified_by, request
+):
     return {
         "tenant": str(tenant_id),
         "field": field_id,
         "season": season_id,
         "device": device_id,
         "execution_request": request_id,
+        "wire_id": wire_id,
         "verified_by": verified_by,
         "plan": request["execution_plan_id"],
         "authorization": request["dispatch_authorization_id"],

@@ -1201,7 +1201,7 @@ async def metered_outcome_receipt(user, execution_request_id, request):
             """SELECT r.*, w.payload AS booking, w.applied_volume_m3, w.ledger_event_digest,
                       t.snapshot, t.status, t.verification_status, t.as_applied_digest,
                       t.actual_start_at,t.actual_end_at,t.actual_runtime_minutes,t.limitations,
-                      l.log_id, l.payload AS command_payload, l.command, l.device_acked_at,
+                      l.log_id, l.command_id, l.payload AS command_payload, l.command, l.device_acked_at,
                       a.receipt_digest, a.payload_digest, a.controller_command_digest
                FROM as_applied_irrigation_runs r
                JOIN irrigation_water_ledger_reconciliations w
@@ -1216,13 +1216,13 @@ async def metered_outcome_receipt(user, execution_request_id, request):
                 AND e.payload=jsonb_build_object('source','automatic','run_id',r.id::text,
                                                  'ledger_event_digest',w.ledger_event_digest)
                JOIN device_commands_log l ON l.tenant_id=r.tenant_id AND l.device_id=r.actuator_device_id
-                AND l.command_id=$2 AND l.delivery_state='device_acked' AND l.device_acked_at=t.actual_start_at
+                AND l.delivery_state='device_acked' AND l.device_acked_at=t.actual_start_at
                 AND l.payload->>'execution_plan_id'=r.execution_plan_id
                JOIN as_applied_irrigation_receipts a ON a.tenant_id=r.tenant_id AND a.run_id=r.id
                 AND a.controller_id=r.controller_id AND a.receipt_id='cmd:' || l.command_id
                 AND a.state='running' AND a.observed_at=l.device_acked_at
-               WHERE r.tenant_id=$1::uuid AND r.execution_plan_id=$3 AND r.authorization_id=$4
-                 AND r.decision_id=$5 AND 'irrigation_' || w.ledger_event_digest=$6
+               WHERE r.tenant_id=$1::uuid AND r.execution_plan_id=$2 AND r.authorization_id=$3
+                 AND r.decision_id=$4 AND 'irrigation_' || w.ledger_event_digest=$5
                  AND r.application_profile='fixed_block_valve' AND to_jsonb(r)->>'run_opening' IS NULL
                  AND w.status='reconciled' AND w.reconciled_at IS NOT NULL
                  AND t.status='verified' AND t.verification_status='verified' AND t.water_ledger_eligible
@@ -1231,7 +1231,6 @@ async def metered_outcome_receipt(user, execution_request_id, request):
                      WHERE changed.tenant_id=r.tenant_id AND changed.run_id=r.id
                        AND changed.blocking_reasons ? 'LATE_EVIDENCE_AFTER_BOOKING')""",
             tenant,
-            execution_request_id,
             request["execution_plan_id"],
             request["dispatch_authorization_id"],
             request["decision_id"],
@@ -1252,9 +1251,7 @@ async def metered_outcome_receipt(user, execution_request_id, request):
         if (
             _command_verb(row["command"]) != "open"
             or row["controller_command_digest"]
-            != _sha(
-                {"command_id": execution_request_id, "device_id": device, "cmd": row["command"]}
-            )
+            != _sha({"command_id": row["command_id"], "device_id": device, "cmd": row["command"]})
             or row["payload_digest"]
             != _sha(
                 {
@@ -1298,6 +1295,7 @@ async def metered_outcome_receipt(user, execution_request_id, request):
             season_id=row["season_id"],
             device_id=device,
             request_id=execution_request_id,
+            wire_id=row["command_id"],
             verified_by=user.user_id,
             request=request,
         )
@@ -2711,14 +2709,9 @@ def dispatched_plan_inputs(state: dict[str, Any], command: dict[str, Any]) -> di
     if not state.get("dispatch_authorization_id") or not request:
         raise _Unsettleable("PLAN_HAS_NO_AUTHORIZED_DISPATCH")
     # The actuator names a command by the request's idempotency key, or by the request itself.
-    raw = request.get("command_payload")
-    raw = raw if isinstance(raw, dict) else {}
-    inner = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
-    wire_id = (
-        inner.get("idempotency_key")
-        or raw.get("idempotency_key")
-        or request["execution_request_id"]
-    )
+    from shared.irrigation_outcome_receipt import open_wire_id
+
+    wire_id = open_wire_id(request.get("command_payload"), request["execution_request_id"])
     if str(wire_id) != str(command["command_id"]) or str(
         request.get("target_id") or ""
     ).strip() != str(command["device_id"]):

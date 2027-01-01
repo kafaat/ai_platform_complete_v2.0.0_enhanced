@@ -5990,6 +5990,7 @@ def _has_metered_outcome(source, payload, *, tenant_id, verified_by, execution_r
         field_id=source["field_id"],
         season_id=source["season_id"],
         request_id=execution_request_id,
+        wire_id=proof.open_wire_id(_jsonish(source["command_payload"]), execution_request_id),
         device_id=source["target_id"],
         verified_by=verified_by,
         request=payload.model_dump(),
@@ -6068,7 +6069,8 @@ async def verify_execution_outcome(
             source = await conn.fetchrow(
                 """SELECT r.execution_request_id,r.execution_plan_id,r.dispatch_authorization_id,
                           r.decision_id,r.status,r.receipt_id,r.receipt_status,
-                          r.target_type,r.target_id,r.operation_type,r.receipt_payload,r.requested_by,d.field_id,
+                          r.target_type,r.target_id,r.operation_type,r.command_payload,
+                          r.receipt_payload,r.requested_by,d.field_id,
                           COALESCE(d.season_id,d.decision_value->>'season_id') AS season_id,
                           a.receipt_id AS attempt_receipt_id,
                           a.receipt_status AS attempt_receipt_status
