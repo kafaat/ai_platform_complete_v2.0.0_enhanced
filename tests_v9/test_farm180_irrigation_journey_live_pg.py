@@ -361,7 +361,8 @@ class Farm(WellWorld):
             )
 
     # ── the weather provider (simulated): the same dry day, every day ──
-    async def _forecast(self, _lat, _lon, *, days=7, **_kw):
+    @staticmethod
+    async def _forecast(_lat, _lon, *, days=7, **_kw):
         day = {
             "temp_max_c": 28.0,
             "temp_min_c": 12.0,
@@ -370,13 +371,16 @@ class Farm(WellWorld):
             "wind_mean_10m_ms": 3.0,
             "solar_radiation_mj_m2": 22.0,
         }
+        first_date = _today()
         return {
             "source": "open-meteo",
+            "timezone": _TZ,
             "model": "best_match",
             "source_kind": "model_grid_cell",
             "source_snapshot_id": "farm180-forecast",
             "days": [
-                {"date": (_today() + dt.timedelta(days=k)).isoformat(), **day} for k in range(days)
+                {"date": (first_date + dt.timedelta(days=k)).isoformat(), **day}
+                for k in range(days)
             ],
         }
 
@@ -842,6 +846,28 @@ class Farm(WellWorld):
         finally:
             await conn.close()
         return platform | owner
+
+
+async def test_forecast_keeps_the_farm_calendar_across_utc_midnight(monkeypatch):
+    from tests_v9.test_automatic_as_applied_producer_live_pg import _midday_zone
+
+    collected = dt.datetime(2026, 12, 31, 23, 59, 25, tzinfo=UTC)
+    requested = dt.datetime(2027, 1, 1, 0, 0, 17, tzinfo=UTC)
+    zone = _midday_zone(collected)
+    first = requested.astimezone(ZoneInfo(zone)).date()
+    assert first == collected.date() != requested.date()
+    # A second clock read would move the forecast to a different calendar day.
+    clock = iter([first, first + dt.timedelta(days=1)])
+    monkeypatch.setattr(sys.modules[__name__], "_TZ", zone)
+    monkeypatch.setattr(
+        sys.modules[__name__], "_today", lambda: next(clock, first + dt.timedelta(days=1))
+    )
+
+    forecast = await Farm._forecast(15, 44)
+    assert forecast.get("timezone") == zone
+    assert [day["date"] for day in forecast["days"]] == [
+        (first + dt.timedelta(days=offset)).isoformat() for offset in range(7)
+    ]
 
 
 @pytest.fixture

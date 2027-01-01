@@ -240,7 +240,8 @@ async def test_degraded_point_never_enters_fresh_cache(monkeypatch, state, error
     store.assert_not_awaited()
 
 
-def test_spray_window_respects_now_and_next_hour_plan():
+@pytest.fixture
+def calm_spray_plan():
     sample = dict(
         temperature_2m_c=22,
         relative_humidity_2m_pct=50,
@@ -253,6 +254,11 @@ def test_spray_window_respects_now_and_next_hour_plan():
         for hour in [0, 1]
     ]
     plan = {"operations": [{"operation": "spraying", "frames": frames}]}
+    return sample, frames, plan
+
+
+def test_spray_window_respects_now_and_next_hour_plan(calm_spray_plan):
+    sample, frames, plan = calm_spray_plan
     assert "excellent_spray_window" in _types(derive_weather_alerts(sample, plan))
     frames[1]["operation"] = {
         "score": 0.0,
@@ -263,3 +269,30 @@ def test_spray_window_respects_now_and_next_hour_plan():
     frames.pop()
     assert "excellent_spray_window" not in _types(derive_weather_alerts(sample, plan))
     assert "postpone_spray" in _types(derive_weather_alerts(dict(sample, precipitation_mm=5), plan))
+
+
+@pytest.mark.parametrize("hour", [0, 1])
+@pytest.mark.parametrize(
+    "veto",
+    [
+        {"safe": False},
+        {"safe": False, "score": 0.1, "suitability": "poor"},
+        {"safe": False, "score": 1.0, "suitability": "recommended"},
+    ],
+)
+def test_explicit_spray_veto_overrides_missing_or_conflicting_evidence(calm_spray_plan, hour, veto):
+    from core.weather_signals import (
+        SPRAY_UNSAFE,
+        SPRAY_WINDOW_OPEN,
+        spray_signals_from_operation_plan,
+    )
+
+    sample, frames, plan = calm_spray_plan
+    frames[hour]["operation"] = veto
+    assert "excellent_spray_window" not in _types(derive_weather_alerts(sample, plan))
+    signals = spray_signals_from_operation_plan(plan)
+    assert any(signal.signal_type == SPRAY_UNSAFE for signal in signals)
+    assert not any(
+        signal.signal_type == SPRAY_WINDOW_OPEN and signal.payload["hour_offset"] == hour
+        for signal in signals
+    )
