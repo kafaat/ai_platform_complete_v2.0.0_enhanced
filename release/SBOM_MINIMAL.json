@@ -39045,7 +39045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "444df1e23c3a3e4edf578785318ba60a0db39392b0b44dcd488bcc209eca8400"
+          "content": "f5e9e23369b1f5bd708ca0ac543b069777afb5e06dd7fede480af079b8b27be1"
         }
       ],
       "name": "services/sahool-platform/core/weather_signals.py",
@@ -45785,7 +45785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c75c2f86a93de8664c59abb32d6793449bbf3985acea8423bfe2b21370f1e437"
+          "content": "4af8e3e29fa253490e86911a20b69ff2e8befc13be19c7aa9d48e87e5efb245e"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_alerts.py",
