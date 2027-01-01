@@ -5381,7 +5381,7 @@
           "score": 9
         },
         {
-          "value": "task.created @ tests_v9/test_weather_save_point_in_field_live_pg.py:586",
+          "value": "task.created @ tests_v9/test_weather_save_point_in_field_live_pg.py:612",
           "score": 9
         },
         {
@@ -90398,7 +90398,7 @@
         {
           "source": "services/sahool-platform/api/weather_advice.py",
           "kind": "import",
-          "line": 362
+          "line": 364
         },
         {
           "source": "services/sahool-platform/api/weather_alerts.py",
@@ -138946,52 +138946,52 @@
         {
           "source": "services/decision-service/persistence.py",
           "kind": "source_read",
-          "line": 647
+          "line": 673
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 293
+          "line": 308
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "import",
-          "line": 293
+          "line": 308
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 98
+          "line": 99
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/routers/tasks.py",
           "kind": "import",
-          "line": 243
+          "line": 258
         },
         {
           "source": "services/sahool-platform/api/routers/weather.py",
           "kind": "import",
-          "line": 100
+          "line": 101
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 107
+          "line": 108
         },
         {
           "source": "tests_v9/field_task_owner_inprocess.py",
           "kind": "import",
-          "line": 133
+          "line": 134
         }
       ],
       "unresolved": []
