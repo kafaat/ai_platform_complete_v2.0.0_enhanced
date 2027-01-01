@@ -24925,7 +24925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8bcd1a7c8479b671ac39f7292c949912eb2f9485dd0470741b3e4193f16d2c23"
+          "content": "af42d6f1b604c12adc52b01a94c1184cb0a8e5ff2bf7555841aa98229be1cd6a"
         }
       ],
       "name": "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
@@ -30015,7 +30015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "123b1ac01437a8a0d16a2def6a45b28d72817ce8630fadef2813fdbdc31192bd"
+          "content": "04d56d943c592a772539adc6a1f2523cae48c1ffcca9f8cb18bfdcc44c87d256"
         }
       ],
       "name": "services/raster-service/test_object_store.py",
@@ -32935,7 +32935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7e743d441dde5352d7c964107e1776f8b7773411fa96b830fce6ff3f96eb1b70"
+          "content": "71f3cfd6a1a31e0f4c87f31b6a9e07f0df5857fbf8df965e38a9ea85af1a0eb3"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_reservation.py",
@@ -40305,7 +40305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "442d4d96f568884544a1bbe75b325c391d246aba9a42aa74045085a0e649e81e"
+          "content": "d12deefc69e9578381d610e4c270c760c85ec00c19db8ce310ceedf77031ce8a"
         }
       ],
       "name": "services/sahool-platform/tests/test_canonical_spectral_state_resolver.py",
@@ -43015,7 +43015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4dc3c2fa760af3eaddc53f51619c8f99f489a8eea5f57d30b1461cf9167774ce"
+          "content": "6e4a23b21edac512dd296931cebdef9fbad99358a4ee0a14547f7da006bbdd83"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
