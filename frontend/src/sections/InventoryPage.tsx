@@ -11,10 +11,11 @@ import {
   useCreateInventoryItem, useAddInventoryBatch,
 } from '../hooks/useApi';
 import { useAuthSessionQueryIdentity, useAuthStore } from '../hooks/useAuth';
+import { commandId } from '../lib/commandId';
 import { getAuthScope } from '../lib/authStorage';
 import { canManage } from '../lib/permissions';
 import type { InventoryComposition, InventoryItem, ExpiringBatch, NewInventoryItem, NewInventoryBatch } from '../services/api';
-import { asApiError, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
+import { asApiError, reviewInventorySupplier, type SupplierReview, getInventoryTrace, type InventoryTraceEntry, type InventoryTracePage } from '../services/api';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import { Card, Button, Pill } from '../components/ds/atoms';
 import { Input, Select } from '../components/ds/forms';
@@ -30,6 +31,9 @@ type ExpiringRow = ExpiringBatch & Record<string, unknown>;
 // تفسير عربيّ صادق لأخطاء الخادم (يطابق سلوك ReportsPage/CostSummary).
 function errDetail(error: unknown, fallback: string): string {
   const status = asApiError(error).response?.status;
+  const detail = asApiError(error).response?.data?.detail;
+  if (detail === 'inventory_supplier_not_approved') return 'تحقّق من نشاط المورّد وسريان اعتماده يوم الاستلام واليوم.';
+  if (detail === 'inventory_supplier_name_mismatch') return 'اسم المورّد لا يطابق السجل. صحّح الاسم أو اتركه فارغًا.';
   if (status === 503) return 'خدمة المخزون غير متاحة حاليّاً (قاعدة البيانات معطّلة).';
   if (status === 403) return 'لا تملك صلاحية عرض المخزون (inventory:view).';
   return fallback;
@@ -187,6 +191,83 @@ function AddItemForm({ onClose, existingItems }: { onClose: () => void; existing
   );
 }
 
+const supplierIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+function SupplierReviewForm({ scope }: { scope: string }) {
+  const [id, setId] = useState('');
+  const [reference, setReference] = useState('');
+  const [revision, setRevision] = useState('');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [revoke, setRevoke] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const retry = useRef<{ body: string; key: string } | null>(null);
+  const supplier = id.trim().toLowerCase();
+  const version = Number(revision);
+  const valid = supplierIdPattern.test(supplier) && !!reference.trim() && reference.trim().length <= 120
+    && /^\d+$/.test(revision) && Number.isSafeInteger(version + 1)
+    && (revoke || (!!start && !!end && start <= end));
+
+  async function submit() {
+    if (!valid || pending || getAuthScope() !== scope) return;
+    const base = { supplier_id: supplier, approval_ref: reference.trim(), expected_revision: version };
+    const payload: SupplierReview = revoke ? { ...base, action: 'revoke_supplier' }
+      : { ...base, action: 'approve_supplier', approved_from: start, approved_until: end };
+    setPending(true);
+    setError('');
+    setReceipt('');
+    try {
+      const body = JSON.stringify(payload);
+      if (retry.current?.body !== body) retry.current = { body, key: commandId() };
+      const result = await reviewInventorySupplier(payload, retry.current.key, scope);
+      setRevision(String(result.revision));
+      setReference('');
+      setReceipt(`${revoke ? 'أُلغي اعتماد المورّد' : 'سُجّل اعتماد المورّد'} · ${supplier} · المراجعة ${result.revision}`);
+    } catch (err) {
+      const status = asApiError(err).response?.status;
+      setError(status === 409 ? 'تعذّرت المراجعة. تحقّق من رقم المراجعة وحالة المورّد وفترة الاعتماد.'
+        : status === 403 ? 'مراجعة الاعتماد متاحة للمالك فقط.'
+        : 'لم يتأكد حفظ المراجعة. تحقّق من البيانات وأعد المحاولة.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Card style={{ background: T.card2 }}>
+      <details>
+        <summary className="cursor-pointer font-semibold">مراجعة اعتماد المورّد</summary>
+        <fieldset disabled={pending} className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+          <Input label="معرّف المورّد (UUID)" value={id} required onChange={value => {
+            setId(value); setRevision(''); setReference(''); setStart(''); setEnd(''); setReceipt(''); setError('');
+          }} error={id && !supplierIdPattern.test(supplier) ? 'أدخل معرّف UUID صالحًا.' : undefined} />
+          <Input label="رقم المراجعة الحالي" value={revision} inputMode="numeric" required
+            onChange={setRevision} hint="استخدم صفرًا للمراجعة الأولى فقط." />
+          <Input label="مرجع قرار الاعتماد أو الإلغاء" value={reference} required onChange={setReference}
+            error={reference.trim().length > 120 ? 'الحد الأقصى 120 حرفًا.' : undefined} />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={revoke} onChange={e => {
+              setRevoke(e.target.checked); setReference(''); setError('');
+            }} /> إلغاء الاعتماد الحالي
+          </label>
+          {!revoke && <>
+            <Input label="بداية الاعتماد" required type="date" value={start} onChange={setStart} />
+            <Input label="نهاية الاعتماد" required type="date" value={end} onChange={setEnd}
+              error={start && end && start > end ? 'يجب ألّا تسبق النهاية تاريخ البداية.' : undefined} />
+          </>}
+          <Button disabled={!valid || pending} onClick={submit}>
+            {pending ? 'جارٍ الحفظ…' : revoke ? 'تأكيد إلغاء الاعتماد' : 'حفظ الاعتماد'}
+          </Button>
+        </fieldset>
+        {error && <p role="alert" className="mt-2 text-sm" style={{ color: T.warn }}>{error}</p>}
+        {receipt && <p role="status" className="mt-2 text-sm break-words">{receipt}</p>}
+      </details>
+    </Card>
+  );
+}
+
 // ── نموذج إضافة دفعة لصنف ─────────────────────────────────────────
 function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => void }) {
   const mut = useAddInventoryBatch();
@@ -194,8 +275,11 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
     quantity: '', received_at: '', production_date: '', batch_code: '', expiry_date: '', supplier: '', notes: '',
   });
 
+  const [supplierId, setSupplierId] = useState('');
+  const supplier = supplierId.trim().toLowerCase();
   const traceRequired = item.category === 'pesticide' && !!item.composition;
-  const complete = !traceRequired || !!(f.batch_code.trim() && f.supplier.trim() && f.production_date && f.expiry_date);
+  const complete = (!supplier || supplierIdPattern.test(supplier)) &&
+    (!traceRequired || !!(f.batch_code.trim() && supplier && f.production_date && f.expiry_date));
   const today = new Date().toISOString().slice(0, 10);
   const futureReceipt = f.received_at > today;
   const dates = [f.production_date, f.received_at || today, f.expiry_date].filter(Boolean);
@@ -206,6 +290,7 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
     if (!canSave) return;
     const batch: NewInventoryBatch = {
       quantity: qty,
+      ...(supplier ? { supplier_id: supplier } : {}),
       ...(f.received_at ? { received_at: f.received_at } : {}),
       ...(item.unit ? { unit: item.unit } : {}),
       ...(f.batch_code.trim() ? { batch_code: f.batch_code.trim() } : {}),
@@ -243,7 +328,10 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
         <Input label="تاريخ الاستلام" type="date" hint="اتركه فارغًا لاستلام اليوم." value={f.received_at}
           onChange={val => setF(v => ({ ...v, received_at: val }))} />
         <Input label="تاريخ الانتهاء" required={traceRequired} type="date" value={f.expiry_date} onChange={val => setF(v => ({ ...v, expiry_date: val }))} />
-        <Input label="المورّد" required={traceRequired} value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
+        <Input label="معرّف المورّد (UUID)" required={traceRequired} value={supplierId} onChange={setSupplierId}
+          hint="يجب أن يكون الاعتماد ساريًا عند الاستلام واليوم."
+          error={supplier && !supplierIdPattern.test(supplier) ? 'أدخل معرّف UUID صالحًا.' : undefined} />
+        <Input label="اسم المورّد" hint="عند إدخال المعرّف، اترك الاسم فارغًا أو طابق السجل." value={f.supplier} onChange={val => setF(v => ({ ...v, supplier: val }))} />
         <div className="sm:col-span-2">
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
         </div>
@@ -480,6 +568,8 @@ export default function InventoryPage() {
       {mayMutate && batchItem && (
         <AddBatchForm item={batchItem} onClose={() => setBatchFor(null)} />
       )}
+
+      {role === 'owner' && scope && <SupplierReviewForm key={scope} scope={scope} />}
 
       {/* قائمة الأصناف */}
       <Card style={{ background: T.card2 }}>

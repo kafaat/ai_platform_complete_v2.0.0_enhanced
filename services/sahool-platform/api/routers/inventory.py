@@ -2,8 +2,7 @@
 ========================================================================
 شريحة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
 
-سلوك محفوظ بالكامل: مسارات/أذونات/مخرجات/مخطّط OpenAPI مطابقة تماماً لما كان
-في ``main.py`` — نُقلت الدوالّ الأربع حرفيّاً مع تغيير ``@app`` إلى ``@router``.
+تشارك مراجعات المورّد والتشغيلة مسارات المخزون الحالية وتتحقّق من دور المالك.
 
 الاعتماديّات المشتركة (التبعيات/النماذج/المساعِدات) تبقى مُعرَّفة في ``api.main``
 وتُستورَد من هنا تفادياً لكسر ``_rebuild_pydantic_models`` واستيرادات الاختبارات.
@@ -14,20 +13,26 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from importlib import import_module
 from itertools import groupby
 from operator import itemgetter
 
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
+from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserRole, UserSchema
 from core.inventory_units import stock_in_item_unit
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.command_store import CommandStore
+from api.farm_scope import on_visible_field
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.inventory_models import (
     InventoryBatchHoldRequest,
     InventoryBatchRequest,
     InventoryItemRequest,
+    InventoryLabEvidence,
+    InventorySupplierReview,
+    validate_inventory_lab_evidence,
+    verified_supplier_name,
 )
 from api.platform_runtime import (
     _emit_domain_event,
@@ -37,13 +42,14 @@ from api.platform_runtime import (
     tenant_connection,
 )
 
+supplier_commands = import_module("services.mcp_servers.input_supplier_commands")
 router = APIRouter()
 
 
 def _receipt_digest(req, scope=None):
     # Keep historical command keys replayable when the new fields are absent.
     effective = req.model_dump(mode="json")
-    for key in ("production_date", "composition"):
+    for key in ("production_date", "composition", "supplier_id", "lab_evidence"):
         if effective.get(key) is None:
             effective.pop(key, None)
     return request_digest(effective if scope is None else {"scope": scope, "request": effective})
@@ -51,7 +57,10 @@ def _receipt_digest(req, scope=None):
 
 def _check_receipt(req, production, received, expiry, trace_required):
     if trace_required and not (
-        production and expiry and (req.batch_code or "").strip() and (req.supplier or "").strip()
+        production
+        and expiry
+        and (req.batch_code or "").strip()
+        and ((req.supplier or "").strip() or req.supplier_id)
     ):
         raise HTTPException(422, "inventory_pesticide_trace_required")
     if (
@@ -64,12 +73,14 @@ def _check_receipt(req, production, received, expiry, trace_required):
 
 @router.post("/api/v1/inventory/items", status_code=201)
 async def create_inventory_item(
-    req: InventoryItemRequest,
+    req: InventoryItemRequest | InventorySupplierReview,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.INVENTORY_MANAGE)),
 ):
     import uuid as _uuid
 
+    if isinstance(req, InventorySupplierReview):
+        return await _review_supplier(req, idem, user)
     item_id = "inv_" + _uuid.uuid4().hex[:12]
     async with tenant_connection(user) as conn:
 
@@ -165,11 +176,14 @@ async def add_inventory_batch(
             if trace_required is None:
                 raise HTTPException(status_code=404, detail="عنصر المخزون غير موجود")
             _check_receipt(req, production, received, expiry, trace_required)
+            if trace_required and req.supplier_id is None:
+                raise HTTPException(422, "inventory_supplier_id_required")
+            supplier, approval = await _supplier_snapshot(conn, req, str(user.tenant_id), received)
             await conn.execute(
                 """INSERT INTO inventory_batches
                     (batch_id, tenant_id, item_id, quantity, unit, batch_code,
-                     expiry_date, received_at, supplier, notes, production_date)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)""",
+                     expiry_date, received_at, supplier, notes, production_date, supplier_id, supplier_approval)
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::uuid, $13::jsonb)""",
                 batch_id,
                 str(user.tenant_id),
                 item_id,
@@ -178,9 +192,11 @@ async def add_inventory_batch(
                 req.batch_code,
                 expiry,
                 received,
-                req.supplier,
+                supplier,
                 req.notes,
                 production,
+                req.supplier_id,
+                approval,
             )
             await _emit_domain_event(
                 conn,
@@ -190,7 +206,12 @@ async def add_inventory_batch(
                 batch_id,
                 {"item_id": item_id, "quantity": req.quantity},
             )
-            return {"batch_id": batch_id, "item_id": item_id, "message_ar": "أُضيفت الدفعة"}
+            return {
+                "batch_id": batch_id,
+                "item_id": item_id,
+                "supplier_verified": approval is not None,
+                "message_ar": "أُضيفت الدفعة",
+            }
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
@@ -213,19 +234,27 @@ async def add_inventory_batch(
 async def list_expiring_batches(
     days: int = Query(30, ge=1, le=3650),  # مقيّد 1..10 سنوات (لا سالب/ضخم)
     user: UserSchema = Depends(require_permission(Permission.INVENTORY_VIEW)),
+    batch_id: str | None = None,
 ):
-    """دفعات تنتهي خلال N يوماً (تنبيه قبل تلف المبيدات/الأسمدة)."""
+    """Expiry feed, or exact lookup including depleted and undated lots for recall."""
+    if batch_id is not None and not 1 <= len(batch_id.strip()) <= 50:
+        raise HTTPException(422, "inventory_invalid_batch_id")
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             """SELECT b.batch_id, b.item_id, i.name, b.quantity, b.unit, b.expiry_date,
-                      b.production_date, b.batch_code, b.on_hold, b.hold_revision
+                      b.production_date, b.batch_code, b.on_hold, b.hold_revision,
+                      b.supplier_id IS NOT NULL AS supplier_verified,
+                      b.recall_alert_id IS NOT NULL AS recalled,
+                      jsonb_array_length(b.lab_reports) AS lab_report_count
                FROM inventory_batches b
                JOIN inventory_items i ON i.item_id = b.item_id AND i.tenant_id = b.tenant_id
-               WHERE b.expiry_date IS NOT NULL
+               WHERE b.tenant_id=$3::uuid AND (b.batch_id=$2 OR ($2::text IS NULL AND b.expiry_date IS NOT NULL
                  AND b.expiry_date <= CURRENT_DATE + make_interval(days => $1)
-                 AND b.quantity > 0
+                 AND b.quantity > 0))
                ORDER BY b.expiry_date ASC""",
             days,
+            batch_id,
+            str(user.tenant_id),
         )
     return [
         {
@@ -238,6 +267,9 @@ async def list_expiring_batches(
             "batch_code": r["batch_code"],
             "on_hold": r["on_hold"],
             "hold_revision": r["hold_revision"],
+            "supplier_verified": r["supplier_verified"],
+            "recalled": r["recalled"],
+            "lab_report_count": r["lab_report_count"],
             "expiry_date": r["expiry_date"].isoformat() if r["expiry_date"] else None,
         }
         for r in rows
@@ -284,13 +316,16 @@ async def _change_batch_hold(item_id, req, idem, user):
     """Serialize a disposition with deductions on the very same tenant batch."""
     if not idem:
         raise HTTPException(428, "inventory_hold_requires_idempotency_key")
+    if req.action in ("record_lab", "recall"):
+        _require_owner(user)
     tenant = str(user.tenant_id)
     actor = str(user.user_id)
     async with tenant_connection(user) as conn:
 
         async def _work():
             row = await conn.fetchrow(
-                """SELECT on_hold, hold_revision FROM inventory_batches
+                """SELECT on_hold, hold_revision, production_date, CURRENT_DATE AS checked_on,
+                   recall_alert_id, (lab_reports -> -1)::text AS last_report FROM inventory_batches
                    WHERE batch_id=$1 AND tenant_id=$2::uuid AND item_id=$3 FOR UPDATE""",
                 req.batch_id,
                 tenant,
@@ -300,12 +335,23 @@ async def _change_batch_hold(item_id, req, idem, user):
                 raise HTTPException(404, "inventory_batch_not_found_for_tenant")
             if row["hold_revision"] != req.expected_revision:
                 raise HTTPException(409, "inventory_hold_stale_revision")
-            hold = req.action == "hold"
-            if row["on_hold"] == hold:
+            if row["recall_alert_id"]:
+                raise HTTPException(409, "inventory_batch_recalled")
+            hold = req.action != "release"
+            if req.action in ("hold", "release") and row["on_hold"] == hold:
                 raise HTTPException(409, "inventory_hold_unchanged")
+            report = None
+            alert_id = None
+            if req.action == "recall":
+                alert_id = await _record_recall_alert(
+                    conn, tenant, req.batch_id, req.expected_revision + 1
+                )
+            elif req.action == "record_lab" or (not hold and row["last_report"]):
+                report = await _check_lab(conn, user, row, req.lab_evidence)
             revision = await conn.fetchval(
                 """UPDATE inventory_batches SET on_hold=$4, hold_revision=hold_revision+1,
-                          hold_reason=$5, hold_actor=$6, hold_changed_at=clock_timestamp()
+                          hold_reason=$5, hold_actor=$6, hold_changed_at=clock_timestamp(),
+                          recall_alert_id=$7, lab_reports=lab_reports || COALESCE($8::jsonb,'[]'::jsonb)
                    WHERE batch_id=$1 AND tenant_id=$2::uuid AND item_id=$3
                    RETURNING hold_revision""",
                 req.batch_id,
@@ -314,12 +360,15 @@ async def _change_batch_hold(item_id, req, idem, user):
                 hold,
                 req.reason,
                 actor,
+                alert_id,
+                report,
             )
             return {
                 "batch_id": req.batch_id,
                 "item_id": item_id,
                 "on_hold": hold,
                 "hold_revision": revision,
+                **({"recall_alert_id": alert_id} if alert_id else {}),
             }
 
         return await _idempotent(
@@ -329,6 +378,134 @@ async def _change_batch_hold(item_id, req, idem, user):
             command_type="inventory.batch.disposition",
             actor_id=actor,
             tenant_id=tenant,
-            payload={"item_id": item_id, **req.model_dump()},
-            request_digest=model_digest(req, [item_id, actor]),
+            payload={"item_id": item_id, **req.model_dump(mode="json")},
+            request_digest=_receipt_digest(req, [item_id, actor]),
         )
+
+
+async def _record_recall_alert(conn, tenant: str, batch_id: str, revision: int) -> str:
+    """Write an in-app notice inside the disposition transaction, or abort the recall.
+
+    Inventory batches are tenant-wide. No field means owner-only under farm
+    scope enforcement and tenant alert readers otherwise. Keep private review
+    details out of the feed and do not enqueue external notifications.
+    """
+    from hashlib import sha256
+
+    identity = json.dumps([tenant, batch_id, revision], separators=(",", ":")).encode()
+    alert_id = "alr_recall_" + sha256(identity).hexdigest()[:32]
+    await conn.execute(
+        """INSERT INTO alerts
+               (alert_id, tenant_id, field_id, alert_type, severity, title_ar, message_ar, status)
+           VALUES ($1, $2::uuid, NULL, 'other', 'critical', $3, $4, 'active')""",
+        alert_id,
+        tenant,
+        "استدعاء دفعة من المخزون",
+        f"أوقف استخدام الدفعة {batch_id} وتوزيعها وراجع سجل حركتها. رقم المراجعة {revision}.",
+    )
+    return alert_id
+
+
+def _require_owner(user):
+    if user.role != UserRole.OWNER:
+        raise HTTPException(403, "inventory_owner_required")
+
+
+async def _review_supplier(req, idem, user):
+    _require_owner(user)
+    if not idem:
+        raise HTTPException(428, "inventory_supplier_requires_idempotency_key")
+    tenant, actor = str(user.tenant_id), str(user.user_id)
+    approve = req.action == "approve_supplier"
+    async with tenant_connection(user) as conn:
+
+        async def _work():
+            revision = await supplier_commands.review_input_supplier(
+                conn,
+                tenant,
+                actor if approve else None,
+                supplier_id=req.supplier_id,
+                expected_revision=req.expected_revision,
+                approval_ref=req.approval_ref if approve else None,
+                approved_from=req.approved_from,
+                approved_until=req.approved_until,
+            )
+            if revision is None:
+                raise HTTPException(409, "inventory_supplier_review_conflict")
+            return {"supplier_id": str(req.supplier_id), "revision": revision, "action": req.action}
+
+        return await _idempotent(
+            CommandStore(get_pool(), conn=conn),
+            idem,
+            _work,
+            command_type="inventory.supplier.review",
+            actor_id=actor,
+            tenant_id=tenant,
+            payload=req.model_dump(mode="json"),
+            request_digest=model_digest(req, [actor]),
+        )
+
+
+async def _supplier_snapshot(conn, req, tenant, received):
+    if req.supplier_id is None:
+        return req.supplier, None
+    row = await supplier_commands.lock_input_supplier(conn, tenant, req.supplier_id)
+    try:
+        name = verified_supplier_name(row, received, req.supplier)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return name, json.dumps(dict(row), default=str)
+
+
+async def _check_lab(conn, user, row, evidence):
+    """Serialize reuse checks on the tenant document. Revalidate the last report at release."""
+    _require_owner(user)
+    if not has_permission(user, Permission.DOCUMENT_VIEW):
+        raise HTTPException(403, "inventory_document_view_required")
+    previous = json.loads(row["last_report"])["evidence"] if row["last_report"] else None
+    releasing = evidence is None
+    if releasing:
+        evidence = InventoryLabEvidence.model_validate(previous)
+        if evidence.result != "pass":
+            raise HTTPException(409, "inventory_lab_release_blocked")
+    tenant = str(user.tenant_id)
+    document = await conn.fetchrow(
+        f"""SELECT tenant_id,doc_id,category,version,storage_ref,field_id
+        FROM documents WHERE tenant_id=$1::uuid AND doc_id=$2 AND field_id IS NULL
+        AND {on_visible_field("documents.field_id")} FOR UPDATE""",
+        tenant,
+        evidence.doc_id,
+    )
+    try:
+        validate_inventory_lab_evidence(
+            evidence,
+            document,
+            tenant_id=tenant,
+            production_date=row["production_date"],
+            checked_on=row["checked_on"],
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if releasing:
+        return None
+    if previous and (
+        evidence.reported_on < previous["reported_on"]
+        or evidence.sampled_on < previous["sampled_on"]
+    ):
+        raise HTTPException(409, "inventory_lab_older_report")
+    if await conn.fetchval(
+        """SELECT EXISTS(SELECT 1 FROM inventory_batches
+        WHERE tenant_id=$1::uuid AND lab_reports @> $2::jsonb)""",
+        tenant,
+        json.dumps([{"evidence": {"doc_id": evidence.doc_id}}]),
+    ):
+        raise HTTPException(409, "inventory_lab_report_already_used")
+    return json.dumps(
+        [
+            {
+                "evidence": evidence.model_dump(),
+                "reviewed_by": str(user.user_id),
+                "revision": row["hold_revision"] + 1,
+            }
+        ]
+    )
