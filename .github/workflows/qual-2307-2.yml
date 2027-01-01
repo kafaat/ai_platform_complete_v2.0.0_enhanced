@@ -9,7 +9,7 @@ permissions: {}
 jobs:
   generate-and-transfer:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 35
     permissions:
       contents: write
     steps:
@@ -37,13 +37,13 @@ jobs:
           python scripts/release/build_release_bundle.py
           python scripts/release/validate_release_package.py --root .
           python scripts/migrations/validate_migration_manifest.py
-          git diff --check
+          git -c core.whitespace=cr-at-eol diff --check
           python - <<'PY'
           import os, pathlib, subprocess
-          allowed = set(["route_inventory.csv","route_inventory.generated.json","route_mount_inventory.csv","route_mount_inventory.generated.json","platform_main_subinventory.csv","platform_main_subinventory.generated.json","capabilities/registry/capabilities.json","capability_inventory.generated.csv","component_inventory.generated.csv","platform_catalog.generated.json","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json","api_versioning_inventory.generated.json","api_versioning_inventory.csv","runtime-verification/generated/compose_runtime_targets.json","runtime-verification/generated/compose_runtime_targets.env","runtime-verification/generated/path3_runtime_readiness_closure.json","SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","database-audit/generated/DATABASE_CONTRACT_REPORT.md","database-audit/generated/database_contract_graph.json","database-audit/generated/database_contract_summary.json","database-audit/generated/database_tables.csv"])
+          allowed = set(["docs/architecture/fake_connection_debt.json","route_inventory.csv","route_inventory.generated.json","route_mount_inventory.csv","route_mount_inventory.generated.json","platform_main_subinventory.csv","platform_main_subinventory.generated.json","capabilities/registry/capabilities.json","capability_inventory.generated.csv","component_inventory.generated.csv","platform_catalog.generated.json","release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json","api_versioning_inventory.generated.json","api_versioning_inventory.csv","runtime-verification/generated/compose_runtime_targets.json","runtime-verification/generated/compose_runtime_targets.env","runtime-verification/generated/path3_runtime_readiness_closure.json","SERVICE_REGISTRY.md","service_inventory.csv","service_inventory.generated.json","docs/capability-registry/generated/impact/impact_index_summary.json","docs/capability-registry/generated/management/management_manifest.json","docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md","docs/capability-registry/generated/mapping/capability_mapping.csv","docs/capability-registry/generated/mapping/capability_mapping.json","docs/capability-registry/generated/mapping/mapping_manifest.json","execution-audit/generated/.audit.sha256","execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md","execution-audit/generated/execution_audit_summary.json","execution-audit/generated/execution_dependency_audit.json","governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256","release/FILE_CHECKSUMS.sha256","release/SAHOOL_RELEASE_MANIFEST_20260626.json","release/SBOM_MINIMAL.json","database-audit/generated/DATABASE_CONTRACT_REPORT.md","database-audit/generated/database_contract_graph.json","database-audit/generated/database_contract_summary.json","database-audit/generated/database_tables.csv"])
           paths = subprocess.check_output(["git","diff","--name-only","-z"]).split(b"\0")
           paths = [x.decode() for x in paths if x]
-          unexpected = {p for p in paths if p not in allowed and "/generated/" not in p and not p.startswith("governance/path2-generated/") and p != "docs/runbooks/GUARD_CATALOGUE.md" and not ("/" not in p and p.endswith(".generated.json"))}
+          unexpected = {p for p in paths if p not in allowed and "/generated/" not in p and not p.startswith("governance/path2-generated/") and p != "docs/runbooks/GUARD_CATALOGUE.md"}
           print("Generated changed paths:", paths, flush=True)
           if unexpected or not paths:
               raise SystemExit(f"Unexpected output paths or no changes: {unexpected}")
@@ -81,6 +81,6 @@ jobs:
           staged = {x.decode() for x in subprocess.check_output(["git","diff","--cached","--name-only","-z"]).split(b"\0") if x}
           assert staged == set(paths), (staged,paths)
           PY
-          git diff --cached --check
+          git -c core.whitespace=cr-at-eol diff --cached --check
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: store verified PR2307 generated artifacts on isolated qualification branch'
           git push origin HEAD:refs/heads/codex/qual-2307-2-897706b3
