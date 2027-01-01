@@ -104,11 +104,10 @@ def _types(signals) -> set[str]:
 # ── pure derivation ────────────────────────────────────────────────────────
 
 
-def test_strong_wind_forecast_is_unsafe_to_spray_even_where_the_service_score_is_not_unsafe():
+def test_strong_wind_forecast_is_unsafe_to_spray_despite_nonzero_score():
     plan = _plan({0: _STRONG_WIND, 1: _STRONG_WIND})
     decision = plan["operations"][0]["frames"][0]["operation"]
-    # The owner's score alone would not say "unsafe" (it says "poor"); drift is the reason.
-    assert decision["suitability"] != "unsafe", f"premise changed: {decision}"
+    assert decision["suitability"] == "unsafe" and decision["score"] == 0.30
     assert "wind_speed_high" in decision["limiting_factors"], f"premise changed: {decision}"
     signals = spray_signals_from_operation_plan(plan)
     assert _types(signals) == {SPRAY_UNSAFE}, f"strong wind must block spraying: {signals}"
@@ -124,7 +123,10 @@ def test_moderate_wind_that_scores_acceptable_still_blocks_spraying():
     moderate = {**_CALM, "wind_speed_10m_kmh": 20.0, "wind_gusts_10m_kmh": 25.0}
     plan = _plan({0: moderate, 1: moderate})
     decision = plan["operations"][0]["frames"][0]["operation"]
-    assert decision["suitability"] == "acceptable", f"premise changed: {decision}"
+    assert decision["suitability"] == "unsafe" and decision["score"] == 0.55
+    # Simulate a cached pre-veto decision to keep testing independent drift protection.
+    for frame in plan["operations"][0]["frames"]:
+        frame["operation"].update(suitability="acceptable", safe=True)
     assert _types(spray_signals_from_operation_plan(plan)) == {SPRAY_UNSAFE}, (
         "wind above the drift threshold must not read as an open spray window"
     )
@@ -208,15 +210,15 @@ def test_strong_wind_in_the_next_hour_blocks_spraying_now():
     )
 
 
-def test_temperature_outside_the_spray_window_blocks_and_humidity_is_a_caution():
+def test_temperature_and_humidity_outside_the_spray_window_block():
     hot_humid = {**_CALM, "temperature_c": 38.0, "humidity_pct": 90.0}
     hot = spray_signals_from_operation_plan(_plan({0: hot_humid, 1: hot_humid}))
     assert _types(hot) == {SPRAY_UNSAFE}, f"38 C must not open a spray window: {hot}"
     assert "temperature_outside_spray_window" in hot[0].payload["reasons"], f"{hot[0].payload}"
     humid = {**_CALM, "humidity_pct": 90.0}
     signals = spray_signals_from_operation_plan(_plan({0: humid, 1: humid}))
-    assert _types(signals) == {SPRAY_WINDOW_OPEN}, f"humidity alone lowers the score: {signals}"
-    assert signals[0].payload["cautions"] == ["humidity_high"], f"named: {signals[0].payload}"
+    assert _types(signals) == {SPRAY_UNSAFE}, f"humidity must block: {signals}"
+    assert "humidity_high" in signals[0].payload["reasons"], f"named: {signals[0].payload}"
 
 
 def test_frames_without_hour_offset_fail_closed_instead_of_crashing():

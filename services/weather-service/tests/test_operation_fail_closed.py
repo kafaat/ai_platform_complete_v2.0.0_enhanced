@@ -57,7 +57,8 @@ def test_high_wind_still_penalized_normally():
     )
     assert out["status"] == "ok"
     assert "wind_speed_high" in out["limiting_factors"]
-    assert out["suitability"] == "poor"  # 1.0 - 0.45 - 0.25 = 0.30
+    assert out["suitability"] == "unsafe" and not out["safe"]
+    assert out["score"] == 0.30  # 1.0 - 0.45 - 0.25 = 0.30
 
 
 def test_complete_calm_sample_is_safe_ok():

@@ -10,7 +10,7 @@ from shared.contracts.soil.moisture_policy import (
     SURFACE_MOISTURE_DRY_M3M3,
     SURFACE_MOISTURE_WET_M3M3,
 )
-from shared.weather_input_contract import missing_spray_inputs
+from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
 
 SUPPORTED_OPERATIONS = {"spraying", "harvesting", "sowing", "fertilizing", "irrigation"}
 
@@ -119,7 +119,9 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
         penalize(wind > 18, 0.45, "wind_speed_high")
         penalize(gust is not None and gust > 29, 0.25, "wind_gust_high")
         penalize(
-            temp is not None and (temp < 5 or temp > 30), 0.25, "temperature_outside_spray_window"
+            temp is not None and (temp < SPRAY_MIN_C or temp > SPRAY_MAX_C),
+            0.25,
+            "temperature_outside_spray_window",
         )
         penalize(rh is not None and rh > 85, 0.15, "humidity_high")
         penalize(precip > 0.1, 0.35, "rain_present")
@@ -155,13 +157,13 @@ def operation_suitability(sample: dict[str, Any] | None, operation: str) -> dict
                 factors.append("soil_moisture_low")
                 score = min(1.0, score + 0.08)
 
-    suitability = _status(score)
+    suitability = _status(score, unsafe=spray_blocked)
     return {
         "operation": op,
         "score": round(max(0.0, min(1.0, score)), 3),
         "suitability": suitability,
         "limiting_factors": factors,
-        "safe": suitability != "unsafe" and not spray_blocked,
+        "safe": suitability != "unsafe",
         "status": "ok",
         # الرطوبة هنا مُنمذَجة سطحيّة لا قراءة حسّاس ولا ماء منطقة الجذور — مُعلَنة.
         "soil_moisture_source": (

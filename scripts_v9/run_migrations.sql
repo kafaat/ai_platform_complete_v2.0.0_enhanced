@@ -803,7 +803,9 @@
 \i migrations/v351_nursery_events.sql
 \echo '═══ 329. v352_shared_battery_reservation_ledger.sql ═══'
 \i migrations/v352_shared_battery_reservation_ledger.sql
-\echo '═══ 330. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 330. v353_inventory_batch_hold.sql ═══'
+\i migrations/v353_inventory_batch_hold.sql
+\echo '═══ 331. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 331. v206_rls_final_hardening.sql ═══'
+\echo '═══ 332. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

@@ -94,7 +94,7 @@ def test_unknown_phi_survives_a_newer_known_spray(reverse, known_days):
     assert "غير مسجَّلة" in result.message_ar
     if result.allowed:
         assert SPRAY.isoformat() in result.message_ar and "قديم" in result.message_ar
-        assert result.days_since_spray == 4
+        assert result.days_since_spray == 5
 
 
 def test_future_unknown_does_not_taint_elapsed_sprays():

@@ -329,7 +329,7 @@ def evaluate_harvest_phi(harvest_date: date, sprays: Iterable[SprayRecord]) -> H
         return HarvestPhiCheck(
             allowed=True,
             harvest_date=harvest_date,
-            days_since_spray=(harvest_date - latest_day).days,
+            days_since_spray=(harvest_date - unknown.performed_on).days,
             limitations=limitations,
             message_ar=(
                 f"تحذير: فترة الأمان (PHI) لرشّة بتاريخ ({unknown.performed_on.isoformat()}"

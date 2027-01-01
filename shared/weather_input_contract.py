@@ -70,6 +70,14 @@ class Et0WeatherInput(BaseModel):
         return data
 
 
+SPRAY_MIN_C = 5.0
+SPRAY_MAX_C = 30.0
+
+
+def weather_frame_stale(cache_state, upstream_error) -> bool:
+    return bool(upstream_error) or str(cache_state) in {"stale_fallback", "stale", "unavailable"}
+
+
 def missing_spray_inputs(*, wind, precip, temp, gust, humidity) -> list[str]:
     """Both weather schemas require observed gusts, not estimated sustained wind."""
     missing = []

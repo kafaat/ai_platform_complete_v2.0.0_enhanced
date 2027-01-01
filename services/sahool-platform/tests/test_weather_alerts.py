@@ -161,7 +161,7 @@ if __name__ == "__main__":
         {"wind_speed_10m_kmh": 20},
         {"wind_gusts_10m_kmh": 30},
         {"precipitation_mm": 5},
-        {"temperature_2m_c": 38},
+        *({"temperature_2m_c": temp} for temp in (3, 4, 31, 32, 33, 34, 35, 38)),
         {"relative_humidity_2m_pct": 90},
     ],
 )
@@ -179,3 +179,42 @@ def test_postponement_cannot_score_as_a_spray_window(changed):
     sample.update(changed)
     assert "postpone_spray" in _types(derive_weather_alerts(sample))
     assert _operation_suitability(sample, "spraying")["score"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state,error", [("stale_fallback", None), ("fresh", "timeout")])
+async def test_stale_observations_preserve_hazards_without_positive_advice(
+    monkeypatch, state, error
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import weather
+
+    sample = dict(
+        temperature_2m_c=22,
+        relative_humidity_2m_pct=50,
+        wind_speed_10m_kmh=9,
+        wind_gusts_10m_kmh=12,
+        precipitation_mm=0,
+    )
+    monkeypatch.setattr(weather, "weather_operation_plan", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        weather, "_get_weather_sample_cached", AsyncMock(return_value=(sample, state, 0, error))
+    )
+    user = SimpleNamespace(tenant_id="tenant", user_id="actor")
+    request = weather.WeatherAlertsNotifyRequest(
+        field_id="A", lat=15, lon=44, dry_run=True, min_severity="info"
+    )
+    for endpoint in (weather.weather_probe, weather.weather_field_summary):
+        result = await endpoint(15, 44, "now", "best_match")
+        spray = result["operations"]["spraying"]
+        assert spray["score"] == 0 and "frame_stale" in spray["limiting_factors"]
+    for rain in (0, 5):
+        sample["precipitation_mm"] = rain
+        alerts = await weather.weather_alerts(15, 44, "best_match", "0")
+        preview = await weather.weather_alerts_notify(request, user)
+        for response in (alerts, preview):
+            kinds = _types(response["alerts"])
+            assert "excellent_spray_window" not in kinds
+            assert ("postpone_spray" in kinds) == bool(rain)

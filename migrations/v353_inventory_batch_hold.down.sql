@@ -7,7 +7,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM inventory_batches WHERE on_hold) THEN
         RAISE EXCEPTION 'inventory_active_holds_require_resolution';
     END IF;
-    IF EXISTS (SELECT 1 FROM inventory_items WHERE composition IS NOT NULL)
+    IF EXISTS (SELECT 1 FROM inventory_batches WHERE hold_revision > 0) OR EXISTS (SELECT 1 FROM inventory_items WHERE composition IS NOT NULL)
         OR EXISTS (SELECT 1 FROM inventory_batches WHERE production_date IS NOT NULL) THEN
         RAISE EXCEPTION 'inventory_trace_metadata_requires_preservation';
     END IF;

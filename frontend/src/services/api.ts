@@ -1856,6 +1856,7 @@ export interface NewInventoryItem {
   notes?:         string;
 }
 export interface NewInventoryBatch {
+  production_date?: string;
   quantity:     number;
   unit?:        string;
   batch_code?:  string;

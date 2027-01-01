@@ -95,6 +95,7 @@ def test_top_recommendation_is_a_recommended_item_when_one_exists(monkeypatch):
         {"wind_gusts_10m_kmh": 30},
         {"precipitation_mm": 5},
         {"temperature_c": 38},
+        {"humidity_pct": 86},
         {"humidity_pct": 90},
     ],
 )
@@ -104,6 +105,7 @@ def test_single_spray_blocker_overrides_quality_score(monkeypatch, overrides):
     assert not plan["recommended_now"]
     (item,) = plan["operations"]
     assert not item["best"]["operation"]["safe"]
+    assert item["best"]["operation"]["suitability"] in {"unsafe", "insufficient_data"}
     assert "مناسبة" not in item["advice_ar"]
 
 
@@ -126,3 +128,29 @@ def test_missing_hourly_gust_is_not_replaced_with_wind(monkeypatch):
     plan = _plan(monkeypatch, sample, "spraying")
     assert plan["operations"][0]["best"]["operation"]["missing_inputs"] == ["gust"]
     assert plan["top_recommendation"] is None
+
+
+def test_stale_spray_frame_loses_to_fresh_lower_score():
+    runtime = importlib.import_module("weather_runtime")
+    stale = {"time": "now", "sample": _sample(), "cache_state": "stale_fallback"}
+    fresh = {"time": "+3h", "sample": _sample(temperature_c=27), "cache_state": "fresh"}
+    result = runtime._operation_window_result(15, 44, "spraying", "best_match", [stale, fresh], [])
+    assert result["partial"]
+    assert "frame_stale" in result["frames"][0]["operation"]["limiting_factors"]
+    assert not result["frames"][0]["operation"]["safe"]
+    assert result["frames"][0]["operation"]["suitability"] == "unsafe"
+    assert result["best"]["time"] == "+3h"
+    assert result["best"]["operation"]["safe"]
+
+
+@pytest.mark.asyncio
+async def test_stale_spray_tile_exposes_no_positive_value(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    runtime = importlib.import_module("weather_runtime")
+    stale = {"sample": _sample(), "cache_state": "stale_fallback"}
+    monkeypatch.setattr(runtime, "tile_data", AsyncMock(return_value=stale))
+    tile = await runtime.operation_tile_data(1, 0, 0)
+    assert tile["value"] == 0
+    assert tile["operation"]["suitability"] == "unsafe"
+    assert "frame_stale" in tile["operation"]["limiting_factors"]

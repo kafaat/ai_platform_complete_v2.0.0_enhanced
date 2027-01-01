@@ -200,7 +200,7 @@ def test_manual_only_channels_cannot_claim_a_connector(monkeypatch):
         async with scenario(monkeypatch) as (client, db, actor, field, _):
             view = await workspace(client, field)
             manual = {k for k, v in view["facts"].items() if not v["automatic_supported"]}
-            assert len(manual) == 41 and "M1" in manual
+            assert len(manual) == 45 and {"M1", "C9", "C10", "C11", "I9"} <= manual
             assert all(view["facts"][k]["mode"] == "manual" for k in manual)
             for code in sorted(manual):
                 await send(client, command(view, code, "configure", mode="auto"), 422)
