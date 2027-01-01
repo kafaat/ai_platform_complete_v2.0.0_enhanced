@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from api.irrigation_commissioning_certification import (
@@ -153,3 +153,70 @@ def test_independent_reviewer_is_mandatory():
 
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("check", [*sorted(REQUIRED_SAFETY_CHECKS), "power_loss_safe_state"])
+@pytest.mark.parametrize("value", [False, 1, "false", None])
+def test_interlock_requires_positive_boolean_evidence(check, value):
+    cert = certification(safety_checks={**safety_checks(), check: value})
+    assert not cert.operational_eligible
+    assert f"SAFETY_CHECK_{check.upper()}_REQUIRED" in cert.blocking_reasons
+    assert not apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)[
+        "execution_allowed"
+    ]
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "all_passed",
+        "dry_run_protection",
+        "overpressure_protection",
+        "power_loss_safe_state",
+        "loss_of_communication_safe_state",
+    ],
+)
+def test_failed_simulation_cannot_be_overridden_by_checklist(check):
+    evidence = evidence_set()
+    item = next(item for item in evidence if item.evidence_type == "safety_interlock_test")
+    item.values[check] = False
+    cert = certification(evidence=evidence)
+    assert not cert.operational_eligible
+    assert not apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)[
+        "execution_allowed"
+    ]
+
+
+@pytest.mark.parametrize("eligible", ["false", "true", 1, None])
+def test_graph_requires_boolean_eligibility(eligible):
+    gate = apply_commissioning_executability_gate(
+        capability_graph=graph(operational_eligible=eligible),
+        certification=certification(),
+    )
+    assert not gate["execution_allowed"]
+    assert "IRRIGATION_CAPABILITY_GRAPH_NOT_OPERATIONAL" in gate["blocking_reasons"]
+
+
+def test_latest_interlock_conflict_is_order_independent():
+    from dataclasses import replace
+
+    records = evidence_set()
+    original = next(item for item in records if item.evidence_type == "safety_interlock_test")
+    conflict = replace(original, values={"all_passed": False})
+    first = certification(evidence=[conflict, *records])
+    last = certification(evidence=[*records, conflict])
+    assert not first.operational_eligible and not last.operational_eligible
+    assert "SAFETY_INTERLOCK_TEST_EVIDENCE_AMBIGUOUS" in first.blocking_reasons
+    assert first.certification_digest == last.certification_digest
+    assert certification(evidence=[*records, replace(original)]).operational_eligible
+    newer = replace(original, observed_at=NOW.isoformat())
+    assert certification(evidence=[*records, conflict, newer]).operational_eligible
+    assert certification(evidence=[newer, conflict, *records]).operational_eligible
+
+
+def test_string_cannot_certify_operational_eligibility():
+    from dataclasses import replace
+
+    cert = replace(certification(), operational_eligible="true")
+    gate = apply_commissioning_executability_gate(capability_graph=graph(), certification=cert)
+    assert not gate["execution_allowed"]

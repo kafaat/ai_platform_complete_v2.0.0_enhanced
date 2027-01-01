@@ -184,26 +184,25 @@ class SharingKeyService:
         key_hash = hash_key(key_plaintext)
 
         async with self._acquire() as conn:
+            # PostgreSQL rechecks this predicate after waiting on a concurrent revoke.
+            # Use wall-clock time even inside a long-running tenant transaction.
             row = await conn.fetchrow(
                 """
-                SELECT
-                    tenant_id, scope, allowed_field_ids,
-                    expires_at, revoked_at
-                FROM sharing_keys
-                WHERE key_hash = $1
+                UPDATE sharing_keys
+                SET last_used_at = clock_timestamp(), use_count = use_count + 1
+                WHERE key_hash = $1 AND revoked_at IS NULL AND expires_at > clock_timestamp()
+                RETURNING tenant_id, scope, allowed_field_ids
                 """,
                 key_hash,
             )
-
-            if not row:
-                return KeyValidation(False, None, None, None, "key not found")
-            if row["revoked_at"] is not None:
-                return KeyValidation(False, None, None, None, "key revoked")
-            if row["expires_at"] < datetime.now(UTC):
-                return KeyValidation(False, None, None, None, "key expired")
-
-            # Touch (update last_used_at + count)
-            await conn.execute("SELECT touch_sharing_key($1)", key_hash)
+            if row is None:
+                state = await conn.fetchrow(
+                    "SELECT revoked_at FROM sharing_keys WHERE key_hash = $1", key_hash
+                )
+                reason = "key not found"
+                if state:
+                    reason = "key revoked" if state["revoked_at"] is not None else "key expired"
+                return KeyValidation(False, None, None, None, reason)
 
             return KeyValidation(
                 valid=True,

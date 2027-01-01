@@ -114,3 +114,18 @@ def test_thresholds_estimated_flagged():
         [{"device_id": "d1", "status": "online", "age_sec": 300, "battery_pct": 90}]
     )
     assert out["provenance"]["thresholds_estimated"] is True
+
+
+@pytest.mark.parametrize("bad", [True, -1, float("inf"), float("nan"), {}, "bad"])
+def test_invalid_signals_cannot_improve_device_health(bad):
+    out = score_device_health(
+        dict(age_sec=bad, signal_quality=bad, calibration_age_days=bad, battery_pct=bad)
+    )
+    assert out["health_score"] is None
+    assert out["age_sec"] is None
+    assert len(out["missing_signals"]) == 4
+
+
+def test_impossible_percentages_are_missing_evidence():
+    out = score_device_health(dict(age_sec=60, battery_pct=120, signal_quality=101))
+    assert out["factors"] == {"freshness": 1.0}
