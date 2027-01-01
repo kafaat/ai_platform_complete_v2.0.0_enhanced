@@ -231,45 +231,57 @@ def deliver_alerts(
 ) -> dict:
     """يوصّل تنبيهات (warning فأعلى افتراضيّاً) عبر القنوات.
 
-    seen: مجموعة مفاتيح سبق توصيلها (idempotency) — تُحدَّث؛ يمنع تكرار الإزعاج.
-    prefs: تفضيلات المستخدم (اختياريّة). عند تمريرها تُرشَّح القنوات الخارجيّة عبر
-        ``select_channels_for_user`` وفق التفعيل/min_severity؛ بلا تفضيلات (None) =
-        السلوك القائم تماماً (كلّ القنوات). درجة الفلترة بأعلى خطورة في الدُّفعة كي
-        لا يُسكَت تنبيه حرج بسبب أخفّ منه.
-    يُرجِع ملخّص: المُحاوَل + المُصفّى (info) + المتخطّى (تكرار) + نتائج القنوات.
+    يُطبق حد الخطورة لكل تنبيه وقناة، ويُسجّل اكتمال التسليم بعد نجاح القناة.
+    لا تكفي نتيجة جزئية لتحديد التنبيهات التي وصلت.
     """
     context = context or {}
     channels = channels if channels is not None else build_default_channels()
     eligible = _filter_by_severity(alerts, min_severity)
-
-    skipped = 0
-    if seen is not None:
-        fresh = []
-        for a in eligible:
-            key = _alert_key(context.get("field_id"), a)
-            if key in seen:
-                skipped += 1
-            else:
-                seen.add(key)
-                fresh.append(a)
-    else:
-        fresh = eligible
-
-    # احترام تفضيلات المستخدم: تُرشَّح القنوات الخارجيّة بأعلى خطورة في الدُّفعة
-    # (الأشدّ تحكم البوّابة — لا يُسكَت critical بوجود warning). نقيّ + توافق خلفيّ.
-    eff_channels = channels
-    if prefs and fresh:
-        top_severity = max(
-            (a.get("severity") for a in fresh),
-            key=lambda s: _RANK.get(s, 1),
-            default=None,
-        )
-        eff_channels = select_channels_for_user(prefs, top_severity, channels)
-
-    results = [ch.send(fresh, context) for ch in eff_channels] if fresh else []
+    routed: set[int] = set()
+    attempted: set[int] = set()
+    results = []
+    for channel in channels:
+        pending = []
+        keys = set()
+        for index, alert in enumerate(eligible):
+            if not select_channels_for_user(prefs, alert.get("severity"), [channel]):
+                continue
+            routed.add(index)
+            if seen is not None:
+                key = (
+                    context.get("tenant_id"),
+                    context.get("user_id"),
+                    context.get("field_id"),
+                    alert.get("alert_id") or alert.get("code"),
+                    alert.get("severity"),
+                    channel.name,
+                )
+                if key in seen or key in keys:
+                    continue
+                keys.add(key)
+            pending.append(alert)
+            attempted.add(index)
+        if not pending:
+            continue
+        try:
+            outcome = channel.send(pending, context)
+        except Exception as exc:
+            outcome = {
+                "channel": channel.name,
+                "delivered": 0,
+                "error": type(exc).__name__,
+                "note": None,
+            }
+        results.append(outcome)
+        if (
+            seen is not None
+            and not outcome.get("error")
+            and outcome.get("delivered") == len(pending)
+        ):
+            seen.update(keys)
     return {
-        "attempted": len(fresh),
-        "filtered_out": len(alerts) - len(eligible),
-        "skipped_dedup": skipped,
+        "attempted": len(attempted),
+        "filtered_out": len(alerts) - len(routed),
+        "skipped_dedup": len(routed - attempted),
         "channels": results,
     }

@@ -209,3 +209,52 @@ def test_outage_requires_fresh_telemetry_and_still_does_not_dispatch():
         authorization_id="a2",
     )
     assert request["dispatch_allowed"] is False
+
+
+@pytest.mark.parametrize(
+    "flag", ["emergency_stop", "manual_override", "overpressure", "power_loss", "dry_run"]
+)
+def test_interlock_blocks_preparation_and_survives_serialization(flag):
+    h = handshake(mode="human_approved_control")
+    reading = normalize_controller_telemetry(
+        handshake=h,
+        payload={"connection_status": "online", "operating_state": "idle", flag: True},
+        sequence_number=2,
+        observed_at=NOW,
+        received_at=NOW,
+        source_message_id="interlock",
+    )
+    reading.to_dict()["alarm_codes"].clear()
+    assert reading.alarm_codes == (flag.upper(),)
+    snapshot = build_controller_capability_snapshot(handshake=h, telemetry=reading, now=NOW)
+    assert not snapshot.operational_eligible
+    assert "CONTROLLER_ACTIVE_ALARM" in snapshot.blocking_reasons
+    with pytest.raises(PermissionError, match="NOT_OPERATIONAL"):
+        prepare_controller_command_request(
+            snapshot=snapshot,
+            command_type="start",
+            parameters={},
+            decision_id="d2",
+            authorization_id="a2",
+        )
+
+
+@pytest.mark.parametrize("state", ["fault", "MANUAL_OVERRIDE", "emergency_stop", "power_loss"])
+def test_local_state_blocks_even_without_alarm(state):
+    h = handshake()
+    reading = replace(telemetry(h), operating_state=state)
+    snapshot = build_controller_capability_snapshot(handshake=h, telemetry=reading, now=NOW)
+    assert "CONTROLLER_LOCAL_INTERLOCK" in snapshot.blocking_reasons
+
+
+@pytest.mark.parametrize("bad", [0, 1, "false", None])
+def test_malformed_interlock_is_not_treated_as_clear(bad):
+    with pytest.raises(ValueError, match="EMERGENCY_STOP_INVALID"):
+        normalize_controller_telemetry(
+            handshake=handshake(),
+            payload={"emergency_stop": bad},
+            sequence_number=1,
+            observed_at=NOW,
+            received_at=NOW,
+            source_message_id="bad",
+        )

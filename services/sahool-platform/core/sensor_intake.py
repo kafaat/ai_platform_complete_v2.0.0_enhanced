@@ -24,6 +24,7 @@ sahool_core.sensor_intake
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -106,6 +107,15 @@ class IntakeResult:
     warnings_ar: list[str] = field(default_factory=list)
 
 
+def concentration_type(sensor_type: str) -> str | None:
+    """Use one channel name across raw device receipts and manual intake."""
+    if not isinstance(sensor_type, str):
+        return None
+    key = sensor_type.strip().lower()
+    key = _CONCENTRATION_ALIASES.get(key, key)
+    return key if key in _CONCENTRATION_UNITS else None
+
+
 def ingest_reading(
     *,
     tenant_id: str,
@@ -133,10 +143,13 @@ def ingest_reading(
     # ٢. نوع المستشعر معروف؟
     if not isinstance(sensor_type, str):
         return IntakeResult(accepted=False, rejection_reason_ar="نوع المستشعر غير صالح")
-    key = sensor_type.strip().lower()
-    key = _CONCENTRATION_ALIASES.get(key, key)
-    if key in _CONCENTRATION_UNITS:
-        sensor_type = key
+    sensor_type = concentration_type(sensor_type) or sensor_type
+    try:
+        valid_number = type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        valid_number = False
+    if not valid_number or (unit is not None and not isinstance(unit, str)):
+        return IntakeResult(accepted=False, rejection_reason_ar="قيمة أو وحدة غير صالحة")
     if sensor_type not in _SENSOR_RANGES:
         return IntakeResult(
             accepted=False, rejection_reason_ar=f"نوع المستشعر '{sensor_type}' غير مدعوم"
@@ -146,12 +159,10 @@ def ingest_reading(
     lo, hi, expected_unit = _SENSOR_RANGES[sensor_type]
     warnings: list[str] = []
     if sensor_type in _CONCENTRATION_UNITS:
-        if type(value) not in (int, float) or not lo <= value <= hi:
+        if not lo <= value <= hi:
             return IntakeResult(
                 accepted=False, rejection_reason_ar="تركيز غير صالح أو خارج نطاق التخزين"
             )
-        if unit is not None and not isinstance(unit, str):
-            return IntakeResult(accepted=False, rejection_reason_ar="وحدة التركيز غير صالحة")
         # Preserve SI prefix case (Mg != mg). Use the same implicit canonical
         # unit as the existing intake only when the field was omitted.
         if unit is None:
@@ -235,6 +246,9 @@ def ingest_batch(readings: list[dict]) -> dict:
     all_warnings: list[str] = []
 
     for i, r in enumerate(readings):
+        if not isinstance(r, dict):
+            rejections.append({"index": i, "reason": "صيغة قراءة غير صالحة"})
+            continue
         try:
             result = ingest_reading(
                 tenant_id=r["tenant_id"],

@@ -92,3 +92,41 @@ def test_tier_default_mirrors_canonical_source():
     from tiers.environmental_tier import EnvironmentalSafetyTier
 
     assert EnvironmentalSafetyTier.FERTIGATION_EC_MAX_DS_M == T.FERTIGATION_EC_MAX_DS_M
+
+
+@pytest.mark.parametrize("ec", [False, -0.1, "1.2", float("nan"), float("inf"), 10**500])
+def test_invalid_ec_never_passes(ec):
+    assert not _validate({"N_kg_ha": 10, "fertigation_ec_ds_m": ec})["passed"]
+
+
+@pytest.mark.parametrize(
+    "ec,ph,age,valid",
+    [
+        (1.1, 6.5, 1, True),
+        (None, 6.5, 1, False),
+        (1.1, None, 1, False),
+        (1.1, True, 1, False),
+        (1.1, 15, 1, False),
+        (1.1, 6.5, 301, False),
+        (1.1, 6.5, -120, False),
+    ],
+)
+def test_farm_monitored_fertigation_requires_current_paired_ec_ph(ec, ph, age, valid):
+    from datetime import UTC, datetime, timedelta
+
+    from tiers.environmental_tier import EnvironmentalSafetyTier
+
+    action = {
+        "N_kg_ha": 10,
+        "fertigation_ec_ds_m": ec,
+        "fertigation_ph": ph,
+        "fertigation_measured_at": (datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
+    }
+    context = {"crop": "wheat", "season_carbon_kg_co2e": 0, "fertigation_max_age_seconds": 300}
+    result = asyncio.run(EnvironmentalSafetyTier().validate("fertilization", action, context))
+    assert result["passed"] is valid
+    assert any(f["rule"] == "fertigation_sample_invalid" for f in result["findings"]) is not valid
+
+
+def test_monitored_solution_requires_a_farm_freshness_policy():
+    assert not _validate({"N_kg_ha": 10, "fertigation": True})["passed"]

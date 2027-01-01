@@ -50,6 +50,7 @@ class CloudSyncService:
         self.sync_dir = sync_dir
         # دليلٌ فرعيّ: queue_size/process_queue يقرآن *.json في المستوى الأعلى فقط.
         self.dead_letter_dir = dead_letter_dir or str(Path(sync_dir) / "dead_letter")
+        self._sending: set[Path] = set()
         self.last_sync: datetime | None = None
         Path(sync_dir).mkdir(parents=True, exist_ok=True)
 
@@ -157,7 +158,9 @@ class CloudSyncService:
         raises, so the item stays queued (retried once configured) and is never sent under the
         bearer's tenant instead."""
         tenant_id = item.get("tenant_id")
-        if tenant_id:
+        if "tenant_id" in item:
+            if not isinstance(tenant_id, str) or not tenant_id.strip():
+                raise ValueError("edge_tenant_id_invalid")
             if not self.agent_token or len(self.assertion_key) < 32:
                 raise ValueError("edge_sync_service_identity_required")
             return {
@@ -209,6 +212,7 @@ class CloudSyncService:
         # Persist BEFORE network I/O. A crash after acceptance still leaves the
         # same key and observation timestamp available for idempotent replay.
         path = self._persist(item)
+        self._sending.add(path)
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 await self._send(client, item)
@@ -220,6 +224,8 @@ class CloudSyncService:
                 return "rejected", status
             logger.info("Edge result retained for retry: %s", type(exc).__name__)
             return "queued", None
+        finally:
+            self._sending.discard(path)
         self.last_sync = datetime.now(UTC)
         return "synced", None
 
@@ -227,8 +233,12 @@ class CloudSyncService:
         synced = 0
         async with httpx.AsyncClient(timeout=30.0) as client:
             for path in sorted(Path(self.sync_dir).glob("*.json")):
+                if path in self._sending:
+                    continue
+                self._sending.add(path)
                 try:
                     item = json.loads(path.read_text(encoding="utf-8"))
+                    original = item.copy()
                     # Older queue files already contain the observation timestamp
                     # inside data. Recover that value; never substitute replay time.
                     if not item.get("occurred_at"):
@@ -247,18 +257,24 @@ class CloudSyncService:
                         for key in ("field_id", "device_id", "occurred_at", "idempotency_key")
                     ):
                         raise ValueError("legacy_edge_envelope_incomplete")
-                    self._persist(item, path)
+                    if item != original:
+                        self._persist(item, path)
                     await self._send(client, item)
                     path.unlink(missing_ok=True)
                     synced += 1
                 except Exception as exc:
                     status = _permanent_rejection_status(exc)
                     if status is not None:
-                        self._dead_letter(path, status)
+                        try:
+                            self._dead_letter(path, status)
+                        except OSError as move_error:
+                            logger.warning("Edge queue move failed: %s", type(move_error).__name__)
                         continue
                     logger.info("Edge queue item retained: %s (%s)", path.name, type(exc).__name__)
                     # Retain a bad item without blocking unrelated observations.
                     continue
+                finally:
+                    self._sending.discard(path)
         if synced:
             self.last_sync = datetime.now(UTC)
         return synced

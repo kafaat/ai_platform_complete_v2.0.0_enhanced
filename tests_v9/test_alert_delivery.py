@@ -90,3 +90,35 @@ def test_default_channels_and_endpoint_wired():
     main = "\n".join(open(p, encoding="utf-8").read() for p in sources if os.path.isfile(p))
     assert "from core.alert_delivery import deliver_alerts" in main
     assert "alerts_delivery" in main and "notify" in main
+
+
+@pytest.mark.unit
+def test_retry_failed_channel_only_and_respect_per_alert_preference():
+    ad = _ad()
+    calls = []
+
+    class Sender:
+        name = "whatsapp"
+
+        def send(self, alerts, context):
+            calls.append(alerts)
+            if len(calls) == 1:
+                raise TimeoutError("private")
+            return {"channel": self.name, "delivered": len(alerts)}
+
+    args = dict(
+        channels=[Sender(), ad.InAppChannel()],
+        seen=set(),
+        prefs={"whatsapp_enabled": True, "min_severity": "critical"},
+    )
+    context = {"tenant_id": "one", "field_id": "f"}
+    first = ad.deliver_alerts(_ALERTS, context=context, **args)
+    assert first["channels"][0]["error"] == "TimeoutError"
+    assert first["channels"][1]["delivered"] == 2
+    retry = ad.deliver_alerts(_ALERTS, context=context, **args)
+    assert retry["channels"] == [{"channel": "whatsapp", "delivered": 1}]
+    assert ad.deliver_alerts(_ALERTS, context=context, **args)["attempted"] == 0
+    assert (
+        ad.deliver_alerts(_ALERTS, context=dict(context, tenant_id="two"), **args)["attempted"] == 2
+    )
+    assert calls == [[_ALERTS[0]]] * 3

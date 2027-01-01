@@ -213,3 +213,53 @@ def test_prescription_boundary_canonicalizes_vra_aliases_for_machine_export():
     assert req.product_type == "fertility"
     assert req.zones[0].unit == "kg/ha"
     assert req.zones[0].source_lineage["yield_processing_digest"] == "d" * 64
+
+
+def _check_receipt(rows, *, expected=10, tolerance=5, at="2025-01-01T00:00:00Z"):
+    return verify_machinery_as_applied(
+        artifact_id="a",
+        expected_package_sha256="p",
+        expected_prescription_digest="d",
+        expected_zones=[dict(zone_id="A", rate=expected, unit="kg/ha")],
+        receipt=dict(
+            receipt_id="r",
+            observed_at=at,
+            device_id="m",
+            device_identity_verified=True,
+            package_sha256="p",
+            prescription_digest="d",
+            applied_zones=rows,
+        ),
+        allowed_rate_variance_pct=tolerance,
+    )
+
+
+def test_duplicate_unplanned_and_malformed_zones_cannot_verify():
+    row = dict(zone_id="A", actual_rate=10, unit="kg/ha")
+    for extra in [row, dict(row, zone_id="B"), {}, None]:
+        receipt = _check_receipt([row, extra])
+        assert receipt.verification_state == "unverified"
+        assert not receipt.outcome_eligible
+
+
+def test_invalid_rates_or_naive_timestamp_cannot_verify():
+    import pytest
+
+    row = dict(zone_id="A", actual_rate=10, unit="kg/ha")
+    for rate in [-1, True, float("nan"), float("inf")]:
+        assert not _check_receipt([dict(row, actual_rate=rate)]).outcome_eligible
+        with pytest.raises(ValueError):
+            _check_receipt([row], tolerance=rate)
+        with pytest.raises(ValueError):
+            _check_receipt([row], expected=rate)
+    with pytest.raises(ValueError):
+        _check_receipt([row], at="2025-01-01")
+
+
+def test_zero_rate_exclusion_zone_has_no_defined_percent_error():
+    import json
+
+    truth = _check_receipt([dict(zone_id="A", actual_rate=1, unit="kg/ha")], expected=0)
+    assert truth.verification_state == "verified_failure"
+    assert truth.to_dict()["zone_variances"][0]["variance_pct"] is None
+    json.dumps(truth.to_dict(), allow_nan=False)

@@ -17,9 +17,11 @@ import json
 import logging
 import math
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.sensor_intake import concentration_type, ingest_reading
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.command_store import CommandStore
@@ -241,6 +243,34 @@ async def ingest_telemetry(
             raise HTTPException(status_code=404, detail=_NO_DEVICE)
         from api.soil_evidence_bridge import conflict_key, idempotency_key
 
+        # Automatic air/water concentrations use the device owner, never a manual source.
+        # Normalize before generating the key AND the digest to make alias retries stable.
+        channel = concentration_type(req.sensor_type)
+        if channel:
+            if not device["field_id"] or not req.unit or not declared:
+                raise HTTPException(422, "يلزم حقل مسجّل ووحدة ووقت قياس للتركيز")
+            reading = ingest_reading(
+                tenant_id=str(user.tenant_id),
+                field_id=device["field_id"],
+                device_id=device_id,
+                sensor_type=channel,
+                value=req.value,
+                unit=req.unit,
+                timestamp_iso=req.recorded_at,
+            )
+            if not reading.accepted:
+                raise HTTPException(422, reading.rejection_reason_ar)
+            # Do not silently round an instrument reading to NUMERIC(16,4).
+            if req.value >= 10**12 or Decimal(str(req.value)).normalize().as_tuple().exponent < -4:
+                raise HTTPException(422, "دقة أو مقدار التركيز خارج سعة التخزين")
+            req = req.model_copy(
+                update={
+                    "sensor_type": channel,
+                    "unit": reading.observation["unit"],
+                    "value": abs(req.value),
+                }
+            )
+
         key = idempotency_key(
             device_id=device_id,
             property_name=req.sensor_type,
@@ -287,6 +317,14 @@ async def ingest_telemetry(
     # دلاليّاً**: القراءةُ سُجِّلت في جدولٍ لا يقرؤه قرار، فيبقى الدافعُ واثقاً بأنّها
     # تُستعمَل. الرفضُ كان سيُعلِمه فوراً؛ فالقبولُ يجب أن يُعلِمه بحدوده.
     body = {"device_id": device_id, "message_ar": "سُجّلت القراءة"}
+    if channel:
+        body["concentration"] = {
+            "observable_id": reading.observation["observable_id"],
+            "unit": req.unit,
+            "source": "device_telemetry",
+            "calibration": "declared_unverified" if req.calibration_id else "missing",
+            "decision_eligible": False,
+        }
     if duplicate:
         body["duplicate"] = True
     if conflict:
