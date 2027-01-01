@@ -7817,7 +7817,6 @@
       },
       "integration_test_paths": [
         "frontend/e2e/maphub-webgl.spec.ts",
-        "services/sahool-platform/tests/test_extension_observations.py",
         "services/scout-ingest-service/tests/test_media_live.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
         "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
@@ -7895,11 +7894,6 @@
           "evidence_type": "unit",
           "path": "services/field-management-service/tests/test_scouting_tasks_unit.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "services/sahool-platform/tests/test_extension_observations.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -10756,6 +10750,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_eo_stage_mismatch.py",
           "signal": "filename:test_"
         },
@@ -10916,11 +10915,6 @@
         },
         {
           "evidence_type": "unit",
-          "path": "tests_v9/test_advisor_field_sync.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
           "path": "tests_v9/test_eo07_mapped_ndvi.py",
           "signal": "pytest.mark.unit"
         },
@@ -11044,6 +11038,7 @@
         "services/sahool-platform/tests/test_crop_twin_server_spectral.py",
         "services/sahool-platform/tests/test_data_quality.py",
         "services/sahool-platform/tests/test_eo01_fusion.py",
+        "services/sahool-platform/tests/test_eo_lineage_resolver.py",
         "services/sahool-platform/tests/test_eo_stage_mismatch.py",
         "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
         "services/sahool-platform/tests/test_field_intelligence_card.py",
@@ -11076,7 +11071,6 @@
         "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests/test_real_data.py",
         "tests_v9/test_advisor_field_matrix.py",
-        "tests_v9/test_advisor_field_sync.py",
         "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
@@ -11400,7 +11394,8 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
-        "tests_v9/test_deferred_satellite_integration_v30_4.py"
+        "tests_v9/test_deferred_satellite_integration_v30_4.py",
+        "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -11488,6 +11483,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_imagery_aoi_cloud_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_s3.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Cloud screening",

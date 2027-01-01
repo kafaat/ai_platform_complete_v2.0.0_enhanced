@@ -5,7 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Coroutine
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
@@ -49,7 +49,43 @@ async def _wait_for_referral_write(
             raise cancellation from exc
 
 
-async def _settle_referral(anomaly_ref, *, tenant_id, reserved_version, context, result):
+async def _claim_referral(
+    anomaly_ref, *, tenant_id, expected_version, diagnosis, context, attempt_id
+):
+    """Recover an acknowledged-by-storage claim without a second claim or competing dispatch."""
+    try:
+        return await _store.reserve_referral(
+            anomaly_ref,
+            tenant_id=tenant_id,
+            expected_version=expected_version,
+            diagnosis=diagnosis,
+            context=context,
+            attempt_id=attempt_id,
+        )
+    except (
+        ConnectionError,
+        TimeoutError,
+        sqlite3.OperationalError,
+        asyncpg.PostgresConnectionError,
+    ):
+        # A matching version and body alone could belong to a concurrent request.
+        current = await _store.get(anomaly_ref, tenant_id=tenant_id)
+        version = expected_version + 1
+        if (
+            current["tenant_id"] == tenant_id
+            and current["status"] == "diagnosis_proposed"
+            and current["aggregate_version"] == version
+            and current["payload"].get("diagnosis") == diagnosis
+            and current["payload"].get("referral_pending")
+            == {"version": version, "context": context, "attempt_id": attempt_id}
+        ):
+            return current
+        raise
+
+
+async def _settle_referral(
+    anomaly_ref, *, tenant_id, reserved_version, context, result, attempt_id
+):
     """Recover a lost store acknowledgement without repeating a provider call."""
 
     async def finish():
@@ -70,7 +106,11 @@ async def _settle_referral(anomaly_ref, *, tenant_id, reserved_version, context,
         if current["tenant_id"] != tenant_id:
             raise
         if current["aggregate_version"] == reserved_version:
-            if payload.get("referral_pending") != {"version": reserved_version, "context": context}:
+            if payload.get("referral_pending") != {
+                "version": reserved_version,
+                "context": context,
+                "attempt_id": attempt_id,
+            }:
                 raise
             # The same reservation is still pending. The backend checks its
             # version under lock again, including on this single local retry.
@@ -143,9 +183,11 @@ async def refer_to_decision(
             raise AnomalyNotFound(anomaly_ref)
         diagnosis = load_stored_diagnosis(record["payload"].get("diagnosis"))
         context = request.model_dump(exclude={"expected_version"})
+        attempt_id = uuid4().hex
         reserved, cancellation = await _wait_for_referral_write(
-            _store.reserve_referral(
+            _claim_referral(
                 anomaly_ref,
+                attempt_id=attempt_id,
                 expected_version=request.expected_version,
                 tenant_id=tenant,
                 diagnosis=record["payload"]["diagnosis"],
@@ -177,6 +219,7 @@ async def refer_to_decision(
                 _settle_referral(
                     anomaly_ref,
                     reserved_version=reserved["aggregate_version"],
+                    attempt_id=attempt_id,
                     tenant_id=tenant,
                     context=context,
                     result=result,

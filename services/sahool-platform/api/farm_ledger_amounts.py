@@ -20,6 +20,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     TypeAdapter,
     ValidationError,
     WrapValidator,
@@ -807,6 +808,7 @@ async def _check_seed_certificate(conn, tenant, body, batch):
 
 
 async def _seed_stock(conn, scope, body, state, at, key):
+    sowing_day = lifecycle.local_day(state, at)
     batch = await conn.fetchrow(
         """SELECT b.item_id, b.batch_code, b.supplier, b.expiry_date, coalesce(b.unit,i.unit) AS unit
            FROM inventory_batches b JOIN inventory_items i ON i.item_id=b.item_id AND i.tenant_id=b.tenant_id
@@ -816,7 +818,7 @@ async def _seed_stock(conn, scope, body, state, at, key):
            FOR UPDATE OF b FOR SHARE OF i""",
         scope[0],
         body.inventory_batch_id,
-        lifecycle.local_day(state, at),
+        sowing_day,
     )
     if not batch or batch["unit"] not in {"unit", "seed", "seeds"}:
         raise HTTPException(409, "verified_counted_seed_lot_required")
@@ -826,7 +828,7 @@ async def _seed_stock(conn, scope, body, state, at, key):
     )
     try:
         (receipt,) = await ledger_core.apply_inventory_deduction(
-            conn, tenant_id=scope[0], operation_id=str(key), plan=[line]
+            conn, tenant_id=scope[0], operation_id=str(key), operation_date=sowing_day, plan=[line]
         )
     except ledger_core.InventoryDeductionRefused as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
@@ -1207,24 +1209,45 @@ class _PumpReading(BaseModel):
     grid_start_kwh: float = Field(ge=0)
     grid_end_kwh: float = Field(ge=0)
     factor_ref: str | None = None
+    task_id: UUID | None = None
+
+
+class _EmissionActivity(BaseModel):
+    """One recorded diesel combustion or applied nitrogen quantity with a sourced factor."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    evidence_id: UUID
+    task_id: UUID
+    field_id: str
+    season_id: str
+    occurred_on: date
+    kind: Literal["diesel", "fertilizer"]
+    unit: Literal["L", "kg_N"]
+    quantity: float = Field(ge=0)
+    factor_ref: UUID
+    source: str = Field(pattern=r"^\S.*$")
+    valid_from: date
+    valid_through: date
+    kg_co2e_per_unit: float = Field(gt=0)
 
 
 class _PumpRegistry(BaseModel):
+    _source_pin: str | None = PrivateAttr(default=None)
     model_config = ConfigDict(strict=True, extra="forbid")
     tenant_id: UUID
     farm_id: str
     revision: str = Field(pattern=r"^[^\s\p{Cc}][^\p{Cc}]*$")
     factors: dict[str, _GridFactor]
     readings: dict[str, _PumpReading]
+    activities: list[_EmissionActivity] = Field(default_factory=list)
 
 
-def _pump_evidence(rows, farm_id, *, windows=None):
-    """Deployment pins the registry bytes. The API accepts no registry or source override."""
-    measured = [row for row in rows if row.energy_ref or row.factor_ref]
-    if not measured:
-        return None
+def _pinned_registry(tenant_id, farm_id, *, required):
+    """Deployment pins the registry bytes. No activity or factor comes from a request."""
     raw = os.getenv("SAHOOL_EXTENSION_PUMP_JSON", "")
     pin = hashlib.sha256(raw.encode()).hexdigest()
+    if not required and not raw and not os.getenv("SAHOOL_EXTENSION_PUMP_SHA256"):
+        return None
     if not raw or pin != os.getenv("SAHOOL_EXTENSION_PUMP_SHA256"):
         raise ValueError("pinned_pump_registry_required")
     try:
@@ -1232,14 +1255,32 @@ def _pump_evidence(rows, farm_id, *, windows=None):
         registries = TypeAdapter(list[_PumpRegistry]).validate_json(json.dumps(document))
     except ValueError:
         raise ValueError("invalid_pump_registry") from None
-    scopes = [
-        r
-        for r in registries
-        if r.tenant_id == UUID(str(rows[0].tenant_id)) and r.farm_id == farm_id
-    ]
+    tenant = [r for r in registries if r.tenant_id == UUID(str(tenant_id))]
+    scopes = [r for r in tenant if r.farm_id == farm_id]
+    if not scopes and not required:
+        return None
     if len(scopes) != 1:
         raise ValueError("unique_pump_registry_required")
-    registry = scopes[0]
+    evidence, factors = set(), {}
+    for registry in tenant:
+        for a in registry.activities:
+            factor = (a.kind, a.unit, a.kg_co2e_per_unit, a.source, a.valid_from, a.valid_through)
+            if (
+                a.evidence_id in evidence
+                or a.unit != {"diesel": "L", "fertilizer": "kg_N"}[a.kind]
+                or not a.valid_from <= a.occurred_on <= a.valid_through
+                or factors.setdefault(a.factor_ref, factor) != factor
+            ):
+                raise ValueError("invalid_activity_evidence")
+            evidence.add(a.evidence_id)
+    scopes[0]._source_pin = pin
+    return scopes[0]
+
+
+def _pump_evidence(rows, registry, *, windows=None, meter_spans=None, recorded_sha256=None):
+    measured = [row for row in rows if row.energy_ref or row.factor_ref]
+    if not measured:
+        return None
     seen = set()
     for row in measured:
         period = windows[(row.field_id, row.season_id)] if windows is not None else None
@@ -1266,6 +1307,12 @@ def _pump_evidence(rows, farm_id, *, windows=None):
                 <= period["season_end"]
             ):
                 raise ValueError("pump_outside_season")
+            span = (meter_spans or {}).get((row.field_id, row.season_id))
+            if not span or tuple(t.astimezone(zone).date() for t in span) != (
+                reading.starts_on,
+                reading.ends_on,
+            ):
+                raise ValueError("pump_meter_window_mismatch")
         identity = (reading.device_ref, reading.starts_on, reading.ends_on)
         total = reading.end_kwh - reading.start_kwh
         grid = reading.grid_end_kwh - reading.grid_start_kwh
@@ -1291,15 +1338,100 @@ def _pump_evidence(rows, farm_id, *, windows=None):
                 and row.grid_kg_co2e_per_kwh == factor.kg_co2e_per_kwh
             ):
                 raise ValueError("grid_factor_mismatch")
-    return {"revision": registry.revision, "sha256": pin, "matched_readings": len(measured)}
+    # Pin the complete input above, but only record evidence used by this study.
+    scoped = registry.model_dump(
+        mode="json",
+        exclude={
+            "readings": {k: {"task_id"} for k, v in registry.readings.items() if v.task_id is None}
+        },
+        include={
+            "tenant_id": True,
+            "farm_id": True,
+            "revision": True,
+            "readings": {r.energy_ref for r in measured},
+            "factors": {r.factor_ref for r in measured if r.factor_ref},
+        },
+    )
+    digest = hashlib.sha256(
+        json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    # R9 pinned the complete document. Replay only the exact pin verified above,
+    # after all current checks. New receipts always use the study-specific digest.
+    if recorded_sha256 is not None and recorded_sha256 == registry._source_pin:
+        digest = registry._source_pin
+    return {"revision": registry.revision, "sha256": digest, "matched_readings": len(measured)}
 
 
-async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
+def _task_emissions(registry, row, task, period, cutoff, pump):
+    """Only explicitly attributed activity counts. Missing components stay unknown."""
+    if not registry:
+        return None
+    selected = sorted(
+        (a for a in registry.activities if a.task_id == task), key=lambda a: a.evidence_id
+    )
+    amounts = {"diesel": [], "fertilizer": []}
+    for a in selected:
+        if (
+            a.field_id != row.field_id
+            or a.season_id != row.season_id
+            or not period["sowing_date"] <= a.occurred_on <= min(period["season_end"], cutoff)
+        ):
+            raise ValueError("activity_scope_mismatch")
+        kg = a.quantity * a.kg_co2e_per_unit
+        # A recorded zero is evidence. A positive product rounded down to zero is not.
+        if a.quantity > 0 and kg == 0:
+            raise ValueError("invalid_emissions_total")
+        amounts[a.kind].append(kg)
+    grid = None
+    reading = registry.readings.get(row.energy_ref)
+    if reading and reading.task_id == task and row.factor_ref:
+        grid = row.grid_pumping_kwh * row.grid_kg_co2e_per_kwh
+    if not selected and grid is None:
+        return None
+    components = {
+        f"{kind}_kg_co2e": sum(values) if values else None for kind, values in amounts.items()
+    }
+    components["grid_kg_co2e"] = grid
+    total = sum(x for x in components.values() if x is not None)
+    if not math.isfinite(total):
+        raise ValueError("invalid_emissions_total")
+    scoped = [
+        str(registry.tenant_id),
+        registry.farm_id,
+        registry.revision,
+        [a.model_dump(mode="json") for a in selected],
+        pump["sha256"] if grid is not None else None,
+    ]
+    return {
+        **components,
+        "basis": "recorded_activities_only",
+        "covered_total_kg_co2e": total,
+        "matched_activities": len(selected),
+        "sha256": hashlib.sha256(
+            json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+    }
+
+
+async def owner_economics(
+    conn, study, farm_id, task_id, now, *, windows, meter_spans=None, recorded_pump_sha256=None
+):
     """Task bookings only. Payments settle existing amounts and are never additional costs."""
     row = study.current
     rows = (study.baseline, study.control_baseline, row, study.control)
     periods = {(r.field_id, r.season_id): window for r, window in zip(rows, windows, strict=True)}
-    pump = _pump_evidence(rows, farm_id, windows=periods)
+    cutoff = min(now, row.observed_at).astimezone(ZoneInfo(windows[2]["timezone"])).date()
+    registry = _pinned_registry(
+        row.tenant_id, farm_id, required=any(r.energy_ref or r.factor_ref for r in rows)
+    )
+    pump = _pump_evidence(
+        rows,
+        registry,
+        windows=periods,
+        meter_spans=meter_spans,
+        recorded_sha256=recorded_pump_sha256,
+    )
+    emissions = _task_emissions(registry, row, UUID(str(task_id)), windows[2], cutoff, pump)
     entries = await conn.fetch(
         f"""SELECT e.currency,
             sum(e.amount) FILTER (WHERE e.entry_type='income') AS income,
@@ -1310,7 +1442,7 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
             FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
             WHERE e.tenant_id=$1::uuid AND e.farm_id=$2 AND {BOOK_ENTRY_FIELD}=$3
               AND e.season_id=$4 AND {BOOK_ENTRY_TASK}=$5::uuid
-              AND e.occurred_on <= $6::date AND e.entry_type IN ('income','expense')
+              AND e.occurred_on BETWEEN $7::date AND $6::date AND e.entry_type IN ('income','expense')
               AND e.sync_status='synced' AND e.reverses_entry_id IS NULL
               AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
                   WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
@@ -1322,9 +1454,10 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
         row.field_id,
         row.season_id,
         UUID(str(task_id)),
-        min(now, row.observed_at).astimezone(ZoneInfo(windows[2]["timezone"])).date(),
+        cutoff,
+        windows[2]["sowing_date"],
     )
-    if not entries and not pump:
+    if not entries and not pump and not emissions:
         raise ValueError("owner_evidence_required")
     bookings = []
     for entry in entries:
@@ -1337,7 +1470,15 @@ async def owner_economics(conn, study, farm_id, task_id, now, *, windows):
                 "income": str(income) if income is not None else None,
                 "cost": str(cost) if cost is not None else None,
                 "booked_margin": str(margin) if margin is not None else None,
+                "booked_return_on_cost_pct": f"{margin * 100 / cost:.4f}"
+                if margin is not None and cost > 0
+                else None,
                 "entries_sha256": entry["digest"],
             }
         )
-    return {"task_bookings": bookings, "pump_registry": pump, "causal_attribution": False}
+    return {
+        "task_bookings": bookings,
+        "pump_registry": pump,
+        "causal_attribution": False,
+        **({"emissions": emissions} if emissions else {}),
+    }

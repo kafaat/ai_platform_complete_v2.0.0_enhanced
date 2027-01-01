@@ -376,6 +376,10 @@ def test_cohort_refuses_scope_mismatch(cohort, scope):
 def test_cohort_refuses_duplicate_membership_and_cross_tenant_reports(cohort):
     with pytest.raises(ValueError, match="duplicate_cohort_registration"):
         _cohort([*cohort, cohort[0]])
+    registration = cohort[1]["events"][0]
+    registration["trial_arm"] = "unknown"
+    assert _cohort(cohort)["comparison"]["reason"] == "invalid_arm"
+    registration["trial_arm"] = "B"
     cohort[1]["events"][-2]["control"]["tenant_id"] = "other"
     with pytest.raises(ValueError, match="cohort_scope_mismatch"):
         _cohort(cohort)
@@ -435,3 +439,88 @@ def test_cohort_blocks_instead_of_skipping_incompatible_pair(cohort, change, rea
 def test_same_period_label_cannot_override_disjoint_calendar(cohort, index):
     cohort[-1]["calendar"][index] = (500, 600)
     assert _cohort(cohort)["comparison"]["reason"] == "non_overlapping_seasons"
+    del cohort[-1]["calendar"]
+    assert _cohort(cohort)["comparison"]["reason"] == "season_calendar_required"
+
+
+@pytest.fixture
+def attested(cohort):
+    for i, journal in enumerate(cohort):
+        journal["exposure_current"] = True
+        events = journal["events"]
+        registration, baseline, recommendation, response, verification, impact, review = events
+        registration["agronomist_id"] = "engineer"
+        events.insert(
+            2,
+            dict(
+                kind="sensor_coverage",
+                tenant_id="t",
+                field_id=journal["field_id"],
+                season_id=journal["season_id"],
+                covered=True,
+                evidence_ref=f"sensor:{i}",
+            ),
+        )
+        for rev, event in enumerate(events, start=1):
+            event.update(actor="engineer", revision=rev)
+        for event in recommendation, response, verification:
+            event["task_id"] = f"task-{i}"
+        response["actor"] = registration["farmer_id"]
+        verification.update(executor=f"worker-{i}", reported_evidence=f"receipt-{i}")
+        review.update(
+            actor="reviewer", exposure_arm=registration["trial_arm"], exposure_ref=f"attest-{i}"
+        )
+    return cohort
+
+
+def test_attested_sensitivity_of_paired_changes(attested):
+    # Contrasts B = 100,200,300 and C = 300,500,700. Recompute dropping each pair.
+    for journal, amount in zip(attested, [100, 200, 300, 300, 500, 700], strict=True):
+        impact = journal["events"][-2]
+        impact["result"]["difference_in_differences"]["yield_kg_ha"] = amount
+    view = _cohort(attested)["comparison"]
+    assert view["exposure_status"] == "attested"
+    assert view["assignment"] == "declared"
+    assert view["causal_claim"] is view["promotion_signal"] is False
+    assert view["sensitivity"]["yield_kg_ha"] == {
+        "B_sd": 100,
+        "C_sd": 200,
+        "C_minus_B_min": 200,
+        "C_minus_B_max": 400,
+    }
+    assert "attest-" not in str(view)
+    assert _cohort(attested[::-1])["comparison"] == view
+    attested[-1]["events"][-2]["result"]["difference_in_differences"]["yield_kg_ha"] = None
+    missing = _cohort(attested)["comparison"]
+    assert missing["sensitivity"]["yield_kg_ha"] is None
+    assert missing["sensitivity"]["withdrawal_m3_ha"]["B_sd"] == 0
+
+
+@pytest.mark.parametrize(
+    ("index", "patch"),
+    [
+        (-1, dict(exposure_arm="C")),
+        (-1, dict(exposure_ref="ATTEST-1")),
+        (-1, dict(exposure_ref="receipt-4")),
+        (-1, dict(exposure_ref="record-trial-0-2025")),
+        (-1, dict(actor="WORKER-0")),
+        (-1, dict(actor="engineer")),
+        (2, dict(covered=False)),
+        (2, dict(revision=7)),
+        (2, dict(field_id="other")),
+        (4, dict(decision="rejected")),
+        (5, dict(task_id="other")),
+    ],
+)
+def test_attestation_binding_never_selects_only_favorable_pairs(attested, index, patch):
+    attested[0]["events"][index].update(patch)
+    view = _cohort(attested)["comparison"]
+    assert view["exposure_status"] == "unverified"
+    assert view["sensitivity"] == {}
+    assert view["matched_pairs"] == {"B": 3, "C": 3}
+    assert view["causal_claim"] is False
+
+
+def test_stale_consent_suppresses_sensitivity(attested):
+    attested[0]["exposure_current"] = False
+    assert _cohort(attested)["comparison"]["sensitivity"] == {}

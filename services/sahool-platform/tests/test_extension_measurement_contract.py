@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -155,6 +155,34 @@ async def test_yield_report_reads_sealed_owner_and_preserves_unsealed_reports():
         await conn.close()
 
 
+_DIESEL = dict(
+    evidence_id="aaaaaaaa-0000-0000-0000-000000000001",
+    task_id="00000000-0000-0000-0000-000000000001",
+    field_id="f1",
+    season_id="s1",
+    occurred_on="2026-07-01",
+    kind="diesel",
+    unit="L",
+    quantity=4,
+    factor_ref="bbbbbbbb-0000-0000-0000-000000000001",
+    source="fixture",
+    valid_from="2026-01-01",
+    valid_through="2026-12-31",
+    kg_co2e_per_unit=2.5,
+)
+
+
+def _pin_activities(monkeypatch, activities, registry=None):
+    import hashlib
+
+    record = registry or dict(
+        tenant_id=_TENANT, farm_id="farm-a", revision="v1", readings={}, factors={}
+    )
+    raw = json.dumps([dict(record, activities=activities)])
+    monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_JSON", raw)
+    monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(raw.encode()).hexdigest())
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "case", ["match", "wrong_scope", "expired", "forged_pin", "total", "grid", "factor"]
@@ -162,7 +190,11 @@ async def test_yield_report_reads_sealed_owner_and_preserves_unsealed_reports():
 def test_owner_pump_registry(monkeypatch, case):
     import hashlib
 
-    from api.farm_ledger_amounts import _pump_evidence
+    from api import farm_ledger_amounts as ledger
+
+    def checked_pump(rows, farm, **kwargs):
+        registry = ledger._pinned_registry(_TENANT, farm, required=True)
+        return ledger._pump_evidence(rows, registry, **kwargs)
 
     row = _row().model_copy(
         update={
@@ -212,9 +244,9 @@ def test_owner_pump_registry(monkeypatch, case):
     monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_SHA256", "x" if case == "forged_pin" else pin)
     if case == "match":
         with pytest.raises(ValueError, match="pump_register_mismatch"):
-            _pump_evidence([row, row], "farm-a")
+            checked_pump([row, row], "farm-a")
         with pytest.raises(ValueError, match="pump_outside_season"):
-            _pump_evidence(
+            checked_pump(
                 [row],
                 "farm-a",
                 windows={
@@ -225,19 +257,131 @@ def test_owner_pump_registry(monkeypatch, case):
                     }
                 },
             )
-        assert _pump_evidence([row], "farm-a") == {
-            "revision": "v1",
-            "sha256": pin,
-            "matched_readings": 1,
-        }
+        key = ("f1", "s1")
+        start = datetime.fromisoformat("2025-12-31T22:00:00+00:00")
+        end = datetime.fromisoformat("2026-05-01T10:00:00+00:00")
+        windows = {key: dict(timezone="Asia/Aden", sowing_date=start.date(), season_end=end.date())}
+        for spans in (
+            None,
+            {key: (start + timedelta(days=1), end)},
+            {key: (start, end - timedelta(days=1))},
+        ):
+            with pytest.raises(ValueError, match="pump_meter_window_mismatch"):
+                checked_pump([row], "farm-a", windows=windows, meter_spans=spans)
+        original = checked_pump([row], "farm-a", windows=windows, meter_spans={key: (start, end)})
+        assert original["matched_readings"] == 1 and original["revision"] == "v1"
+        assert len(original["sha256"]) == 64 and original["sha256"] != pin
+
+        # R9 receipts bound the entire input. An unchanged, validated deployment
+        # may replay that pin, but a different pin must never pass as current.
+        def replay(previous):
+            return checked_pump(
+                [row],
+                "farm-a",
+                windows=windows,
+                meter_spans={key: (start, end)},
+                recorded_sha256=previous,
+            )
+
+        assert replay(pin) == dict(original, sha256=pin)
+        assert replay(original["sha256"]) == original
+        assert replay("0" * 64) == original
+        for changed, same in [
+            (json.loads(raw) + [dict(json.loads(raw)[0], farm_id="other")], True),
+            (json.loads(raw.replace("pump-1", "pump-2")), False),
+        ]:
+            updated = json.dumps(changed)
+            monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_JSON", updated)
+            monkeypatch.setenv(
+                "SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(updated.encode()).hexdigest()
+            )
+            assert replay(pin)["sha256"] != pin
+            assert (checked_pump([row], "farm-a") == original) is same
+        from uuid import UUID
+
+        task = UUID(_DIESEL["task_id"])
+        fertilizer = dict(
+            _DIESEL,
+            evidence_id="aaaaaaaa-0000-0000-0000-000000000002",
+            factor_ref="bbbbbbbb-0000-0000-0000-000000000002",
+            kind="fertilizer",
+            unit="kg_N",
+            quantity=5,
+            kg_co2e_per_unit=3,
+        )
+        record = json.loads(raw)[0]
+        period = dict(sowing_date=date(2026, 1, 1), season_end=date(2026, 10, 1))
+
+        def emissions(*activities):
+            _pin_activities(monkeypatch, activities, record)
+            registry = ledger._pinned_registry(_TENANT, "farm-a", required=True)
+            pump = ledger._pump_evidence([row], registry)
+            return ledger._task_emissions(registry, row, task, period, _NOW.date(), pump)
+
+        assert emissions() is None
+        for source, other in ((_DIESEL, fertilizer), (fertilizer, _DIESEL)):
+            zero = emissions(dict(source, quantity=0))
+            assert zero["matched_activities"] == 1
+            assert zero[f"{source['kind']}_kg_co2e"] == zero["covered_total_kg_co2e"] == 0
+            assert zero[f"{other['kind']}_kg_co2e"] is None
+            with pytest.raises(ValueError, match="invalid_pump_registry"):
+                emissions(dict(source, quantity=-1))
+        partial = emissions(_DIESEL, fertilizer)
+        assert partial["grid_kg_co2e"] is None
+        assert partial["covered_total_kg_co2e"] == 25
+        assert emissions(dict(_DIESEL, task_id=str(UUID(int=2)))) is None
+        record["readings"]["power-a"]["task_id"] = str(task)
+        grid_only = emissions()
+        assert grid_only["covered_total_kg_co2e"] == 1 and grid_only["matched_activities"] == 0
+        assert grid_only["diesel_kg_co2e"] is None and grid_only["fertilizer_kg_co2e"] is None
+        complete = emissions(_DIESEL, fertilizer)
+        assert complete["grid_kg_co2e"] == 1 and complete["diesel_kg_co2e"] == 10
+        assert complete["fertilizer_kg_co2e"] == 15 and complete["covered_total_kg_co2e"] == 26
+        assert complete["matched_activities"] == 2
+        assert complete == emissions(fertilizer, _DIESEL)
+        assert complete["sha256"] != emissions(dict(_DIESEL, quantity=5), fertilizer)["sha256"]
+        for invalid in (
+            [dict(_DIESEL, unit="kg_N")],
+            [dict(_DIESEL, valid_through="2026-06-30")],
+            [_DIESEL, dict(_DIESEL, evidence_id=_DIESEL["evidence_id"].upper())],
+            [_DIESEL, dict(fertilizer, factor_ref=_DIESEL["factor_ref"])],
+        ):
+            with pytest.raises(ValueError, match="invalid_activity_evidence"):
+                emissions(*invalid)
+        for change in (
+            dict(field_id="other"),
+            dict(season_id="s2"),
+            dict(occurred_on="2025-12-31", valid_from="2025-12-31"),
+            dict(occurred_on="2026-09-16"),
+        ):
+            with pytest.raises(ValueError, match="activity_scope_mismatch"):
+                emissions(dict(_DIESEL, **change))
+        for value in (1e308, 1e-300):
+            with pytest.raises(ValueError, match="invalid_emissions_total"):
+                emissions(dict(_DIESEL, quantity=value, kg_co2e_per_unit=value))
+        # Even a valid pin must not select an ambiguous or malformed registry.
+        for payload, reason in (
+            (
+                raw.replace('"revision":', '"revision": "shadow", "revision":'),
+                "invalid_pump_registry",
+            ),
+            (json.dumps(json.loads(raw) * 2), "unique_pump_registry_required"),
+            ("[]", "unique_pump_registry_required"),
+        ):
+            monkeypatch.setenv("SAHOOL_EXTENSION_PUMP_JSON", payload)
+            monkeypatch.setenv(
+                "SAHOOL_EXTENSION_PUMP_SHA256", hashlib.sha256(payload.encode()).hexdigest()
+            )
+            with pytest.raises(ValueError, match=f"^{reason}$"):
+                checked_pump([row], "farm-a")
     else:
         with pytest.raises(ValueError, match="pump_|grid_factor"):
-            _pump_evidence([row], "farm-a")
+            checked_pump([row], "farm-a")
 
 
 @pytest.mark.integration
 @pytest.mark.skipif(not os.environ.get("DOK_TEST_DSN"), reason="DOK_TEST_DSN not set")
-async def test_owner_task_bookings_scope_currencies_and_reversals():
+async def test_owner_task_bookings_scope_currencies_and_reversals(monkeypatch):
     import asyncpg
     from api.farm_ledger_amounts import owner_economics
     from core.impact_measurement import ImpactStudy
@@ -274,24 +418,43 @@ async def test_owner_task_bookings_scope_currencies_and_reversals():
         await conn.execute(
             "INSERT INTO task_expense_links VALUES($1,'cost','f1',$2)", _TENANT, task
         )
-        result = await owner_economics(
-            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
+        # Only the trial window bounds task postings. Include the sowing day
+        # itself, and exclude an otherwise valid booking one day earlier.
+        windows = [{"timezone": "Asia/Aden", "sowing_date": date(2026, 6, 1)} for _ in range(4)]
+        windows[2]["sowing_date"] = date(2026, 7, 1)
+        await conn.execute(
+            """INSERT INTO farm_ledger_entries(
+                tenant_id,entry_id,task_id,field_id,farm_id,season_id,entry_type,amount,currency,occurred_on)
+               VALUES ($1,'early',$2,'f1','farm-a','s1','expense',40,'USD','2026-06-30')""",
+            _TENANT,
+            task,
         )
+        result = await owner_economics(conn, study, "farm-a", task, _NOW, windows=windows)
         usd, yer = result["task_bookings"]
         assert usd["currency"] == "USD" and usd["booked_margin"] == "75.00"
         assert yer["cost"] == "30.00" and yer["booked_margin"] is None
+        assert usd["booked_return_on_cost_pct"] == "300.0000"
+        assert yer["booked_return_on_cost_pct"] is None
         assert not result["causal_attribution"]
         # UTC 23:00 is already the next farm day. A subsequent reversal cannot
         # retroactively cancel a cost at the observation cutoff.
         await conn.execute("""UPDATE farm_ledger_entries SET occurred_on='2026-09-16' WHERE entry_id='sale';
             UPDATE farm_ledger_entries SET occurred_on='2026-09-17' WHERE entry_id='undo'""")
-        revised = await owner_economics(
-            conn, study, "farm-a", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
-        )
+        revised = await owner_economics(conn, study, "farm-a", task, _NOW, windows=windows)
         assert revised["task_bookings"][0]["booked_margin"] == "65.00"
+        assert revised["task_bookings"][0]["booked_return_on_cost_pct"] == "185.7143"
         with pytest.raises(ValueError, match="owner_evidence_required"):
-            await owner_economics(
-                conn, study, "farm-b", task, _NOW, windows=[{"timezone": "Asia/Aden"}] * 4
-            )
+            await owner_economics(conn, study, "farm-b", task, _NOW, windows=windows)
+        # Pinned nitrogen or fuel evidence can stand alone with no posted amount.
+        await conn.execute("DELETE FROM farm_ledger_entries")
+        windows[2]["season_end"] = date(2026, 10, 1)
+        _pin_activities(monkeypatch, [_DIESEL])
+        observed = await owner_economics(conn, study, "farm-a", task, _NOW, windows=windows)
+        assert not observed["task_bookings"] and observed["pump_registry"] is None
+        assert observed["emissions"]["covered_total_kg_co2e"] == 10
+        assert observed["emissions"]["fertilizer_kg_co2e"] is None
+        assert observed["emissions"]["grid_kg_co2e"] is None
+        with pytest.raises(ValueError, match="owner_evidence_required"):
+            await owner_economics(conn, study, "farm-b", task, _NOW, windows=windows)
     finally:
         await conn.close()

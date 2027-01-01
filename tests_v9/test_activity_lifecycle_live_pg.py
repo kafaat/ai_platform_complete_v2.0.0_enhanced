@@ -311,6 +311,10 @@ def _http_error(exc_info):
 
 def test_complete_updates_the_same_row_and_consumes_the_actual_once(monkeypatch):
     async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET received_at=DATE '2026-03-01' WHERE batch_id=$1",
+            live.batch,
+        )
         planned = await api.plan()
         status, done = await api.command(
             planned, "complete", 1, performed_on="2026-03-02", actual_quantity=42
@@ -974,6 +978,77 @@ def test_a_quantity_corrected_from_nothing_is_deducted(monkeypatch, quantity):
         assert await live.stock() == 100.0
 
     _run(monkeypatch, case)
+
+
+def test_no_activity_can_assign_consumption_before_batch_receipt(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE-1 WHERE batch_id=$1", live.batch
+        )
+        with pytest.raises(HTTPException) as direct:
+            await api.done("fertilization", 3, quantity=5, unit="kg", inventory_batch_id=live.batch)
+        assert direct.value.detail["reason"] == "inventory_batch_not_received"
+        assert await live.rows() == [] and await live.stock() == 100
+
+        planned = await api.plan()
+        with pytest.raises(HTTPException) as complete:
+            await api.command(planned, "complete", 1, performed_on=_day(3))
+        assert complete.value.detail["reason"] == "inventory_batch_not_received"
+        assert await live.stock() == 100
+
+        await api.command(planned, "complete", 1, performed_on=_day(0))
+        assert await live.stock() == 50
+        for amounts in ({}, {"actual_quantity": 60}, {"actual_quantity": 40}):
+            with pytest.raises(HTTPException) as moved:
+                await api.command(
+                    planned, "correct", 2, reason="date", performed_on=_day(3), **amounts
+                )
+            assert moved.value.detail["reason"] == "inventory_batch_not_received"
+            assert await live.stock() == 50
+            assert (await live.rows())[0]["version"] == 2
+
+    _run(monkeypatch, case)
+
+
+@pytest.mark.parametrize("amounts", [{}, {"actual_quantity": 40}, {"actual_quantity": 60}])
+def test_moving_consumption_past_expiry_rolls_back_even_without_a_new_debit(monkeypatch, amounts):
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        # Use the same calendar as the API even if the server defaults to local time.
+        await live.admin.execute("SET TIME ZONE 'UTC'")
+        expiry = await live.admin.fetchval(
+            "UPDATE inventory_batches SET received_at=CURRENT_DATE-1, expiry_date=CURRENT_DATE "
+            "WHERE batch_id=$1 RETURNING expiry_date",
+            live.batch,
+        )
+        after_expiry = (expiry + timedelta(days=1)).isoformat()
+        planned = await api.plan()
+        await api.command(planned, "complete", 1, performed_on=expiry.isoformat())
+        before = await live.rows()
+        assert await live.stock() == 50
+        # Tomorrow is within the clock tolerance, but outside this batch's validity.
+        with pytest.raises(HTTPException) as refused:
+            await api.command(
+                planned, "correct", 2, reason="date", performed_on=after_expiry, **amounts
+            )
+        assert refused.value.status_code == 409
+        assert refused.value.detail["reason"] == "inventory_batch_expired"
+        assert await live.stock() == 50 and await live.rows() == before
+
+        # Restoring the entire batch leaves no consumption to date.
+        await api.command(
+            planned, "correct", 2, reason="undo", performed_on=after_expiry, actual_quantity=0
+        )
+        assert await live.stock() == 100
+        assert (await live.rows())[0]["version"] == 3
+
+    separator = "&" if "?" in APP_DSN else "?"
+    _run(monkeypatch, case, dsn=f"{APP_DSN}{separator}timezone=UTC")
 
 
 def test_an_activity_created_as_done_deducts_its_batch_once(monkeypatch):

@@ -57,6 +57,8 @@ _CHEMICAL_EN = (
 # أدوات النفي/التحذير: نصٌّ منفيّ لا يُنتج نوع إجراء أبداً («تجنّب الري عند توقع أمطار»).
 _NEGATION_AR = frozenset(
     {
+        "ألا",
+        "الا",
         "لا",
         "لن",
         "ليس",
@@ -318,10 +320,17 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
     lowered = text.lower()
     if _chemical_warning(_tokens(lowered)):
         return True
-    # Deferral must share the action's sentence, so delaying another activity may still be valid.
+    # A detached deferral ("Spray. Later.") still qualifies the previous action.
+    # Delaying a separately named nonchemical operation does not.
+    pending_action = False
     for sentence in re.split(r"[.!?؟\n]+", lowered):
         tokens = _tokens(sentence)
-        if _chemical_action_positions(tokens, wo_type) and _chemical_deferral(tokens):
+        if not tokens:
+            continue
+        pending_action = bool(_chemical_action_positions(tokens, wo_type)) or (
+            pending_action and not any(_keyword_type([token]) for token in tokens)
+        )
+        if pending_action and _chemical_deferral(tokens):
             return True
     clauses = re.split(r"([,،;؛.!?؟\n]+)", lowered)
     for i in range(0, len(clauses), 2):
@@ -343,7 +352,20 @@ def _nonaffirmative_chemical_clause(text: str, wo_type: str) -> bool:
         ):
             return True
         if any(
-            clause[j] in {"can", "could", "should", "shall", "may", "must", "would", "will"}
+            clause[j]
+            in {
+                "do",
+                "does",
+                "did",
+                "can",
+                "could",
+                "should",
+                "shall",
+                "may",
+                "must",
+                "would",
+                "will",
+            }
             and clause[j + 1] in {"i", "we", "you", "he", "she", "they"}
             for j in range(max(0, first - 1))
         ):

@@ -776,3 +776,63 @@ def test_ambiguous_store_read_never_overrides_referral_claim(monkeypatch, tmp_pa
         assert attempts == [5] and len(posts) == 2
 
     asyncio.run(check())
+
+
+def test_referral_rejects_changed_diagnosis_and_unclaimed_finish(monkeypatch, tmp_path):
+    import asyncio
+
+    from anomaly_store import InvalidTransition
+    from routers import diagnoses
+
+    async def check():
+        call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+        row = confirmed_record()
+        ref, tenant = row["anomaly_ref"], row["tenant_id"]
+        with pytest.raises(InvalidTransition, match="referral_diagnosis_changed"):
+            await diagnoses._store.reserve_referral(
+                ref, expected_version=4, tenant_id=tenant, diagnosis={}, context={}
+            )
+        with pytest.raises(InvalidTransition, match="referral_reservation_mismatch"):
+            await diagnoses._store.finish_referral(
+                ref, reserved_version=4, tenant_id=tenant, result=None
+            )
+        assert posts == []
+        release.set()
+        assert (await call(4))["anomaly"]["status"] == "decision_referred"
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("boundary", ["before_commit", "own_claim", "other_claim"])
+def test_only_our_own_committed_referral_may_recover_a_lost_claim_ack(
+    monkeypatch, tmp_path, boundary
+):
+    import asyncio
+
+    from routers import diagnoses
+
+    call, posts, _, release = _referral_race(monkeypatch, tmp_path)
+    release.set()
+    reserve = diagnoses._store.reserve_referral
+
+    async def lose_ack(ref, **kwargs):
+        if boundary == "other_claim":
+            kwargs["attempt_id"] = "another"
+        if boundary != "before_commit":
+            await reserve(ref, **kwargs)
+        raise TimeoutError("lost claim acknowledgement")
+
+    monkeypatch.setattr(diagnoses._store, "reserve_referral", lose_ack)
+
+    async def check():
+        if boundary == "own_claim":
+            response = await call(4)
+            assert response["anomaly"]["status"] == "decision_referred"
+            assert "referral_pending" not in response["anomaly"]["payload"]
+            assert len(posts) == 2
+        else:
+            with pytest.raises(TimeoutError, match="lost claim acknowledgement"):
+                await call(4)
+            assert posts == []
+
+    asyncio.run(check())

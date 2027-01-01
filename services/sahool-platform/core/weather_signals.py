@@ -17,11 +17,14 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from shared.weather_frame_timing import (
-    consecutive_spray_hours,
-    spray_time_confirmed,
-    weather_frame_stale,
+from shared.spray_window import (
+    SPRAY_BLOCKING_FACTORS,
+    SPRAY_UNCONFIRMED_FACTORS,
+    confirmed_spray_window,
+    single_spray_item,
+    spray_blocking_reasons,
 )
+from shared.weather_frame_timing import adjacent_spray_hours, weather_frame_stale
 
 from .weather_overlay import FieldWeatherScores, HourlyWeather
 
@@ -225,19 +228,9 @@ def aggregate_cells_to_hourly(rows: list[dict]) -> list[HourlyWeather]:
 SPRAY_UNSAFE = "spray_unsafe"
 SPRAY_WINDOW_OPEN = "spray_window_open"
 
-SPRAY_BLOCKING_FACTORS = frozenset(
-    {
-        "wind_speed_high",
-        "wind_gust_high",
-        "rain_present",
-        "humidity_high",
-        "temperature_outside_spray_window",
-    }
-)
 NEXT_HOUR_SUFFIX = "@next_hour"
 _NOW_OFFSET = 0.0
 _NEXT_HOUR_OFFSET = 1.0
-_SPRAY_BLOCKING_SUITABILITY = frozenset({"unsafe", "insufficient_data"})
 # Same threshold the weather-service uses for ``recommended`` in the operation plan.
 _SPRAY_OPEN_SCORE = 0.55
 # The disease rule (three weather factors) is not a calibrated probability; its confidence
@@ -254,26 +247,19 @@ SNAPSHOT_SCHEME = "sahool-decision-weather:v1"
 def _num(value: Any) -> float | None:
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return number if number == number else None
+    return number if math.isfinite(number) else None
 
 
 def _clamp01(x: float) -> float:
     return 0.0 if x < 0.0 else 1.0 if x > 1.0 else round(x, 4)
 
 
-def _spraying_item(plan: dict[str, Any] | None) -> dict[str, Any] | None:
-    if not isinstance(plan, dict):
-        return None
-    for item in plan.get("operations") or []:
-        if isinstance(item, dict) and item.get("operation") == "spraying":
-            return item
-    return None
-
-
 def _frames(item: dict[str, Any]) -> list[dict[str, Any]]:
-    frames = [f for f in item.get("frames") or [] if isinstance(f, dict)]
+    if not isinstance(item.get("frames"), list):
+        return []
+    frames = [f for f in item["frames"] if isinstance(f, dict)]
 
     def key(frame: dict[str, Any]) -> tuple[bool, float]:
         offset = _num(frame.get("hour_offset"))
@@ -283,29 +269,13 @@ def _frames(item: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _frame_at(frames: list[dict[str, Any]], offset: float) -> dict[str, Any] | None:
-    matches = [
-        f for f in frames if type(f.get("hour_offset")) is int and f["hour_offset"] == offset
-    ]
-    return matches[0] if len(matches) == 1 else None
+    matches = [f for f in frames if f.get("hour_offset") == offset]
+    return matches[0] if len(matches) == 1 and type(matches[0]["hour_offset"]) is int else None
 
 
 def _decision(frame: dict[str, Any]) -> dict[str, Any]:
     decision = frame.get("operation")
     return decision if isinstance(decision, dict) else {}
-
-
-def _blocking_reasons(decision: dict[str, Any]) -> list[str]:
-    factors = [str(f) for f in decision.get("limiting_factors") or []]
-    reasons = [f for f in factors if f in SPRAY_BLOCKING_FACTORS or f.startswith("missing_")]
-    if decision.get("status") == "insufficient_data" or decision.get("suitability") in (
-        _SPRAY_BLOCKING_SUITABILITY
-    ):
-        reasons.append(str(decision.get("suitability") or decision.get("status")))
-    if decision.get("safe") is False and not reasons:
-        reasons.append("unsafe")
-    if not decision:
-        reasons.append("no_operation_decision")
-    return list(dict.fromkeys(reasons))
 
 
 def _frame_is_stale(frame: dict[str, Any]) -> bool:
@@ -316,12 +286,13 @@ def _frame_is_stale(frame: dict[str, Any]) -> bool:
 def _frame_facts(frame: dict[str, Any]) -> dict[str, Any]:
     sample = frame.get("sample") if isinstance(frame.get("sample"), dict) else {}
     decision = _decision(frame)
+    factors = decision.get("limiting_factors")
     return {
         "hour_offset": frame.get("hour_offset"),
         "weather_time": frame.get("weather_time"),
         "score": _num(decision.get("score")),
         "suitability": decision.get("suitability"),
-        "limiting_factors": list(decision.get("limiting_factors") or []),
+        "limiting_factors": list(factors) if isinstance(factors, list) else [],
         "wind_speed_10m_kmh": _num(sample.get("wind_speed_10m_kmh")),
         "wind_gusts_10m_kmh": _num(sample.get("wind_gusts_10m_kmh")),
         "precipitation_mm": _num(sample.get("precipitation_mm")),
@@ -332,7 +303,7 @@ def _frame_facts(frame: dict[str, Any]) -> dict[str, Any]:
 
 def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[WeatherSignal]:
     """``spray_unsafe`` when spraying is not safe now (hour 0 and the next hour), and
-    ``spray_window_open`` for the best frame that is safe and scores >= 0.55.
+    ``spray_window_open`` for the best safe start scoring >= 0.55. Timed plans require two safe hours.
 
     No plan, no spraying item, no frames, or a missing hour-0 / hour-1 frame ⇒
     ``spray_unsafe`` with ``basis="unconfirmed"`` and confidence 0.0: the playbook says "do not
@@ -340,7 +311,7 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
     the overall playbook confidence. ``opens_now`` is true only for the hour-0 frame and only
     when no ``spray_unsafe`` was emitted.
     """
-    item = _spraying_item(plan)
+    item = single_spray_item(plan)
     frames = _frames(item) if item is not None else []
     if not frames:
         return [
@@ -362,8 +333,13 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
     reasons: list[str] = []
     unconfirmed = False
     measured_scores: list[float] = []
-    if now and next_hour and not consecutive_spray_hours(now, next_hour):
-        reasons.append("nonconsecutive_spray_hours")
+    # Legacy decision-only summaries carry offsets alone. A plan with observations
+    # must also prove that the two readings cover the requested hours.
+    timed = any("weather_time" in f or "sample" in f for f in frames)
+    # Older summaries omit the safety flag on every frame and have no raw samples.
+    require_safe = any("sample" in f or "safe" in _decision(f) for f in frames)
+    if timed and now and next_hour and not adjacent_spray_hours(now, next_hour):
+        reasons.append("unconfirmed_next_hour")
         unconfirmed = True
     for frame, missing_reason, suffix in (
         (now, "now_frame_missing", ""),
@@ -373,20 +349,24 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
             reasons.append(missing_reason)
             unconfirmed = True
             continue
-        if not spray_time_confirmed(frame):
-            reasons.append(f"frame_time_unconfirmed{suffix}")
-            unconfirmed = True
         if _frame_is_stale(frame):
             # An old reading served after a failed refresh is not current weather.
             reasons.append(f"frame_stale{suffix}")
             unconfirmed = True
         decision = _decision(frame)
-        frame_reasons = _blocking_reasons(decision)
+        frame_reasons = spray_blocking_reasons(decision, require_safe=require_safe)
         if not frame_reasons:
             continue
         reasons.extend(f"{r}{suffix}" for r in frame_reasons)
         score = _num(decision.get("score"))
-        if decision.get("status") == "insufficient_data" or not decision or score is None:
+        if (
+            decision.get("status") == "insufficient_data"
+            or not decision
+            or score is None
+            or not SPRAY_UNCONFIRMED_FACTORS.isdisjoint(frame_reasons)
+            or "invalid_spray_decision" in frame_reasons
+            or "unconfirmed_spray_decision" in frame_reasons
+        ):
             unconfirmed = True
         else:
             measured_scores.append(score)
@@ -410,18 +390,20 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
 
     open_frames = []
     for frame in frames:
-        if reasons and frame.get("hour_offset") == _NOW_OFFSET:
+        if reasons and _num(frame.get("hour_offset")) == _NOW_OFFSET:
             # Spraying now is not safe (or not confirmed); the hour-0 frame cannot be the window.
             continue
-        if (
-            type(frame.get("hour_offset")) is not int
-            or _frame_is_stale(frame)
-            or not spray_time_confirmed(frame)
-        ):
+        if timed and not confirmed_spray_window(frames, frame):
+            continue
+        if type(frame.get("hour_offset")) is not int or _frame_is_stale(frame):
             continue
         decision = _decision(frame)
         score = _num(decision.get("score"))
-        if score is None or score < _SPRAY_OPEN_SCORE or _blocking_reasons(decision):
+        if (
+            score is None
+            or score < _SPRAY_OPEN_SCORE
+            or spray_blocking_reasons(decision, require_safe=require_safe)
+        ):
             continue
         open_frames.append((score, frame))
     if open_frames:
@@ -539,7 +521,7 @@ def decision_weather_snapshot_id(facts: dict[str, Any]) -> str:
 
 def spraying_frames_for_snapshot(plan: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The spraying frames reduced to the readings that decided them (for the snapshot id)."""
-    item = _spraying_item(plan)
+    item = single_spray_item(plan)
     if item is None:
         return []
     return [

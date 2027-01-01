@@ -19,6 +19,8 @@ SOURCES = [
     GUARD,
     HOURLY,
     SERVICE,
+    Path("services/sahool-platform/api/__init__.py"),
+    Path("services/sahool-platform/api/irrigation_commissioning_certification.py"),
     Path("services/sahool-platform/api/routers/irrigation_mpc.py"),
     Path("tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py"),
 ]
@@ -185,6 +187,12 @@ def test_governed_solver_argument_is_still_required(checkout):
             "shared_battery = True",
             "preserve the eligible ordinary graph",
             id="unguarded-shared-route",
+        ),
+        pytest.param(
+            "if horizon_hours > 24:",
+            "if horizon_hours > 48:",
+            "require a scoped shared receipt",
+            id="expand-held-horizon",
         ),
         pytest.param(
             "if solver_capability is None:",

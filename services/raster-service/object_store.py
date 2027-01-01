@@ -502,3 +502,63 @@ def exists_locally(uri: str) -> bool:
 # اضبط GDAL مرّة عند الاستيراد (S3 no-op إن لم يُضبط؛ مهلات HTTP دائماً).
 gdal_http_defaults()
 gdal_configure()
+
+
+def zarr_commit_key(identity):
+    """Address a publication only by the complete versioned owner identity."""
+    import json
+
+    required = (
+        "tenant_id",
+        "field_id",
+        "indicator",
+        "acquisition_date",
+        "asset_id",
+        "row_version",
+        "scene_id",
+        "geometry_revision",
+        "field_geometry_hash",
+        "algorithm_version",
+        "qa_mask_version",
+    )
+    if set(identity) != set(required) or not all(identity.values()):
+        raise ValueError("incomplete_zarr_identity")
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return "zarr/commits/v1/" + hashlib.sha256(encoded).hexdigest()
+
+
+def _zarr_anchor(anchor):
+    if not isinstance(anchor, str) or not re.fullmatch("[a-f0-9]{64}", anchor):
+        raise ValueError("invalid_zarr_anchor")
+    return anchor.encode("ascii")
+
+
+def commit_zarr_generation(client, identity, anchor, *, verify_ready):
+    """Commit one immutable manifest reference after verifying staged content and owner.
+
+    Callers must resolve the current owner row on each read. A pointer is not a
+    substitute for tenant authorization, a snapshot lease or an inventory check.
+    """
+    from pathlib import Path
+
+    key = zarr_commit_key(identity)
+    data = _zarr_anchor(anchor)
+    if not enabled() or not S3_BUCKET or _allow_file_fallback():
+        raise StoreUnavailable("conditional object store required")
+    with TemporaryDirectory() as folder:
+        marker = Path(folder) / "anchor"
+        marker.write_bytes(data)
+        if verify_ready(identity, anchor) is not True:
+            raise ValueError("unverified_zarr_generation")
+        _write_once(client, str(marker), key)
+    return key
+
+
+def require_zarr_generation(client, identity, anchor):
+    """Refuse missing, replaced or malformed commit markers before using chunks."""
+    expected = _zarr_anchor(anchor)
+    key = zarr_commit_key(identity)
+    with closing(client.get_object(Bucket=S3_BUCKET, Key=key)["Body"]) as stream:
+        if stream.read(65) != expected:
+            raise ValueError("zarr_commit_mismatch")
+    return key

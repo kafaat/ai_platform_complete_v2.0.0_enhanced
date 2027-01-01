@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from bisect import bisect_left
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
@@ -794,6 +795,62 @@ def plan_shared_battery_recommendation(
     or dispatches anything; mixed-source, multi-pump and cross-owner plans block.
     """
 
+    return _shared_energy_reference(capability, requests, now=now)
+
+
+_SIMULATION_MAX_REQUESTS = 10
+_SIMULATION_MAX_HOURS = 48
+_SIMULATION_MAX_STATES = 200_000
+
+
+class _SimulationStateLimit(Exception):
+    """No recommendation is emitted when the exact search exceeds its bound."""
+
+
+def simulate_shared_energy_recommendation(
+    capability: CanonicalEnergyMicrogridCapability,
+    requests: list[dict[str, Any]],
+    *,
+    governed_loads: list[dict[str, Any]],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Offline sensitivity analysis; never a reservable/replayable recommendation.
+
+    The scope stays within one canonical tenant/project/energy system and its
+    load set. Sequential events may select different pumps; PV forecasts can
+    offset battery AC draw under the same inverter. No recharge or independent
+    grid/generator power is credited. One event per hour, conservative global
+    rest, fixed runtimes, live-evidence validity and a deterministic state cap
+    still apply. Inputs alone do not prove a physical installation.
+    """
+
+    def blocked(reason: str) -> dict[str, Any]:
+        return {
+            "status": "blocked",
+            "reason": reason,
+            "recommendation_only": True,
+            "reservation_allowed": False,
+            "execution_allowed": False,
+        }
+
+    try:
+        if not energy_matches_loads(capability.to_dict(), governed_loads, now=now):
+            return blocked("simulation_governed_loads_required")
+        result = _shared_energy_reference(capability, requests, now=now, simulation=True)
+        if result["status"] == "blocked":
+            return blocked(result["reason"])
+        return result
+    except (AttributeError, ArithmeticError, KeyError, TypeError, ValueError):
+        return blocked("malformed_simulation_input")
+
+
+def _shared_energy_reference(
+    capability: CanonicalEnergyMicrogridCapability,
+    requests: list[dict[str, Any]],
+    *,
+    now: datetime | None,
+    simulation: bool = False,
+) -> dict[str, Any]:
     def blocked(reason: str) -> dict[str, Any]:
         return {"status": "blocked", "reason": reason, "recommendation_only": True}
 
@@ -812,14 +869,19 @@ def plan_shared_battery_recommendation(
     if budget <= 0 or not obs:
         return blocked("qualified_positive_battery_budget_required")
     windows = data["hourly_envelopes"]
-    if not 1 <= len(windows) <= 24 or not 1 <= len(requests) <= 8:
+    max_hours = _SIMULATION_MAX_HOURS if simulation else 24
+    max_requests = _SIMULATION_MAX_REQUESTS if simulation else 8
+    if not 1 <= len(windows) <= max_hours or not 1 <= len(requests) <= max_requests:
         return blocked("reference_solver_scope_exceeded")
-    if any(
-        w[k] != 0
-        for w in windows
-        for k in ("pv_available_kw", "grid_available_kw", "generator_available_kw")
-    ):
+    excluded_sources = ("grid_available_kw", "generator_available_kw")
+    if not simulation:
+        excluded_sources += ("pv_available_kw",)
+    if any(w[k] != 0 for w in windows for k in excluded_sources):
         return blocked("mixed_source_reference_not_supported")
+    if simulation and any(
+        _num(w["pv_available_kw"]) is None or w["pv_available_kw"] < 0 for w in windows
+    ):
+        return blocked("invalid_simulation_pv_forecast")
     hours = [_strict_instant(w["hour"]) for w in windows]
     if any(h is None or h.minute or h.second or h.microsecond for h in hours):
         return blocked("whole_hour_reference_required")
@@ -830,9 +892,23 @@ def plan_shared_battery_recommendation(
     if valid_until is None:
         return blocked("qualified_positive_battery_budget_required")
     origin = hours[0]
+    # Sparse forecasts still consume elapsed time. Whole-hour starts and the
+    # 60-minute runtime cap put the last possible end at the end of this slot.
+    if hours[-1] - origin >= timedelta(hours=max_hours):
+        return blocked("reference_solver_scope_exceeded")
     starts = [int((h - origin).total_seconds() // 60) for h in hours]
     profiles = evidence["load_profiles"]
     limit_kw = min(data["inverter_continuous_kw"], obs["maximum_discharge_kw"])
+    inverter_kw = Decimal(str(data["inverter_continuous_kw"]))
+    discharge_kw = Decimal(str(obs["maximum_discharge_kw"]))
+    inverter_kva = Decimal(str(data["inverter_peak_kva"]))
+    if simulation and (
+        _num(data["inverter_continuous_kw"]) is None
+        or _num(data["inverter_peak_kva"]) is None
+        or inverter_kw <= 0
+        or inverter_kva <= 0
+    ):
+        return blocked("invalid_simulation_inverter_limits")
     # Integer micro-kWh accounting rounds demand UP, never the supply.
     budget_units = int(Decimal(str(budget)) * 1_000_000)
     jobs = []
@@ -885,7 +961,7 @@ def plan_shared_battery_recommendation(
         rest = math.ceil(max(item["minimum_off_minutes"] for item in required))
         kw = sum(Decimal(str(item["continuous_kw"])) for item in required)
         kva = sum(Decimal(str(item["starting_kva"])) for item in required)
-        if kw > Decimal(str(limit_kw)) or kva > Decimal(str(data["inverter_peak_kva"])):
+        if kw > (inverter_kw if simulation else Decimal(str(limit_kw))) or kva > inverter_kva:
             return blocked("request_exceeds_source_power")
         units = int((kw * runtime * 1_000_000 / 60).to_integral_value(rounding=ROUND_CEILING))
         ids.add(rid)
@@ -901,64 +977,116 @@ def plan_shared_battery_recommendation(
                 rest,
             )
         )
-    if len(pumps) != 1:
+    if not simulation and len(pumps) != 1:
         return blocked("single_shared_pump_required")
     jobs.sort(key=lambda j: j[0])
     priorities = sorted({j[1] for j in jobs})
 
+    # Preserve the battery-only objective and exact search. The simulation uses
+    # hour-specific draw (PV first), conservatively floors PV and rounds demand
+    # up in micro-kWh. No forecast recharge is introduced into the one budget.
+    draws = []
+    for window in windows:
+        hour_draws = []
+        for job in jobs:
+            draw = job[3]
+            if simulation:
+                pv_kw = min(Decimal(str(window["pv_available_kw"])), inverter_kw, job[6])
+                if job[6] - pv_kw > discharge_kw:
+                    hour_draws.append(None)
+                    continue
+                pv_units = int(pv_kw * job[2] * 1_000_000 / 60)
+                draw -= pv_units
+                # At published precision, rounding must not invent discharge
+                # capacity at the exact instantaneous source limit.
+                if draw > int(discharge_kw * job[2] * 1_000_000 / 60):
+                    hour_draws.append(None)
+                    continue
+            hour_draws.append(draw)
+        draws.append(hour_draws)
+
     def score(plan):
         chosen = [jobs[j] for _, j in plan]
         return tuple(sum(j[1] == priority for j in chosen) for priority in priorities) + (
-            -sum(j[3] for j in chosen),
+            -sum(draws[i][k] for i, k in plan),
         )
 
+    # Simulation only: jobs identical except for ID can exchange slots without
+    # affecting any constraint or objective. Sorted IDs give the earliest tie-break.
+    predecessors = [0] * len(jobs)
+    if simulation:
+        last = {}
+        for k, job in enumerate(jobs):
+            key = job[1:]
+            predecessors[k] = last.get(key, 0)
+            last[key] = 1 << k
+
+    states = 0
+
     @cache
-    def search(i, mask, not_before, rest):
+    def search(i, mask, rest, used):
+        nonlocal states
+        states += 1
+        if simulation and states > _SIMULATION_MAX_STATES:
+            raise _SimulationStateLimit
         if i == len(hours):
             return ()
-        best = search(i + 1, mask, not_before, rest)
-        used = sum(j[3] for k, j in enumerate(jobs) if mask & (1 << k))
-        if starts[i] >= not_before:
-            for k, job in enumerate(jobs):
-                if (
-                    mask & (1 << k)
-                    or job[7] > rest
-                    or hours[i] not in job[4]
-                    or hours[i] + timedelta(minutes=job[2]) > valid_until
-                    or used + job[3] > budget_units
-                ):
-                    continue
-                candidate = ((i, k),) + search(
-                    i + 1, mask | (1 << k), starts[i] + job[2] + rest, rest
-                )
-                if score(candidate) > score(best) or (
-                    score(candidate) == score(best) and candidate < best
-                ):
-                    best = candidate
+        best = search(i + 1, mask, rest, used)
+        for k, job in enumerate(jobs):
+            draw = draws[i][k]
+            if (
+                mask & (1 << k)
+                or predecessors[k] & ~mask
+                or job[7] > rest
+                or hours[i] not in job[4]
+                or hours[i] + timedelta(minutes=job[2]) > valid_until
+                or draw is None
+                or used + draw > budget_units
+            ):
+                continue
+            # Skip directly to the earliest feasible hour after the global rest.
+            next_i = bisect_left(starts, starts[i] + job[2] + rest, lo=i + 1)
+            candidate = ((i, k),) + search(next_i, mask | (1 << k), rest, used + draw)
+            if score(candidate) > score(best) or (
+                score(candidate) == score(best) and candidate < best
+            ):
+                best = candidate
         return best
 
     # v352 uses the maximum cooldown of the loads actually selected. Every
-    # nonempty feasible plan has one of these (at most eight) maxima.
+    # nonempty feasible plan has one of these maxima. The simulation applies
+    # the same conservative global rest even across different pumps.
     solution = ()
-    for cooldown in sorted({job[7] for job in jobs}):
-        candidate = search(0, 0, 0, cooldown)
-        search.cache_clear()
-        if score(candidate) > score(solution) or (
-            score(candidate) == score(solution) and candidate < solution
-        ):
-            solution = candidate
+    try:
+        for cooldown in sorted({job[7] for job in jobs}):
+            candidate = search(0, 0, cooldown, 0)
+            search.cache_clear()
+            if score(candidate) > score(solution) or (
+                score(candidate) == score(solution) and candidate < solution
+            ):
+                solution = candidate
+    except _SimulationStateLimit:
+        return blocked("simulation_state_limit_exceeded")
     actions = [
         {
             "hour": windows[i]["hour"],
             "request_id": jobs[k][0],
             "runtime_minutes": jobs[k][2],
             "expected_total_power_kw": float(jobs[k][6]),
-            "battery_energy_kwh": jobs[k][3] / 1_000_000,
+            "battery_energy_kwh": draws[i][k] / 1_000_000,
+            **(
+                {
+                    "pv_energy_kwh": (jobs[k][3] - draws[i][k]) / 1_000_000,
+                    "total_demand_kwh_rounded_up": jobs[k][3] / 1_000_000,
+                }
+                if simulation
+                else {}
+            ),
             "required_load_ids": list(jobs[k][5]),
         }
         for i, k in solution
     ]
-    used = sum(jobs[k][3] for _, k in solution)
+    used = sum(draws[i][k] for i, k in solution)
     # Bind the complete normalized input set, including requests not selected.
     # An owner-side allocator must re-derive this digest from trusted requests;
     # neither a caller-supplied digest nor this pure plan authorizes a reservation.
@@ -996,6 +1124,20 @@ def plan_shared_battery_recommendation(
         "actions": actions,
         "unscheduled_request_ids": sorted(ids - {a["request_id"] for a in actions}),
     }
+    if simulation:
+        # A separate schema/status/digest prevents authority replay accepting
+        # this output even when the experiment happens to be battery-only.
+        result.update(
+            status="simulated",
+            schema_version="shared_energy_simulation.v1",
+            reservation_allowed=False,
+            physical_acceptance=False,
+            source_policy="forecast_pv_first_then_battery_no_recharge",
+            sequential_only=True,
+            pv_energy_kwh=sum(jobs[k][3] - draws[i][k] for i, k in solution) / 1_000_000,
+            total_demand_kwh_rounded_up=sum(jobs[k][3] for _, k in solution) / 1_000_000,
+        )
+        return {**result, "simulation_digest": _digest(result)}
     return {**result, "plan_digest": _digest(result)}
 
 

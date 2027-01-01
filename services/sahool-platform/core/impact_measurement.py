@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from statistics import fmean
+from statistics import fmean, stdev
 from typing import Annotated, Any, Self
 from uuid import UUID
 
@@ -391,11 +391,63 @@ def evaluate_impact(
     }
 
 
+def _attested_exposure(journal: dict, latest: dict) -> str | None:
+    """The API rechecks consent and installation. Bind the review to this actual task."""
+    registration = latest["register"]
+    review = latest["review"]
+    reviewer = review.get("actor")
+    reference = review.get("exposure_ref")
+    sensor = latest.get("sensor_coverage", {})
+    task = latest.get("recommendation", {})
+    response = latest.get("response", {})
+    verification = latest.get("verification", {})
+    if not (
+        journal.get("exposure_current") is True
+        and registration is journal["events"][0]
+        and review.get("exposure_arm") == registration["trial_arm"]
+        and isinstance(reference, str)
+        and reference.strip()
+        and reviewer
+        and sensor.get("covered") is True
+        and all(sensor.get(key) == journal[key] for key in ("tenant_id", "field_id", "season_id"))
+        and 0 < sensor.get("revision", 0) < task.get("revision", 0)
+        and task.get("task_id")
+        and response.get("task_id") == verification.get("task_id") == task["task_id"]
+        and response.get("decision") == "accepted"
+        and verification.get("decision") == "observed"
+    ):
+        return None
+    participants = [
+        registration["farmer_id"],
+        registration.get("agronomist_id"),
+        verification.get("executor"),
+    ]
+    participants.extend(event.get("actor") for event in journal["events"] if event is not review)
+    if any(not actor or _identity(actor) == _identity(reviewer) for actor in participants):
+        return None
+    return _identity(reference)
+
+
+def _sensitivity(b: list[float], c: list[float]) -> dict:
+    """Drop one matched pair at a time. These are sensitivity bounds, not confidence limits."""
+    b_mean, c_mean = fmean(b), fmean(c)
+    differences = [c_mean - fmean(b[:i] + b[i + 1 :]) for i in range(len(b))]
+    differences.extend(fmean(c[:i] + c[i + 1 :]) - b_mean for i in range(len(c)))
+    return {
+        "B_sd": _checked(stdev(b)),
+        "C_sd": _checked(stdev(c)),
+        "C_minus_B_min": _checked(min(differences)),
+        "C_minus_B_max": _checked(max(differences)),
+    }
+
+
 def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     arms = {"B": [], "C": []}
     summary = {
         "status": "blocked",
         "assignment": "declared",
+        "exposure_status": "unverified",
+        "sensitivity": {},
         "matched_pairs": {"B": 0, "C": 0},
         "min_replications": MIN_REPLICATIONS,
         "metrics": {},
@@ -475,14 +527,38 @@ def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     if min(summary["matched_pairs"].values()) < MIN_REPLICATIONS:
         return {**summary, "reason": "insufficient_replication"}
 
+    # A single unverified or recycled attestation withholds sensitivity for the whole group.
+    refs = {_attested_exposure(journal, latest) for journal, latest in assigned}
+    used = {
+        _identity(ref)
+        for report in reports
+        for ref in (report.evidence_id, report.meter_ref, report.energy_ref, report.factor_ref)
+        if ref
+    }
+    used.update(
+        _identity(event[key])
+        for journal, _ in assigned
+        for event in journal["events"]
+        for key in ("evidence_ref", "reported_evidence")
+        if event.get(key)
+    )
+    attested = None not in refs and len(refs) == len(assigned) and refs.isdisjoint(used)
+    if attested:
+        summary["exposure_status"] = "attested"
+
     # Each pair contributes once, with equal weight. Missing measurements
     # suppress that endpoint across both arms, not just the affected field.
     metrics = {}
     for key in arms["B"][0]:
         if any(pair.get(key) is None for pairs in arms.values() for pair in pairs):
             metrics[key] = None
+            if attested:
+                summary["sensitivity"][key] = None
             continue
-        b, c = (_checked(fmean(pair[key] for pair in pairs)) for pairs in arms.values())
+        b_values, c_values = ([pair[key] for pair in arms[arm]] for arm in ("B", "C"))
+        b, c = _checked(fmean(b_values)), _checked(fmean(c_values))
+        if attested:
+            summary["sensitivity"][key] = _sensitivity(b_values, c_values)
         metrics[key] = {"B_minus_A": b, "C_minus_A": c, "C_minus_B": _checked(c - b)}
     return {
         **summary,

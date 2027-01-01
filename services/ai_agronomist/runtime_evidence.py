@@ -46,6 +46,11 @@ def derive_cloud_risk(pack: dict[str, Any] | None) -> float | None:
     return None
 
 
+def has_observation_grid(pack: dict[str, Any] | None) -> bool:
+    """An explicit but unusable observation supersedes any cached evidence."""
+    return isinstance(pack, dict) and ("ndvi_grid" in _imagery(pack) or "ndvi_grid" in pack)
+
+
 def extract_pack_ndvi_grid(pack: dict[str, Any] | None) -> list[list[float]] | None:
     """Forward an NDVI grid from the pack if the raster pipeline provided one."""
     p = pack if isinstance(pack, dict) else {}

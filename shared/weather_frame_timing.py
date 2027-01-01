@@ -1,5 +1,8 @@
-"""Time and freshness checks shared by the weather API and its stdlib-only signal code."""
+"""Observation times and freshness shared by the weather API and the minimal signal image."""
 
+from __future__ import annotations
+
+import re
 from datetime import datetime, timedelta
 
 
@@ -7,40 +10,66 @@ def weather_frame_stale(cache_state, upstream_error) -> bool:
     return bool(upstream_error) or str(cache_state) in {"stale_fallback", "stale", "unavailable"}
 
 
-def spray_time_confirmed(frame: dict) -> bool:
-    """A nearest-hour estimate may describe the weather, but cannot confirm this hour."""
-    sample = frame.get("sample")
-    if not isinstance(sample, dict) or "time_resolution" not in sample:
-        return True  # Legacy plans use offsets and, where available, weather_time.
-    resolution = sample["time_resolution"]
-    if not isinstance(resolution, dict):
-        return False
-    offset = resolution.get("requested_offset_hours")
-    return (
-        type(offset) is int
-        and offset == frame.get("hour_offset", offset)
-        and resolution.get("delta_hours") == 0
-        and (
-            resolution.get("policy") == "exact"
-            or (resolution.get("policy") == "current" and offset == 0)
-        )
-    )
-
-
-def consecutive_spray_hours(first: dict, second: dict) -> bool:
-    """The provider floors current.time to the hour before applying the next offset."""
-
-    def stamp(frame):
-        sample = frame.get("sample")
-        return frame.get("weather_time") or (
-            sample.get("time") if isinstance(sample, dict) else None
-        )
-
-    left, right = stamp(first), stamp(second)
-    if left is None and right is None:
-        return True  # Offset-only plans.
+def _hour_stamp(value) -> datetime | None:
+    if not isinstance(value, str) or "T" not in value:
+        return None
     try:
-        start = datetime.fromisoformat(left).replace(minute=0, second=0, microsecond=0)
-        return datetime.fromisoformat(right) - start == timedelta(hours=1)
-    except (TypeError, ValueError, OverflowError):
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def spray_frame_time(frame: dict) -> datetime | None:
+    """Check the actual observation against its requested hour, including cached plans."""
+    sample = frame.get("sample", {})
+    offset = frame.get("hour_offset")
+    if not isinstance(sample, dict) or type(offset) is not int or offset < 0:
+        return None
+    if "time" in frame:
+        key = frame["time"]
+        # Tile keys can pad the hour (+03h). Require the same offset, without
+        # falling back to "now" on a malformed key.
+        if not (offset == 0 and key == "now"):
+            match = re.fullmatch(r"\+([0-9]+)h", key) if isinstance(key, str) else None
+            if not match or (match[1].lstrip("0") or "0") != str(offset):
+                return None
+    observed = _hour_stamp(frame.get("weather_time", sample.get("time")))
+    if observed is None or _hour_stamp(sample.get("time", frame.get("weather_time"))) != observed:
+        return None
+    if "time_resolution" in sample:
+        resolution = sample["time_resolution"]
+        if not isinstance(resolution, dict) or (
+            resolution.get("policy") != ("current" if offset == 0 else "exact")
+            or type(resolution.get("requested_offset_hours")) is not int
+            or resolution.get("requested_offset_hours") != offset
+            or isinstance(resolution.get("delta_hours"), bool)
+            or resolution.get("delta_hours") != 0
+            or _hour_stamp(resolution.get("target")) != observed
+            or _hour_stamp(resolution.get("resolved")) != observed
+        ):
+            return None
+        if "anchor" in resolution:
+            anchor = _hour_stamp(resolution["anchor"])
+            if anchor is None:
+                return None
+            # Current observations retain minutes. Forecast offsets use the hour boundary.
+            if offset:
+                anchor = anchor.replace(minute=0, second=0, microsecond=0)
+            try:
+                if anchor + timedelta(hours=offset) != observed:
+                    return None
+            except OverflowError:
+                return None
+    return observed
+
+
+def adjacent_spray_hours(first: dict, second: dict) -> bool:
+    """Provider offsets count from the start of the current hour, including at 12:15."""
+    start = spray_frame_time(first)
+    end = spray_frame_time(second)
+    if start is None or end is None:
+        return False
+    try:
+        return end - start.replace(minute=0, second=0, microsecond=0) == timedelta(hours=1)
+    except TypeError:  # Mixed aware and naive timestamps cannot confirm an interval.
         return False

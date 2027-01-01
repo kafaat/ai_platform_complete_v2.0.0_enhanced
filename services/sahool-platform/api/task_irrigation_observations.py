@@ -9,15 +9,26 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 from core.authorization import Permission, has_permission
+from core.canonical_schemas import UserRole
 from core.impact_measurement import ImpactObservation, ImpactStudy
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StringConstraints,
+    TypeAdapter,
+)
 from shapely.geometry import LineString, Point
 
 from api import lab_store
@@ -240,15 +251,136 @@ def _utc(at: datetime) -> str:
     return at.astimezone(UTC).isoformat()
 
 
-async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, season_id, now):
+class _ProbeShare(_Reference):
+    """Externally approved consent receipts. A device record alone cannot grant sharing."""
+
+    share_id: _Ref
+    tenant_id: UUID
+    device_id: _Ref
+    source_farm_id: _Ref
+    source_field_id: _Ref
+    source_season_id: _Ref
+    target_farm_id: _Ref
+    target_field_id: _Ref
+    target_season_id: _Ref
+    agronomist_id: _Ref
+    source_consent_ref: _Ref
+    target_consent_ref: _Ref
+    valid_from: AwareDatetime
+    expires_at: AwareDatetime
+    active: StrictBool
+    survey_digest: _Ref
+
+
+async def _probe_share(conn, row, user, tenant_id, field_id, season_id, now, historical):
+    from api.farm_ledger_amounts import _unique_pairs
+
+    raw = os.getenv("SAHOOL_EXTENSION_PROBE_SHARES_JSON", "")
+    pin = hashlib.sha256(raw.encode()).hexdigest()
+    if not (
+        user
+        and str(user.tenant_id) == tenant_id
+        and has_permission(user, Permission.DEVICE_VIEW)
+        and raw
+        and os.getenv("SAHOOL_EXTENSION_PROBE_SHARES_SHA256") == pin
+    ):
+        raise ValueError("sensor_not_found")
+    try:
+        grants = TypeAdapter(list[_ProbeShare]).validate_python(
+            json.loads(raw, object_pairs_hook=_unique_pairs)
+        )
+        (grant,) = (
+            item
+            for item in grants
+            if str(item.tenant_id) == tenant_id
+            and item.device_id == row["device_id"]
+            and item.target_field_id == field_id
+            and item.target_season_id == season_id
+        )
+        installation = json.loads(row["installation"])
+        review = installation["reviewed_targets"][field_id]
+        if not (
+            grant.active
+            and grant.source_consent_ref != grant.target_consent_ref
+            and grant.agronomist_id == (historical["actor"] if historical else str(user.user_id))
+            and grant.source_farm_id == row["source_farm"]
+            and grant.source_field_id == row["field_id"]
+            and grant.target_farm_id == row["target_farm"]
+            and review["share_id"] == grant.share_id
+            and review["sharing_active"] is True
+            and grant.valid_from
+            <= datetime.fromisoformat(review["reviewed_at"])
+            <= now
+            <= (historical["checked_at"] if historical else now)
+            < grant.expires_at
+            and grant.survey_digest
+            == request_digest(
+                {
+                    "installation": installation,
+                    "source": json.loads(row["geometry"]),
+                    "target": json.loads(row["target_geometry"]),
+                }
+            )
+        ):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as exc:
+        raise ValueError("sensor_not_found") from exc
+
+    # Recheck both active grants and both local seasons on every observation.
+    for farm, field, season in (
+        (grant.source_farm_id, grant.source_field_id, grant.source_season_id),
+        (grant.target_farm_id, field_id, season_id),
+    ):
+        await _probe_window(
+            conn, user, tenant_id, farm, field, season, grant.agronomist_id, now, bool(historical)
+        )
+    return {
+        "share_id": grant.share_id,
+        "share_registry_sha256": request_digest(grant.model_dump(mode="json")),
+        "share_expires_at": _utc(grant.expires_at),
+    }
+
+
+async def _probe_window(conn, user, tenant_id, farm, field, season, actor, observed, retrospective):
+    window = await conn.fetchrow(
+        """SELECT a.timezone, s.sowing_date, s.season_end
+             FROM farms a JOIN fields f USING (tenant_id,farm_id)
+             JOIN seasons s USING (tenant_id,field_id)
+             JOIN farm_access_grants g ON g.tenant_id=a.tenant_id AND g.farm_id=a.farm_id
+            WHERE a.tenant_id=$1::uuid AND a.farm_id=$2 AND f.field_id=$3
+              AND s.season_id=$4 AND (s.status='active' OR ($6 AND s.status='closed'))
+              AND g.user_id=$5 AND g.is_active""",
+        tenant_id,
+        farm,
+        field,
+        season,
+        # v287 restricts each non-owner to their own grants. The owner
+        # independently rechecks the original engineer at cohort read time.
+        actor if user.role == UserRole.OWNER else str(user.user_id),
+        retrospective,
+    )
+    if not (
+        window
+        and (zone := farm_zone(window["timezone"]))
+        and window["sowing_date"]
+        and window["season_end"]
+        and window["sowing_date"] <= observed.astimezone(zone).date() <= window["season_end"]
+    ):
+        raise ValueError("sensor_not_found")
+
+
+async def _coverage(
+    conn, obs: SensorCoverage, tenant_id, field_id, season_id, now, user, historical=None
+):
     # Reuse the same check as the device map for the survey, CRS, polygon and its holes.
     from api.routers.devices import _installation, _survey_boundary
 
     row = await conn.fetchrow(
         """SELECT d.device_id, d.field_id, (d.metadata->'installation')::text AS installation,
+                  f.farm_id AS source_farm, target.farm_id AS target_farm,
                   f.geometry::text AS geometry, target.geometry::text AS target_geometry
              FROM iot_devices d JOIN fields f USING (tenant_id,field_id)
-             JOIN fields target ON target.tenant_id=f.tenant_id AND target.farm_id=f.farm_id
+             JOIN fields target ON target.tenant_id=f.tenant_id AND target.farm_id IS NOT NULL AND f.farm_id IS NOT NULL
             WHERE d.tenant_id=$1::uuid AND target.field_id=$2 AND d.device_id=$3
               AND d.type IN ('soil_moisture','weather_station')""",
         tenant_id,
@@ -257,6 +389,23 @@ async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, season_id, n
     )
     if not row:
         raise ValueError("sensor_not_found")
+    permit = {}
+    if row.get("source_farm") != row.get("target_farm"):
+        permit = await _probe_share(
+            conn, row, user, tenant_id, field_id, season_id, now, historical
+        )
+    elif historical:
+        await _probe_window(
+            conn,
+            user,
+            tenant_id,
+            row["target_farm"],
+            field_id,
+            season_id,
+            historical["actor"],
+            now,
+            True,
+        )
     boundary = _survey_boundary(row["geometry"])
     source = row["field_id"]
     point = _installation(row, tenant_id, {source: boundary})["installation"]
@@ -306,7 +455,57 @@ async def _coverage(conn, obs: SensorCoverage, tenant_id, field_id, season_id, n
         "coverage_radius_m": radius,
         "scope": "target_point",
         **shared,
+        **permit,
     }
+
+
+async def coverage_current(conn, event, scope, now, user) -> bool:
+    """Recheck a recorded survey at its original date without returning private details.
+
+    The journal gates reviewer consent. Both farm permissions and any cross-farm
+    sharing approval must still be valid today, even after the trial closes.
+    """
+    tenant, field, season = scope
+    if (
+        not user
+        or str(user.tenant_id) != tenant
+        or not has_permission(user, Permission.DEVICE_VIEW)
+    ):
+        return False
+    try:
+        obs = SensorCoverage.model_validate({k: event[k] for k in SensorCoverage.model_fields})
+        observed = datetime.fromisoformat(event["observed_at"])
+        if not (
+            observed.utcoffset() is not None
+            and observed <= now
+            and event["at"] == observed
+            and (event["tenant_id"], event["field_id"], event["season_id"]) == scope
+            and event["covered"] is True
+            and event["execution_authorized"] is False
+        ):
+            return False
+        current = await _coverage(
+            conn,
+            obs,
+            tenant,
+            field,
+            season,
+            observed,
+            user,
+            historical={"actor": event["actor"], "checked_at": now},
+        )
+        return current["covered"] and all(
+            current.get(key) == event.get(key)
+            for key in (
+                *current,
+                "share_id",
+                "source_field_id",
+                "share_registry_sha256",
+                "share_expires_at",
+            )
+        )
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return False
 
 
 # A measurement is the recorded meter delta of a device-confirmed, reconciled run.
@@ -505,7 +704,14 @@ async def _visit(conn, obs: PestVisit, tenant_id, field_id, season_id, now, crop
 
 
 async def resolve_observation(
-    conn, observation: Observation, *, tenant_id: str, field_id: str, season_id: str, now: datetime
+    conn,
+    observation: Observation,
+    *,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    now: datetime,
+    user=None,
 ) -> dict:
     """Resolve a typed reference in the authenticated field. Never accept client measurements."""
     if now.utcoffset() is None:
@@ -533,7 +739,7 @@ async def resolve_observation(
         if season["status"] == "closed" or end and local_day > end:
             raise ValueError("season_ended")
         if isinstance(obs, SensorCoverage):
-            data = await _coverage(conn, obs, tenant_id, field_id, season_id, now)
+            data = await _coverage(conn, obs, tenant_id, field_id, season_id, now, user)
         else:
             data = await _soil_plan(conn, obs, tenant_id, field_id, now, local_day, season, crops)
     else:
@@ -706,17 +912,22 @@ def meter_bundle_ref(run_ids: Iterable[str | UUID]) -> str:
     return ids[0] if len(ids) == 1 else "bundle:" + request_digest({"run_ids": ids})
 
 
-async def validate_withdrawals(conn, study: ImpactStudy, *, now: datetime) -> None:
+async def validate_withdrawals(
+    conn, study: ImpactStudy, *, now: datetime
+) -> dict[tuple[str, str], tuple[datetime, datetime]]:
     """Fail closed before saving measured-period ratios or independently reviewing them."""
-    await validate_periods(
+    return await validate_periods(
         conn, (study.baseline, study.current, study.control_baseline, study.control), now=now
     )
 
 
-async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: datetime) -> None:
+async def validate_periods(
+    conn, rows: Iterable[ImpactObservation], *, now: datetime
+) -> dict[tuple[str, str], tuple[datetime, datetime]]:
     if now.utcoffset() is None:
         raise ValueError("aware_clock_required")
     seen: set[str] = set()
+    spans = {}
     for row in rows:
         if row.metered_m3 is None:
             continue
@@ -767,6 +978,8 @@ async def validate_periods(conn, rows: Iterable[ImpactObservation], *, now: date
             raise ValueError("invalid_meter_total") from exc
         if not math.isclose(total, row.metered_m3, rel_tol=1e-12):
             raise ValueError("meter_total_mismatch")
+        spans[(row.field_id, row.season_id)] = (min(windows)[0], max(windows)[1])
+    return spans
 
 
 async def validate_yield_reports(conn, user, rows: Iterable[ImpactObservation]) -> None:

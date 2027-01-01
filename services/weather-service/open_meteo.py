@@ -460,6 +460,7 @@ async def fetch_current(lat: float, lon: float, *, model: str = "best_match") ->
 
 
 def _observed_speed(value: Any) -> float | None:
+    # Provider observations must be JSON numbers. Never coerce text or booleans.
     return _finite_number(value) if isinstance(value, (int, float)) else None
 
 
@@ -715,11 +716,11 @@ def _fill_null_current_from_hourly(
     """يملأ حقولَ ``current`` الفارغة من صفّ الساعة ويُعيد أسماءَها. لا صفّ ⇒ لا ملء."""
     filled: list[str] = []
     for field_name, hourly_key in _CURRENT_FIELDS_WITH_HOURLY_FALLBACK.items():
-        # A rejected observation is not a null. Keep the invalid reading missing.
+        # A present but rejected current observation is not a null to backfill.
         if current.get(hourly_key) is not None or sample.get(field_name) is not None:
             continue
         value = _at(hourly.get(hourly_key) or [], row_idx)
-        if hourly_key in ("wind_speed_10m", "wind_gusts_10m"):
+        if hourly_key in {"wind_speed_10m", "wind_gusts_10m"}:
             value = _observed_speed(value)
         if value is None:
             continue
@@ -849,8 +850,10 @@ def normalize_tile_sample(
         row_idx = row["index"] if row["index"] is not None else -1
         for field_name, hourly_key in _HOURLY_ONLY_SAMPLE_FIELDS.items():
             sample[field_name] = _at(hourly.get(hourly_key) or [], row_idx)
-        filled_from_hourly = _fill_null_current_from_hourly(
-            sample, current, hourly, row_idx if row["policy"] == "exact" else -1
+        filled_from_hourly = (
+            _fill_null_current_from_hourly(sample, current, hourly, row_idx)
+            if row["policy"] == "exact"
+            else []
         )
         limitations = list(row["limitations"])
         hourly_row_time = row["resolved"]

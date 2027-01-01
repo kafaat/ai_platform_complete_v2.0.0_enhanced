@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -159,22 +160,38 @@ async def _journey(monkeypatch) -> dict:
         },
     }
 
-    def with_next_hour(item):
-        start = item["best"]
-        following = start["hour_offset"] + 1
-        return {
-            **item,
-            "frames": [start, {**start, "time": f"+{following}h", "hour_offset": following}],
-        }
+    def plan_at(hour):
+        # Move the evidence with the forecast, including the following day on keyed retries.
+        frames = [
+            {
+                **window["best"],
+                "time": f"+{offset}h",
+                "hour_offset": offset,
+                "weather_time": f"2026-11-{16 + offset // 24:02d}T{offset % 24:02d}:00",
+                "operation": dict(window["best"]["operation"]),
+            }
+            for offset in (hour, hour + 1)
+        ]
+        top = {**window, "best": frames[0], "frames": frames}
+        return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
 
     async def fixed_plan(**_kwargs):
-        confirmed = with_next_hour(window)
-        return {
-            "operations": [confirmed],
-            "recommended_now": [confirmed],
-            "top_recommendation": confirmed,
-        }
+        return plan_at(window["best"]["hour_offset"])
 
+    class ForecastClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            anchor = cls(2026, 11, 16, tzinfo=UTC)
+            return anchor.astimezone(tz) if tz is not None else anchor.replace(tzinfo=None)
+
+    # Match plan_at's UTC origin. Unkeyed saves use the recommended day, so +3..+8
+    # must stay on one date while the keyed +28 retry must still cross midnight.
+    monkeypatch.setattr(weather_router, "datetime", ForecastClock)
+    assert (
+        len({weather_router._recommended_date_from_frame({"hour_offset": h}) for h in range(3, 9)})
+        == 1
+    )
+    assert weather_router._recommended_date_from_frame({"hour_offset": 28}) == "2026-11-17"
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     manager = await owner.fetchval(
         "INSERT INTO users (email, password_hash, full_name, role, tenant_id, active)"
@@ -314,11 +331,7 @@ async def _journey(monkeypatch) -> dict:
         hours = iter(range(3, 9))
 
         async def moving_plan(**_kwargs):
-            offset = next(hours)
-            top = with_next_hour(
-                {**window, "best": {**window["best"], "time": f"+{offset}h", "hour_offset": offset}}
-            )
-            return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
+            return plan_at(next(hours))
 
         path, notes = "/api/v1/weather/tasks/from-operation-plan", f"many-{uuid.uuid4().hex[:8]}"
         body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
@@ -346,6 +359,17 @@ async def _journey(monkeypatch) -> dict:
             for key in ("wx-key-1", "wx-key-2", "wx-key-1")
         ]
         named = [(r["task"]["task_id"], r["weather_decision_id"]) for r in keyed]
+        # Exercise the UTC boundary without consuming extra HTTP rate-limit slots.
+        from api.routers.tasks import weather_task_key
+
+        request = weather_router.WeatherTaskFromPlanRequest(**body)
+        today, tomorrow = (
+            weather_router._recommended_date_from_frame(plan_at(hour)["top_recommendation"]["best"])
+            for hour in (23, 24)
+        )
+        assert (today, tomorrow) == ("2026-11-16", "2026-11-17")
+        assert weather_task_key(request, None, today) != weather_task_key(request, None, tomorrow)
+        assert weather_task_key(request, "k", today) == weather_task_key(request, "k", tomorrow)
         return at_once, named, len((await stored(notes))[0])
 
     async def _decision_service_owns_the_record(field_id):
@@ -385,9 +409,7 @@ async def _journey(monkeypatch) -> dict:
             with monkeypatch.context() as owner_down:
                 owner_down.setattr(task_client, "_owner_call", down)
                 lost = await client.post(path, json=body, headers=headers)
-            later = {"time": "+28h", "hour_offset": 28} if key else {"time": "+4h"}
-            for name, value in later.items():
-                patch.setitem(window["best"], name, value)
+            patch.setitem(window["best"], "hour_offset", 28 if key else 4)
             retry = await client.post(path, json=body, headers=headers)
             calls = len(sent)
             again = await client.post(path, json=body, headers=headers)

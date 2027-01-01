@@ -28,6 +28,7 @@ from fastapi import Body, HTTPException, Query
 from hourly_etc import build_hourly_etc_product
 from lodging_risk import compute_lodging_risk
 from open_meteo import (
+    _hour_offset,
     circuit_breaker_state,
     fetch_archive_hourly_temps,
     fetch_current,  # noqa: F401 — إعادة تصدير للواجهة/الحُرّاس (نمط main.X)
@@ -56,13 +57,9 @@ from tiles import (
 )
 from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
-from shared.weather_input_contract import (
-    Et0Number,
-    Et0WeatherInput,
-    confirmed_spray_starts,
-    spray_time_confirmed,
-    weather_frame_stale,
-)
+from shared.spray_window import confirmed_spray_window
+from shared.weather_frame_timing import spray_frame_time, weather_frame_stale
+from shared.weather_input_contract import Et0Number, Et0WeatherInput
 
 
 def _facade_attr(name: str):
@@ -593,14 +590,17 @@ async def _operation_samples(lat: float, lon: float, hours: str, model: str):
 
 def _frame_operation(frame, operation):
     decision = operation_suitability(frame["sample"], operation)
-    if operation != "spraying":
-        return decision
-    stale = weather_frame_stale(frame.get("cache_state"), frame.get("upstream_error"))
-    if stale or not spray_time_confirmed(frame):
+    if operation == "spraying" and weather_frame_stale(
+        frame.get("cache_state"), frame.get("upstream_error")
+    ):
         decision["safe"] = False
         if decision.get("status") != "insufficient_data":
             decision["suitability"] = "unsafe"
-        decision["limiting_factors"].append("frame_stale" if stale else "frame_time_unconfirmed")
+        decision["limiting_factors"].append("frame_stale")
+    if operation == "spraying" and "hour_offset" in frame and spray_frame_time(frame) is None:
+        decision["safe"] = False
+        decision["suitability"] = decision["status"] = "insufficient_data"
+        decision["limiting_factors"].append("frame_time_unconfirmed")
     return decision
 
 
@@ -615,7 +615,11 @@ def _operation_window_result(lat, lon, operation, model, samples, errors):
         frames.append({**sample, "operation": decision})
         if decision.get("status") == "insufficient_data":
             errors.append(f"{sample['time']}: weather_inputs_incomplete")
-    candidates = confirmed_spray_starts(frames) if operation == "spraying" else frames
+    candidates = (
+        [frame for frame in frames if confirmed_spray_window(frames, frame)]
+        if operation == "spraying"
+        else frames
+    )
     # Keep the highest single-hour observation for diagnostics when no window is confirmed.
     best = best_operation_frame(candidates or frames)
     decision = best["operation"] if best else None
@@ -678,6 +682,7 @@ async def operation_plan(
                 "recommended": bool(
                     best
                     and window["window_confirmed"]
+                    and best["operation"].get("safe")
                     and best["operation"].get("score", 0) >= 0.55
                 ),
                 "priority": (best.get("operation") or {}).get("score", 0) if best else 0,
@@ -1335,7 +1340,9 @@ async def operation_tile_data(
     payload = await tile_data(
         z=z, x=x, y=y, layer="temperature", time=time, model=model, interpolation=interpolation
     )
-    decision = _frame_operation(payload, operation)
+    # A tile has a validated time key but no plan offset. Bind the sample to that key.
+    frame = {**payload, "hour_offset": _hour_offset(payload.get("time", time))}
+    decision = _frame_operation(frame, operation)
     payload.update(
         {
             "layer": f"operation_{operation}",

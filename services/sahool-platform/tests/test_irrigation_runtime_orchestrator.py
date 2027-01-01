@@ -202,7 +202,9 @@ def test_invalid_persisted_jsonb_blocks_at_http_boundary(monkeypatch, column, ba
     monkeypatch.setattr(route, "tenant_connection", tenant_connection)
     monkeypatch.setattr(route, "_field_belongs_to_tenant", AsyncMock(return_value=True))
     monkeypatch.setattr(
-        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "s1"})
+        mod,
+        "resolve_canonical_water_state",
+        AsyncMock(return_value={"season_id": "s1"}),
     )
     hourly = AsyncMock(side_effect=AssertionError("invalid evidence must stop before weather"))
     monkeypatch.setattr(mod, "get_hourly_etc_product", hourly)
@@ -212,7 +214,8 @@ def test_invalid_persisted_jsonb_blocks_at_http_boundary(monkeypatch, column, ba
         "User", (), {"tenant_id": "t1"}
     )()
     response = TestClient(app, raise_server_exceptions=False).post(
-        "/api/v1/fields/f1/irrigation/mpc/hourly-recommendation", json={"persist": False}
+        "/api/v1/fields/f1/irrigation/mpc/hourly-recommendation",
+        json={"persist": False},
     )
     assert response.status_code == 200
     out = response.json()
@@ -378,6 +381,23 @@ async def test_scope_change_while_resolving_daily_weather_stops_hourly_weather(
 
 
 @pytest.mark.asyncio
+async def test_persisted_shared_gate_cannot_replace_a_current_issuer():
+    class GateConn(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            row.update(
+                snapshot={"shared_battery_recommendation_eligible": True},
+                execution_allowed=False,
+            )
+            return row
+
+    gate = await mod._latest_executability_gate(
+        GateConn(), field_id="f1", season_id="s1", capability_digest=D
+    )
+    assert gate is None
+
+
+@pytest.mark.asyncio
 async def test_gate_decodes_blocking_reasons_without_splitting_characters():
     class BlockedConn(FakeConn):
         async def fetchrow(self, sql, *args):
@@ -430,7 +450,10 @@ async def test_orchestrator_fails_closed_without_capability(monkeypatch):
     ("unqualified_fact", "reason"),
     [
         ("graph_version", "canonical_hydraulic_capability_requalification_required"),
-        ("hydraulic_version", "canonical_hydraulic_capability_requalification_required"),
+        (
+            "hydraulic_version",
+            "canonical_hydraulic_capability_requalification_required",
+        ),
         ("battery_scope", "battery_energy_observation_requalification_required"),
     ],
 )
@@ -470,7 +493,9 @@ async def test_unqualified_saved_graph_stops_before_mpc(
 
 
 @pytest.mark.asyncio
-async def test_well_fk_on_old_graph_blocks_even_when_payload_omits_the_well(monkeypatch):
+async def test_well_fk_on_old_graph_blocks_even_when_payload_omits_the_well(
+    monkeypatch,
+):
     class WellGraph(FakeConn):
         async def fetchrow(self, sql, *args):
             row = await super().fetchrow(sql, *args)
@@ -480,7 +505,9 @@ async def test_well_fk_on_old_graph_blocks_even_when_payload_omits_the_well(monk
 
     conn = WellGraph()
     monkeypatch.setattr(
-        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "s1"})
+        mod,
+        "resolve_canonical_water_state",
+        AsyncMock(return_value={"season_id": "s1"}),
     )
     result = await mod.orchestrate_irrigation_recommendation(
         conn, tenant_id="t1", field_id="f1", persist=True
@@ -907,7 +934,10 @@ async def test_operational_window_without_permission_list_through_the_solver(
         tenant_id="synthetic",
         field_id="pivot-a",
         water_state={
-            "forecast": [{"date": "2026-07-13", "kc": 1.0}, {"date": "2026-07-14", "kc": 1.0}],
+            "forecast": [
+                {"date": "2026-07-13", "kc": 1.0},
+                {"date": "2026-07-14", "kc": 1.0},
+            ],
             "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
         },
         capability=capability,
@@ -1104,7 +1134,8 @@ async def test_hourly_schedule_without_a_cap_would_exceed_the_share(monkeypatch)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("efficiency", "status"), [(None, "degraded"), (0.01, "degraded"), (0.8, "verified")]
+    ("efficiency", "status"),
+    [(None, "degraded"), (0.01, "degraded"), (0.8, "verified")],
 )
 async def test_a_schedule_with_net_volumes_is_never_verified(monkeypatch, efficiency, status):
     """The solver finds nothing wrong; only the missing efficiency makes the volumes net."""
@@ -1154,7 +1185,10 @@ async def test_approved_aquifer_share_caps_the_hourly_schedule(monkeypatch, well
 @pytest.mark.parametrize("source_checks", [(False,), (True, False)])
 async def test_source_revocation_blocks_hourly_schedule_without_writes(monkeypatch, source_checks):
     out, _, conn = await _hourly_with_well(
-        monkeypatch, _hourly_aquifer_plan("300"), well_graph=True, source_checks=source_checks
+        monkeypatch,
+        _hourly_aquifer_plan("300"),
+        well_graph=True,
+        source_checks=source_checks,
     )
     assert out["status"] == "blocked"
     assert out["reason"] == "canonical_irrigation_sources_changed"
@@ -1282,7 +1316,9 @@ async def _hourly_at_quarter_past(monkeypatch, *, horizon_hours):
 
 
 @pytest.mark.asyncio
-async def test_a_quota_ending_on_the_solver_hour_boundary_approves_the_plan(monkeypatch):
+async def test_a_quota_ending_on_the_solver_hour_boundary_approves_the_plan(
+    monkeypatch,
+):
     out, reads, _, hour0 = await _hourly_at_quarter_past(monkeypatch, horizon_hours=1)
     assert out.get("status") in {"verified", "degraded"}, out
     # Approval is decided on the solver's own window, 23:00–00:00, never on 23:15–00:15.
@@ -1312,7 +1348,11 @@ async def test_expected_season_mismatch_stops_before_persist(monkeypatch, expect
     monkeypatch.setattr(mod, "_persist_schedule", persist)
     conn = FakeConn()
     result = await mod.orchestrate_irrigation_recommendation(
-        conn, tenant_id="t1", field_id="pivot-a", persist=True, expected_season_id=expected
+        conn,
+        tenant_id="t1",
+        field_id="pivot-a",
+        persist=True,
+        expected_season_id=expected,
     )
     assert result["status"] == "blocked"
     assert result["reason"] == "season_mismatch"
@@ -1364,7 +1404,10 @@ async def test_weather_energy_join_requires_contiguous_horizon(monkeypatch, offs
         tenant_id="synthetic",
         field_id="pivot-a",
         water_state={
-            "forecast": [{"date": "2026-12-12", "kc": 1.0}, {"date": "2026-12-13", "kc": 1.0}],
+            "forecast": [
+                {"date": "2026-12-12", "kc": 1.0},
+                {"date": "2026-12-13", "kc": 1.0},
+            ],
             "evidence": {"location": {"lat": 15.0, "lon": 44.0}},
         },
         capability={"hourly_operating_windows": windows},
@@ -1413,7 +1456,10 @@ async def test_hourly_uses_owner_salinity_gate_before_scheduling(monkeypatch, ki
         row["sampled_at"] -= timedelta(days=3650)
     rows = [row]
     if kind == "mixed":
-        rows = [row, dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0)]
+        rows = [
+            row,
+            dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0),
+        ]
     out, _, conn = await _hourly_with_well(
         monkeypatch, None, well=False, binding_reads=(rows, rows)
     )
@@ -1491,9 +1537,13 @@ async def test_hourly_blocks_assignment_transitions_in_planning_window(
     [
         ("missing", "shared_battery_reservation_required"),
         ("uncommissioned", "shared_battery_commissioning_gate_required"),
+        ("too_long", "shared_battery_horizon_exceeds_24_hours"),
+        ("no_issuer", "shared_battery_commissioning_issuer_unavailable"),
         ("net_only", "shared_battery_application_efficiency_required"),
         ("expired", "shared_battery_reservation_changed"),
         ("replaced", "shared_battery_reservation_changed"),
+        ("gate_changed", "shared_battery_commissioning_gate_changed"),
+        ("malformed_second_gate", "shared_battery_commissioning_gate_changed"),
         ("held", None),
     ],
 )
@@ -1521,14 +1571,27 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
         "field_application_efficiency",
         AsyncMock(return_value=None if case == "net_only" else 0.8),
     )
-    if case == "uncommissioned":
-        monkeypatch.setattr(
-            mod,
-            "_latest_executability_gate",
-            AsyncMock(return_value={"execution_allowed": False, "status": "blocked"}),
-        )
+    # Numeric tests use the actual commissioning producer; here isolate the
+    # non-persistence invariant and the re-read race.
+    proof = {"recommendation_only": True, "execution_allowed": False}
+    gate = {"execution_allowed": False, "status": "blocked", "executability_digest": D}
+    second_gate = {**gate, "executability_digest": "1" * 64} if case == "gate_changed" else gate
+    if case == "malformed_second_gate":
+        second_gate = mod._MalformedCanonicalRow("unreadable commissioning record")
+    monkeypatch.setattr(
+        mod,
+        "_latest_executability_gate",
+        AsyncMock(side_effect=[None if case == "no_issuer" else gate, second_gate]),
+    )
+    monkeypatch.setattr(
+        mod,
+        "shared_battery_recommendation_gate",
+        lambda *, capability, commissioning_gate: (
+            proof if case != "uncommissioned" and commissioning_gate == gate else None
+        ),
+    )
     out = await mod.orchestrate_irrigation_recommendation(
-        conn, tenant_id="t1", field_id="f1", horizon_hours=24
+        conn, tenant_id="t1", field_id="f1", horizon_hours=48 if case == "too_long" else 24
     )
     assert out["execution_allowed"] is False
     if reason:
@@ -1538,5 +1601,12 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
         assert out["mode"] == "recommendation_only"
         assert out["recommendation_only"] is True
         assert out["shared_battery_allocation"] == view["shared_battery_allocation"]
-        saved.assert_awaited_once_with(conn, out)
-    assert reader.await_count == (2 if case in {"expired", "replaced", "held"} else 1)
+        assert out["persistence_status"] == "recommendation_only_not_persisted"
+        assert out["shared_battery_recommendation_gate"] == proof
+        saved.assert_not_awaited()
+    if case == "too_long":
+        reader.assert_not_awaited()
+        return
+    assert reader.await_count == (
+        2 if case in {"expired", "replaced", "gate_changed", "malformed_second_gate", "held"} else 1
+    )

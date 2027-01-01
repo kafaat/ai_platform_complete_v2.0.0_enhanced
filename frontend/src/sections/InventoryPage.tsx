@@ -295,10 +295,12 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
   const traceRequired = item.category === 'pesticide' && !!item.composition;
   const complete = (!supplier || supplierIdPattern.test(supplier)) &&
     (!traceRequired || !!(f.batch_code.trim() && supplier && f.production_date && f.expiry_date));
-  const dates = [f.production_date, f.received_at, f.expiry_date].filter(Boolean);
+  const today = new Date().toISOString().slice(0, 10);
+  const futureReceipt = f.received_at > today;
+  const dates = [f.production_date, f.received_at || today, f.expiry_date].filter(Boolean);
   const outOfOrder = dates.some((date, i) => i > 0 && date < dates[i - 1]);
   const validQuantity = validStockAmount(f.quantity);
-  const canSave = complete && !outOfOrder && validQuantity;
+  const canSave = complete && !futureReceipt && !outOfOrder && validQuantity;
   const onSubmit = () => {
     if (!canSave) return;
     const batch: NewInventoryBatch = {
@@ -350,7 +352,8 @@ function AddBatchForm({ item, onClose }: { item: InventoryItem; onClose: () => v
           <Input label="ملاحظات" value={f.notes} onChange={val => setF(v => ({ ...v, notes: val }))} />
         </div>
       </div>
-      {outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
+      {futureReceipt && <p role="alert" className="text-xs mt-3">لا يمكن تسجيل استلام في المستقبل.</p>}
+      {!futureReceipt && outOfOrder && <p role="alert" className="text-xs mt-3">يجب ترتيب التواريخ من الإنتاج إلى الاستلام ثم الانتهاء.</p>}
       {mut.isError && (
         <p role="alert" className="text-xs mt-3" style={{ color: T.warn }}>{errDetail(mut.error, 'تعذّر إضافة الدفعة. تحقّق من البيانات ومن أن تاريخ الاستلام ليس في المستقبل.')}</p>
       )}

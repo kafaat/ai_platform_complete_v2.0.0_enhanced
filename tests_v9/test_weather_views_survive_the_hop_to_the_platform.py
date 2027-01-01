@@ -366,16 +366,17 @@ async def test_spray_plan_survives_the_hop_to_alert_and_task(monkeypatch, scenar
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("operation", "speed_ms", "fresh", "safe"),
+    ("operation", "speed_ms", "fresh", "timed", "safe"),
     [
-        ("spraying", 2, True, True),
-        ("spraying", 8, True, False),
-        ("spraying", 2, False, False),
-        ("harvesting", 8, True, True),
+        ("spraying", 2, True, True, True),
+        ("spraying", 2, True, False, False),
+        ("spraying", 8, True, True, False),
+        ("spraying", 2, False, True, False),
+        ("harvesting", 8, True, True, True),
     ],
 )
 async def test_operation_tile_preserves_the_owners_spray_veto(
-    monkeypatch, operation, speed_ms, fresh, safe
+    monkeypatch, operation, speed_ms, fresh, timed, safe
 ):
     """A positive quality score must not turn an unsafe or stale tile into a spray signal."""
     monkeypatch.syspath_prepend(str(_ROOT / "services" / "sahool-platform"))
@@ -391,6 +392,8 @@ async def test_operation_tile_preserves_the_owners_spray_veto(
             wind_gusts_10m_kmh=28,
             precipitation_mm=0,
         )
+        if timed:
+            sample["time"] = "2026-08-27T09:15"
         return sample, "fresh" if fresh else "stale_fallback", 0, None
 
     async def transport(path, *, params):

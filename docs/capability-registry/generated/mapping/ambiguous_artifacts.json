@@ -6271,7 +6271,7 @@
     "candidates": [
       {
         "capability_id": "FM-002",
-        "score": 10,
+        "score": 11,
         "signals": [
           "content:farm",
           "content:farms"
@@ -6848,7 +6848,7 @@
     "candidates": [
       {
         "capability_id": "FM-002",
-        "score": 11,
+        "score": 12,
         "signals": [
           "content:farm",
           "content:farms"
@@ -6860,14 +6860,6 @@
         "signals": [
           "content:as applied irrigation",
           "content:irrigation receipt"
-        ]
-      },
-      {
-        "capability_id": "OPS-003",
-        "score": 8,
-        "signals": [
-          "content:Scouting",
-          "dedup:Scouting=scouting"
         ]
       }
     ]
@@ -7399,29 +7391,6 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
-        ]
-      }
-    ]
-  },
-  {
-    "path": "services/weather-service/weather_runtime.py",
-    "kind": "backend",
-    "candidates": [
-      {
-        "capability_id": "WX-008",
-        "score": 11,
-        "signals": [
-          "content:operation window",
-          "content:Operation windows"
-        ]
-      },
-      {
-        "capability_id": "WX-002",
-        "score": 9,
-        "signals": [
-          "content:forecast",
-          "content:Weather forecast",
-          "dedup:Weather forecast=weather forecast"
         ]
       }
     ]

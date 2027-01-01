@@ -138,6 +138,19 @@ test('pesticide labels carry explicit concentration units and require traceable 
   await dialog.getByLabel(/حدّ إعادة الطلب/).fill('-1');
   await expect(save).toBeDisabled();
   await dialog.getByLabel(/حدّ إعادة الطلب/).fill('0');
+  await dialog.getByLabel(/وحدة التركيز 1/).selectOption('g/kg');
+  await dialog.getByLabel(/^التركيز 1/).fill('960');
+  await dialog.getByLabel(/وحدة التركيز 2/).selectOption('% w/w');
+  await expect(save).toBeEnabled();
+  await dialog.getByLabel(/^التركيز 1/).fill('961');
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/وحدة التركيز 1/).selectOption('% v/v');
+  await dialog.getByLabel(/وحدة التركيز 2/).selectOption('% v/v');
+  await dialog.getByLabel(/^التركيز 1/).fill('97');
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/^التركيز 1/).fill('12.5');
+  await dialog.getByLabel(/وحدة التركيز 1/).selectOption('g/L');
+  await dialog.getByLabel(/وحدة التركيز 2/).selectOption('% w/v');
   const itemPost = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === items);
   await save.click();
   expect((await itemPost).postDataJSON()).toMatchObject({ category: 'pesticide', composition, reorder_level: 0 });
@@ -153,6 +166,11 @@ test('pesticide labels carry explicit concentration units and require traceable 
   await dialog.getByLabel(/تاريخ الانتهاء/).fill('2026-12-31');
   await dialog.getByLabel(/تاريخ الاستلام/).fill('2025-12-31');
   await expect(receive).toBeDisabled();
+  await dialog.getByLabel(/تاريخ الانتهاء/).fill('2099-12-31');
+  await dialog.getByLabel(/تاريخ الاستلام/).fill('2099-01-01');
+  await expect(receive).toBeDisabled();
+  await expect(dialog.getByText('لا يمكن تسجيل استلام في المستقبل.')).toBeVisible();
+  await dialog.getByLabel(/تاريخ الانتهاء/).fill('2026-12-31');
   await dialog.getByLabel(/تاريخ الاستلام/).fill('2026-01-02');
   await expect(receive).toBeDisabled();
   await dialog.getByLabel(/معرّف المورّد/).fill('not-a-uuid');
@@ -224,6 +242,18 @@ test('expiring batch shortcut rejects a legacy unfiltered ledger instead of show
   await expect(page.getByText(/unrelated-field/)).toHaveCount(0);
 });
 
+
+for (const role of ['worker', 'agronomist']) {
+  test(`inventory stays read-only for ${role}`, async ({ page }) => {
+    await seedAuthAndRoutes(page, role);
+    await page.route(url => url.pathname === '/api/v1/inventory/items', route =>
+      route.fulfill({ json: [{ ...baseItem, item_id: 'r', name: 'صنف للقراءة', total_quantity: 1 }] }));
+    await page.route(url => url.pathname === '/api/v1/inventory/expiring', route => route.fulfill({ json: [] }));
+    await page.goto('/ops/inventory');
+    await expect(page.getByText('صنف للقراءة').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /إضافة (صنف|دفعة)/ })).toHaveCount(0);
+  });
+}
 test('owner reviews suppliers with retry-safe keys and uses the returned revision for revocation', async ({ page }) => {
   await seedAuthAndRoutes(page, 'owner');
   const requests: { key: string; body: unknown }[] = [];

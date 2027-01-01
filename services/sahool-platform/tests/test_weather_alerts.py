@@ -327,3 +327,123 @@ def test_alert_requires_distinct_confirmed_hours(calm_spray_plan, case):
     assert "excellent_spray_window" not in _types(derive_weather_alerts(sample, plan))
     veto = next(s for s in spray_signals_from_operation_plan(plan) if s.signal_type == SPRAY_UNSAFE)
     assert veto.confidence_score == 0 and veto.payload["basis"] == "unconfirmed"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "midnight",
+        "missing_safe",
+        "missing_decision",
+        "bad_date",
+        "overflow",
+        "null_safe",
+        "numeric_safe",
+        "text_safe",
+        "false_offset",
+        "wrong_time",
+        "wrong_operation",
+        "frame_stale",
+        "frame_time_unconfirmed",
+        "shifted_anchor",
+        "shifted_current",
+        "invalid_anchor",
+        "invalid_suitability",
+        "invalid_status",
+        "boolean_score",
+        "padded_rain",
+        "text_factors",
+        "numeric_factors",
+        "malformed_factor",
+        "bad_sample",
+        "duplicate_plan",
+        "unusable_frames",
+        "different_zones",
+    ],
+)
+def test_timed_spray_alert_signal_and_save_agree(calm_spray_plan, change):
+    """A malformed second hour must never turn a save refusal into an excellent alert."""
+    from api.weather_advice import _operation_plan_save_refusal
+    from core.weather_signals import (
+        SPRAY_UNSAFE,
+        SPRAY_WINDOW_OPEN,
+        spray_signals_from_operation_plan,
+    )
+
+    sample, frames, plan = calm_spray_plan
+    for offset, stamp in enumerate(("2026-12-31T23:15", "2027-01-01T00:00")):
+        frames[offset].update(
+            time="now" if offset == 0 else "+1h",
+            weather_time=stamp,
+            sample=dict(
+                time=stamp,
+                time_resolution=dict(
+                    policy="exact" if offset else "current",
+                    requested_offset_hours=offset,
+                    delta_hours=0,
+                    anchor="2026-12-31T23:00" if offset else stamp,
+                    target=stamp,
+                    resolved=stamp,
+                ),
+            ),
+        )
+        frames[offset]["operation"].update(safe=True, operation="spraying")
+    item = plan["operations"][0]
+    item.update(recommended=True, best=frames[0])
+    following = frames[1]
+    decision = following["operation"]
+    resolution = following["sample"]["time_resolution"]
+    if change == "missing_safe":
+        del decision["safe"]
+    elif change == "missing_decision":
+        following.pop("operation")
+    elif change == "bad_date":
+        resolution["target"] = "2027-02-30T00:00"
+    elif change == "overflow":
+        resolution["anchor"] = "9999-12-31T23:00"
+    elif change in ("null_safe", "numeric_safe", "text_safe"):
+        decision["safe"] = {"null_safe": None, "numeric_safe": 0, "text_safe": "false"}[change]
+    elif change == "false_offset":
+        frames.append({**following, "hour_offset": True})
+    elif change == "wrong_time":
+        following["time"] = "+3h"
+    elif change == "wrong_operation":
+        decision["operation"] = "harvesting"
+    elif change in ("frame_stale", "frame_time_unconfirmed"):
+        # A cached decision may retain the reason even after its safety flag changes.
+        decision["limiting_factors"] = [change]
+    elif change == "shifted_anchor":
+        resolution["anchor"] = "2026-12-31T20:00"
+    elif change == "shifted_current":
+        frames[0]["sample"]["time_resolution"]["anchor"] = "2026-12-31T22:15"
+    elif change == "invalid_anchor":
+        resolution["anchor"] = None
+    elif change in ("invalid_suitability", "invalid_status"):
+        decision[change.removeprefix("invalid_")] = {}
+    elif change == "boolean_score":
+        frames[0]["operation"]["score"] = True
+    elif change == "padded_rain":
+        decision["limiting_factors"] = [" rain_present "]
+    elif change in ("text_factors", "numeric_factors", "malformed_factor"):
+        decision["limiting_factors"] = {
+            "text_factors": "rain_present",
+            "numeric_factors": 1,
+            "malformed_factor": [{}],
+        }[change]
+    elif change == "bad_sample":
+        following["sample"] = []
+    elif change == "duplicate_plan":
+        plan["operations"].append(dict(item))
+    elif change == "unusable_frames":
+        item["frames"] = 1
+    elif change == "different_zones":
+        following["weather_time"] = "2027-01-01T00:00Z"
+        following.pop("sample")
+
+    allowed = change == "midnight"
+    signals = spray_signals_from_operation_plan(plan)
+    assert {s.signal_type for s in signals} == {SPRAY_WINDOW_OPEN if allowed else SPRAY_UNSAFE}
+    if not allowed:
+        assert signals[0].payload["basis"] == "unconfirmed"
+    assert ("excellent_spray_window" in _types(derive_weather_alerts(sample, plan))) is allowed
+    assert (_operation_plan_save_refusal(item, plan=plan) is None) is allowed

@@ -15720,12 +15720,15 @@
         "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/execution_feedback.py",
-        "services/sahool-platform/api/farm_scope.py"
+        "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/api/task_irrigation_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "code_writers": [
         "services/decision-service/tests/test_farm180_browser_readback.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/sahool-platform/api/farm_scope.py",
+        "services/sahool-platform/tests/test_extension_observations.py",
         "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py"
       ],
@@ -16049,11 +16052,13 @@
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/tests/test_extension_measurement_contract.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/simple_farm_book.py",
-        "services/sahool-platform/tests/test_extension_measurement_contract.py"
+        "services/sahool-platform/tests/test_extension_measurement_contract.py",
+        "services/sahool-platform/tests/test_extension_program.py"
       ],
       "created_in": "v211_simple_farm_book.sql",
       "has_tenant_id": true,
@@ -17998,6 +18003,7 @@
       "code_readers": [
         "services/mcp_servers/market_db_authz.py",
         "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/field_aggregate.py",
         "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/core/farm_operations_ledger.py"
       ],
@@ -19883,6 +19889,7 @@
       "code_writers": [
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py",
         "services/scout-ingest-service/tests/test_evidence_ledgers_live.py"
       ],
@@ -23517,6 +23524,7 @@
       "code_writers": [
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/tests/test_extension_observations.py",
+        "services/sahool-platform/tests/test_extension_program.py",
         "services/sahool-platform/tests/test_extension_rules.py"
       ],
       "created_in": "v156_durable_soil_lab_workflow.sql",
@@ -25055,7 +25063,9 @@
         "services/sahool-platform/api/weather_alerts.py",
         "services/sahool-platform/tests/test_decision_playbook.py",
         "services/sahool-platform/tests/test_field_bound_decision_playbook_w1_17.py",
+        "services/sahool-platform/tests/test_spray_evidence_shape.py",
         "services/sahool-platform/tests/test_weather_alerts.py",
+        "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
         "services/sahool-platform/tests/test_weather_signals.py",
         "services/weather-service/owner_commands/weather_signals.py"

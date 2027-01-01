@@ -2598,6 +2598,7 @@ async def ingest_execution_receipt(
 
 
 class ExecutionOutcomeVerificationIn(KeepsUndeclaredKeys):
+    irrigation_receipt: dict[str, Any] | None = None
     execution_plan_id: str
     dispatch_authorization_id: str
     decision_id: str

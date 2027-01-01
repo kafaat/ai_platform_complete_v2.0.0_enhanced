@@ -56,7 +56,7 @@ from api.weather_service_client import (
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
-from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, weather_frame_stale
+from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, weather_frame_stale
 
 decisions = import_module("services.agriai-engine.decision_commands")
 
@@ -2591,7 +2591,7 @@ async def weather_create_task_from_operation_plan(
     top = plan.get("top_recommendation") or {}
     # G1: only a window the plan recommends and states safe becomes a task (a pending task,
     # nothing is operated). A refusal names its reason, before any database work.
-    refusal = _operation_plan_save_refusal(top)
+    refusal = _operation_plan_save_refusal(top, plan=plan)
     if req.dry_run:
         draft = None
         if refusal is None:
@@ -2678,7 +2678,7 @@ async def weather_recommendation_from_operation_plan(
     )
     # G1: a window the plan does not recommend, or does not state safe, is never saved as a
     # recommendation. A refusal names its reason, before any database work.
-    refusal = _operation_plan_save_refusal(plan.get("top_recommendation"))
+    refusal = _operation_plan_save_refusal(plan.get("top_recommendation"), plan=plan)
     payload = (
         _recommendation_payload_from_plan(req.field_id, plan, crop=req.crop)
         if refusal is None

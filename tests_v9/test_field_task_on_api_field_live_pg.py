@@ -127,19 +127,19 @@ async def _journey(monkeypatch) -> dict:
 
     # The operation plan is read from the weather service; this file measures the task write,
     # so the plan is a fixed spraying window instead of a network call. Only a window the plan
-    # recommends and states safe may be saved (G1), so the fixed window carries those flags.
+    # recommends and supports with two consecutive safe hours may be saved.
     async def fixed_plan(**_kwargs):
         frames = [
-            {"hour_offset": h, "operation": {"operation": "spraying", "safe": True}} for h in (0, 1)
-        ]
-        return {
-            "top_recommendation": {
-                "operation": "spraying",
-                "recommended": True,
-                "best": frames[0],
-                "frames": frames,
+            {
+                "hour_offset": hour,
+                "time": f"+{hour}h",
+                "weather_time": f"2026-11-16T{hour:02d}:00",
+                "operation": {"operation": "spraying", "safe": True, "score": 0.9},
             }
-        }
+            for hour in (3, 4)
+        ]
+        window = {"operation": "spraying", "recommended": True, "best": frames[0], "frames": frames}
+        return {"operations": [window], "recommended_now": [window], "top_recommendation": window}
 
     monkeypatch.setattr(weather_router, "weather_operation_plan", fixed_plan)
     users = {}

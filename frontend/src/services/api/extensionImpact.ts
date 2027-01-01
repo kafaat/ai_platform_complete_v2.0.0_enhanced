@@ -10,9 +10,14 @@ export const periods = [
 ] as const;
 export type OwnerEconomics = {
   causal_attribution: false;
+  emissions?: {
+    basis: 'recorded_activities_only'; matched_activities: number; sha256: string;
+    diesel_kg_co2e: number | null; fertilizer_kg_co2e: number | null;
+    grid_kg_co2e: number | null; covered_total_kg_co2e: number;
+  };
   task_bookings: Array<{
     currency: string; income: string | null; cost: string | null; booked_margin: string | null;
-    entries_sha256: string;
+    entries_sha256: string; booked_return_on_cost_pct?: string | null;
   }>;
   pump_registry: { revision: string; matched_readings: number; sha256: string } | null;
 };
@@ -38,6 +43,10 @@ export type Cohort = {
   comparison: {
     status: 'blocked' | 'partial' | 'descriptive'; reason: string | null;
     assignment: 'declared'; causal_claim: false; promotion_signal: false;
+    exposure_status?: 'unverified' | 'attested';
+    sensitivity?: Partial<Record<Metric, {
+      B_sd: number; C_sd: number; C_minus_B_min: number; C_minus_B_max: number;
+    } | null>>;
     matched_pairs: { B: number; C: number }; min_replications: number;
     currency: string | null;
     metrics: Partial<Record<Metric, Record<typeof contrasts[number], number> | null>>;
@@ -67,6 +76,7 @@ export type ExtensionReport = {
   advisory_only: true;
   consent_active: boolean;
   can_review: boolean;
+  reviewable_arm?: 'B' | 'C';
   /** Visible only to the owner or enrolled farmer (server permission). */
   reviewer_id?: string | null;
   expires_at?: string | null;
@@ -84,12 +94,25 @@ const currency = (value: string) => typeof value === 'string' && /^[A-Z]{3}$/.te
 const digest = (value: string) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const amount = (value: string | null) => value === null || (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value));
 
-function validEconomics({ causal_attribution, pump_registry: pump, task_bookings: rows }: OwnerEconomics) {
+function validEconomics({ causal_attribution, pump_registry: pump, task_bookings: rows, emissions }: OwnerEconomics) {
+  if (emissions !== undefined) {
+    if (!emissions || emissions.basis !== 'recorded_activities_only' || !digest(emissions.sha256)
+      || !count(emissions.matched_activities)) return false;
+    const { diesel_kg_co2e: fuel, fertilizer_kg_co2e: fertilizer, grid_kg_co2e: grid, covered_total_kg_co2e: total } = emissions;
+    const sources = [fuel, fertilizer].filter(v => v !== null).length;
+    if ((!sources && grid === null) || (grid !== null && !pump)
+      || (sources === 0) !== (emissions.matched_activities === 0) || sources > emissions.matched_activities
+      || ![fuel, fertilizer, grid].every(v => v === null || (Number.isFinite(v) && v >= 0))
+      || !Number.isFinite(total) || total < 0
+      || Math.abs((fuel ?? 0) + (fertilizer ?? 0) + (grid ?? 0) - total) > 1e-12 * total) return false;
+  }
   return causal_attribution === false && Array.isArray(rows)
-    && (pump === null ? rows.length > 0 : label(pump?.revision) && digest(pump.sha256)
+    && (pump === null ? rows.length > 0 || !!emissions : label(pump?.revision) && digest(pump.sha256)
       && count(pump.matched_readings) && pump.matched_readings > 0)
     && rows.every(row => currency(row?.currency) && digest(row.entries_sha256)
       && [row.income, row.cost, row.booked_margin].every(amount)
+      && (row.booked_return_on_cost_pct == null || (row.booked_margin !== null && Number(row.cost) > 0
+        && typeof row.booked_return_on_cost_pct === 'string' && /^-?\d+\.\d{4}$/.test(row.booked_return_on_cost_pct)))
       && (row.booked_margin === null) === (row.income === null || row.cost === null))
     && new Set(rows.map(row => row.currency)).size === rows.length;
 }
@@ -126,6 +149,15 @@ function validCohort({ group_id, network: n, comparison: c }: Cohort) {
     || !Array.isArray(n.lead_fields) || n.lead_fields.length < n.lead_count || n.lead_fields.length > n.registered_fields
     || !n.lead_fields.every(field => label(field?.field_id) && label(field.season_id))
     || !c.metrics || typeof c.metrics !== 'object' || Array.isArray(c.metrics) || !c.min_replications) return false;
+  if (c.exposure_status === 'attested') {
+    if (c.status === 'blocked' || !metricKeys.every(key => {
+      const row = c.sensitivity?.[key];
+      if (c.metrics[key] === null) return row === null;
+      return !!row && [row.B_sd, row.C_sd, row.C_minus_B_min, row.C_minus_B_max].every(Number.isFinite)
+        && row.B_sd >= 0 && row.C_sd >= 0 && row.C_minus_B_min <= row.C_minus_B_max;
+    })) return false;
+  } else if ((c.exposure_status !== undefined && c.exposure_status !== 'unverified')
+    || Object.keys(c.sensitivity ?? {}).length) return false;
   if (c.status === 'blocked') return !!c.reason && typeof c.reason === 'string' && !Object.keys(c.metrics).length;
   return ['partial', 'descriptive'].includes(c.status) && c.reason === null
     && Math.min(c.matched_pairs.B, c.matched_pairs.C) >= c.min_replications
@@ -165,6 +197,7 @@ export async function fetchExtensionReport(scope: Scope) {
   if (data?.field_id !== fieldId || data.season_id !== seasonId || data.advisory_only !== true
     || !Number.isSafeInteger(data.revision) || data.revision < 0
     || !['unregistered', 'pending', 'reviewed', 'disputed'].includes(data.review_status)
+    || (data.reviewable_arm != null && (!['B','C'].includes(data.reviewable_arm) || !data.can_review || !data.consent_active))
     || typeof data.consent_active !== 'boolean' || typeof data.can_review !== 'boolean'
     || ((data.reviewer_id != null || data.expires_at != null)
       && (!data.consent_active || typeof data.reviewer_id !== 'string' || !data.reviewer_id.trim()
@@ -222,8 +255,9 @@ export async function fetchFarmerRecord(scope: Scope) {
   return row;
 }
 
-export function reviewExtensionReport(scope: Scope, revision: number, verdict: Verdict, reason: string) {
-  return submitExtension(scope, revision, { kind: 'review', verdict, reason });
+type Exposure = { exposure_arm: 'B' | 'C'; exposure_ref: string };
+export function reviewExtensionReport(scope: Scope, revision: number, verdict: Verdict, reason: string, exposure?: Exposure) {
+  return submitExtension(scope, revision, { kind: 'review', verdict, reason, ...exposure });
 }
 
 export async function submitExtension(

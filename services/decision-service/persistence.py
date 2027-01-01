@@ -5966,6 +5966,40 @@ def _authoritative_execution_outcome(row: Any, *, replay: bool) -> dict[str, Any
     }
 
 
+def _has_metered_outcome(source, payload, *, tenant_id, verified_by, execution_request_id):
+    from shared import irrigation_outcome_receipt as proof
+
+    receipt = _jsonish(source.get("receipt_payload"))
+    if (
+        source.get("target_type") != "equipment"
+        or source.get("operation_type") != "irrigation"
+        or not isinstance(receipt, dict)
+        or receipt.get("adapter") != "actuator-service"
+        or receipt.get("command") != "open"
+        or receipt.get("device_id") != source.get("target_id")
+        or receipt.get("actuator_mode") != "real"
+        or receipt.get("published") is not True
+        or receipt.get("simulated", False) is not False
+        or receipt.get("publish_only", False) is not False
+        or receipt.get("device_validation") != "ok"
+        or not getattr(payload, "irrigation_receipt", None)
+    ):
+        return False
+    scope = proof.binding(
+        tenant_id=tenant_id,
+        field_id=source["field_id"],
+        season_id=source["season_id"],
+        request_id=execution_request_id,
+        wire_id=proof.open_wire_id(_jsonish(source["command_payload"]), execution_request_id),
+        device_id=source["target_id"],
+        verified_by=verified_by,
+        request=payload.model_dump(),
+    )
+    return proof.matches(
+        scope, payload.irrigation_receipt, actual=payload.actual, metrics=payload.metrics
+    )
+
+
 def _equipment_receipt_evidence_gap(receipt_payload: Any) -> str:
     """Explain why the adapter's delivery receipt cannot attest physical execution."""
     receipt = _jsonish(receipt_payload)
@@ -6035,7 +6069,8 @@ async def verify_execution_outcome(
             source = await conn.fetchrow(
                 """SELECT r.execution_request_id,r.execution_plan_id,r.dispatch_authorization_id,
                           r.decision_id,r.status,r.receipt_id,r.receipt_status,
-                          r.target_type,r.receipt_payload,r.requested_by,d.field_id,
+                          r.target_type,r.target_id,r.operation_type,r.command_payload,
+                          r.receipt_payload,r.requested_by,d.field_id,
                           COALESCE(d.season_id,d.decision_value->>'season_id') AS season_id,
                           a.receipt_id AS attempt_receipt_id,
                           a.receipt_status AS attempt_receipt_status
@@ -6080,6 +6115,13 @@ async def verify_execution_outcome(
             if (
                 payload.verification_state == "verified_success"
                 and source.get("target_type") != "task"
+                and not _has_metered_outcome(
+                    source,
+                    payload,
+                    tenant_id=tenant_id,
+                    verified_by=verified_by,
+                    execution_request_id=execution_request_id,
+                )
             ):
                 return {
                     "status": "conflict",

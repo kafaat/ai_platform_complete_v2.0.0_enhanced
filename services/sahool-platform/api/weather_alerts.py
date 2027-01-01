@@ -28,7 +28,7 @@ import math
 
 from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
 
-from shared.weather_input_contract import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
+from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
 
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
 STRONG_WIND_SPEED_KMH = 25.0  # سرعة رياح مستدامة تُعدّ قويّة

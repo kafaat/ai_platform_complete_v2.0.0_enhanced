@@ -168,6 +168,84 @@ def test_other_object_name_keeps_existing_upload_behavior(immutable_bucket, tmp_
     assert immutable_bucket.objects == {key: b"second"}
 
 
+@pytest.fixture
+def zarr_identity():
+    return {
+        "tenant_id": "farm-a",
+        "field_id": "field-1",
+        "indicator": "NDVI",
+        "acquisition_date": "2026-10-18",
+        "asset_id": "a1",
+        "row_version": 2,
+        "scene_id": "S2-A",
+        "geometry_revision": 3,
+        "field_geometry_hash": "b" * 64,
+        "algorithm_version": "v1",
+        "qa_mask_version": "qa2",
+    }
+
+
+def test_zarr_publication_is_bound_to_identity_and_immutable(immutable_bucket, zarr_identity):
+    client = object_store._client()
+    anchor = "e" * 64
+
+    def ready(identity, value):
+        assert identity == zarr_identity
+        assert value == anchor
+        assert not immutable_bucket.objects
+        return True
+
+    key = object_store.commit_zarr_generation(client, zarr_identity, anchor, verify_ready=ready)
+    assert immutable_bucket.objects == {key: anchor.encode("ascii")}
+    reordered = dict(reversed(zarr_identity.items()))
+    assert object_store.require_zarr_generation(client, reordered, anchor) == key
+    assert immutable_bucket.closed == [True]
+    for name in zarr_identity:
+        changed = {**zarr_identity, name: "other"}
+        assert object_store.zarr_commit_key(changed) != key
+    # Retrying the same conditional write is allowed, replacing it is not.
+    retry = dict(verify_ready=lambda *_: True)
+    assert object_store.commit_zarr_generation(client, reordered, anchor, **retry) == key
+    with pytest.raises(object_store.ObjectStoreUploadError):
+        object_store.commit_zarr_generation(client, reordered, "d" * 64, **retry)
+    assert immutable_bucket.objects == {key: anchor.encode("ascii")}
+
+
+@pytest.mark.parametrize("corrupt", [b"d" * 64, b"e" * 63, b"e" * 65])
+def test_zarr_read_refuses_corrupt_marker_and_closes_stream(
+    immutable_bucket, zarr_identity, corrupt
+):
+    key = object_store.zarr_commit_key(zarr_identity)
+    immutable_bucket.objects[key] = corrupt
+    with pytest.raises(ValueError, match="zarr_commit_mismatch"):
+        object_store.require_zarr_generation(object_store._client(), zarr_identity, "e" * 64)
+    assert immutable_bucket.closed == [True]
+
+
+@pytest.mark.parametrize("anchor", [None, "g" * 64, "a" * 63, "a" * 65])
+def test_bad_zarr_anchor_is_rejected_before_upload(immutable_bucket, zarr_identity, anchor):
+    with pytest.raises(ValueError, match="invalid_zarr_anchor"):
+        object_store.commit_zarr_generation(
+            object_store._client(), zarr_identity, anchor, verify_ready=lambda *_: True
+        )
+    assert immutable_bucket.attempts == 0
+
+
+def test_zarr_refuses_incomplete_scope_unverified_content_and_fallback(
+    immutable_bucket, zarr_identity, monkeypatch
+):
+    for identity in (dict(zarr_identity, tenant_id=""), dict(zarr_identity, extra=1)):
+        with pytest.raises(ValueError, match="incomplete_zarr_identity"):
+            object_store.zarr_commit_key(identity)
+    args = (object_store._client(), zarr_identity, "d" * 64)
+    with pytest.raises(ValueError, match="unverified_zarr_generation"):
+        object_store.commit_zarr_generation(*args, verify_ready=lambda *_: 1)
+    monkeypatch.setattr(object_store, "S3_ALLOW_FILE_FALLBACK", "true")
+    with pytest.raises(object_store.StoreUnavailable, match="conditional object store required"):
+        object_store.commit_zarr_generation(*args, verify_ready=lambda *_: True)
+    assert immutable_bucket.attempts == 0
+
+
 if __name__ == "__main__":
     test_to_gdal_path()
     test_disabled_behavior()

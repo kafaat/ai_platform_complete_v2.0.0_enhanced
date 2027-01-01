@@ -16,7 +16,14 @@ def check_hourly_budgets(path: Path) -> None:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # The real solver now imports the pure commissioning contract via `api`.
+    # Resolve that package from the same service tree, even for a direct CI invocation.
+    platform_root = str(path.resolve().parents[1])
+    sys.path.insert(0, platform_root)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(platform_root)
     start = datetime(2026, 7, 13, 20, tzinfo=UTC)
     digest = "a" * 64
     forecast = [
@@ -189,6 +196,8 @@ if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not sh
     return _blocked(field_id=field_id, reason=graph_blocker)
 solver_capability = capability
 if shared_battery:
+    if horizon_hours > 24:
+        return _blocked(field_id=field_id, reason="shared_battery_horizon_exceeds_24_hours")
     solver_capability = await _read_shared_battery_mpc_constraints(
         conn, graph=capability, tenant_id=tenant_id, field_id=field_id, season_id=season_id
     )

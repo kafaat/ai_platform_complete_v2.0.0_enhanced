@@ -44,7 +44,7 @@ from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
 from api.feature_registry import is_enabled
 from api.idempotency import request_digest, take_lock
 from api.platform_runtime import _db_unavailable, tenant_connection
-from api.task_irrigation_observations import Observation, PestVisit, resolve_observation
+from api.task_irrigation_observations import Observation, PestVisit, SoilPlan, resolve_observation
 from shared.farm_clock import farm_zone
 
 _LOOP_AR = {
@@ -457,6 +457,8 @@ class Impact(_Command):
 
 
 class Review(_Command):
+    exposure_arm: Literal["B", "C"] | None = None
+    exposure_ref: _Key | None = None
     kind: Literal["review"]
     verdict: Literal["reviewed", "disputed"]
     reason: _Reason
@@ -725,15 +727,24 @@ async def _study(conn, user, events, scope, field, after, now, *, calendar=None)
         and request_digest(json.loads(task["outcome"] or "{}")) == verification["outcome_digest"],
         "stale_execution_evidence",
     )
-    await validate_withdrawals(conn, study, now=now)
+    spans = await validate_withdrawals(conn, study, now=now)
     await validate_yield_reports(
         conn, user, (study.baseline, study.control_baseline, study.current, study.control)
     )
     if after.get("owner_economics"):
         from api.farm_ledger_amounts import owner_economics
 
+        # Only a persisted impact has a previous result. New submissions have none.
+        previous = after.get("result", {}).get("owner_economics", {}).get("pump_registry")
         result["owner_economics"] = await owner_economics(
-            conn, study, field["farm_id"], selected["task_id"], now, windows=windows
+            conn,
+            study,
+            field["farm_id"],
+            selected["task_id"],
+            now,
+            windows=windows,
+            meter_spans=spans,
+            recorded_pump_sha256=previous.get("sha256") if previous else None,
         )
     return result
 
@@ -747,10 +758,15 @@ async def _still_as_recorded(
     stored result stays readable and is marked, and nobody can approve it until it matches.
     """
     try:
-        return (
-            await _study(conn, user, events, scope, field, impact, now, calendar=calendar)
-            == impact["result"]
-        )
+        current = await _study(conn, user, events, scope, field, impact, now, calendar=calendar)
+        recorded = impact["result"]
+        # A derived ratio was absent in R9. Still compare every original amount and digest.
+        old = recorded.get("owner_economics", {}).get("task_bookings", [])
+        new = current.get("owner_economics", {}).get("task_bookings", [])
+        if old and all("booked_return_on_cost_pct" not in item for item in old):
+            for item in new:
+                item.pop("booked_return_on_cost_pct", None)
+        return current == recorded
     except HTTPException as exc:
         if exc.status_code >= 500:
             raise
@@ -903,6 +919,20 @@ async def _validate_pending(conn, scope, field, events, recommendation):
     )
 
 
+async def _exposure_current(conn, user, scope, events, now):
+    from api.task_irrigation_observations import coverage_current
+
+    sensor = _last(events, "sensor_coverage")
+    task = _last(events, "recommendation")
+    return bool(
+        sensor
+        and task
+        and sensor.get("covered") is True
+        and sensor["revision"] < task["revision"]
+        and await coverage_current(conn, sensor, scope, now, user)
+    )
+
+
 async def _decide(conn, user, scope, field, events, cmd, now):
     actor = str(user.user_id)
     data = cmd.model_dump(mode="json")
@@ -961,6 +991,17 @@ async def _decide(conn, user, scope, field, events, cmd, now):
             await _still_as_recorded(conn, user, events, scope, field, impact, now),
             "stale_impact",
         )
+        if cmd.exposure_ref or cmd.exposure_arm:
+            _check(
+                cmd.verdict == "reviewed"
+                and cmd.exposure_ref
+                and cmd.exposure_arm
+                and cmd.exposure_arm == enrollment.get("trial_arm")
+                and await _exposure_current(conn, user, scope, events, now),
+                "current_exposure_evidence_required",
+                422,
+            )
+            data["exposure_consent_id"] = _active(events, now)["event_id"]
         return {**data, "impact_event_id": impact["event_id"]}
 
     _check(not _last(events, "impact"), "study_closed")
@@ -1093,7 +1134,7 @@ async def _decide(conn, user, scope, field, events, cmd, now):
         )
         return {**data, "result": await _study(conn, user, events, scope, field, data, now)}
     result = await resolve_observation(
-        conn, cmd, tenant_id=scope[0], field_id=scope[1], season_id=scope[2], now=now
+        conn, cmd, tenant_id=scope[0], field_id=scope[1], season_id=scope[2], now=now, user=user
     )
     if isinstance(cmd, PestVisit) and cmd.follow_up_reason:
         baseline = _last(events, "baseline")
@@ -1114,7 +1155,7 @@ async def record_extension(user, req: ExtensionRequest):
     # Keep pre-upgrade retries byte-compatible without dropping existing null fields.
     document = req.model_dump(mode="json")
     command = document["extension"]
-    for key in ("trial_arm", "seasonal_budget", "owner_economics"):
+    for key in ("trial_arm", "seasonal_budget", "owner_economics", "exposure_ref", "exposure_arm"):
         if not command.get(key):
             command.pop(key, None)
     digest = request_digest(document)
@@ -1221,12 +1262,23 @@ async def _owner_cohort(conn, user, farm_id, group_id, now):
             return None
         impact = _last(history, "impact")
         calendar = []
+        review = _last(history, "review")
+        consent = _active(history, now)
+        exposure_current = bool(
+            review
+            and review.get("exposure_ref")
+            and consent
+            and consent["reviewer_id"] == review["actor"]
+            and consent["event_id"] == review.get("exposure_consent_id")
+            and await _exposure_current(conn, user, scope, history, now)
+        )
         journals.append(
             dict(
                 row,
                 tenant_id=tenant,
                 farm_id=farm_id,
                 events=history,
+                exposure_current=exposure_current,
                 calendar=calendar,
                 impact_evidence_current=bool(impact)
                 and await _still_as_recorded(
@@ -1314,6 +1366,13 @@ async def read_extension(user, field_id, season_id):
                 conn, user, events, scope, field, impact, now
             )
             review = _last(events, "review")
+            if (
+                unchanged
+                and _can_review(events, user, now)
+                and enrollment.get("trial_arm")
+                and await _exposure_current(conn, user, scope, events, now)
+            ):
+                private["reviewable_arm"] = enrollment["trial_arm"]
             public_result = dict(impact["result"]) if impact else None
             if user.role == UserRole.OWNER and enrollment:
                 if enrollment.get("group_id"):
@@ -1322,7 +1381,23 @@ async def read_extension(user, field_id, season_id):
                     )
                 soil = _last(events, "soil_plan")
                 if soil and soil.get("seasonal_plan"):
-                    private["seasonal_plan"] = soil["seasonal_plan"]
+                    # Preserve the historical event, but only serve a still-supported plan.
+                    try:
+                        reference = SoilPlan.model_validate(
+                            {key: soil[key] for key in SoilPlan.model_fields if key in soil}
+                        )
+                        latest = await resolve_observation(
+                            conn,
+                            reference,
+                            tenant_id=scope[0],
+                            field_id=field_id,
+                            season_id=season_id,
+                            now=now,
+                        )
+                    except ValueError:
+                        latest = None
+                    if latest and all(soil.get(key) == value for key, value in latest.items()):
+                        private["seasonal_plan"] = soil["seasonal_plan"]
             elif public_result:
                 public_result.pop("owner_economics", None)
             return {

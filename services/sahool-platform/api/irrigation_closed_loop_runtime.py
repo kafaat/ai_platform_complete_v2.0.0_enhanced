@@ -365,20 +365,42 @@ async def _emit_automatic_completion(conn, plan, reconciliation: dict[str, Any])
 
 
 # Sealed runs of the tenant whose every recorded opening is booked and that have not told anybody.
+# Page the tenant/plan index *before* joining to openings. Never age out an
+# unreported plan, or lose an older opening of a plan crossing the dispatch cutoff.
+# A null authorization advances the cursor past already reported or incomplete
+# groups without an owner call. The two index ranges wrap at most once.
 _UNREPORTED_RUNS_SQL = """
-SELECT r.execution_plan_id, min(r.authorization_id) AS authorization_id
-  FROM as_applied_irrigation_runs r
-  LEFT JOIN irrigation_water_ledger_reconciliations w
-    ON w.tenant_id = r.tenant_id AND w.run_id = r.id
- WHERE r.tenant_id = $1::uuid AND r.application_profile = 'fixed_block_valve'
-   AND to_jsonb(r) ->> 'run_opening' IS NOT NULL AND r.created_at >= $2::timestamptz
-   AND NOT EXISTS (SELECT 1 FROM events e
-                    WHERE e.tenant_id = r.tenant_id AND e.entity_type = 'irrigation_execution_plan'
-                      AND e.entity_id = r.execution_plan_id
-                      AND e.event_type = 'irrigation.execution.completed')
- GROUP BY r.execution_plan_id
-HAVING bool_and(COALESCE(w.status = 'reconciled', false))
- ORDER BY max(r.created_at) DESC
+WITH forward_page AS MATERIALIZED (
+    SELECT DISTINCT execution_plan_id FROM as_applied_irrigation_runs
+    WHERE tenant_id = $1::uuid AND execution_plan_id > $2::text
+    ORDER BY execution_plan_id LIMIT $3::int
+), page AS (
+    SELECT execution_plan_id FROM forward_page
+    UNION ALL
+    (SELECT DISTINCT execution_plan_id FROM as_applied_irrigation_runs
+      WHERE tenant_id = $1::uuid AND execution_plan_id <= $2::text
+      ORDER BY execution_plan_id LIMIT ($3::int - (SELECT count(*) FROM forward_page)))
+)
+SELECT p.execution_plan_id, booked.authorization_id
+  FROM page p
+  LEFT JOIN LATERAL (
+    SELECT min(r.authorization_id) AS authorization_id
+      FROM as_applied_irrigation_runs r
+      LEFT JOIN irrigation_water_ledger_reconciliations w
+        ON w.tenant_id = r.tenant_id AND w.run_id = r.id
+       AND w.execution_plan_id = r.execution_plan_id AND w.field_id = r.field_id
+       AND w.season_id = r.season_id
+     WHERE r.tenant_id = $1::uuid AND r.execution_plan_id = p.execution_plan_id
+       AND r.application_profile = 'fixed_block_valve'
+       AND to_jsonb(r) ->> 'run_opening' IS NOT NULL
+    HAVING bool_and(COALESCE(w.status = 'reconciled', false))
+       AND min(r.authorization_id) = max(r.authorization_id)
+  ) booked ON NOT EXISTS (
+     SELECT 1 FROM events e WHERE e.tenant_id = $1::uuid
+       AND e.entity_type = 'irrigation_execution_plan' AND e.entity_id = p.execution_plan_id
+       AND e.event_type = 'irrigation.execution.completed'
+  )
+ ORDER BY (p.execution_plan_id <= $2::text), p.execution_plan_id
 """
 # Every booked opening of a sealed run with its verified truth, in the order they ran.
 _BOOKED_OPENINGS_SQL = """
@@ -465,34 +487,67 @@ async def _emit_run_completion(
     return True
 
 
-async def _report_finished_runs(user, *, current: _Pass, now: datetime) -> None:
-    """Tell the learning loop of every sealed run that is over. A fault here leaves it to the next
-    pass: the records are asked, not remembered, so nothing is lost with a process that stops."""
+async def _report_finished_runs(
+    user, *, current: _Pass, now: datetime, early: bool = False
+) -> None:
+    """Rotate through a bounded page. The cursor is a scheduling hint, never evidence."""
     from api.platform_runtime import tenant_connection
 
     tenant_id = str(user.tenant_id)
-    async with tenant_connection(user) as conn:
-        rows = await conn.fetch(
-            _UNREPORTED_RUNS_SQL, tenant_id, now - timedelta(days=SETTLEMENT_LOOKBACK_DAYS)
-        )
-    for row in rows:
-        if current.over() or current.owner_down:
-            return
-        plan_id = row["execution_plan_id"]
-        try:
-            state = await _plan_state_in_pass(current, plan_id, tenant_id=tenant_id)
-            if not state.get("automatic_run") or (
-                state.get("dispatch_authorization_id") != row["authorization_id"]
-            ):
-                continue
-            async with asyncio.timeout(SETTLEMENT_RUN_SECONDS), tenant_connection(user) as conn:
-                await _emit_run_completion(
-                    conn, tenant_id=tenant_id, plan_id=plan_id, state=state, now=now
-                )
-        except _Unsettleable as exc:
-            _logger.warning("sealed run %s not reported: %s", plan_id, exc)
-        except Exception:  # noqa: BLE001 — its transaction rolled back; the rest go on
-            _logger.exception("sealed run %s could not be reported", plan_id)
+    limit = SETTLEMENT_RUNS_PER_TENANT
+    cap = limit // 2 if early else limit
+    attempted = current.completion_attempts.setdefault(tenant_id, set())
+    remaining = current.deadline - time.monotonic()
+    if current.owner_down or remaining <= 0 or len(attempted) >= cap:
+        return
+    budget = asyncio.timeout(min(5.0, remaining / 4) if early else remaining)
+    pending = 0
+    try:
+        async with budget:
+            cursor = _COMPLETION_CURSOR.get(tenant_id, "")
+            async with tenant_connection(user) as conn:
+                rows = await conn.fetch(_UNREPORTED_RUNS_SQL, tenant_id, cursor, 2 * limit)
+            if not rows:
+                _COMPLETION_CURSOR.pop(tenant_id, None)
+                return
+            pending = sum(
+                bool(r["authorization_id"]) and r["execution_plan_id"] not in attempted
+                for r in rows
+            )
+            # Keep rotation even when the first owner read fails, expires, or disagrees.
+            for row in rows:
+                if len(attempted) >= cap or current.over() or current.owner_down:
+                    return
+                plan_id = row["execution_plan_id"]
+                _COMPLETION_CURSOR[tenant_id] = plan_id
+                if not row["authorization_id"] or plan_id in attempted:
+                    continue
+                attempted.add(plan_id)
+                pending -= 1
+                try:
+                    state = await _plan_state_in_pass(current, plan_id, tenant_id=tenant_id)
+                    if (
+                        not state.get("automatic_run")
+                        or state.get("dispatch_authorization_id") != row["authorization_id"]
+                    ):
+                        continue
+                    async with (
+                        asyncio.timeout(SETTLEMENT_RUN_SECONDS),
+                        tenant_connection(user) as conn,
+                    ):
+                        await _emit_run_completion(
+                            conn, tenant_id=tenant_id, plan_id=plan_id, state=state, now=now
+                        )
+                except _Unsettleable as exc:
+                    _logger.warning("sealed run %s not reported: %s", plan_id, exc)
+                except Exception:  # noqa: BLE001 — leave the durable booking for the next pass
+                    _logger.exception("sealed run %s could not be reported", plan_id)
+    except TimeoutError:
+        if not budget.expired():
+            raise
+    finally:
+        if not early:
+            current.deferred += pending
 
 
 async def _insert_truth(conn, run_id: str, truth) -> None:
@@ -1127,6 +1182,129 @@ async def _locked_closure(conn, run_id: str) -> dict[str, Any] | None:
             "payload": dict(decode_jsonb(existing["payload"], {}) or {}),
         }
     return None
+
+
+async def metered_outcome_receipt(user, execution_request_id, request):
+    """Attest the owner's completed, measured booking, never the caller's report.
+
+    Only single-opening fixed blocks are unambiguous. Sealed multi-opening runs,
+    flow estimates and any subsequently disputed evidence stay out of this path.
+    """
+    from api.platform_runtime import tenant_connection
+    from shared import irrigation_outcome_receipt as proof
+
+    if not proof.enabled() or not request["evidence_snapshot_id"].startswith("irrigation_"):
+        return None
+    tenant = str(user.tenant_id)
+    async with tenant_connection(user) as conn:
+        row = await conn.fetchrow(
+            """SELECT r.*, w.payload AS booking, w.applied_volume_m3, w.ledger_event_digest,
+                      t.snapshot, t.status, t.verification_status, t.as_applied_digest,
+                      t.actual_start_at,t.actual_end_at,t.actual_runtime_minutes,t.limitations,
+                      l.log_id, l.command_id, l.payload AS command_payload, l.command, l.device_acked_at,
+                      a.receipt_digest, a.payload_digest, a.controller_command_digest
+               FROM as_applied_irrigation_runs r
+               JOIN irrigation_water_ledger_reconciliations w
+                 ON w.tenant_id=r.tenant_id AND w.run_id=r.id
+                AND w.execution_plan_id=r.execution_plan_id AND w.field_id=r.field_id
+                AND w.season_id=r.season_id
+               JOIN canonical_as_applied_irrigation_truths t
+                 ON t.tenant_id=r.tenant_id AND t.run_id=r.id AND t.as_applied_digest=w.as_applied_digest
+               JOIN events e ON e.tenant_id=r.tenant_id AND e.entity_id=r.execution_plan_id
+                AND e.entity_type='irrigation_execution_plan' AND e.source='system'
+                AND e.event_type='irrigation.execution.completed' AND t.actual_end_at=e.occurred_at
+                AND e.payload=jsonb_build_object('source','automatic','run_id',r.id::text,
+                                                 'ledger_event_digest',w.ledger_event_digest)
+               JOIN device_commands_log l ON l.tenant_id=r.tenant_id AND l.device_id=r.actuator_device_id
+                AND l.delivery_state='device_acked' AND l.device_acked_at=t.actual_start_at
+                AND l.payload->>'execution_plan_id'=r.execution_plan_id
+               JOIN as_applied_irrigation_receipts a ON a.tenant_id=r.tenant_id AND a.run_id=r.id
+                AND a.controller_id=r.controller_id AND a.receipt_id='cmd:' || l.command_id
+                AND a.state='running' AND a.observed_at=l.device_acked_at
+               WHERE r.tenant_id=$1::uuid AND r.execution_plan_id=$2 AND r.authorization_id=$3
+                 AND r.decision_id=$4 AND 'irrigation_' || w.ledger_event_digest=$5
+                 AND r.application_profile='fixed_block_valve' AND to_jsonb(r)->>'run_opening' IS NULL
+                 AND w.status='reconciled' AND w.reconciled_at IS NOT NULL
+                 AND t.status='verified' AND t.verification_status='verified' AND t.water_ledger_eligible
+                 AND t.snapshot=w.payload->'truth'
+                 AND NOT EXISTS (SELECT 1 FROM canonical_as_applied_irrigation_truths changed
+                     WHERE changed.tenant_id=r.tenant_id AND changed.run_id=r.id
+                       AND changed.blocking_reasons ? 'LATE_EVIDENCE_AFTER_BOOKING')""",
+            tenant,
+            request["execution_plan_id"],
+            request["dispatch_authorization_id"],
+            request["decision_id"],
+            request["evidence_snapshot_id"],
+        )
+        if not row:
+            return None
+        truth = dict(row)
+        snapshot = truth["snapshot"] = decode_jsonb(row["snapshot"], {})
+        truth["limitations"] = decode_jsonb(row["limitations"], [])
+        if not run_is_as_recorded(dict(row), truth):
+            return None
+        booking = decode_jsonb(row["booking"], {})
+        volume = row["applied_volume_m3"]
+        meter = snapshot["measurement"]["meter"]
+        device = str(row["actuator_device_id"])
+        run_id = str(row["id"])
+        if (
+            _command_verb(row["command"]) != "open"
+            or row["controller_command_digest"]
+            != _sha({"command_id": row["command_id"], "device_id": device, "cmd": row["command"]})
+            or row["payload_digest"]
+            != _sha(
+                {
+                    "log_id": row["log_id"],
+                    "payload": decode_jsonb(row["command_payload"], {}),
+                    "acked": row["device_acked_at"],
+                }
+            )
+            or row["receipt_digest"] not in snapshot["source_receipt_digests"]
+            or booking.get("run_id") != run_id
+            or booking.get("water_ledger_event_digest") != row["ledger_event_digest"]
+            or booking.get("as_applied_digest") != row["as_applied_digest"]
+            or not isinstance(meter, dict)
+            or meter.get("reliable") is not True
+            or not (
+                0
+                < volume
+                == booking.get("applied_volume_m3")
+                == meter.get("volume_m3")
+                == snapshot["actual_volume_m3"]
+            )
+        ):
+            return None
+        plan = _plan_from_row(dict(row))
+        rebuilt = build_fixed_block_as_applied_truth(
+            plan=plan,
+            receipts=await _load_receipts(conn, run_id=run_id, plan=plan),
+            observations=await _load_observations(conn, run_id=run_id, plan=plan),
+            now=datetime.now(UTC),
+            **await _run_circumstances(conn, run_id=run_id, plan=plan),
+        )
+        if (
+            not rebuilt.water_ledger_eligible
+            or rebuilt.as_applied_digest != row["as_applied_digest"]
+            or rebuilt.actual_volume_m3 != volume
+        ):
+            return None
+        scope = proof.binding(
+            tenant_id=tenant,
+            field_id=row["field_id"],
+            season_id=row["season_id"],
+            device_id=device,
+            request_id=execution_request_id,
+            wire_id=row["command_id"],
+            verified_by=user.user_id,
+            request=request,
+        )
+        return proof.issue(
+            scope,
+            ack_digest=row["receipt_digest"],
+            truth_digest=row["as_applied_digest"],
+            volume_m3=float(volume),
+        )
 
 
 async def record_automatic_execution_outcome(conn, envelope: dict[str, Any]) -> dict[str, Any]:
@@ -2366,6 +2544,7 @@ class _Pass:
         self.owner_down: str | None = None
         self.deferred = 0
         self.unsettled: dict[str, set[str]] = {}
+        self.completion_attempts: dict[str, set[str]] = {}
 
     def over(self) -> bool:
         return time.monotonic() >= self.deadline
@@ -2376,6 +2555,7 @@ _PASS: ContextVar[_Pass | None] = ContextVar("automatic_irrigation_settlement_pa
 # then the longest untried, so refused runs take turns and never hold back a new one. Losing it
 # (a restart) costs only the order: every run counts as new once.
 _TRIED: dict[str, dict[str, int]] = {}
+_COMPLETION_CURSOR: dict[str, str] = {}
 _TRY_NUMBER = count(1)
 _FIRST_TENANT = 0  # where the next pass starts, so no tenant is always last
 
@@ -2529,14 +2709,9 @@ def dispatched_plan_inputs(state: dict[str, Any], command: dict[str, Any]) -> di
     if not state.get("dispatch_authorization_id") or not request:
         raise _Unsettleable("PLAN_HAS_NO_AUTHORIZED_DISPATCH")
     # The actuator names a command by the request's idempotency key, or by the request itself.
-    raw = request.get("command_payload")
-    raw = raw if isinstance(raw, dict) else {}
-    inner = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
-    wire_id = (
-        inner.get("idempotency_key")
-        or raw.get("idempotency_key")
-        or request["execution_request_id"]
-    )
+    from shared.irrigation_outcome_receipt import open_wire_id
+
+    wire_id = open_wire_id(request.get("command_payload"), request["execution_request_id"])
     if str(wire_id) != str(command["command_id"]) or str(
         request.get("target_id") or ""
     ).strip() != str(command["device_id"]):
@@ -2768,6 +2943,13 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
 
     now = now or datetime.now(UTC)
     current = _PASS.get() or _Pass()
+    # Give durable completions time even if the sweep consumes the remaining pass.
+    # Keep the late call for water booked by this very sweep.
+    if not current.over() and not current.owner_down:
+        try:
+            await _report_finished_runs(user, current=current, now=now, early=True)
+        except Exception:  # noqa: BLE001 — a reporting failure must not prevent settlement
+            _logger.exception("early sealed run reporting failed")
     async with tenant_connection(user) as conn:
         still_held = await sweep_held_water(conn, tenant_id=str(user.tenant_id))
         openings = await water_still_held(conn, tenant_id=str(user.tenant_id))
@@ -3041,6 +3223,8 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
                 )
     counts["deferred"] = current.deferred
     served = set(tenants)
+    for retired in _COMPLETION_CURSOR.keys() - served:
+        del _COMPLETION_CURSOR[retired]
     for key in list(_REPORTED):  # keep the accounts of runs this pass did not reach
         owner, _, rest = key.partition(":")
         if owner == "tenant":

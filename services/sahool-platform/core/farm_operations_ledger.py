@@ -698,14 +698,13 @@ async def apply_inventory_deduction(
     tenant_id: str,
     operation_id: str,
     plan: Iterable[InventoryDeductionLine],
-    operation_date: date | None = None,
+    operation_date: date,
 ) -> list[dict[str, Any]]:
     """Lock, check and deduct each planned batch; return one receipt per batch.
 
     Must run inside the ledger record's transaction: a refusal raises and rolls back the record,
     its inputs and every earlier deduction together. Another tenant's batch reads as absent.
     A dated operation must be covered on both the consumption and booking dates.
-    PostgreSQL ignores NULL in LEAST/GREATEST for callers booking immediate movements.
     """
     receipts: list[dict[str, Any]] = []
     for line in plan:

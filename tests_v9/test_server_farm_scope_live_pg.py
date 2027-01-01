@@ -436,13 +436,12 @@ def test_the_farm_book_reads_follow_the_server_scope(monkeypatch, flag):
 
 
 RING = "POLYGON((44.200 15.300, 44.204 15.300, 44.204 15.304, 44.200 15.304, 44.200 15.300))"
-WINDOW = {
-    "operation": "spraying",
-    "recommended": True,
-    "priority": 0.9,
-    "best": {
-        "time": "+3h",
-        "hour_offset": 3,
+# The shared plan must support the task write with consecutive safe hours.
+_SPRAY_FRAMES = [
+    {
+        "time": f"+{hour}h",
+        "hour_offset": hour,
+        "weather_time": f"2026-11-16T{hour:02d}:00",
         "operation": {
             "operation": "spraying",
             "score": 0.9,
@@ -450,9 +449,16 @@ WINDOW = {
             "safe": True,
             "limiting_factors": [],
         },
-    },
+    }
+    for hour in (3, 4)
+]
+WINDOW = {
+    "operation": "spraying",
+    "recommended": True,
+    "priority": 0.9,
+    "best": _SPRAY_FRAMES[0],
+    "frames": _SPRAY_FRAMES,
 }
-WINDOW["frames"] = [WINDOW["best"], {**WINDOW["best"], "time": "+4h", "hour_offset": 4}]
 OK, HIDDEN, REFUSED = 200, (404, None), (403, "farm_access_denied")
 
 

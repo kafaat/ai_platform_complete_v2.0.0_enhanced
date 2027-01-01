@@ -122,11 +122,66 @@ def test_existing_output_is_never_replaced(fixture):
     assert destination.is_dir() and not list(destination.iterdir()) and not fixture.calls
 
 
-def test_cloud_store_not_qualified(fixture):
+def test_cloud_store_not_qualified(fixture, monkeypatch):
     fixture.layer["cog_url"] = "s3://not-an-authorized-fixture/asset.tif"
     with pytest.raises(ValueError, match="unqualified_source_store"):
         asyncio.run(bridge.qualify_ready_asset(**fixture.args))
     assert not fixture.args["output"].exists()
+
+    # The positive admission is a pure guard test, not a remote-read claim.
+    bucket = "geo-r14-" + "a" * 32
+    uri = f"s3://{bucket}/synthetic/indicator.tif"
+    endpoint = "http://127.0.0.1:19000"
+    settings = {
+        "GEO_R17_REMOTE_READY_LIVE_REQUIRED": "1",
+        "SAHOOL_S3_ACCEPTANCE_DISPOSABLE": "1",
+        "S3_TEST_HOST_PORT": "19000",
+        "S3_TEST_PROJECT": "sahool-s3-acceptance-1234abcd",
+        "S3_TEST_IMAGE_ID": "sha256:" + "0" * 64,
+        "S3_BUCKET": bucket,
+        "S3_ENDPOINT": endpoint,
+        "S3_ALLOW_FILE_FALLBACK": "false",
+        "S3_USE_SSL": "false",
+        "S3_ALLOW_PLAINTEXT_LOOPBACK": "true",
+        "S3_ACCESS_KEY": "disposable-test-key",
+        "S3_SECRET_KEY": "disposable-test-secret",
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    store = SimpleNamespace(**settings)
+    root = fixture.args["fixture_root"]
+    assert bridge._source_path(uri, root, store, remote_fixture_uri=uri) == uri
+    # Even with env opt-in, the default bridge cannot select a remote row.
+    with pytest.raises(ValueError, match="unqualified_source_store"):
+        bridge._source_path(uri, root, store)
+    for wrong in (
+        fixture.file.as_uri(),
+        "s3://production/synthetic/indicator.tif",
+        uri + "?version=other",
+        uri.replace("indicator", "../indicator"),
+    ):
+        with pytest.raises(ValueError, match="remote_fixture_uri_mismatch"):
+            bridge._source_path(wrong, root, store, remote_fixture_uri=uri)
+    for name, wrong in (
+        ("GEO_R17_REMOTE_READY_LIVE_REQUIRED", "0"),
+        ("SAHOOL_S3_ACCEPTANCE_DISPOSABLE", "0"),
+        ("S3_TEST_PROJECT", "production"),
+        ("S3_TEST_IMAGE_ID", "not-a-digest"),
+        ("S3_TEST_HOST_PORT", "9000@external.invalid"),
+        ("S3_ENDPOINT", "https://external.invalid"),
+        ("S3_ALLOW_FILE_FALLBACK", "true"),
+    ):
+        with monkeypatch.context() as context:
+            context.setenv(name, wrong)
+            with pytest.raises(ValueError):
+                bridge._source_path(uri, root, store, remote_fixture_uri=uri)
+    with pytest.raises(ValueError, match="remote_fixture_store_mismatch"):
+        bridge._source_path(
+            uri,
+            root,
+            SimpleNamespace(**dict(settings, S3_BUCKET="production")),
+            remote_fixture_uri=uri,
+        )
 
 
 def test_owner_row_change_cannot_finalize_bundle(fixture, monkeypatch):

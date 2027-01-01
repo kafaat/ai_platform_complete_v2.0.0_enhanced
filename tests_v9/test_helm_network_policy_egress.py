@@ -103,6 +103,8 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             # Policy, local release manifest, task switch and an optional internal authority.
             "ADVICE_FARM_CLAIM_POLICY",
             "DECISION_CLAIM_AUTHORITY_KEY",
+            # Local metered-outcome attestation only. No remote key lookup or outbound client.
+            "IRRIGATION_OUTCOME_SIGNING_KEY",
             "DECISION_CLAIM_PLATFORM_URL",
             "DECISION_MODEL_RELEASES_FILE",
             "DECISION_TASK_RELAY_ENABLED",

@@ -180,6 +180,13 @@ def convert_g27_to_r18(g27: dict[str, Any]) -> dict[str, Any]:
             "title": "SAHOOL Vision G2.7 declared graph",
             "revision": g27.get("project", {}).get("revision"),
             "source": "G27_ADAPTER",
+            # R18 normalizes away additional top-level collections during import.
+            "source_repository": g27["project"].get("repository"),
+            "g27_declarations": {
+                "authority": "DECLARED_UNVERIFIED",
+                "data_assets": assets,
+                "evidence": g27.get("evidence", []),
+            },
             "authority": "DECLARED_UNVERIFIED",
             "production_verified": False,
         },

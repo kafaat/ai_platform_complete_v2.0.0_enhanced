@@ -41,7 +41,7 @@ from shared.agronomy.numeric_validation import (
     validate_finite_result,
     validate_optional_numbers,
 )
-from shared.weather_input_contract import confirmed_spray_starts
+from shared.spray_window import confirmed_spray_window, single_spray_item
 
 
 class _SaltToleranceShim:
@@ -739,13 +739,15 @@ async def decision_of_stored_task(conn, user, record: dict, decision_id: str | N
     return decision_id
 
 
-def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
+def _operation_plan_save_refusal(
+    plan_item: dict | None, *, plan: dict | None = None
+) -> dict | None:
     """Why a plan item may not be saved as a task or recommendation; None when it may.
 
-    The engine owns thresholds. For spraying the selected start must still be
-    supported by the two hourly decisions in the returned plan.
+    Both handlers supply the complete plan to check the selected spraying interval against
+    its source frames. Standalone summary callers can check recommendation and safety flags.
     """
-    if not plan_item:
+    if not isinstance(plan_item, dict) or not plan_item:
         return {
             "reason_code": "no_recommended_weather_window",
             "message_ar": "لا توجد نافذة طقس موصى بها لهذه العملية؛ لا يُحفَظ شيء.",
@@ -753,7 +755,10 @@ def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
             "recommended": False,
             "safe": None,
         }
-    decision = (plan_item.get("best") or {}).get("operation") or {}
+    best = plan_item.get("best")
+    decision = best.get("operation") if isinstance(best, dict) else None
+    if not isinstance(decision, dict):
+        decision = {}
     facts = {
         "operation": plan_item.get("operation"),
         "suitability": decision.get("suitability"),
@@ -766,8 +771,24 @@ def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
             "message_ar": "نافذة الطقس غير موصى بها؛ لا تُحفَظ كمهمّة ولا كتوصية.",
             **facts,
         }
-    if facts["operation"] == "spraying" and facts["safe"]:
-        facts["safe"] = plan_item["best"] in confirmed_spray_starts(plan_item.get("frames") or [])
+    operation = facts["operation"]
+    if (
+        not isinstance(operation, str)
+        or not operation.strip()
+        or decision.get("operation", operation) != operation
+    ):
+        facts["safe"] = False
+    elif operation == "spraying" and (plan is not None or plan_item.get("frames")):
+        # The provider serializes separate copies. Equality alone treats True as 1.
+        source = single_spray_item(plan) if plan is not None else plan_item
+        facts["safe"] = (
+            facts["safe"]
+            and source is not None
+            and source == plan_item
+            and source.get("recommended") is True
+            and confirmed_spray_window(source.get("frames"), source.get("best"))
+            and confirmed_spray_window(plan_item.get("frames"), best)
+        )
     if not facts["safe"]:
         return {
             "reason_code": "weather_window_not_safe",

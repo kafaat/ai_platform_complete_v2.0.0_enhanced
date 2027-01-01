@@ -10320,10 +10320,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_eo_lineage_resolver.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_eo_numeric_hardening.py",
     "kind": "tests"
   },
@@ -11285,6 +11281,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_specialty_authority.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_spray_evidence_shape.py",
     "kind": "tests"
   },
   {
@@ -15464,6 +15464,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_owner_energy_pending_contract.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_ownership_extraction_alignment_guard.py",
     "kind": "tests"
   },
@@ -16468,6 +16472,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_shared_battery_settlement_simulation.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_signal_cycle_survives_one_bad_row.py",
     "kind": "tests"
   },
@@ -17269,6 +17277,10 @@
   },
   {
     "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tools/eo_acceptance/tests/test_qualify_raster_zarr_pg_s3.py",
     "kind": "tests"
   },
   {

@@ -86,7 +86,7 @@ extension_events,v350_extension_events.sql,326,True,True,True,True,True,,1,1,1,T
 external_field_observations,v199_external_field_observations.sql,204,True,True,True,True,True,,0,0,0,False,False,2,1
 external_ingest_sources,v198_external_ingest_sources.sql,203,True,True,True,True,True,,0,0,0,False,False,1,1
 external_submissions,v197_external_submissions_ingest.sql,202,True,True,True,True,True,,0,0,0,False,False,2,3
-farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5,5,True,False,4,5
+farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5,5,True,False,6,6
 farm_asset_revisions,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
 farm_assets,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,3,1
 farm_business_units,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -97,7 +97,7 @@ farm_indirect_cost_pools,v101_farm_budget_costing.sql,106,True,True,True,True,Tr
 farm_input_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_labor_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_ledger_economic_snapshots,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
-farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,3,2
+farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,4,3
 farm_ledger_erp_projection_outbox,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_ledger_inventory_projections,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_ledger_parties,v211_simple_farm_book.sql,215,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -152,7 +152,7 @@ hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200
 imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,8,0
 inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True,True,True,True,,2,2,2,True,False,5,3
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,4,3
-inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,4,2
+inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,5,2
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
@@ -212,7 +212,7 @@ irrigation_well_measurements,v170_water_source_well_digital_twin.sql,175,True,Tr
 irrigation_well_pumping_tests,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_wells,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,4,1
 lab_sample_custody_events,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
-lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,4
+lab_samples,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,3,5
 learning_drift_reports,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 lifecycle_temporal_rejections,v9_lifecycle_occurred_at.sql,13,True,True,True,True,True,,1,1,1,False,False,0,1
 lineage_link,v82_lineage_link.sql,87,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -323,7 +323,7 @@ soil_drainage_assessments,v163_soil_p3_assessment_products.sql,168,True,True,Fal
 soil_execution_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,5
 soil_field_validations,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,1,1
 soil_hydraulic_profiles,v161_soil_p1_products.sql,166,True,True,False,False,True,,0,0,0,False,True,1,1
-soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,3
+soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,2,4
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
@@ -371,7 +371,7 @@ weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,Tr
 weather_forecasts,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,2,1
 weather_grid,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,2,0
 weather_observations,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,2,1
-weather_signals,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,9,1
+weather_signals,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,11,1
 webhook_deliveries,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 webhook_subscriptions,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
 wofost_seasons,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0

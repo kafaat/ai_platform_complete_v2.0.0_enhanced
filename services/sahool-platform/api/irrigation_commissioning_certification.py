@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 SCHEMA_VERSION = "irrigation_commissioning_certification.v1"
@@ -308,7 +308,11 @@ def build_irrigation_commissioning_certification(
         blockers.append(f"COMMISSIONING_CERTIFICATION_{certification_status.upper()}")
 
     evidence_digests = sorted(item.evidence_digest for item in by_type.values())
-    scope = sorted(set(certification_scope or ["irrigation_execution"]))
+    scope = (
+        ["irrigation_execution"]
+        if certification_scope is None
+        else sorted(set(certification_scope))
+    )
     blockers = sorted(set(blockers))
     eligible = not blockers
     digest_payload = {
@@ -395,6 +399,9 @@ def apply_commissioning_executability_gate(
         blockers.append("COMMISSIONING_CAPABILITY_DIGEST_MISMATCH")
     if graph.get("status") != "verified" or not graph.get("operational_eligible"):
         blockers.append("IRRIGATION_CAPABILITY_GRAPH_NOT_OPERATIONAL")
+    elif "irrigation_execution" not in certification.certification_scope:
+        # Recommendation-only certification never grants execution.
+        blockers.append("COMMISSIONING_EXECUTION_SCOPE_REQUIRED")
     if not certification.operational_eligible or certification.status != "certified":
         blockers.extend(
             certification.blocking_reasons or ["COMMISSIONING_CERTIFICATION_NOT_OPERATIONAL"]
@@ -417,5 +424,149 @@ def apply_commissioning_executability_gate(
         "valid_until": certification.valid_until,
         "blocking_reasons": blockers,
     }
+    # A certified, allocation-only graph is not executable. The additional
+    # attestation is explicit and digest-bound; older blocked gates do not imply it.
+    if (
+        graph.get("operational_eligible") is False
+        and graph.get("status") == "blocked"
+        and certification.operational_eligible is True
+        and certification.status == "certified"
+        and not certification.blocking_reasons
+        and "shared_battery_recommendation" in certification.certification_scope
+        and blockers == _SHARED_RECOMMENDATION_BLOCKERS
+    ):
+        payload["shared_battery_recommendation_eligible"] = True
     payload["executability_digest"] = _digest(payload)
     return payload
+
+
+_SHARED_RECOMMENDATION_BLOCKERS = [
+    "GRAPH_ENERGY::battery_shared_allocation_required",
+    "IRRIGATION_CAPABILITY_GRAPH_NOT_OPERATIONAL",
+]
+_SHARED_SCOPE = (
+    "tenant_id",
+    "project_id",
+    "field_id",
+    "season_id",
+    "machine_id",
+    "controller_id",
+    "energy_system_id",
+)
+
+
+def _hex64(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(char in "0123456789abcdef" for char in value)
+    )
+
+
+def _absolute_time(value: Any) -> datetime:
+    if not isinstance(value, str):
+        raise TypeError("absolute timestamp required")
+    result = datetime.fromisoformat(value)
+    if result.tzinfo is None:
+        raise ValueError("absolute timestamp required")
+    return result.astimezone(UTC)
+
+
+def shared_battery_recommendation_gate(
+    *,
+    capability: dict[str, Any],
+    commissioning_gate: dict[str, Any],
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Pure proof for recommendation only, not an owner authorization.
+
+    The server must supply a current persisted commissioning gate and a derived
+    capability from the owner-read held reservation. Digests bind their content;
+    they are not signatures and cannot authenticate caller-provided data.
+    Existing executor and commissioning gates remain blocked.
+    """
+    now = now or datetime.now(UTC)
+    if not isinstance(capability, dict) or not isinstance(commissioning_gate, dict):
+        return None
+    gate = commissioning_gate
+    allocation = capability.get("shared_battery_allocation")
+    if (
+        not isinstance(allocation, dict)
+        or capability.get("status") != "available"
+        or capability.get("operational_eligible") is not False
+        or capability.get("execution_allowed") is not False
+        or capability.get("recommendation_only") is not True
+        or capability.get("blocking_reasons") != _SHARED_RECOMMENDATION_BLOCKERS[:1]
+        or gate.get("schema_version") != "irrigation_executability_gate.v1"
+        or gate.get("status") != "blocked"
+        or gate.get("execution_allowed") is not False
+        or gate.get("shared_battery_recommendation_eligible") is not True
+        or gate.get("blocking_reasons") != _SHARED_RECOMMENDATION_BLOCKERS
+        or any(
+            not isinstance(capability.get(key), str)
+            or not capability[key]
+            or gate.get(key) != capability[key]
+            for key in _SHARED_SCOPE
+        )
+        or any(
+            allocation.get(key) != capability[key]
+            for key in (
+                "tenant_id",
+                "project_id",
+                "field_id",
+                "season_id",
+                "energy_system_id",
+            )
+        )
+    ):
+        return None
+    graph_digest = capability.get("capability_digest")
+    if (
+        not _hex64(graph_digest)
+        or capability.get("irrigation_capability_digest") != graph_digest
+        or gate.get("irrigation_capability_digest") != graph_digest
+        or allocation.get("graph_digest") != graph_digest
+        or not _hex64(gate.get("commissioning_certification_digest"))
+        or not _hex64(gate.get("executability_digest"))
+        or gate["executability_digest"]
+        != _digest({key: val for key, val in gate.items() if key != "executability_digest"})
+        or not _hex64(allocation.get("allocation_digest"))
+        or allocation["allocation_digest"]
+        != _digest({key: val for key, val in allocation.items() if key != "allocation_digest"})
+        or not _hex64(allocation.get("reservation_digest"))
+    ):
+        return None
+    try:
+        expiry = min(
+            _absolute_time(gate["valid_until"]),
+            _absolute_time(allocation["valid_until"]),
+        )
+        actions = allocation["actions"]
+        if now.tzinfo is None or expiry <= now or not isinstance(actions, list) or not actions:
+            return None
+        for action in actions:
+            if (
+                type(action["runtime_minutes"]) is not int
+                or not 1 <= action["runtime_minutes"] <= 60
+            ):
+                return None
+            hour = _absolute_time(action["hour"])
+            if hour < now or hour + timedelta(minutes=action["runtime_minutes"]) > expiry:
+                return None
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return None
+    proof = {
+        "schema_version": "shared_battery_recommendation_gate.v1",
+        "status": "recommendation_qualified",
+        "recommendation_only": True,
+        "execution_allowed": False,
+        **{key: capability[key] for key in _SHARED_SCOPE},
+        "irrigation_capability_digest": graph_digest,
+        "commissioning_certification_digest": gate["commissioning_certification_digest"],
+        "executability_digest": gate["executability_digest"],
+        "allocation_digest": allocation["allocation_digest"],
+        "reservation_digest": allocation["reservation_digest"],
+        "valid_until": expiry.isoformat(),
+    }
+    proof["recommendation_gate_digest"] = _digest(proof)
+    return proof

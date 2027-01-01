@@ -956,3 +956,328 @@ async def read_shared_battery_reservation(
         return active[0]
     except (ArithmeticError, KeyError, TypeError, ValueError):
         return None
+
+
+# Offline qualification models, not owner authorization or DB procedures.
+_SIMULATION_SCOPE_FIELDS = {
+    "tenant_id",
+    "project_id",
+    "field_id",
+    "season_id",
+    "energy_system_id",
+    "battery_id",
+    "physical_identity_digest",
+}
+
+
+def _energy_simulation_sha256(value: Any) -> bool:
+    return (
+        isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+    )
+
+
+def _energy_simulation_scope(scope: dict[str, str]) -> None:
+    if (
+        not isinstance(scope, dict)
+        or set(scope) != _SIMULATION_SCOPE_FIELDS
+        or not all(_energy_hold_valid_key(value) for value in scope.values())
+        or not _energy_simulation_sha256(scope["physical_identity_digest"])
+    ):
+        raise SharedBatteryReservationUnavailable("energy_simulation_scope_required")
+
+
+def _energy_simulation_evidence(
+    evidence: dict[str, Any], scope: dict[str, str], schema_version: str
+) -> None:
+    # A self-hash detects fixture mutation; it does NOT authenticate evidence.
+    if (
+        not isinstance(evidence, dict)
+        or evidence.get("schema_version") != schema_version
+        or evidence.get("qualification_scope") != "synthetic_simulation_only"
+        or evidence.get("scope") != scope
+        or evidence.get("evidence_digest")
+        != _energy_hold_digest({k: v for k, v in evidence.items() if k != "evidence_digest"})
+    ):
+        raise SharedBatteryReservationUnavailable("energy_simulation_synthetic_evidence_required")
+
+
+def _energy_simulation_result(**values: Any) -> dict[str, Any]:
+    return {
+        "status": "pass_scoped",
+        "qualification_scope": "synthetic_simulation_only",
+        "recommendation_only": True,
+        "execution_allowed": False,
+        "operational_eligible": False,
+        "owner_authorization_proven": False,
+        "reservation_allowed": False,
+        **values,
+    }
+
+
+def simulate_shared_battery_approved_demand(
+    *,
+    scope: dict[str, str],
+    payload: dict[str, Any],
+    snapshot: dict[str, Any],
+    now: datetime,
+) -> dict[str, Any]:
+    """Exercise complete approved-demand ingestion, but ONLY with synthetic evidence.
+
+    The supplied manifest models a durable owner-approved snapshot. No self-hash
+    proves real approval, completeness, tenancy, or meter provenance. There is
+    deliberately no reservation call, endpoint, database access, or owner grant.
+    The real source must resolve approvals atomically with the existing hold.
+    """
+    from datetime import timedelta
+
+    from api.canonical_energy_microgrid_capability import (
+        reproduce_shared_battery_recommendation,
+    )
+
+    try:
+        _energy_simulation_scope(scope)
+        _energy_simulation_evidence(snapshot, scope, "shared_battery_demand_simulation.v1")
+        clock = _energy_hold_time(now)
+        approved_at = _energy_hold_time(snapshot["approved_at"])
+        expires = _energy_hold_time(snapshot["valid_until"])
+        if (
+            not approved_at <= clock < expires
+            or any(payload[k] != scope[k] for k in ("tenant_id", "project_id", "energy_system_id"))
+            or payload["evidence"]["battery_observation"]["battery_id"] != scope["battery_id"]
+            or snapshot["energy_capability_digest"] != payload["capability_digest"]
+        ):
+            raise SharedBatteryReservationUnavailable("energy_simulation_snapshot_stale_or_unbound")
+        ids = snapshot["approved_request_ids"]
+        approvals = snapshot["approvals"]
+        if (
+            not isinstance(ids, list)
+            or not 1 <= len(ids) <= 8
+            or any(not _energy_hold_valid_key(rid) for rid in ids)
+            or len(set(ids)) != len(ids)
+            or not isinstance(approvals, list)
+            or len(approvals) != len(ids)
+        ):
+            raise SharedBatteryReservationUnavailable(
+                "energy_simulation_complete_request_set_required"
+            )
+        # Equal counts and consuming each declared ID once guarantee a complete match.
+        requests, remaining, approval_ids = [], set(ids), set()
+        for approval in approvals:
+            request = approval["request"]
+            rid = request["request_id"]
+            approval_id = approval["approval_id"]
+            if (
+                approval["status"] != "approved"
+                or approval["scope"] != scope
+                or not _energy_hold_valid_key(approval_id)
+                or approval_id in approval_ids
+                or not _energy_hold_valid_key(rid)
+                or rid not in remaining
+                or approval["request_digest"] != _energy_hold_digest(request)
+                or any(
+                    request[k] != scope[k] for k in ("tenant_id", "project_id", "energy_system_id")
+                )
+                or not approved_at <= _energy_hold_time(approval["approved_at"]) <= clock
+                or not clock < _energy_hold_time(approval["valid_until"]) <= expires
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_approval_invalid")
+            # Approval must cover even the latest eligible end, not only solve time.
+            if any(
+                _energy_hold_time(hour) + timedelta(minutes=request["runtime_minutes"])
+                > _energy_hold_time(approval["valid_until"])
+                for hour in request["eligible_hours"]
+            ):
+                raise SharedBatteryReservationUnavailable(
+                    "energy_simulation_approval_window_invalid"
+                )
+            remaining.remove(rid)
+            approval_ids.add(approval_id)
+            requests.append(request)
+        replay = reproduce_shared_battery_recommendation(payload, requests, now=clock)
+        if (
+            replay.get("status") != "available"
+            or replay.get("recommendation_only") is not True
+            or replay.get("execution_allowed") is not False
+            or (
+                set(replay["unscheduled_request_ids"])
+                | {action["request_id"] for action in replay["actions"]}
+            )
+            != set(ids)
+        ):
+            raise SharedBatteryReservationUnavailable("energy_simulation_replay_unavailable")
+        # Expose only a simulation projection, never the authoritative replay
+        # object or plan_digest. The hold port requires the exact canonical
+        # replay, so this projection cannot be supplied in its place.
+        projection = {
+            "schema_version": "shared_battery_demand_projection_simulation.v1",
+            "status": "simulated",
+            "qualification_scope": "synthetic_simulation_only",
+            "recommendation_only": True,
+            "execution_allowed": False,
+            "reservation_allowed": False,
+            "operational_eligible": False,
+            "projected_battery_energy_kwh": replay["battery_energy_kwh"],
+            "projected_remaining_energy_kwh": replay["remaining_energy_kwh"],
+            "projected_unscheduled_request_ids": replay["unscheduled_request_ids"],
+            "projected_actions": [
+                {
+                    "synthetic_request_id": action["request_id"],
+                    "window_start": action["hour"],
+                    "projected_runtime_minutes": action["runtime_minutes"],
+                    "projected_discharge_micro_kwh": _energy_hold_units(
+                        action["battery_energy_kwh"]
+                    ),
+                }
+                for action in replay["actions"]
+            ],
+        }
+        projection["simulation_plan_digest"] = _energy_hold_digest(projection)
+        return _energy_simulation_result(
+            snapshot_digest=snapshot["evidence_digest"],
+            approved_request_count=len(ids),
+            plan=projection,
+        )
+    except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, SharedBatteryReservationUnavailable):
+            raise
+        raise SharedBatteryReservationUnavailable("energy_simulation_invalid_input") from exc
+
+
+def _validate_settlement_actions(
+    ledger: dict[str, Any], intervals: list[tuple[datetime, datetime, str]]
+) -> None:
+    """Recheck v352 action constraints from the offline ledger in hold order."""
+    from datetime import timedelta
+
+    seen_requests = set()
+    previous_end = None
+    previous_rest = 0
+    for _, _, key in intervals:
+        hold = ledger[key]
+        rest = hold["minimum_off_minutes"]
+        # Preserve the recorded action order. Adjacent checks suffice because
+        # each gap must already cover both actions' rest requirements.
+        for action in hold["actions"]:
+            start = _energy_hold_time(action["hour"])
+            runtime = action["runtime_minutes"]
+            if action["request_id"] in seen_requests:
+                raise SharedBatteryReservationUnavailable("energy_simulation_duplicate_request")
+            seen_requests.add(action["request_id"])
+            if previous_end is not None and start - previous_end < timedelta(
+                minutes=max(previous_rest, rest)
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_rest_conflict")
+            previous_end = start + timedelta(minutes=runtime)
+            previous_rest = rest
+
+            power = action.get("expected_total_power_kw")
+            energy = action["battery_energy_kwh"]
+            if type(power) not in (int, float) or type(energy) not in (int, float):
+                raise SharedBatteryReservationUnavailable("energy_simulation_invalid_action_units")
+            kw = Decimal(str(power))
+            # Integer micro-kWh must cover the full demand, including fractions.
+            if (
+                not kw.is_finite()
+                or kw <= 0
+                or _energy_hold_units(energy) * 60 < kw * runtime * 1_000_000
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_action_underfunded")
+
+
+def simulate_shared_battery_measured_settlement(
+    *,
+    scope: dict[str, str],
+    ledger: dict[str, Any],
+    final_measurements: list[dict[str, Any]],
+    now: datetime,
+) -> dict[str, Any]:
+    """Project unused holds conservatively; never release or modify any energy.
+
+    This hypothetical owner-policy model charges measured AC discharge over the
+    whole exclusive hold interval (not only scheduled actions). Unmeasured,
+    active, ambiguous or overrun holds grant no credit. The projection does not
+    use or increase the latest BMS budget; no recharge or refresh is inferred.
+    Persisted v352 lifetime accounting and existing owner routines are unchanged.
+    """
+    from itertools import pairwise
+
+    try:
+        _energy_simulation_scope(scope)
+        clock = _energy_hold_time(now)
+        if not isinstance(ledger, dict):
+            raise SharedBatteryReservationUnavailable("energy_simulation_ledger_required")
+        total = _energy_hold_validate_ledger(ledger, scope)
+        if not isinstance(final_measurements, list) or len(final_measurements) > len(ledger):
+            raise SharedBatteryReservationUnavailable("energy_simulation_measurement_count_invalid")
+        intervals = []
+        for key, hold in ledger.items():
+            start = _energy_hold_time(hold["created_at"])
+            end = _energy_hold_time(hold["valid_until"])
+            if (
+                not start < end
+                or hold.get("schema_version") != "shared_battery_reservation.v1"
+                or not _energy_simulation_sha256(hold.get("battery_observation_digest"))
+                or any(_energy_hold_time(a["hour"]) < start for a in hold["actions"])
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_hold_interval_invalid")
+            intervals.append((start, end, key))
+        intervals.sort()
+        if any(a[1] > b[0] for a, b in pairwise(intervals)):
+            raise SharedBatteryReservationUnavailable("energy_simulation_ambiguous_hold_intervals")
+
+        _validate_settlement_actions(ledger, intervals)
+
+        seen_holds, seen_ids, seen_samples = set(), set(), set()
+        measured = hypothetical_unused = settled_charge = 0
+        for measurement in final_measurements:
+            _energy_simulation_evidence(
+                measurement, scope, "shared_battery_measurement_simulation.v1"
+            )
+            key = measurement["idempotency_key"]
+            hold = ledger[key]
+            measured_units = measurement["measured_micro_kwh"]
+            measure_id = measurement["measurement_id"]
+            sample_digest = measurement["meter_sample_digest"]
+            start = _energy_hold_time(measurement["interval_start"])
+            end = _energy_hold_time(measurement["interval_end"])
+            finished = _energy_hold_time(measurement["finalized_at"])
+            if (
+                key in seen_holds
+                or not _energy_hold_valid_key(measure_id)
+                or measure_id in seen_ids
+                or not _energy_simulation_sha256(sample_digest)
+                or sample_digest in seen_samples
+                or measurement["status"] != "final"
+                or measurement["quantity"] != "ac_discharge_micro_kwh"
+                or measurement["reservation_digest"] != hold["reservation_digest"]
+                or measurement["battery_observation_digest"] != hold["battery_observation_digest"]
+                or start != _energy_hold_time(hold["created_at"])
+                or end != _energy_hold_time(hold["valid_until"])
+                or not start < end <= finished <= clock
+                or type(measured_units) is not int
+                or measured_units < 0
+            ):
+                raise SharedBatteryReservationUnavailable("energy_simulation_measurement_invalid")
+            charge = hold["reserved_micro_kwh"]
+            if measured_units > charge:
+                raise SharedBatteryReservationUnavailable("energy_simulation_measurement_overrun")
+            seen_holds.add(key)
+            seen_ids.add(measure_id)
+            seen_samples.add(sample_digest)
+            measured += measured_units
+            settled_charge += charge
+            hypothetical_unused += charge - measured_units
+        return _energy_simulation_result(
+            policy_approved=False,
+            lifetime_charged_micro_kwh=total,
+            synthetic_measured_micro_kwh=measured,
+            unresolved_charged_micro_kwh=total - settled_charge,
+            hypothetical_unused_micro_kwh=hypothetical_unused,
+            hypothetical_retained_micro_kwh=total - hypothetical_unused,
+            applied_release_micro_kwh=0,
+            ledger_digest=_energy_hold_digest(ledger),
+        )
+    except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, SharedBatteryReservationUnavailable):
+            raise
+        raise SharedBatteryReservationUnavailable("energy_simulation_invalid_input") from exc

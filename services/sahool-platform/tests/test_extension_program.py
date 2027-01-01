@@ -431,12 +431,52 @@ async def test_a_recorded_comparison_is_current_only_while_it_recomputes_the_sam
 
     assert await ask(dict(impact["result"])) is True
     assert await ask(impact["result"] | {"matched_pairs": 2}) is False
+    impact["result"] = {"owner_economics": {"task_bookings": [{"cost": "5.00"}]}}
+    for cost, expected in (("5.00", True), ("6.00", False)):
+        assert (
+            await ask(
+                {
+                    "owner_economics": {
+                        "task_bookings": [{"cost": cost, "booked_return_on_cost_pct": "1.0000"}]
+                    }
+                }
+            )
+            is expected
+        )
     assert await ask(HTTPException(422, "report_field_mismatch")) is False
     assert await ask(ValueError("no reading")) is False
     # An outage says nothing about the records: it must not be shown as a changed study.
     with pytest.raises(HTTPException) as exc:
         await ask(HTTPException(503, "down"))
     assert exc.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_owner_cohort_withholds_partial_membership_and_propagates_outages(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    conn = AsyncMock()
+    user, now = person(), datetime.now(UTC)
+    scope = AsyncMock(return_value={"farm_id": "moved"})
+    monkeypatch.setattr(execution_feedback, "_scope", scope)
+
+    async def read():
+        return await execution_feedback._owner_cohort(conn, user, "farm", "group", now)
+
+    conn.fetch.return_value = [dict(field_id=f"f{i}", season_id="s") for i in range(101)]
+    assert await read() is None
+    scope.assert_not_awaited()
+    conn.fetch.return_value.pop()
+    assert await read() is None
+    scope.assert_awaited_once_with(conn, user, "f0", "s")
+    for status in (403, 404):
+        scope.side_effect = HTTPException(status)
+        assert await read() is None
+    scope.side_effect = HTTPException(503)
+    with pytest.raises(HTTPException) as error:
+        await read()
+    assert error.value.status_code == 503
 
 
 @pytest.mark.unit
@@ -498,7 +538,8 @@ def test_reviewer_is_neither_author_nor_executor_and_consent_expires():
 )
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_extension_http_live(monkeypatch):
+@pytest.mark.parametrize("include_bookings", [False, True])
+async def test_extension_http_live(monkeypatch, include_bookings):
     import asyncpg
 
     tenant = str(uuid4())
@@ -517,7 +558,9 @@ async def test_extension_http_live(monkeypatch):
         await db.execute(
             f"GRANT SELECT ON fields,farms,seasons,work_orders,recommendations,field_tasks,farm_access_grants,extension_events,as_applied_irrigation_runs,irrigation_manual_executions TO {role}"
         )
-        await db.execute(f"GRANT SELECT ON harvest_lots TO {role}")
+        await db.execute(
+            f"GRANT SELECT ON harvest_lots, farm_ledger_entries, task_expense_links, lab_samples, soil_lab_results TO {role}"
+        )
         await db.execute(f"GRANT INSERT ON extension_events TO {role}")
         await db.execute(
             f"GRANT SELECT ON iot_devices,device_telemetry,scouting_pins,inspection_handoffs,"
@@ -590,6 +633,24 @@ async def test_extension_http_live(monkeypatch):
         assert platform_runtime.get_pool() is pool
         monkeypatch.setenv("SAHOOL_EXTENSION_EVIDENCE", "1")
         monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        from api.task_irrigation_observations import _probe_window
+
+        reviewer = person("reviewer", tenant)
+        async with platform_runtime.tenant_connection(reviewer, read_only=True) as restricted:
+            assert not await restricted.fetchval(
+                "SELECT true FROM farm_access_grants WHERE user_id='engineer'"
+            )
+            await _probe_window(
+                restricted,
+                reviewer,
+                tenant,
+                farm,
+                f,
+                f + "new",
+                "engineer",
+                datetime.now(UTC),
+                True,
+            )
         app = FastAPI()
         app.include_router(observations.router)
         app.include_router(decision_impact.router)
@@ -621,7 +682,7 @@ async def test_extension_http_live(monkeypatch):
 
             def report(field, old):
                 key = field + ("old" if old else "new")
-                return dict(
+                result = dict(
                     tenant_id=tenant,
                     field_id=field,
                     season_id=key,
@@ -636,17 +697,22 @@ async def test_extension_http_live(monkeypatch):
                     revenue=5000,
                     total_cost=2700,
                     currency="YER",
-                    energy_kwh=100,
-                    energy_ref="energy" + key,
-                    grid_kg_co2e_per_kwh=0.4,
-                    factor_ref="grid",
                 )
+                if not include_bookings:
+                    result.update(
+                        energy_kwh=100,
+                        energy_ref="energy" + key,
+                        grid_kg_co2e_per_kwh=0.4,
+                        factor_ref="grid",
+                    )
+                return result
 
             assert (await read("owner"))["review_status"] == "unregistered"
             reg = body(
                 0,
                 "register",
                 group_id="demo",
+                trial_arm="C",
                 farmer_id="farmer",
                 lead_farmer=True,
                 agronomist_id="engineer",
@@ -815,9 +881,41 @@ async def test_extension_http_live(monkeypatch):
                 refused = await post("engineer", after, 422)
                 assert refused["detail"] == "compared_seasons_must_be_closed"
             await db.execute(state, c + "new", "closed")
+            if include_bookings:
+                # Owner metrics require a posted booking, and consent does not share the ledger.
+                after["extension"]["owner_economics"] = True
+                await post("engineer", after, 422)
+                await db.execute(
+                    """INSERT INTO farm_ledger_entries(entry_id,tenant_id,client_operation_id,
+                        request_digest,entry_type,direction,payment_method,category,amount,
+                        occurred_on,farm_id,field_id,season_id,task_id)
+                       VALUES($1,$2,$1,repeat('a',64),'expense','outflow','cash','labor',25,
+                              CURRENT_DATE,$3,$4,$5,$6)""",
+                    str(uuid4()),
+                    tenant,
+                    farm,
+                    f,
+                    f + "new",
+                    task,
+                )
             await post("engineer", after)
+            if include_bookings:
+                economics = (await read("owner"))["impact"]["owner_economics"]
+                (booking,) = economics["task_bookings"]
+                assert booking["cost"] == "25.00" and booking["booked_margin"] is None
+                assert not economics["causal_attribution"]
             data = await read("reviewer")
+            assert "owner_economics" not in data["impact"]
             assert data["can_review"] and not (await read("engineer"))["can_review"]
+            assert "reviewable_arm" not in data
+            # Only the independent reviewer may see the attestation control.
+            # Survey resolution itself has a separate PostgreSQL suite.
+            from unittest.mock import AsyncMock
+
+            with monkeypatch.context() as patch:
+                patch.setattr(execution_feedback, "_exposure_current", AsyncMock(return_value=True))
+                assert (await read("reviewer"))["reviewable_arm"] == "C"
+                assert "reviewable_arm" not in await read("owner")
             assert data["impact"]["difference_in_differences"]["yield_kg_ha"] == 400
             assert data["impact"]["current"]["kg_per_m3"] is None
             assert "site-note" not in json.dumps(data) and "decision_reason" not in data
@@ -898,6 +996,7 @@ async def test_extension_http_live(monkeypatch):
             # The second journal follows a season that is still running.
             await db.execute("UPDATE seasons SET status='active' WHERE season_id=$1", c + "new")
             await _check_reviewed_visit(db, tenant, c, third, post, read, report)
+            await _check_seasonal_plan(db, tenant, third, post, read)
             async with pool.acquire() as conn:
                 assert await conn.fetchval("SELECT count(*) FROM extension_events") == 0
             with pytest.raises(asyncpg.PostgresError, match="extension_event_immutable"):
@@ -908,3 +1007,130 @@ async def test_extension_http_live(monkeypatch):
         await db.execute(f"DROP OWNED BY {role}")
         await db.execute(f"DROP ROLE {role}")
         await db.close()
+
+
+async def _check_seasonal_plan(db, tenant, field, post, read):
+    sample = "soil-" + field
+    await db.execute(
+        """INSERT INTO lab_samples(sample_id,tenant_id,field_id,kind,sampled_on,
+                   depth_cm_from,depth_cm_to,latitude,longitude,status,created_by)
+           VALUES($1,$2,$3,'soil',CURRENT_DATE-1,0,20,15,44,'approved','lab')""",
+        sample,
+        tenant,
+        field,
+    )
+    await db.execute(
+        """INSERT INTO soil_lab_results(result_id,tenant_id,sample_id,analyte,value_json,
+                   unit,method_code,quality_status,observed_at,approved_by,approved_at)
+           VALUES($1,$2,$3,'phosphorus_mg_kg','5'::jsonb,'mg/kg','olsen',
+                  'approved',now(),'reviewer',now())""",
+        uuid4(),
+        tenant,
+        sample,
+    )
+    scope = dict(field_id=field, season_id=field + "new")
+    await post(
+        "owner",
+        envelope(
+            dict(
+                kind="register",
+                group_id="soil",
+                farmer_id="farmer",
+                lead_farmer=False,
+                agronomist_id="engineer",
+            ),
+            **scope,
+        ),
+    )
+    line = dict(
+        nutrient_basis="N",
+        supply_reference=sample,
+        uptake_kg_per_t=25,
+        soil_supply_kg_ha=20,
+        fertilizer_grade_pct=40,
+        use_efficiency=0.8,
+    )
+    budget = dict(crop="wheat", target_yield_t_ha=4, lines=[line])
+    result = await post(
+        "engineer",
+        envelope(dict(kind="soil_plan", sample_id=sample, seasonal_budget=budget), 1, **scope),
+    )
+    plan = (await read("owner", target=field))["seasonal_plan"]
+    assert plan == result["observation"]["seasonal_plan"]
+    assert plan["advisory_only"] and plan["requires_agronomist_review"]
+    assert "seasonal_plan" not in await read("farmer", target=field)
+    await db.execute(
+        "UPDATE seasons SET status='closed' WHERE tenant_id=$1 AND season_id=$2",
+        tenant,
+        field + "new",
+    )
+    assert "seasonal_plan" not in await read("owner", target=field)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_exposure_requires_current_grant_sensor_and_correct_arm(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from api import task_irrigation_observations as observations
+    from api.execution_feedback import Review, _decide, _owner_cohort
+
+    now = datetime.now(UTC)
+    reviewer = person("reviewer")
+    scope = (reviewer.tenant_id, "f", "s")
+    events = [
+        dict(kind="register", farmer_id="farmer", agronomist_id="engineer", trial_arm="C"),
+        dict(
+            kind="consent",
+            grant=True,
+            reviewer_id="reviewer",
+            event_id="grant",
+            expires_at=(now + timedelta(days=1)).isoformat(),
+        ),
+        dict(kind="sensor_coverage", covered=True),
+        dict(kind="recommendation"),
+        dict(kind="impact", event_id="impact"),
+    ]
+    for i, event in enumerate(events, 1):
+        event.update(actor="engineer", revision=i)
+    conn = AsyncMock()
+    monkeypatch.setattr(execution_feedback, "_still_as_recorded", AsyncMock(return_value=True))
+    check = AsyncMock(return_value=True)
+    monkeypatch.setattr(observations, "coverage_current", check)
+
+    async def review(arm="C", ref="visit", verdict="reviewed"):
+        cmd = Review(
+            kind="review", verdict=verdict, reason="verified", exposure_arm=arm, exposure_ref=ref
+        )
+        return await _decide(conn, reviewer, scope, {}, events, cmd, now)
+
+    for args in (("B",), ("C", None), (None, "visit"), ("C", "visit", "disputed")):
+        with pytest.raises(HTTPException, match="current_exposure_evidence_required"):
+            await review(*args)
+    check.assert_not_awaited()
+    for revision, valid in ((7, True), (3, False)):
+        events[2]["revision"] = revision
+        check.return_value = valid
+        with pytest.raises(HTTPException, match="current_exposure_evidence_required"):
+            await review()
+    check.return_value = True
+    result = await review()
+    assert result["exposure_consent_id"] == "grant"
+    conn.fetch.return_value = [dict(field_id="f", season_id="s")]
+    events.append(dict(result, actor="reviewer"))
+    monkeypatch.setattr(execution_feedback, "_scope", AsyncMock(return_value={"farm_id": "farm"}))
+    monkeypatch.setattr(execution_feedback, "_history", AsyncMock(return_value=events))
+    from core import impact_measurement
+
+    monkeypatch.setattr(
+        impact_measurement,
+        "summarize_cohort",
+        lambda journals, **kw: journals[0]["exposure_current"],
+    )
+    for grant, identity, expected in [
+        (True, "grant", True),
+        (False, "grant", False),
+        (True, "renewed", False),
+    ]:
+        events[1].update(grant=grant, event_id=identity)
+        assert await _owner_cohort(conn, person("owner", scope[0]), "farm", "g", now) is expected

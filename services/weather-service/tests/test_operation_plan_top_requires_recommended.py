@@ -156,6 +156,52 @@ async def test_stale_spray_tile_exposes_no_positive_value(monkeypatch):
     assert "frame_stale" in tile["operation"]["limiting_factors"]
 
 
+@pytest.mark.parametrize("key", ["wind_speed_10m", "wind_gusts_10m"])
+@pytest.mark.parametrize(
+    ("reading", "allowed"),
+    [
+        (None, True),
+        (0, True),
+        ("40", False),
+        ("missing", False),
+        (False, False),
+        (float("inf"), False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_current_wind_is_not_replaced_when_invalid(monkeypatch, key, reading, allowed):
+    import weather_runtime as runtime
+    from open_meteo import normalize_tile_sample
+
+    calm = dict(
+        temperature_2m=23,
+        relative_humidity_2m=50,
+        wind_speed_10m=8,
+        wind_gusts_10m=12,
+        wind_direction_10m=20,
+        precipitation=0,
+    )
+    hourly = {field: [value, value] for field, value in calm.items()}
+    hourly["time"] = ["2026-07-08T23:00", "2026-07-09T00:00"]
+    raw = {"current": {**calm, "time": "2026-07-08T23:15", key: reading}, "hourly": hourly}
+
+    async def local_sample(lat, lon, time, model, *_):
+        sample = normalize_tile_sample(raw, lat=lat, lon=lon, time_key=time, model=model)
+        return sample, "fresh", 0, None
+
+    monkeypatch.setattr(runtime, "_cached_sample", local_sample)
+    plan = await runtime.operation_plan(15, 44, "spraying", "0,1", "best_match")
+    now = plan["operations"][0]["frames"][0]
+    assert now["operation"]["safe"] is allowed
+    assert (plan["top_recommendation"] is not None) is allowed
+    if not allowed:
+        assert now["sample"][key + "_kmh"] is None
+    hourly["time"].pop()
+    plan = await runtime.operation_plan(15, 44, "spraying", "0,1", "best_match")
+    assert not plan["operations"][0]["frames"][1]["operation"]["safe"]
+    assert plan["top_recommendation"] is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["calm", "rain", "stale", "nearest", "gap", "later"])
 async def test_spray_plan_requires_two_consecutive_safe_hours(monkeypatch, case):
@@ -198,3 +244,33 @@ async def test_spray_plan_requires_two_consecutive_safe_hours(monkeypatch, case)
     if case == "nearest":
         assert item["partial"]
         assert "frame_time_unconfirmed" in item["frames"][1]["operation"]["limiting_factors"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("time_key", ["+3h", "+03h"])
+@pytest.mark.parametrize("case", ["exact", "nearest", "wrong_offset", "shifted"])
+async def test_spray_tile_respects_the_hour_requested_from_the_provider(
+    monkeypatch, case, time_key
+):
+    runtime = importlib.import_module("weather_runtime")
+    stamp = "2026-07-08T15:00"
+
+    async def cached(lat, lon, time, *args):
+        assert time == time_key
+        resolution = {
+            "requested_offset_hours": 4 if case == "wrong_offset" else 3,
+            "target": stamp,
+            "resolved": stamp,
+            "policy": "nearest" if case == "nearest" else "exact",
+            "delta_hours": 1 if case == "shifted" else 0,
+        }
+        return _sample(time=stamp, time_resolution=resolution), "fresh", 0, None
+
+    monkeypatch.setattr(runtime, "_cached_sample", cached)
+    tile = await runtime.operation_tile_data(1, 0, 0, time=time_key)
+    assert tile["operation"]["safe"] is (case == "exact")
+    if case == "exact":
+        assert tile["value"] > 0
+    else:
+        assert tile["value"] == 0
+        assert "frame_time_unconfirmed" in tile["operation"]["limiting_factors"]

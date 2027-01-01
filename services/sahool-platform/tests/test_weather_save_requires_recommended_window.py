@@ -38,7 +38,11 @@ def _item(operation="spraying", *, recommended, safe, suitability, score):
         "advice_ar": "—",
     }
     start = item["best"]
-    item["frames"] = [start, {**start, "hour_offset": 4, "time": "+4h"}]
+    start["weather_time"] = "2026-07-08T15:00"
+    item["frames"] = [
+        start,
+        {**start, "hour_offset": 4, "time": "+4h", "weather_time": "2026-07-08T16:00"},
+    ]
     return item
 
 
@@ -245,6 +249,80 @@ def test_both_save_paths_gate_and_check_the_point_before_inserting():
 
 
 @pytest.mark.parametrize(
+    "issue", ["calm", "missing", "rain", "nearest", "duplicate", "distant", "stale"]
+)
+@pytest.mark.asyncio
+async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch, issue):
+    from api.routers import weather
+    from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+    start = item["best"]
+    start.update(hour_offset=0, time="now", weather_time="2026-07-08T12:15")
+    end = dict(
+        start,
+        hour_offset=1,
+        time="+1h",
+        weather_time="2026-07-08T13:00",
+        operation=dict(start["operation"]),
+    )
+    item["frames"] = [start, end]
+    if issue == "rain":
+        end["operation"].update(safe=False, limiting_factors=["rain_present"])
+    elif issue == "missing":
+        item["frames"].pop()
+    elif issue == "duplicate":
+        end["weather_time"] = start["weather_time"]
+    elif issue == "distant":
+        end["weather_time"] = "2026-07-08T16:00"
+    elif issue == "nearest":
+        end["sample"] = {"time_resolution": {"policy": "nearest"}}
+    elif issue == "stale":
+        end["cache_state"] = "stale_fallback"
+
+    allowed = issue == "calm"
+    signals = spray_signals_from_operation_plan({"operations": [item]})
+    assert any(s.signal_type == SPRAY_UNSAFE for s in signals) is not allowed
+    monkeypatch.setattr(weather, "get_operation_plan", _plan_with(item))
+    common = dict(field_id="field-1", lat=15, lon=44, hours="0,1", dry_run=True)
+    for handler, req in (
+        (
+            weather.weather_create_task_from_operation_plan,
+            weather.WeatherTaskFromPlanRequest(operation="spraying", **common),
+        ),
+        (
+            weather.weather_recommendation_from_operation_plan,
+            weather.WeatherRecommendationFromPlanRequest(operations="spraying", **common),
+        ),
+    ):
+        assert (await handler(req, _user()))["save_gate"]["allowed"] is allowed
+        if not allowed:
+            with pytest.raises(HTTPException) as exc:
+                await handler(req.model_copy(update={"dry_run": False}), _user())
+            assert exc.value.status_code == 422
+            assert exc.value.detail["reason_code"] == "weather_window_not_safe"
+
+
+@pytest.mark.parametrize("following", ["missing", "rain", "calm"])
+def test_future_spray_signal_requires_a_complete_safe_pair(following):
+    from core.weather_signals import SPRAY_WINDOW_OPEN, spray_signals_from_operation_plan
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+
+    def frame(hour, rain):
+        decision = dict(item["best"]["operation"])
+        if rain:
+            decision.update(safe=False, limiting_factors=["rain_present"])
+        return dict(hour_offset=hour, weather_time=f"2026-07-08T{12 + hour}:00", operation=decision)
+
+    item["frames"] = [frame(0, True), frame(1, False)]
+    if following != "missing":
+        item["frames"].append(frame(2, following == "rain"))
+    signals = spray_signals_from_operation_plan({"operations": [item]})
+    assert any(s.signal_type == SPRAY_WINDOW_OPEN for s in signals) is (following == "calm")
+
+
+@pytest.mark.parametrize(
     "case",
     ["empty", "missing", "stale", "rain", "nearest", "ambiguous", "mismatch", "corrupt_time"],
 )
@@ -282,3 +360,73 @@ async def test_spray_save_rechecks_both_hours_despite_recommended_flag(monkeypat
         assert result["save_gate"]["allowed"] is False
         assert result["save_gate"]["reason_code"] == "weather_window_not_safe"
     assert task["task"] is None and rec["recommendation"] is None
+
+
+@pytest.mark.parametrize("broken", ["best", "decision", "operations"])
+def test_malformed_spray_recommendation_is_refused_before_saving(broken):
+    from api.weather_advice import _operation_plan_save_refusal
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1.0)
+    plan = {"operations": [item]}
+    if broken == "best":
+        item["best"] = 1
+    elif broken == "decision":
+        item["best"]["operation"] = ["bad"]
+    else:
+        plan["operations"] = 1
+    refusal = _operation_plan_save_refusal(item, plan=plan)
+    assert refusal["reason_code"] == "weather_window_not_safe"
+    assert refusal["safe"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "source_score",
+        "source_flag",
+        "source_best",
+        "top_best",
+        "top_frame",
+        "no_operation",
+        "wrong_operation",
+    ],
+)
+async def test_spray_save_validates_independent_json_copies(monkeypatch, case):
+    """The provider sends separate JSON copies of the source, best and top frames."""
+    import json
+
+    from api.routers import weather
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+    source, top = json.loads(json.dumps([item, item]))
+    if case == "source_score":
+        source["frames"][0]["operation"]["score"] = True
+    elif case == "source_flag":
+        source["recommended"] = 1
+    elif case == "source_best":
+        source["best"]["operation"]["score"] = True
+    elif case == "top_best":
+        top["best"]["operation"]["score"] = True
+    elif case == "top_frame":
+        top["frames"][1]["operation"]["score"] = True
+    elif case in ("no_operation", "wrong_operation"):
+        for copy in (source, top):
+            copy["frames"][1]["operation"].update(safe=False, limiting_factors=["rain_present"])
+        if case == "no_operation":
+            del top["operation"]
+        else:
+            top["operation"] = "sowing"
+
+    monkeypatch.setattr(weather, "get_operation_plan", _plan_with(top, [source]))
+    args = dict(field_id="field-1", lat=15.3, lon=44.2, dry_run=True)
+    task = await weather.weather_create_task_from_operation_plan(
+        weather.WeatherTaskFromPlanRequest(**args, operation="spraying"), user=_user()
+    )
+    rec = await weather.weather_recommendation_from_operation_plan(
+        weather.WeatherRecommendationFromPlanRequest(**args, operations="spraying"), user=_user()
+    )
+    for result, key in ((task, "task"), (rec, "recommendation")):
+        assert result["save_gate"]["allowed"] is (case == "valid")
+        assert (result[key] is not None) is (case == "valid")

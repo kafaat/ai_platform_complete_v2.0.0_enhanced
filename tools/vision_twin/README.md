@@ -37,8 +37,34 @@ for name, expected in [("g27", (0, 0)), ("r18", (13, 17))]:
     data = json.loads(Path(f"/tmp/vision-{name}.json").read_text(encoding="utf-8"))
     result = sdk.run("import.project", data)
     assert (len(result["nodes"]), len(result["edges"])) == expected
-assert len(data["data_assets"]) == 4
-assert data["project"]["production_verified"] is False
+project = result["project"]
+assert project["source_repository"] == "kafaat/ai_platform_complete_v2.0.0_enhanced"
+assert project["production_verified"] is False
+catalog = project["g27_declarations"]
+assert catalog["authority"] == "DECLARED_UNVERIFIED"
+assert catalog["data_assets"] == data["data_assets"] and len(catalog["data_assets"]) == 4
+assert catalog["evidence"] == data["evidence"]
+ids = {ev["id"] for ev in catalog["evidence"]}
+assert len(ids) == 9
+assert all(n["owner"] == "UNKNOWN" for n in result["nodes"])
+assert all(a["owner_id"] is a["sor_id"] is None for a in catalog["data_assets"])
+for item in result["nodes"] + result["edges"] + catalog["data_assets"]:
+    assert item["evidence_ids"] and set(item["evidence_ids"]) <= ids
+```
+
+R18 keeps project metadata during normalization. The catalog there mirrors
+the validated top-level declarations for compatibility. Regenerate older
+R18 snapshots before verification. The unit suite always checks reference
+resolution using only the fields R18 retains. Run the separate import
+regression from the repository root with pytest and the external Light SDK
+available. Pin the full commit and tree from the reviewed candidate in
+EXPECTED_COMMIT and EXPECTED_TREE before running from its checkout root.
+The check reads committed source blobs, verifies the local adapter, template
+and regression against those blobs, and checks the imported revision.
+Missing SDK, mismatched pins or disabled assertions fail this command.
+
+```sh
+PYTHONPATH=".:${R18_SDK_ROOT:?set the Light SDK root}" python tests_v9/test_vision_g27_r18_bridge.py "${EXPECTED_COMMIT:?}" "${EXPECTED_TREE:?}"
 ```
 
 ## Provenance and scope
