@@ -35,7 +35,9 @@ def missing_spray_inputs(*, wind, precip, temp, gust, humidity) -> list[str]:
     return missing
 
 
-SPRAY_BLOCKING_FACTORS = frozenset(
+# These producer vetoes survive even if a cached safety flag contradicts them.
+SPRAY_UNCONFIRMED_FACTORS = frozenset({"frame_stale", "frame_time_unconfirmed"})
+SPRAY_BLOCKING_FACTORS = SPRAY_UNCONFIRMED_FACTORS | frozenset(
     {
         "wind_speed_high",
         "wind_gust_high",

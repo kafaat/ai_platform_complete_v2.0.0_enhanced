@@ -343,6 +343,8 @@ def test_alert_requires_distinct_confirmed_hours(calm_spray_plan, case):
         "false_offset",
         "wrong_time",
         "wrong_operation",
+        "frame_stale",
+        "frame_time_unconfirmed",
         "shifted_anchor",
         "shifted_current",
         "invalid_anchor",
@@ -405,6 +407,9 @@ def test_timed_spray_alert_signal_and_save_agree(calm_spray_plan, change):
         following["time"] = "+3h"
     elif change == "wrong_operation":
         decision["operation"] = "harvesting"
+    elif change in ("frame_stale", "frame_time_unconfirmed"):
+        # A cached decision may retain the reason even after its safety flag changes.
+        decision["limiting_factors"] = [change]
     elif change == "shifted_anchor":
         resolution["anchor"] = "2026-12-31T20:00"
     elif change == "shifted_current":

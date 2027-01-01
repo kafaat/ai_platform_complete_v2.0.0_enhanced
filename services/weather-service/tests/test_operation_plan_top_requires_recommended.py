@@ -247,13 +247,16 @@ async def test_spray_plan_requires_two_consecutive_safe_hours(monkeypatch, case)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("time_key", ["+3h", "+03h"])
 @pytest.mark.parametrize("case", ["exact", "nearest", "wrong_offset", "shifted"])
-async def test_spray_tile_respects_the_hour_requested_from_the_provider(monkeypatch, case):
+async def test_spray_tile_respects_the_hour_requested_from_the_provider(
+    monkeypatch, case, time_key
+):
     runtime = importlib.import_module("weather_runtime")
     stamp = "2026-07-08T15:00"
 
     async def cached(lat, lon, time, *args):
-        assert time == "+3h"
+        assert time == time_key
         resolution = {
             "requested_offset_hours": 4 if case == "wrong_offset" else 3,
             "target": stamp,
@@ -264,7 +267,7 @@ async def test_spray_tile_respects_the_hour_requested_from_the_provider(monkeypa
         return _sample(time=stamp, time_resolution=resolution), "fresh", 0, None
 
     monkeypatch.setattr(runtime, "_cached_sample", cached)
-    tile = await runtime.operation_tile_data(1, 0, 0, time="+3h")
+    tile = await runtime.operation_tile_data(1, 0, 0, time=time_key)
     assert tile["operation"]["safe"] is (case == "exact")
     if case == "exact":
         assert tile["value"] > 0

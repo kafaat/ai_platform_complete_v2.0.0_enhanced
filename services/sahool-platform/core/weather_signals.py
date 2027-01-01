@@ -19,6 +19,7 @@ from typing import Any
 
 from shared.spray_window import (
     SPRAY_BLOCKING_FACTORS,
+    SPRAY_UNCONFIRMED_FACTORS,
     confirmed_spray_window,
     single_spray_item,
     spray_blocking_reasons,
@@ -362,6 +363,7 @@ def spray_signals_from_operation_plan(plan: dict[str, Any] | None) -> list[Weath
             decision.get("status") == "insufficient_data"
             or not decision
             or score is None
+            or not SPRAY_UNCONFIRMED_FACTORS.isdisjoint(frame_reasons)
             or "invalid_spray_decision" in frame_reasons
             or "unconfirmed_spray_decision" in frame_reasons
         ):

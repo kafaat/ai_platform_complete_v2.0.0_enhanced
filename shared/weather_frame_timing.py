@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 
 
@@ -26,8 +27,12 @@ def spray_frame_time(frame: dict) -> datetime | None:
         return None
     if "time" in frame:
         key = frame["time"]
-        if key != f"+{offset}h" and not (offset == 0 and key == "now"):
-            return None
+        # Tile keys can pad the hour (+03h). Require the same offset, without
+        # falling back to "now" on a malformed key.
+        if not (offset == 0 and key == "now"):
+            match = re.fullmatch(r"\+([0-9]+)h", key) if isinstance(key, str) else None
+            if not match or (match[1].lstrip("0") or "0") != str(offset):
+                return None
     observed = _hour_stamp(frame.get("weather_time", sample.get("time")))
     if observed is None or _hour_stamp(sample.get("time", frame.get("weather_time"))) != observed:
         return None
