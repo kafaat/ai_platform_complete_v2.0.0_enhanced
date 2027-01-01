@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+from api.inventory_models import InventoryLabEvidence, validate_inventory_lab_evidence
 from core.lab_sampling import (
     GeoSamplePoint,
     SoilLabResult,
@@ -8,6 +10,7 @@ from core.lab_sampling import (
     classify_soil_ph,
     lab_decision_context,
 )
+from pydantic import ValidationError
 
 
 def test_geo_sample_point_validates_coordinates_and_soil_depth():
@@ -120,3 +123,83 @@ def test_low_salinity_infiltration_advisory_reaches_lab_decision_context():
     # Legacy stored analyses without this optional key still work.
     legacy = {key: value for key, value in water.items() if key != "advisories_ar"}
     assert lab_decision_context(soil=soil, water=legacy)["water_lab_available"] is True
+
+
+_LOT_REPORT = {
+    "sample_id": "sample-1",
+    "laboratory": "مختبر الجودة",
+    "doc_id": "report-1",
+    "version": 2,
+    "sampled_on": "2026-06-23",
+    "reported_on": "2026-06-25",
+    "result": "pass",
+}
+_LOT_DOCUMENT = {
+    "tenant_id": "tenant-a",
+    "doc_id": "report-1",
+    "category": "lab_result",
+    "version": 2,
+    "field_id": None,
+    "storage_ref": "reports/1.pdf",
+}
+_LOT_CONTEXT = {
+    "tenant_id": "tenant-a",
+    "production_date": date(2026, 6, 23),
+    "checked_on": date(2026, 6, 25),
+}
+
+
+@pytest.mark.parametrize("result", ["pass", "fail", "inconclusive"])
+def test_inventory_lab_records_evidence_without_authorizing_release(result):
+    evidence = InventoryLabEvidence.model_validate({**_LOT_REPORT, "result": result})
+    assert evidence.result == result
+    assert validate_inventory_lab_evidence(evidence, _LOT_DOCUMENT, **_LOT_CONTEXT) is None
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"sample_id": "   "},
+        {"laboratory": "lab\x00name"},
+        {"doc_id": ""},
+        {"version": True},
+        {"version": 0},
+        {"version": "2"},
+        {"result": "approved"},
+        {"approved": True},
+        {"sampled_on": "2026-02-30"},
+        {"reported_on": "20260625"},
+        {"reported_on": "2026-06-22"},
+    ],
+)
+def test_inventory_lab_rejects_invalid_or_self_approved_evidence(invalid):
+    with pytest.raises(ValidationError):
+        InventoryLabEvidence.model_validate({**_LOT_REPORT, **invalid})
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        None,
+        {"tenant_id": "tenant-b"},
+        {"doc_id": "report-2"},
+        {"version": 3},
+        {"category": "invoice"},
+        {"field_id": "soil-field"},
+        {"storage_ref": None},
+        {"storage_ref": "   "},
+    ],
+)
+def test_inventory_lab_requires_available_matching_lot_document(changes):
+    document = None if changes is None else {**_LOT_DOCUMENT, **changes}
+    with pytest.raises(ValueError, match="inventory_lab_document_unavailable"):
+        validate_inventory_lab_evidence(
+            InventoryLabEvidence(**_LOT_REPORT), document, **_LOT_CONTEXT
+        )
+
+
+@pytest.mark.parametrize("changes", [{"sampled_on": "2026-06-22"}, {"reported_on": "2026-06-26"}])
+def test_inventory_lab_requires_dates_inside_lot_history(changes):
+    evidence = InventoryLabEvidence.model_validate({**_LOT_REPORT, **changes})
+    with pytest.raises(ValueError, match="inventory_lab_date_out_of_range"):
+        validate_inventory_lab_evidence(evidence, _LOT_DOCUMENT, **_LOT_CONTEXT)
