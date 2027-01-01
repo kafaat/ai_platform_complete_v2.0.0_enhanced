@@ -3308,6 +3308,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/services/api/inventoryReview.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/services/api/irrigationCalibration.ts",
     "kind": "web"
   },
@@ -12433,6 +12437,10 @@
   },
   {
     "path": "services/weather-service/tests/test_thermal_stress.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/weather-service/tests/test_weather_frame_timing.py",
     "kind": "tests"
   },
   {
