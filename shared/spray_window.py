@@ -111,4 +111,9 @@ def confirmed_spray_window(frames: list[dict], start: dict) -> bool:
         if spray_blocking_reasons(frame.get("operation")):
             return False
         pair.append(frame)
-    return pair[0] == start and adjacent_spray_hours(*pair)
+    if pair[0] != start or not adjacent_spray_hours(*pair):
+        return False
+    # A separately decoded best frame must satisfy the same typed evidence contract.
+    return start is pair[0] or (
+        not spray_blocking_reasons(start.get("operation")) and adjacent_spray_hours(start, pair[1])
+    )

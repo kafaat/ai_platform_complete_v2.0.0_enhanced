@@ -377,3 +377,56 @@ def test_malformed_spray_recommendation_is_refused_before_saving(broken):
     refusal = _operation_plan_save_refusal(item, plan=plan)
     assert refusal["reason_code"] == "weather_window_not_safe"
     assert refusal["safe"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "source_score",
+        "source_flag",
+        "source_best",
+        "top_best",
+        "top_frame",
+        "no_operation",
+        "wrong_operation",
+    ],
+)
+async def test_spray_save_validates_independent_json_copies(monkeypatch, case):
+    """The provider sends separate JSON copies of the source, best and top frames."""
+    import json
+
+    from api.routers import weather
+
+    item = _item(recommended=True, safe=True, suitability="optimal", score=1)
+    source, top = json.loads(json.dumps([item, item]))
+    if case == "source_score":
+        source["frames"][0]["operation"]["score"] = True
+    elif case == "source_flag":
+        source["recommended"] = 1
+    elif case == "source_best":
+        source["best"]["operation"]["score"] = True
+    elif case == "top_best":
+        top["best"]["operation"]["score"] = True
+    elif case == "top_frame":
+        top["frames"][1]["operation"]["score"] = True
+    elif case in ("no_operation", "wrong_operation"):
+        for copy in (source, top):
+            copy["frames"][1]["operation"].update(safe=False, limiting_factors=["rain_present"])
+        if case == "no_operation":
+            del top["operation"]
+        else:
+            top["operation"] = "sowing"
+
+    monkeypatch.setattr(weather, "get_operation_plan", _plan_with(top, [source]))
+    args = dict(field_id="field-1", lat=15.3, lon=44.2, dry_run=True)
+    task = await weather.weather_create_task_from_operation_plan(
+        weather.WeatherTaskFromPlanRequest(**args, operation="spraying"), user=_user()
+    )
+    rec = await weather.weather_recommendation_from_operation_plan(
+        weather.WeatherRecommendationFromPlanRequest(**args, operations="spraying"), user=_user()
+    )
+    for result, key in ((task, "task"), (rec, "recommendation")):
+        assert result["save_gate"]["allowed"] is (case == "valid")
+        assert (result[key] is not None) is (case == "valid")

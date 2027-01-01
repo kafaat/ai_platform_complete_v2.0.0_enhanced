@@ -35805,7 +35805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "65a7c211b530bfb613db724bf3e4654c12c3d2f9452af49d874eea0e7f59070a"
+          "content": "4f84d992adcc76ee5e1914a54f60c213ce0d2504da39f6991c84d2973282a7f2"
         }
       ],
       "name": "services/sahool-platform/api/weather_advice.py",
@@ -46045,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e7dde8efa5cbd3d5037567567d9455f92aaad634379869511fbdcdf8ee24a2b"
+          "content": "a27526f99379d35391d4e538bf01d67a340cd225bc5e7083bf536e4598c6c702"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
@@ -52015,7 +52015,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5c27ca2eba9fcb0ea63da00415bb5b4e433711fdab5584ad351f61e0fcaedca9"
+          "content": "3cedfc6cf9ccece99f1e9cf9b939eaa45c2e3fa5fcbcc3f44fe4e0699695a171"
         }
       ],
       "name": "shared/spray_window.py",

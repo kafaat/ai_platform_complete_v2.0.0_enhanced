@@ -771,11 +771,23 @@ def _operation_plan_save_refusal(
             "message_ar": "نافذة الطقس غير موصى بها؛ لا تُحفَظ كمهمّة ولا كتوصية.",
             **facts,
         }
-    if facts["operation"] == "spraying" and (plan is not None or plan_item.get("frames")):
+    operation = facts["operation"]
+    if (
+        not isinstance(operation, str)
+        or not operation.strip()
+        or decision.get("operation", operation) != operation
+    ):
+        facts["safe"] = False
+    elif operation == "spraying" and (plan is not None or plan_item.get("frames")):
+        # The provider serializes separate copies. Equality alone treats True as 1.
+        source = single_spray_item(plan) if plan is not None else plan_item
         facts["safe"] = (
             facts["safe"]
-            and (plan is None or single_spray_item(plan) == plan_item)
-            and confirmed_spray_window(plan_item.get("frames") or [], best)
+            and source is not None
+            and source == plan_item
+            and source.get("recommended") is True
+            and confirmed_spray_window(source.get("frames"), source.get("best"))
+            and confirmed_spray_window(plan_item.get("frames"), best)
         )
     if not facts["safe"]:
         return {
