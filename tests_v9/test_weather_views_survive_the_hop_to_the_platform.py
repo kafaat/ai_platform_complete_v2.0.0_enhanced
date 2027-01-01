@@ -291,3 +291,115 @@ def test_a_validated_owner_reading_binds_into_the_canonical_field_state(
     assert state.availability["weather"] is True
     assert "weather_noncanonical_schema" not in state.limitations
     assert "required_weather_unavailable" not in state.limitations
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scenario", "allowed"),
+    [
+        ("calm", True),
+        ("null", True),
+        ("invalid", False),
+        ("overflow", False),
+        ("wind", False),
+        ("rain_next", False),
+        ("nearest", False),
+        ("stale", False),
+    ],
+)
+async def test_spray_plan_survives_the_hop_to_alert_and_task(monkeypatch, scenario, allowed):
+    """Send the owner's actual, JSON-serialized forecast through the platform's dry run."""
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(_ROOT / "services" / "sahool-platform"))
+    monkeypatch.syspath_prepend(str(_SERVICE))
+    import weather_runtime
+    from api import weather_service_client as client
+    from api.routers import weather
+    from api.weather_alerts import derive_weather_alerts
+    from open_meteo import normalize_tile_sample
+
+    calm = {**_PROVIDER_CURRENT, "temperature_2m": 23, "wind_gusts_10m": 14, "precipitation": 0}
+    current = {**calm, "time": "2026-08-27T09:15"}
+    current["wind_speed_10m"] = {
+        "null": None,
+        "invalid": "40",
+        "wind": 40,
+        "overflow": 10**400,
+    }.get(scenario, 12)
+    hours = [calm, {**calm, "time": "2026-08-27T10:00"}]
+    if scenario == "nearest":
+        hours.pop()
+    if scenario == "rain_next":
+        hours[1]["precipitation"] = 4
+    hourly = {key: [row[key] for row in hours] for key in calm}
+
+    async def cached(lat, lon, time, model, _key):
+        sample = normalize_tile_sample(
+            {"current": current, "hourly": hourly}, lat=lat, lon=lon, time_key=time, model=model
+        )
+        state = "stale_fallback" if scenario == "stale" else "fresh"
+        return sample, state, 0, None
+
+    async def transport(path, *, params):
+        assert path == "/v1/weather/operation-plan"
+        response = await weather_runtime.operation_plan(**params)
+        return json.loads(json.dumps(response, allow_nan=False))
+
+    monkeypatch.setattr(weather_runtime, "_cached_sample", cached)
+    monkeypatch.setattr(client, "weather_get_json", transport)
+    request = weather.WeatherTaskFromPlanRequest(
+        field_id="field", lat=24.7, lon=46.7, operation="spraying", hours="0,1", dry_run=True
+    )
+    result = await weather.weather_create_task_from_operation_plan(request, SimpleNamespace())
+    plan = result["operation_plan"]
+    (item,) = plan["operations"]
+    now, following = item["frames"]
+    assert now["hour_offset"] == 0 and following["hour_offset"] == 1
+    point = client.platform_sample_from_service(now["sample"])
+    alerts = {alert["type"] for alert in derive_weather_alerts(point, plan)}
+    assert ("excellent_spray_window" in alerts) is allowed
+    assert item["recommended"] is allowed and result["save_gate"]["allowed"] is allowed
+    assert result["created"] is False and (result["task"] is not None) is allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "speed_ms", "fresh", "safe"),
+    [
+        ("spraying", 2, True, True),
+        ("spraying", 8, True, False),
+        ("spraying", 2, False, False),
+        ("harvesting", 8, True, True),
+    ],
+)
+async def test_operation_tile_preserves_the_owners_spray_veto(
+    monkeypatch, operation, speed_ms, fresh, safe
+):
+    """A positive quality score must not turn an unsafe or stale tile into a spray signal."""
+    monkeypatch.syspath_prepend(str(_ROOT / "services" / "sahool-platform"))
+    monkeypatch.syspath_prepend(str(_SERVICE))
+    import weather_runtime
+    from api import weather_service_client as client
+
+    async def cached(*args):
+        sample = dict(
+            temperature_c=22,
+            humidity_pct=55,
+            wind_speed_ms=speed_ms,
+            wind_gusts_10m_kmh=28,
+            precipitation_mm=0,
+        )
+        return sample, "fresh" if fresh else "stale_fallback", 0, None
+
+    async def transport(path, *, params):
+        assert path == "/v1/weather/operation-tile-data/1/0/0"
+        return await weather_runtime.operation_tile_data(1, 0, 0, **params)
+
+    monkeypatch.setattr(weather_runtime, "_cached_sample", cached)
+    monkeypatch.setattr(client, "weather_get_json", transport)
+    tile = await client.get_operation_tile_data(1, 0, 0, operation=operation)
+    assert tile["operation"]["score"] > 0
+    assert tile["operation"]["safe"] is safe
+    assert (tile["value"] > 0) is safe
