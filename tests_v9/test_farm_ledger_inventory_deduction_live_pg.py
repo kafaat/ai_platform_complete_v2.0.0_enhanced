@@ -21,6 +21,7 @@ import os
 import sys
 import uuid
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -495,6 +496,91 @@ def test_item_stock_sums_inherited_and_unlisted_units_and_empty_items(monkeypatc
     _run(monkeypatch, case, flag=False)
 
 
+def test_batch_command_scope_and_revision_conflicts(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, _router):
+        from api.inventory_models import InventoryBatchHoldRequest
+        from api.routers.inventory import add_inventory_batch
+
+        user = _user(live.tenant)
+
+        async def change(action, revision, batch=None, item=None):
+            req = InventoryBatchHoldRequest(
+                action=action,
+                expected_revision=revision,
+                batch_id=batch or live.batch_id,
+                reason="review",
+            )
+            return await add_inventory_batch(
+                item or live.item_id, req, idem=str(uuid.uuid4()), user=user
+            )
+
+        async def snapshot():
+            return await live.owner.fetch(
+                """SELECT batch_id, on_hold, hold_revision, hold_reason, hold_actor, hold_changed_at, quantity
+                   FROM inventory_batches WHERE batch_id IN ($1, $2) ORDER BY batch_id""",
+                live.batch_id,
+                live.foreign_batch,
+            )
+
+        async def refused(action, revision, status, reason, **scope):
+            before = await snapshot()
+            with pytest.raises(HTTPException) as rejected:
+                await change(action, revision, **scope)
+            assert (rejected.value.status_code, rejected.value.detail) == (status, reason)
+            assert await snapshot() == before
+
+        missing = "inventory_batch_not_found_for_tenant"
+        await refused("hold", 0, 404, missing, batch="unknown")
+        await refused("hold", 0, 404, missing, item=live.foreign_item)
+        await refused("hold", 0, 404, missing, batch=live.foreign_batch, item=live.foreign_item)
+        await refused("hold", 1, 409, "inventory_hold_stale_revision")
+        await refused("release", 0, 409, "inventory_hold_unchanged")
+        for revision, action in enumerate(("hold", "release")):
+            receipt = await change(action, revision)
+            assert receipt == {
+                "batch_id": live.batch_id,
+                "item_id": live.item_id,
+                "hold_revision": revision + 1,
+                "on_hold": action == "hold",
+            }
+            row = next(r for r in await snapshot() if r["batch_id"] == live.batch_id)
+            assert row["hold_actor"] == user.user_id and row["hold_reason"] == "review"
+            assert row["hold_changed_at"] and row["hold_revision"] == revision + 1
+            assert row["on_hold"] is receipt["on_hold"]
+            await refused(action, revision + 1, 409, "inventory_hold_unchanged")
+
+    _run(monkeypatch, case, flag=True)
+
+
+def test_return_restores_expired_held_stock_without_reopening_consumption(monkeypatch):
+    async def case(live, _router):
+        from api.platform_runtime import tenant_connection
+        from core import farm_operations_ledger as ledger
+
+        await live.owner.execute(
+            """UPDATE inventory_batches SET expiry_date=CURRENT_DATE-1, on_hold=true,
+                   hold_revision=1, hold_reason='review', hold_actor='qa', hold_changed_at=now()
+               WHERE batch_id=$1""",
+            live.batch_id,
+        )
+        line = ledger.InventoryDeductionLine(live.batch_id, live.item_id, "kg", Decimal("2"))
+        async with tenant_connection(_user(live.tenant)) as conn:
+            result = await ledger.apply_inventory_return(
+                conn, tenant_id=live.tenant, operation_id="correction", line=line
+            )
+            assert (result["quantity_before"], result["quantity_after"]) == (10, 12)
+            with pytest.raises(ledger.InventoryDeductionRefused) as refused:
+                await ledger.apply_inventory_deduction(
+                    conn, tenant_id=live.tenant, operation_id="consume", plan=[line]
+                )
+            assert refused.value.detail["reason"] == "inventory_batch_on_hold"
+        assert await live.stock() == 12
+
+    _run(monkeypatch, case, flag=True)
+
+
 def test_disposition_and_expiry_rollback(monkeypatch):
     from fastapi import HTTPException
 
@@ -522,6 +608,13 @@ def test_disposition_and_expiry_rollback(monkeypatch):
         with pytest.raises(HTTPException) as held:
             await debit()
         assert held.value.detail["reason"] == "inventory_batch_on_hold"
+        await live.owner.execute(
+            "UPDATE inventory_batches SET expiry_date=CURRENT_DATE+1 WHERE batch_id=$1",
+            live.batch_id,
+        )
+        with pytest.raises(HTTPException) as held_before_expiry:
+            await debit()
+        assert held_before_expiry.value.detail["reason"] == "inventory_batch_on_hold"
         with pytest.raises(HTTPException) as stale:
             await disposition("release", 0, str(uuid.uuid4()))
         assert stale.value.status_code == 409
