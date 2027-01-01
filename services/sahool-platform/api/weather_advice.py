@@ -41,6 +41,7 @@ from shared.agronomy.numeric_validation import (
     validate_finite_result,
     validate_optional_numbers,
 )
+from shared.weather_input_contract import confirmed_spray_starts
 
 
 class _SaltToleranceShim:
@@ -741,8 +742,8 @@ async def decision_of_stored_task(conn, user, record: dict, decision_id: str | N
 def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
     """Why a plan item may not be saved as a task or recommendation; None when it may.
 
-    Pure. It reads only the weather engine's own flags: the plan's ``recommended`` and the
-    best window's ``safe``. A flag that is absent is not taken as true. No threshold here.
+    The engine owns thresholds. For spraying the selected start must still be
+    supported by the two hourly decisions in the returned plan.
     """
     if not plan_item:
         return {
@@ -765,6 +766,8 @@ def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:
             "message_ar": "نافذة الطقس غير موصى بها؛ لا تُحفَظ كمهمّة ولا كتوصية.",
             **facts,
         }
+    if facts["operation"] == "spraying" and facts["safe"]:
+        facts["safe"] = plan_item["best"] in confirmed_spray_starts(plan_item.get("frames") or [])
     if not facts["safe"]:
         return {
             "reason_code": "weather_window_not_safe",

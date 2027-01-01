@@ -232,7 +232,11 @@ async def create_operation_ledger_record(
                     )
                     try:  # F-D11: same transaction — a refusal rolls back the record too
                         receipts = await ledger_core.apply_inventory_deduction(
-                            conn, tenant_id=tenant_id, operation_id=operation_id, plan=plan
+                            conn,
+                            tenant_id=tenant_id,
+                            operation_id=operation_id,
+                            plan=plan,
+                            operation_date=req.operation_date,
                         )
                     except ledger_core.InventoryDeductionRefused as e:
                         raise HTTPException(status_code=e.status_code, detail=e.detail) from e

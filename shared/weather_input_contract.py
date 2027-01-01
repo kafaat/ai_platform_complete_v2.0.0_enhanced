@@ -8,6 +8,7 @@ ET0 selection remain the weather-service's responsibility.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -76,6 +77,74 @@ SPRAY_MAX_C = 30.0
 
 def weather_frame_stale(cache_state, upstream_error) -> bool:
     return bool(upstream_error) or str(cache_state) in {"stale_fallback", "stale", "unavailable"}
+
+
+def spray_time_confirmed(frame: dict) -> bool:
+    """A nearest-hour estimate may describe the weather, but cannot confirm this hour."""
+    sample = frame.get("sample")
+    if not isinstance(sample, dict) or "time_resolution" not in sample:
+        return True  # Legacy plans use offsets and, where available, weather_time.
+    resolution = sample["time_resolution"]
+    if not isinstance(resolution, dict):
+        return False
+    offset = resolution.get("requested_offset_hours")
+    return (
+        type(offset) is int
+        and offset == frame.get("hour_offset", offset)
+        and resolution.get("delta_hours") == 0
+        and (
+            resolution.get("policy") == "exact"
+            or (resolution.get("policy") == "current" and offset == 0)
+        )
+    )
+
+
+def consecutive_spray_hours(first: dict, second: dict) -> bool:
+    """The provider floors current.time to the hour before applying the next offset."""
+
+    def stamp(frame):
+        sample = frame.get("sample")
+        return frame.get("weather_time") or (
+            sample.get("time") if isinstance(sample, dict) else None
+        )
+
+    left, right = stamp(first), stamp(second)
+    if left is None and right is None:
+        return True  # Offset-only plans.
+    try:
+        start = datetime.fromisoformat(left).replace(minute=0, second=0, microsecond=0)
+        return datetime.fromisoformat(right) - start == timedelta(hours=1)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def confirmed_spray_starts(frames: list[dict]) -> list[dict]:
+    """Return starts backed by two distinct, consecutive, explicitly safe forecasts."""
+    by_hour: dict[int, dict | None] = {}
+    for frame in frames:
+        hour = frame.get("hour_offset") if isinstance(frame, dict) else None
+        if type(hour) is not int or hour < 0:
+            continue
+        decision = frame.get("operation")
+        if (
+            hour in by_hour
+            or not isinstance(decision, dict)
+            or decision.get("safe") is not True
+            or decision.get("status") == "insufficient_data"
+            or decision.get("suitability") in ("unsafe", "insufficient_data")
+            or weather_frame_stale(frame.get("cache_state"), frame.get("upstream_error"))
+            or not spray_time_confirmed(frame)
+        ):
+            by_hour[hour] = None
+        else:
+            by_hour[hour] = frame
+    return [
+        frame
+        for hour, frame in by_hour.items()
+        if frame
+        and (following := by_hour.get(hour + 1))
+        and consecutive_spray_hours(frame, following)
+    ]
 
 
 def missing_spray_inputs(*, wind, precip, temp, gust, humidity) -> list[str]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -50,15 +50,26 @@ class InventoryComposition(BaseModel):
         return self
 
 
-def _reject_boolean_quantity(value):
+def _validate_stock_quantity(value):
+    """Check the NUMERIC(14,3) limits before float coercion can round a tiny amount to zero."""
     if isinstance(value, bool):
         raise ValueError("inventory_boolean_quantity")
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("inventory_invalid_quantity") from exc
+    if (
+        not amount.is_finite()
+        or not 0 <= amount < 10**11
+        or amount != amount.quantize(Decimal("0.001"))
+    ):
+        raise ValueError("inventory_quantity_out_of_range")
     return value
 
 
 # Retain numeric strings accepted by existing clients, but never turn true into one unit.
 StockQuantity = Annotated[
-    float, Field(ge=0, allow_inf_nan=False), BeforeValidator(_reject_boolean_quantity)
+    float, Field(ge=0, allow_inf_nan=False), BeforeValidator(_validate_stock_quantity)
 ]
 
 

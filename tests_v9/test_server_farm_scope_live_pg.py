@@ -452,6 +452,7 @@ WINDOW = {
         },
     },
 }
+WINDOW["frames"] = [WINDOW["best"], {**WINDOW["best"], "time": "+4h", "hour_offset": 4}]
 OK, HIDDEN, REFUSED = 200, (404, None), (403, "farm_access_denied")
 
 

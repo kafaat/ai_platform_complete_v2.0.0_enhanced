@@ -202,3 +202,17 @@ def test_verified_supplier_identity_and_inclusive_dates():
 def test_supplier_approval_must_cover_receipt_and_check_date(row):
     with pytest.raises(ValueError, match="inventory_supplier_not_approved"):
         verified_supplier_name(row, DATE, None)
+
+
+@pytest.mark.parametrize("value", [100_000_000_000, 1e90, "0.0001", 1.2345, "1e-400", "invalid"])
+def test_stock_amount_must_fit_numeric_14_3_without_rounding(value):
+    with pytest.raises(ValidationError):
+        InventoryBatchRequest(quantity=value)
+    with pytest.raises(ValidationError):
+        InventoryItemRequest(**ITEM, reorder_level=value)
+
+
+@pytest.mark.parametrize("value", ["99999999999.999", "0.0010", "1.0e-3", 0])
+def test_stock_amount_accepts_exact_storage_boundaries(value):
+    assert InventoryBatchRequest(quantity=value).quantity == float(value)
+    assert InventoryItemRequest(**ITEM, reorder_level=value).reorder_level == float(value)

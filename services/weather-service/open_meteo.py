@@ -459,6 +459,10 @@ async def fetch_current(lat: float, lon: float, *, model: str = "best_match") ->
     return normalize_current(current, lat=lat, lon=lon, source_payload=data, model=model)
 
 
+def _observed_speed(value: Any) -> float | None:
+    return _finite_number(value) if isinstance(value, (int, float)) else None
+
+
 def normalize_current(
     current: dict[str, Any],
     *,
@@ -474,12 +478,8 @@ def normalize_current(
     # إذناً بالرشّ، ومطرٌ مفقودٌ يصير «جفافاً». والقَسرُ إلى صفرٍ لا يُنتِج قيمةً
     # محافظة بل قيمةً **متساهلة** — يُقرَأ غيابُ القياس إذناً. و`operation_suitability`
     # مبنيٌّ على `None = مفقود` سلفاً، فالصدقُ هنا يبلغ آليّةَ الفشل المغلق القائمة.
-    def observed_speed(name: str) -> float | None:
-        value = current.get(name)
-        return _finite_number(value) if isinstance(value, (int, float)) else None
-
-    wind_kmh = observed_speed("wind_speed_10m")
-    gust_kmh = observed_speed("wind_gusts_10m")
+    wind_kmh = _observed_speed(current.get("wind_speed_10m"))
+    gust_kmh = _observed_speed(current.get("wind_gusts_10m"))
     return {
         "location": {"lat": lat, "lon": lon},
         "temperature_c": current.get("temperature_2m"),
@@ -710,14 +710,17 @@ _CURRENT_FIELDS_WITH_HOURLY_FALLBACK: dict[str, str] = {
 
 
 def _fill_null_current_from_hourly(
-    sample: dict[str, Any], hourly: dict[str, Any], row_idx: int
+    sample: dict[str, Any], current: dict[str, Any], hourly: dict[str, Any], row_idx: int
 ) -> list[str]:
     """يملأ حقولَ ``current`` الفارغة من صفّ الساعة ويُعيد أسماءَها. لا صفّ ⇒ لا ملء."""
     filled: list[str] = []
     for field_name, hourly_key in _CURRENT_FIELDS_WITH_HOURLY_FALLBACK.items():
-        if sample.get(field_name) is not None:
+        # A rejected observation is not a null. Keep the invalid reading missing.
+        if current.get(hourly_key) is not None or sample.get(field_name) is not None:
             continue
         value = _at(hourly.get(hourly_key) or [], row_idx)
+        if hourly_key in ("wind_speed_10m", "wind_gusts_10m"):
+            value = _observed_speed(value)
         if value is None:
             continue
         sample[field_name] = value
@@ -846,7 +849,9 @@ def normalize_tile_sample(
         row_idx = row["index"] if row["index"] is not None else -1
         for field_name, hourly_key in _HOURLY_ONLY_SAMPLE_FIELDS.items():
             sample[field_name] = _at(hourly.get(hourly_key) or [], row_idx)
-        filled_from_hourly = _fill_null_current_from_hourly(sample, hourly, row_idx)
+        filled_from_hourly = _fill_null_current_from_hourly(
+            sample, current, hourly, row_idx if row["policy"] == "exact" else -1
+        )
         limitations = list(row["limitations"])
         hourly_row_time = row["resolved"]
         if hourly_row_time is not None and hourly_row_time != current.get("time"):
@@ -873,8 +878,8 @@ def normalize_tile_sample(
         idx = resolution["index"] if resolution["index"] is not None else -1
         # الافتراضيُّ `None` لا `0` — انظر التعليقَ في `normalize_current`. والفرعُ
         # المقابلُ أعلاه يستعمل `None` للحقول المشتقّة، فهذا يُطابِقه لا يُخالفه.
-        wind = _at(hourly.get("wind_speed_10m") or [], idx)
-        gust = _at(hourly.get("wind_gusts_10m") or [], idx)
+        wind = _observed_speed(_at(hourly.get("wind_speed_10m") or [], idx))
+        gust = _observed_speed(_at(hourly.get("wind_gusts_10m") or [], idx))
         sample = {
             "location": {"lat": lat, "lon": lon},
             "temperature_c": _at(hourly.get("temperature_2m") or [], idx),
@@ -887,7 +892,7 @@ def normalize_tile_sample(
             "wind_direction_deg": _at(hourly.get("wind_direction_10m") or [], idx),
             "wind_direction_source": "open-meteo",
             "wind_gusts_10m_kmh": gust,
-            "wind_gusts_ms": round(float(gust or 0) / 3.6, 3) if gust is not None else None,
+            "wind_gusts_ms": round(gust / 3.6, 3) if gust is not None else None,
             **{
                 field_name: _at(hourly.get(hourly_key) or [], idx)
                 for field_name, hourly_key in _HOURLY_ONLY_SAMPLE_FIELDS.items()

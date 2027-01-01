@@ -154,3 +154,47 @@ async def test_stale_spray_tile_exposes_no_positive_value(monkeypatch):
     assert tile["value"] == 0
     assert tile["operation"]["suitability"] == "unsafe"
     assert "frame_stale" in tile["operation"]["limiting_factors"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["calm", "rain", "stale", "nearest", "gap", "later"])
+async def test_spray_plan_requires_two_consecutive_safe_hours(monkeypatch, case):
+    runtime = importlib.import_module("weather_runtime")
+
+    async def cached(lat, lon, time, *args):
+        offset = 0 if time == "now" else int(time[1:-1])
+        stamp = f"2026-07-08T{12 + offset}:00" if offset else "2026-07-08T12:15"
+        sample = _sample(time=stamp)
+        state = "fresh"
+        if offset == 1:
+            if case in ("rain", "later"):
+                sample["precipitation_mm"] = 5
+            if case == "stale":
+                state = "stale_fallback"
+            if case == "nearest":
+                sample["time_resolution"] = {
+                    "policy": "nearest",
+                    "requested_offset_hours": 1,
+                    "delta_hours": -1,
+                }
+            if case == "gap":
+                sample["time"] = "2026-07-08T16:00"
+        if offset == 2:
+            sample["vpd_kpa"] = 4  # Lower scoring start wins over either isolated best hour.
+        return sample, state, 0, None
+
+    monkeypatch.setattr(runtime, "_cached_sample", cached)
+    hours = "0,1,2,3" if case == "later" else "0,1"
+    plan = await runtime.operation_plan(15, 44, "spraying", hours, "best_match")
+    (item,) = plan["operations"]
+    assert item["frames"][0]["operation"]["safe"]
+    if case in ("calm", "later"):
+        assert item["recommended"] and plan["top_recommendation"] == item
+        assert item["best"]["hour_offset"] == (2 if case == "later" else 0)
+    else:
+        assert not item["recommended"] and not plan["recommended_now"]
+        assert plan["top_recommendation"] is None
+        assert "مناسبة" not in item["advice_ar"]
+    if case == "nearest":
+        assert item["partial"]
+        assert "frame_time_unconfirmed" in item["frames"][1]["operation"]["limiting_factors"]

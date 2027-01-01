@@ -56,7 +56,13 @@ from tiles import (
 )
 from writable_fields import FiniteNumber, WritableMetadata, WritableText
 
-from shared.weather_input_contract import Et0Number, Et0WeatherInput, weather_frame_stale
+from shared.weather_input_contract import (
+    Et0Number,
+    Et0WeatherInput,
+    confirmed_spray_starts,
+    spray_time_confirmed,
+    weather_frame_stale,
+)
 
 
 def _facade_attr(name: str):
@@ -587,13 +593,14 @@ async def _operation_samples(lat: float, lon: float, hours: str, model: str):
 
 def _frame_operation(frame, operation):
     decision = operation_suitability(frame["sample"], operation)
-    if operation == "spraying" and weather_frame_stale(
-        frame.get("cache_state"), frame.get("upstream_error")
-    ):
+    if operation != "spraying":
+        return decision
+    stale = weather_frame_stale(frame.get("cache_state"), frame.get("upstream_error"))
+    if stale or not spray_time_confirmed(frame):
         decision["safe"] = False
         if decision.get("status") != "insufficient_data":
             decision["suitability"] = "unsafe"
-        decision["limiting_factors"].append("frame_stale")
+        decision["limiting_factors"].append("frame_stale" if stale else "frame_time_unconfirmed")
     return decision
 
 
@@ -602,19 +609,27 @@ def _operation_window_result(lat, lon, operation, model, samples, errors):
     errors = list(errors)
     for sample in samples:
         decision = _frame_operation(sample, operation)
-        if "frame_stale" in decision["limiting_factors"]:
-            errors.append(f"{sample['time']}: frame_stale")
+        for reason in ("frame_stale", "frame_time_unconfirmed"):
+            if reason in decision["limiting_factors"]:
+                errors.append(f"{sample['time']}: {reason}")
         frames.append({**sample, "operation": decision})
         if decision.get("status") == "insufficient_data":
             errors.append(f"{sample['time']}: weather_inputs_incomplete")
-    best = best_operation_frame(frames)
+    candidates = confirmed_spray_starts(frames) if operation == "spraying" else frames
+    # Keep the highest single-hour observation for diagnostics when no window is confirmed.
+    best = best_operation_frame(candidates or frames)
+    decision = best["operation"] if best else None
+    confirmed = bool(candidates and decision and decision.get("safe"))
     return {
         "location": {"lat": lat, "lon": lon},
         "operation": operation,
         "model": model,
         "frames": frames,
         "best": best,
-        "advice_ar": advice_ar(best.get("operation") if best else None),
+        "advice_ar": advice_ar(
+            decision if confirmed or not (decision and decision.get("safe")) else None
+        ),
+        "window_confirmed": confirmed,
         "source": "open-meteo+sahool-rules",
         "partial": bool(errors),
         "upstream_errors": errors[:6],
@@ -662,7 +677,7 @@ async def operation_plan(
                 "frames": window["frames"],
                 "recommended": bool(
                     best
-                    and best["operation"].get("safe")
+                    and window["window_confirmed"]
                     and best["operation"].get("score", 0) >= 0.55
                 ),
                 "priority": (best.get("operation") or {}).get("score", 0) if best else 0,

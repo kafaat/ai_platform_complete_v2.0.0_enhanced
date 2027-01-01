@@ -20,7 +20,7 @@ import asyncio
 import os
 import sys
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -773,11 +773,28 @@ def test_trace_inventory_receipts(monkeypatch):
     async def case(live, router):
         owner = _user(live.tenant)
 
-        async def trace(batch, user=owner, farm=None):
-            return await router.list_operation_ledger_records(
+        async def trace(batch, user=owner, farm=None, **filters):
+            args = dict(
                 user=user, inventory_batch_id=batch, farm_id=farm, date_from=None, date_to=None
             )
+            return await router.list_operation_ledger_records(**(args | filters))
 
+        for bad, other, reason in (
+            ("  ", {}, "invalid_inventory_batch_id"),
+            ("x" * 51, {}, "invalid_inventory_batch_id"),
+            (live.batch_id, {"nursery_batch_id": "nursery"}, "mixed_nursery_and_inventory_filters"),
+        ):
+            with pytest.raises(HTTPException) as invalid:
+                await trace(bad, **other)
+            assert (invalid.value.status_code, invalid.value.detail) == (422, reason)
+        with monkeypatch.context() as offline:
+            offline.setattr(router.platform_runtime, "_DB_POOL", None)
+            with pytest.raises(HTTPException) as unavailable:
+                await trace(live.batch_id)
+            assert (unavailable.value.status_code, unavailable.value.detail) == (
+                503,
+                "inventory_trace_unavailable",
+            )
         assert not (await trace(live.batch_id))["entries"]
         with pytest.raises(HTTPException) as denied:
             await trace(live.batch_id, _user(live.tenant, "worker"))
@@ -790,6 +807,26 @@ def test_trace_inventory_receipts(monkeypatch):
         (entry,) = out["entries"]
         assert entry["operation_id"] == receipt["operation_id"]
         assert float(entry["deducted"]) == 4
+        assert (await trace(live.batch_id, date_from=date.today()))["entries"] == out["entries"]
+        for filters in (
+            {"season_id": "other"},
+            {"task_id": uuid.uuid4()},
+            {"date_from": date.today() + timedelta(days=1)},
+        ):
+            assert not (await trace(live.batch_id, **filters))["entries"]
+        async with router.tenant_connection(owner) as conn:
+            filtered = await router.ledger_core.fetch_operation_records(
+                conn,
+                tenant_id=live.tenant,
+                visible_operation_sql=router.on_visible_operation("farm_operation_ledger"),
+                field_id="other",
+                task_id=None,
+                season_id=None,
+                date_range=(None, None),
+                inventory_batch_id=live.batch_id,
+                farm_id=live.farm_id,
+            )
+        assert not filtered["entries"]
         assert not (await trace(live.batch_id, farm="other"))["entries"]
         assert not (await trace(live.batch_id, _user(live.other_tenant)))["entries"]
         assert not (await trace(live.foreign_batch))["entries"]
@@ -924,6 +961,12 @@ def test_supplier_approval_replay_and_revocation_gate_new_receipts(monkeypatch):
             with pytest.raises(HTTPException) as denied:
                 await create_inventory_item(approval, idem=key, user=_user(live.tenant, "worker"))
             assert denied.value.status_code == 403
+            with pytest.raises(HTTPException) as no_key:
+                await create_inventory_item(approval, idem=None, user=user)
+            assert (no_key.value.status_code, no_key.value.detail) == (
+                428,
+                "inventory_supplier_requires_idempotency_key",
+            )
             approved = await create_inventory_item(approval, idem=key, user=user)
             assert approved == {
                 "action": "approve_supplier",
@@ -931,6 +974,12 @@ def test_supplier_approval_replay_and_revocation_gate_new_receipts(monkeypatch):
                 "supplier_id": str(supplier_id),
             }
             assert approved == await create_inventory_item(approval, idem=key, user=user)
+            with pytest.raises(HTTPException) as conflict:
+                await create_inventory_item(approval, idem=str(uuid.uuid4()), user=user)
+            assert (conflict.value.status_code, conflict.value.detail) == (
+                409,
+                "inventory_supplier_review_conflict",
+            )
             receive_key = str(uuid.uuid4())
             accepted = await receive(receive_key)
             assert accepted["supplier_verified"] is True
@@ -984,7 +1033,9 @@ def test_lab_evidence_tenant_scope_failure_then_pass_requires_explicit_release(m
         today = (await live.owner.fetchval("SELECT CURRENT_DATE")).isoformat()
         docs = [str(uuid.uuid4()) for _ in range(4)]
 
-        async def change(action, revision, index=None, result=None, key=None, user=owner):
+        async def change(
+            action, revision, index=None, result=None, key=None, user=owner, sampled=today
+        ):
             evidence = (
                 {}
                 if index is None
@@ -994,7 +1045,7 @@ def test_lab_evidence_tenant_scope_failure_then_pass_requires_explicit_release(m
                         "version": 1,
                         "laboratory": "QA",
                         "sample_id": f"sample-{index}",
-                        "sampled_on": today,
+                        "sampled_on": sampled,
                         "reported_on": today,
                         "result": result,
                     }
@@ -1020,6 +1071,23 @@ def test_lab_evidence_tenant_scope_failure_then_pass_requires_explicit_release(m
             with pytest.raises(HTTPException) as denied:
                 await change("record_lab", 0, 1, "fail", user=_user(live.tenant, "worker"))
             assert denied.value.status_code == 403
+            from api.routers import inventory
+
+            with monkeypatch.context() as denied_doc:
+                original = inventory.has_permission
+                denied_doc.setattr(
+                    inventory,
+                    "has_permission",
+                    lambda u, perm: (
+                        perm != inventory.Permission.DOCUMENT_VIEW and original(u, perm)
+                    ),
+                )
+                with pytest.raises(HTTPException) as unreadable:
+                    await change("record_lab", 0, 1, "pass")
+                assert (unreadable.value.status_code, unreadable.value.detail) == (
+                    403,
+                    "inventory_document_view_required",
+                )
             with pytest.raises(HTTPException) as foreign:
                 await change("record_lab", 0, 0, "pass")
             assert foreign.value.status_code == 422
@@ -1038,6 +1106,18 @@ def test_lab_evidence_tenant_scope_failure_then_pass_requires_explicit_release(m
             assert (reused.value.status_code, reused.value.detail) == (
                 409,
                 "inventory_lab_report_already_used",
+            )
+            with pytest.raises(HTTPException) as older:
+                await change(
+                    "record_lab",
+                    1,
+                    2,
+                    "pass",
+                    sampled=(date.fromisoformat(today) - timedelta(days=1)).isoformat(),
+                )
+            assert (older.value.status_code, older.value.detail) == (
+                409,
+                "inventory_lab_older_report",
             )
             passed = await change("record_lab", 1, 2, "pass")
             assert passed["on_hold"]
@@ -1135,5 +1215,141 @@ def test_recall_alert_atomicity_replay_visibility_and_debit_refusal(monkeypatch)
             assert (await live.stock(), await live.operations()) == (10.0, 0)
         finally:
             await live.owner.execute("DELETE FROM alerts WHERE tenant_id=$1::uuid", live.tenant)
+
+    _run(monkeypatch, case, flag=True)
+
+
+@pytest.mark.parametrize(
+    "change", ["before_release", "version", "replacement", "removed", "category", "blank", "legacy"]
+)
+def test_lab_release_tracks_current_document_for_stock_and_debits(monkeypatch, change):
+    """A replaced or withdrawn lab report can no longer support consumption."""
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        from api.inventory_models import InventoryBatchHoldRequest, InventoryLabEvidence
+        from api.routers.inventory import (
+            add_inventory_batch,
+            list_expiring_batches,
+            list_inventory_items,
+        )
+
+        owner = _user(live.tenant)
+        today = (await live.owner.fetchval("SELECT CURRENT_DATE")).isoformat()
+        doc = str(uuid.uuid4())
+        evidence = InventoryLabEvidence(
+            doc_id=doc,
+            version=1,
+            laboratory="lab",
+            sample_id="sample",
+            sampled_on=today,
+            reported_on=today,
+            result="pass",
+        )
+
+        async def change_hold(action, revision):
+            req = InventoryBatchHoldRequest(
+                batch_id=live.batch_id,
+                reason="review",
+                action=action,
+                expected_revision=revision,
+                lab_evidence=evidence if action == "record_lab" else None,
+            )
+            return await add_inventory_batch(live.item_id, req, idem=str(uuid.uuid4()), user=owner)
+
+        async def available():
+            (item,) = await list_inventory_items(user=owner)
+            return item["total_quantity"]
+
+        try:
+            await live.owner.execute(
+                """INSERT INTO documents (doc_id,tenant_id,category,title,storage_ref)
+                   VALUES ($1,$2::uuid,'lab_result','QA','report.original')""",
+                doc,
+                live.tenant,
+            )
+            await change_hold("record_lab", 0)
+            assert await available() == 0
+            if change == "before_release":
+                await live.owner.execute(
+                    "UPDATE documents SET storage_ref='replacement' WHERE doc_id=$1", doc
+                )
+                with pytest.raises(HTTPException) as refusal:
+                    await change_hold("release", 1)
+                assert refusal.value.detail == "inventory_lab_document_unavailable"
+                return
+            if change in {"legacy", "blank"}:
+                await live.owner.execute(
+                    """UPDATE inventory_batches SET lab_reports=lab_reports #- '{0,storage_digest}'
+                       WHERE batch_id=$1""",
+                    live.batch_id,
+                )
+            await change_hold("release", 1)
+            assert await available() == 10
+            if change == "legacy":
+                await router.create_operation_ledger_record(
+                    _request(router, live), user=owner, idem=str(uuid.uuid4())
+                )
+                assert await available() == 6
+                return
+            await live.owner.execute(
+                {
+                    "version": "UPDATE documents SET version=2 WHERE doc_id=$1",
+                    "replacement": "UPDATE documents SET storage_ref='replacement' WHERE doc_id=$1",
+                    "removed": "DELETE FROM documents WHERE doc_id=$1",
+                    "category": "UPDATE documents SET category='other' WHERE doc_id=$1",
+                    "blank": "UPDATE documents SET storage_ref='   ' WHERE doc_id=$1",
+                }[change],
+                doc,
+            )
+            assert await available() == 0
+            (detail,) = await list_expiring_batches(days=1, user=owner, batch_id=live.batch_id)
+            assert detail["lab_release_invalidated"] is True
+            with pytest.raises(HTTPException) as blocked:
+                await router.create_operation_ledger_record(
+                    _request(router, live), user=owner, idem=str(uuid.uuid4())
+                )
+            assert blocked.value.detail["reason"] == "inventory_lab_document_unavailable"
+            assert (await live.stock(), await live.operations()) == (10.0, 0)
+        finally:
+            await live.owner.execute("DELETE FROM documents WHERE doc_id=$1", doc)
+
+    _run(monkeypatch, case, flag=True)
+
+
+@pytest.mark.parametrize(
+    ("offset", "refusal"),
+    [(-7, "inventory_batch_not_received"), (0, None), (1, "inventory_batch_expired")],
+)
+def test_deduction_respects_operation_day_as_well_as_booking_day(monkeypatch, offset, refusal):
+    """A lot valid today does not cover a different consumption date."""
+    from datetime import timedelta
+
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        today = await live.owner.fetchval(
+            """UPDATE inventory_batches SET received_at=CURRENT_DATE, expiry_date=CURRENT_DATE
+               WHERE batch_id=$1 RETURNING CURRENT_DATE""",
+            live.batch_id,
+        )
+        data = _request(router, live, item=live.item_id).model_dump()
+        data["operation_date"] = today + timedelta(days=offset)
+        req = router.OperationLedgerIn.model_validate(data)
+        user = _user(live.tenant)
+        key = str(uuid.uuid4())
+        if refusal:
+            with pytest.raises(HTTPException) as err:
+                await router.create_operation_ledger_record(req, user=user, idem=key)
+            assert err.value.status_code == 409 and err.value.detail["reason"] == refusal
+            assert (await live.stock(), await live.operations()) == (10, 0)
+        else:
+            await router.create_operation_ledger_record(req, user=user, idem=key)
+            await router.create_operation_ledger_record(req, user=user, idem=key)
+            assert (await live.stock(), await live.operations()) == (6, 1)
+        trace = await router.list_operation_ledger_records(
+            user=user, date_from=None, date_to=None, inventory_batch_id=live.batch_id
+        )
+        assert trace["total"] == (0 if refusal else 1)
 
     _run(monkeypatch, case, flag=True)

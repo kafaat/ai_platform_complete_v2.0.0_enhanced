@@ -105,3 +105,30 @@ def test_current_invalid_wind_cannot_become_calm(key, malformed):
     sample = normalize_current(current, lat=15, lon=44)
     assert sample[key + "_kmh"] is None
     assert operation_suitability(sample, "spraying")["status"] == "insufficient_data"
+
+
+@pytest.mark.parametrize("field", ["wind_speed_10m", "wind_gusts_10m"])
+@pytest.mark.parametrize("bad", [False, "40", "invalid", float("inf"), 10**400])
+def test_invalid_wind_must_not_be_replaced_by_a_calm_hour(field, bad):
+    from open_meteo import normalize_tile_sample
+
+    key = f"{field}_kmh"
+    metric = "wind_speed_ms" if field == "wind_speed_10m" else "wind_gusts_ms"
+    data = {
+        "current": {"time": "2026-07-08T12:15", field: bad},
+        "hourly": {"time": ["2026-07-08T12:00", "2026-07-08T13:00"], field: [0, bad]},
+    }
+
+    def sample(time):
+        return normalize_tile_sample(data, lat=15, lon=44, time_key=time, model="best_match")
+
+    for time in ("now", "+1h"):
+        got = sample(time)
+        assert got[key] is None and got[metric] is None
+        assert not operation_suitability(_complete(**{key: got[key]}), "spraying")["safe"]
+    data["current"][field] = None
+    assert sample("now")[key] == 0
+    data["hourly"][field][0] = bad
+    assert sample("now")[key] is None
+    data["hourly"] = {"time": ["2026-07-08T13:00"], field: [0]}
+    assert sample("now")[key] is None

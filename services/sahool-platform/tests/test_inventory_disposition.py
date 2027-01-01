@@ -19,6 +19,7 @@ BODY = {"action": "hold", "batch_id": "b", "expected_revision": 0, "reason": "re
         {"reason": "  "},
         {"expected_revision": True},
         {"action": "discard"},
+        {"action": "record_lab"},
         {"quantity": 3},
         {"expected_revision": -1},
     ],
@@ -73,3 +74,10 @@ def test_recall_notice_failure_propagates_to_disposition_transaction():
                 SimpleNamespace(execute=execute), "tenant-a", "bat_01", 3
             )
         )
+
+
+@pytest.mark.parametrize("batch", ["  ", "a" * 51])
+def test_empty_or_oversize_recall_lookup_is_rejected(batch):
+    with pytest.raises(HTTPException) as invalid:
+        asyncio.run(inventory.list_expiring_batches(user=USER, batch_id=batch))
+    assert (invalid.value.status_code, invalid.value.detail) == (422, "inventory_invalid_batch_id")
