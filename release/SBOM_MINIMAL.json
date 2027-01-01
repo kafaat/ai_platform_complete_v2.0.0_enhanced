@@ -415,7 +415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b9c236f2feb050a5a70a0939b826cc252c1497c31cf4235bcf96a2fdef70e584"
+          "content": "f0c2a97654613edd7af4ec35d1826e7763418368a938559b9a75a89c165e61e0"
         }
       ],
       "name": "frontend/e2e/inventory-units.spec.ts",
@@ -6675,7 +6675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a90a27c48848b274e43c7646195185e9aadec8b510961791a9afa05cc629e95"
+          "content": "5f80bccbb7e791520e451c0d39f12d0d2d41b99dac6fb03e4a40ef1009a376bf"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -8695,7 +8695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "29ab339f97158dbc8ba8cd280cfa73224f4336d3b7fcbda07065fe625b4a949d"
+          "content": "59a1af89a275d06903c80ccc6c33f4167c6fbf1100c3a5551f2af5bf7e8c5347"
         }
       ],
       "name": "frontend/src/sections/InventoryPage.tsx",
@@ -32905,7 +32905,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f86faa8a0bc25f929e7b9c9130714a71f88156d4d7a671f3ce73e36c566b8059"
+          "content": "f78e2c47c81adf2e36e2dc5c7757161dec1bb6f2c03c15a7ab5361f1382758de"
         }
       ],
       "name": "services/sahool-platform/api/inventory_models.py",
@@ -34265,7 +34265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d57e40944cc847561195ffba028af609faaa3f168b7e67e932ac4b4a47a8689"
+          "content": "b2fc402855b6904e2bbe77db5e1b46d7b42fad6d64fee7f552c3bc23303aa796"
         }
       ],
       "name": "services/sahool-platform/api/routers/farm_operations_ledger.py",
@@ -34535,7 +34535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20f65e007810ac3378571c0e4e0e89e0cfad5b3eebbf448353e7d064d6d016b1"
+          "content": "f94f9186de7f1278c932f69888fb86e6342fbc13578ebed600712855722b35c5"
         }
       ],
       "name": "services/sahool-platform/api/routers/inventory.py",
@@ -35805,7 +35805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "15e276cd255767120b7681bd3858ed89055b99e396c84a6b676859304380a3d7"
+          "content": "109743d14a89e0edf46b1a2bb49b2227ebd9dd77ea38da29a7784cc02bff4ad9"
         }
       ],
       "name": "services/sahool-platform/api/weather_advice.py",
@@ -37925,7 +37925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fd4855c6f810142acbf0fa4bc481b23bba9fdf9bcbf1aa05b7af88e89921f4a2"
+          "content": "405b95748526436bfe601d9cd932992a4ec17fd918ae2b6a32b6be8ddff7bc56"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -38189,6 +38189,16 @@
         }
       ],
       "name": "services/sahool-platform/core/internal_orchestrator.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3a4e6a9a0996d2b5e3e70cf06849b8774ba491eb6ddefda8f93ed98d8531560a"
+        }
+      ],
+      "name": "services/sahool-platform/core/inventory_assurance.py",
       "type": "file"
     },
     {
@@ -39075,7 +39085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f5e9e23369b1f5bd708ca0ac543b069777afb5e06dd7fede480af079b8b27be1"
+          "content": "cde1af7c076d578c719fa24aa274fc651df08794ef7dbb6aab97153fa83d5bb5"
         }
       ],
       "name": "services/sahool-platform/core/weather_signals.py",
@@ -42795,7 +42805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4576098b83ea7623a105fb6f8db45392c24de55627f6cd58ea16307d4fe2f71b"
+          "content": "ce475f3e67d05546a59262d409d1d160e9f930b0fc97b7a42d96b3fe37d065db"
         }
       ],
       "name": "services/sahool-platform/tests/test_inventory_composition.py",
@@ -42805,7 +42815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7f40dd1a01b9cea9340e4047db68d101947421573db767d8f56e623d01238b3"
+          "content": "d84324e50d375d51a721d8731db532eb3ed4fb4c096b6d36f5960876177c7755"
         }
       ],
       "name": "services/sahool-platform/tests/test_inventory_disposition.py",
@@ -44845,7 +44855,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c98b0dfc57d8ea66f371b686be791d79aac7780f29af32f1687a29834e10e061"
+          "content": "2feee7c705c399469834c795eb5bbe9a72c1fc22c13f718f0f8596056bc5fa1f"
         }
       ],
       "name": "services/sahool-platform/tests/test_sensor_intake_concentrations.py",
@@ -45815,7 +45825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4af8e3e29fa253490e86911a20b69ff2e8befc13be19c7aa9d48e87e5efb245e"
+          "content": "0abe84d04d9c285307836fb6bf13a66c1492122daa4852a05082ab5aa445bf73"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_alerts.py",
@@ -46035,7 +46045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f1479a4cbe1796e2311d9519a2b45a396a27e3751190b68a234fa7e0de1e8f9e"
+          "content": "3e29cb063617a059bac878239bac39b5f0444f40d09e93f3fc3ff9ae35b72134"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
@@ -49085,7 +49095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7bd708d1c4b988f0cf401d405d8250a8f59ecc829260759776bd9145df695e2c"
+          "content": "2b73f80507b6d4ce664bd6dee0939dae790f662d45e135db4b27487751d725db"
         }
       ],
       "name": "services/weather-service/open_meteo.py",
@@ -49425,7 +49435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1a307616cdcaf404b9a8d634e09b18b0f855c4c297bfa658197367dc7f4ff3cb"
+          "content": "aadcd935baefbc605cd8afae7fad8ce03689492312b26043909b769d7fb2c1e5"
         }
       ],
       "name": "services/weather-service/tests/test_operation_fail_closed.py",
@@ -49435,7 +49445,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4bdb04ba5fd6ae697e00659d3af8b1c1eab622f3a90a1e5991e92d9ec5aa06ad"
+          "content": "a3ef35fe2f5a20defb48d79be7fcc4a764873e59bb732f9a013c16dac983f8d4"
         }
       ],
       "name": "services/weather-service/tests/test_operation_plan_top_requires_recommended.py",
@@ -49625,7 +49635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c0d7f1f2abb17970afc2244f63b5f11faba17102bb34ae0279407dcafc52d99e"
+          "content": "54a986ba56765f7f63c141958c03c60b79568f27612bd28c9bad81c9d7abbc5f"
         }
       ],
       "name": "services/weather-service/weather_runtime.py",
@@ -52135,7 +52145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99eeafae03fadff3e0d5bfc9b93609595e7db33c4e942dac87e3c1a039d0337f"
+          "content": "dd67c7e3d6af4346132c20354b26e2196bf0ef948ff0dcecdc75ed42fb34cf90"
         }
       ],
       "name": "shared/weather_input_contract.py",

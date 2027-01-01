@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1189,
+      "evidence_count": 1191,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -695,6 +695,7 @@
         "services/sahool-platform/core/identity.py",
         "services/sahool-platform/core/impact_measurement.py",
         "services/sahool-platform/core/internal_orchestrator.py",
+        "services/sahool-platform/core/inventory_assurance.py",
         "services/sahool-platform/core/irrigation_water_analysis.py",
         "services/sahool-platform/core/learning/calibration_loop.py",
         "services/sahool-platform/core/learning/recommendation_log.py",
@@ -1119,6 +1120,7 @@
         "services/weather-service/grid_import.py",
         "services/weather-service/lodging_risk.py",
         "services/weather-service/main.py",
+        "services/weather-service/open_meteo.py",
         "services/weather-service/overlay_archive.py",
         "services/weather-service/overlay_writer.py",
         "services/weather-service/owner_commands/weather_signals.py",
@@ -4610,7 +4612,7 @@
         "services/raster-service/ndvi_batch.py",
         "services/raster-service/ndvi_revision_inventory.py"
       ],
-      "source_evidence_count": 1189,
+      "source_evidence_count": 1191,
       "target_evidence_count": 746,
       "static_supported": true,
       "runtime_verified": false
@@ -5228,5 +5230,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "0354a381bb475834c1334e31971cb1dc5f184560cc5f4e6818618c7e512a2f01"
+  "content_sha256": "e67fbc7c442eb6766dc60faa0a06e3591befdf15eb2a023bc5fbf1e2be31c7b1"
 }
