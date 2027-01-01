@@ -381,26 +381,20 @@ async def test_scope_change_while_resolving_daily_weather_stops_hourly_weather(
 
 
 @pytest.mark.asyncio
-async def test_shared_gate_rechecks_certificate_even_when_snapshot_is_unchanged():
+async def test_persisted_shared_gate_cannot_replace_a_current_issuer():
     class GateConn(FakeConn):
-        current = True
-
         async def fetchrow(self, sql, *args):
             row = await super().fetchrow(sql, *args)
             row.update(
                 snapshot={"shared_battery_recommendation_eligible": True},
                 execution_allowed=False,
-                current_shared_certificate=self.current,
             )
             return row
 
-    db = GateConn()
-    params = dict(field_id="f1", season_id="s1", capability_digest=D)
-    first = await mod._latest_executability_gate(db, **params)
-    assert first["shared_battery_recommendation_eligible"] is True
-    assert first["execution_allowed"] is False
-    db.current = False
-    assert await mod._latest_executability_gate(db, **params) is None
+    gate = await mod._latest_executability_gate(
+        GateConn(), field_id="f1", season_id="s1", capability_digest=D
+    )
+    assert gate is None
 
 
 @pytest.mark.asyncio
@@ -1544,6 +1538,7 @@ async def test_hourly_blocks_assignment_transitions_in_planning_window(
         ("missing", "shared_battery_reservation_required"),
         ("uncommissioned", "shared_battery_commissioning_gate_required"),
         ("too_long", "shared_battery_horizon_exceeds_24_hours"),
+        ("no_issuer", "shared_battery_commissioning_issuer_unavailable"),
         ("net_only", "shared_battery_application_efficiency_required"),
         ("expired", "shared_battery_reservation_changed"),
         ("replaced", "shared_battery_reservation_changed"),
@@ -1581,7 +1576,9 @@ async def test_runtime_rechecks_shared_hold_after_weather_before_persist(
     gate = {"execution_allowed": False, "status": "blocked", "executability_digest": D}
     second_gate = {**gate, "executability_digest": "1" * 64} if case == "gate_changed" else gate
     monkeypatch.setattr(
-        mod, "_latest_executability_gate", AsyncMock(side_effect=[gate, second_gate])
+        mod,
+        "_latest_executability_gate",
+        AsyncMock(side_effect=[None if case == "no_issuer" else gate, second_gate]),
     )
     monkeypatch.setattr(
         mod,

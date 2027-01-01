@@ -158,6 +158,40 @@ async def test_commissioning_owner_ids_and_gate_tenant_isolation():
                 capability_digest=capability_digest,
             )
             assert gate is not None and gate["executability_digest"] == digests[1]
+            # A visible row and a positive snapshot claim cannot replace a
+            # current owner certificate. Keep an ordinary gate as the RLS control.
+            shared_graph = uuid4().hex * 2
+            await conn.execute(
+                """INSERT INTO irrigation_executability_gates
+                   (tenant_id,project_id,field_id,season_id,machine_id,
+                    irrigation_capability_digest,commissioning_certification_digest,
+                    execution_allowed,blocking_reasons,executability_digest,snapshot,valid_until)
+                   SELECT tenant_id,project_id,field_id,season_id,machine_id,
+                          $3,commissioning_certification_digest,FALSE,blocking_reasons,$4,
+                          '{"shared_battery_recommendation_eligible":true}'::jsonb,
+                          now()+interval '1 hour'
+                   FROM irrigation_executability_gates
+                   WHERE tenant_id=$1 AND executability_digest=$2""",
+                tenants[1],
+                digests[1],
+                shared_graph,
+                uuid4().hex * 2,
+            )
+            assert (
+                await conn.fetchval(
+                    """SELECT count(*) FROM irrigation_executability_gates
+                   WHERE tenant_id=$1 AND irrigation_capability_digest=$2""",
+                    tenants[1],
+                    shared_graph,
+                )
+                == 1
+            )
+            assert (
+                await _latest_executability_gate(
+                    conn, field_id=field_id, season_id=season_id, capability_digest=shared_graph
+                )
+                is None
+            )
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(uuid4()))
             assert (
                 await _latest_executability_gate(

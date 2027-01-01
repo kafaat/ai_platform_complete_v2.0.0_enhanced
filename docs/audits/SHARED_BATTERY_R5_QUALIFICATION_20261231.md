@@ -31,4 +31,16 @@ Numerical witnesses (synthetic, not commissioning):
 
 No certified real BMS sample, PG credential, field consent or authorized physical actuation is part of this evidence. The prior carrier CI is historical evidence and cannot qualify this candidate. The local subset is not a full checkout; generated outputs must be reproduced by canonical scripts, never edited manually.
 
-Shared battery callers must set `horizon_hours` explicitly to 1–24 hours covered by the held windows. The general 48-hour default is rejected for this path. A current certificate with the shared recommendation scope is required at both gate reads. An empty scope grants no execution.
+Shared battery callers must set `horizon_hours` explicitly to 1–24 hours covered by the held windows. The general 48-hour default is rejected for this path. An empty scope grants no execution.
+
+
+### Carrier review of EN-R5-04
+
+Shared battery recommendations remain on HOLD. The legacy v177 commissioning gate
+has no qualified issuer for the bound certificate. The v186 certificate writer
+uses a different contract. The runtime rejects the shared eligibility flag even
+on a visible, unexpired gate. The pure planner and simulated qualification paths
+remain available. Before activation, bind a qualified owner to both gate reads
+and verify tenant, field, season, equipment, graph, scope, validity, revocation
+and supersession under the operational role. No new grants or runtime writers
+are introduced by this carrier.
