@@ -79,3 +79,17 @@ def test_future_batch_is_not_a_receipt():
     body = InventoryBatchRequest(quantity=1, batch_code="B", supplier="S")
     with pytest.raises(HTTPException, match="inventory_invalid_batch_chronology"):
         _check_receipt(body, tomorrow, tomorrow, tomorrow + DAY, True)
+
+
+@pytest.mark.parametrize("value", [True, False, "Infinity", "NaN", float("inf"), "1e999", -1])
+def test_inventory_rejects_unusable_stock_amounts(value):
+    with pytest.raises(ValidationError):
+        InventoryBatchRequest(quantity=value)
+    with pytest.raises(ValidationError):
+        InventoryItemRequest(**ITEM, reorder_level=value)
+
+
+@pytest.mark.parametrize("value", [0, 0.5, "1.25"])
+def test_inventory_preserves_legacy_stock_amounts(value):
+    assert InventoryBatchRequest(quantity=value).quantity == float(value)
+    assert InventoryItemRequest(**ITEM, reorder_level=value).reorder_level == float(value)
