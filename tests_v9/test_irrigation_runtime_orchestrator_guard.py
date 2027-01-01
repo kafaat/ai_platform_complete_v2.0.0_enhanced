@@ -189,6 +189,12 @@ def test_governed_solver_argument_is_still_required(checkout):
             id="unguarded-shared-route",
         ),
         pytest.param(
+            "if horizon_hours > 24:",
+            "if horizon_hours > 48:",
+            "require a scoped shared receipt",
+            id="expand-held-horizon",
+        ),
+        pytest.param(
             "if solver_capability is None:",
             "if False:",
             "require a scoped shared receipt",

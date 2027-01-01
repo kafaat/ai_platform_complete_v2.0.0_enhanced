@@ -196,6 +196,8 @@ if (graph_blocker := irrigation_capability_graph_blocker(capability)) and not sh
     return _blocked(field_id=field_id, reason=graph_blocker)
 solver_capability = capability
 if shared_battery:
+    if horizon_hours > 24:
+        return _blocked(field_id=field_id, reason="shared_battery_horizon_exceeds_24_hours")
     solver_capability = await _read_shared_battery_mpc_constraints(
         conn, graph=capability, tenant_id=tenant_id, field_id=field_id, season_id=season_id
     )
