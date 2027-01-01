@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 
 from core.crop_cards.loader import load_crop_card
@@ -36,6 +37,21 @@ _WATER_DEFICIT_MM_WARN = 25.0  # عجز ماء تراكميّ (7-14 يوم) مل
 
 _SEV_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
 _DEFAULT_FLOWERING_MAX_C = 32.0  # احتياطيّ محافظ إن غابت البطاقة (مُعلَّم)
+
+
+def _valid_signal(key: str, value) -> bool:
+    try:
+        if type(value) not in (float, int) or not math.isfinite(value):
+            return False
+    except OverflowError:
+        return False
+    if key in ("tmax_c", "tmin_c"):
+        return value >= -273.15
+    if key == "water_stress_factor":
+        return 0 <= value <= 1
+    if key == "rh_pct":
+        return 0 <= value <= 100
+    return key in ("water_deficit_mm", "wind_kmh", "rain_mm_next_7d", "frost_hours") and value >= 0
 
 
 def _has(signals: dict, key: str) -> bool:
@@ -64,11 +80,11 @@ def stage_weather_risks(
     يُعيد: ``stage``، ``risks`` [{code, severity, reason_ar, factor}]، ``overall_severity``،
     ``requires_action``، ``evidence_used``/``evidence_missing``، ``confidence``.
     """
-    signals = signals or {}
+    signals = {k: v for k, v in (signals or {}).items() if _valid_signal(k, v)}
     risks: list[dict] = []
     used = [k for k in signals if signals.get(k) is not None]
 
-    if stage is None:
+    if stage not in ("initial", "development", "mid", "late"):
         return {
             "stage": None,
             "risks": [],
@@ -137,6 +153,17 @@ def stage_weather_risks(
         if _has(signals, "rh_pct") and rh >= _HARVEST_RH_PCT:
             add("harvest_humidity", "medium", "رطوبة عالية عند النضج ⇒ أمراض/تلف الحبّ.", "rh")
 
+    # Never infer duration from a daily minimum. Expose co-occurrence
+    # without counting a third risk on top of the individual warnings.
+    frost_hours = signals.get("frost_hours") if stage in ("initial", "mid") else None
+    if frost_hours and not any(r["code"] == "establishment_frost" for r in risks):
+        add(
+            f"{'flowering' if stage == 'mid' else 'establishment'}_frost",
+            "high",
+            f"مدة الصقيع المسجّلة {frost_hours} ساعة.",
+            "frost_hours",
+        )
+    heat_and_water = stressed and any(r["factor"] == "tmax" for r in risks)
     missing = [k for k in relevant if not _has(signals, k)]
     overall = max((r["severity"] for r in risks), key=lambda s: _SEV_ORDER[s], default="none")
     # الثقة سقفها MEDIUM (الطقس متوقّع)؛ تنزل LOW إن نقصت إشارات المرحلة المهمّة.
@@ -145,6 +172,8 @@ def stage_weather_risks(
     return {
         "stage": stage,
         "risks": risks,
+        "concurrent_heat_water_stress": heat_and_water,
+        "frost_hours": frost_hours,
         "overall_severity": overall,
         "requires_action": _SEV_ORDER[overall] >= _SEV_ORDER["medium"],
         "evidence_used": used,
@@ -270,13 +299,15 @@ def critical_window_collisions(
     missing += bound_missing
 
     events: list[dict] = []
+    measured_days = 0
     for offset in range(first, min(last, len(forecast_daily)) + 1):
         if offset <= 0 or offset > len(forecast_daily):
             continue
         day = forecast_daily[offset - 1] or {}
-        tmax = day.get("tmax_c")
-        if tmax is None:
+        tmax = day.get("tmax_c") if isinstance(day, dict) else None
+        if not _valid_signal("tmax_c", tmax):
             continue
+        measured_days += 1
         if tmax >= flowering_max:
             over = float(tmax) - float(flowering_max)
             severity = "high" if over >= 3.0 else "medium"
@@ -296,8 +327,14 @@ def critical_window_collisions(
                 }
             )
 
-    if not any(d and d.get("tmax_c") is not None for d in forecast_daily[max(0, first - 1) : last]):
-        missing.append("tmax_missing_inside_window")
+    if not measured_days:
+        return {
+            **base,
+            "status": "insufficient_context",
+            "confidence": "low",
+            "evidence_missing": [*missing, "tmax_missing_inside_window"],
+            "note_ar": "لا توجد حرارة قصوى صالحة داخل النافذة لتقييم الخطر.",
+        }
 
     overall = max((e["severity"] for e in events), key=lambda s: _SEV_ORDER[s], default="none")
     # الثقة موروثة: تصادمٌ على نافذةٍ تقويميّة لا يصير أوثقَ من نافذته.

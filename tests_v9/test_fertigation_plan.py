@@ -60,7 +60,10 @@ def test_an_input_that_is_no_number_blocks_the_injection(bad):
     """A true/false read as the whole irrigation, and an endless limit allowed any dose."""
     for field, reason in (
         ("injection_fraction", "injection_fraction_unresolved"),
-        ("max_injection_concentration_mg_l", "injection_concentration_limit_unresolved"),
+        (
+            "max_injection_concentration_mg_l",
+            "injection_concentration_limit_unresolved",
+        ),
     ):
         decision = fp.decide(_inputs(**{field: bad}))
         assert decision.outcome is FertigationDecisionOutcome.IRRIGATION_ONLY
@@ -73,7 +76,10 @@ def test_the_injection_takes_at_most_the_whole_irrigation():
     assert whole.injection_water_m3 == whole.gross_water_m3
     for beyond in (1.001, 2):
         decision = fp.decide(_inputs(injection_fraction=beyond))
-        assert decision.reasons == ["injection_blocked", "injection_fraction_unresolved"]
+        assert decision.reasons == [
+            "injection_blocked",
+            "injection_fraction_unresolved",
+        ]
         assert decision.dose_now_kg_n == 0.0
 
 
@@ -120,8 +126,14 @@ def test_no_water_need_defers_nutrients_instead_of_irrigating_to_carry_them():
         ),
         ({"recipe_resolved": False}, "recipe_unresolved"),
         ({"injection_fraction": None}, "injection_fraction_unresolved"),
-        ({"max_injection_concentration_mg_l": None}, "injection_concentration_limit_unresolved"),
-        ({"irrigation_method": "center_pivot"}, "injection_model_missing_for:center_pivot"),
+        (
+            {"max_injection_concentration_mg_l": None},
+            "injection_concentration_limit_unresolved",
+        ),
+        (
+            {"irrigation_method": "center_pivot"},
+            "injection_model_missing_for:center_pivot",
+        ),
     ],
 )
 def test_unresolved_recipe_or_hardware_irrigates_without_injecting(overrides, reason):
@@ -166,3 +178,55 @@ def test_the_contract_stays_unwired_while_the_schema_forbids_fertigation():
     )
     assert schema["properties"]["fertigation_candidate_id"]["type"] == "null"
     assert schema["properties"]["decision_domains"]["items"]["const"] == "irrigation"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"nutrient_need_kg_n": 1e308},
+        {"injection_fraction": 5e-324},
+        {"area_ha": True},
+        {"application_efficiency": 0},
+        {"area_ha": float("inf")},
+        {"water_need_net_mm": 10**500},
+        {"water_need_net_mm": 1e308},
+    ],
+)
+def test_numeric_failure_blocks_without_a_partial_dose(overrides):
+    result = fp.decide(_inputs(**overrides))
+    assert result.outcome is FertigationDecisionOutcome.BLOCKED
+    assert result.dose_now_kg_n == 0
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"recipe_resolved": "false"},
+        {"injector": None},
+        {"injector": InjectorReadiness(True, "false", True)},
+        {"injector": InjectorReadiness(1, True, True)},
+    ],
+)
+def test_only_verified_readiness_can_enable_injection(overrides):
+    assert fp.decide(_inputs(**overrides)).outcome is FertigationDecisionOutcome.IRRIGATION_ONLY
+
+
+@pytest.mark.parametrize("bad", [True, -1, float("nan"), float("inf"), None])
+def test_invalid_volume_does_not_report_a_delivery(bad):
+    with pytest.raises(ValueError):
+        fp.delivered_kg(16, 220, bad)
+
+
+def test_unrepresentable_split_average_never_reports_a_partial_dose():
+    result = fp.decide(
+        _inputs(
+            water_need_net_mm=1_000_000,
+            area_ha=1,
+            application_efficiency=1,
+            nutrient_need_kg_n=1,
+            injection_fraction=0.01,
+            max_injection_concentration_mg_l=5e-324,
+        )
+    )
+    assert result.outcome is FertigationDecisionOutcome.BLOCKED
+    assert result.dose_now_kg_n == 0

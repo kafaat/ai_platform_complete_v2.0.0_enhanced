@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
@@ -63,6 +64,22 @@ class InputApplication:
         return ACTIVITY_TO_INPUT.get(self.activity_type, "other")
 
 
+def _amount(raw) -> float | None:
+    if type(raw) not in (float, int):
+        return None
+    try:
+        return float(raw) if raw >= 0 and math.isfinite(raw) else None
+    except OverflowError:
+        return None
+
+
+def _cost_ratio(total, denominator):
+    if not denominator or not math.isfinite(denominator):
+        return None
+    ratio = total / denominator
+    return round(ratio, 2) if math.isfinite(ratio) else None
+
+
 def _aggregate_quantities(applications: list[InputApplication]) -> list[dict]:
     """الكمّيّة الفعليّة المطبَّقة مجمّعةً per (نوع المدخل، المنتج، الوحدة).
 
@@ -85,11 +102,14 @@ def _aggregate_quantities(applications: list[InputApplication]) -> list[dict]:
             },
         )
         grp["n_applications"] += 1
-        qty = app.quantity
-        if qty is None or isinstance(qty, bool) or qty < 0:
+        qty = _amount(app.quantity)
+        if qty is None:
             grp["n_without_quantity"] += 1
             continue
-        grp["quantity"] = round((grp["quantity"] or 0.0) + float(qty), 3)
+        grp["quantity"] = (grp["quantity"] or 0.0) + qty
+    for grp in groups.values():
+        if grp["quantity"] is not None:
+            grp["quantity"] = round(grp["quantity"], 3)
     return sorted(
         groups.values(),
         key=lambda g: (
@@ -138,31 +158,35 @@ def build_input_ledger(
         grp["count"] += 1
         if app.product_name and app.product_name not in grp["products"]:
             grp["products"].append(app.product_name)
-        if app.cost is not None:  # كلفة معروفة فقط — لا تأليف للغائب.
-            grp["cost"] = round(grp["cost"] + app.cost, 2)
+        cost = _amount(app.cost)
+        if cost is not None:  # كلفة معروفة فقط — لا تأليف للغائب.
+            grp["cost"] += cost
             grp["n_with_cost"] += 1
             n_with_cost += 1
-            total_cost = round(total_cost + app.cost, 2)
+            total_cost += cost
+    for grp in by_type.values():
+        grp["cost"] = round(grp["cost"], 2)
     quantities = _aggregate_quantities(applications)
     # ترتيب النَسَب من البذرة للحصاد.
     ordered = dict(sorted(by_type.items(), key=lambda kv: _INPUT_ORDER.get(kv[0], 9)))
 
     n_total = len(applications)
-    cost_coverage = round(n_with_cost / n_total, 3) if n_total else 0.0
+    # A rounded fraction must never promote a partial ledger to complete.
+    cost_coverage = n_with_cost / n_total
+    area_ha = _amount(area_ha)
+    harvest_yield_t_ha = _amount(harvest_yield_t_ha)
+    if harvest_quantity_t is not None:
+        # Invalid or zero weighed mass cannot fall back to a whole-field estimate.
+        mass = _amount(harvest_quantity_t)
+        has_harvest = bool(mass)
+    else:
+        has_harvest = bool(harvest_yield_t_ha)
+        mass = area_ha * harvest_yield_t_ha if area_ha and has_harvest else None
 
-    # الاقتصاد — متاح فقط بشروطه الصادقة.
-    cost_per_ha = round(total_cost / area_ha, 2) if area_ha and area_ha > 0 else None
-    cost_per_ton = None
-    if harvest_quantity_t is not None and harvest_quantity_t > 0:
-        # A partial harvest is measured by weighed mass, not field area × yield/harvested area.
-        cost_per_ton = round(total_cost / harvest_quantity_t, 2)
-    elif area_ha and area_ha > 0 and harvest_yield_t_ha and harvest_yield_t_ha > 0:
-        # كلفة/طنّ من القيم الخام (لا من cost_per_ha المقرّب) — تفادي تراكم التقريب.
-        cost_per_ton = round(total_cost / (area_ha * harvest_yield_t_ha), 2)
-
+    cost_per_ha = _cost_ratio(total_cost, area_ha) if n_with_cost else None
+    cost_per_ton = _cost_ratio(total_cost, mass) if n_with_cost else None
     has_seed = "seed" in by_type
-    has_harvest = harvest_yield_t_ha is not None and harvest_yield_t_ha > 0
-    if has_seed and has_harvest and cost_coverage >= 1.0:
+    if has_seed and has_harvest and n_with_cost == n_total:
         state = TraceabilityState.COMPLETE
     else:
         state = TraceabilityState.PARTIAL
@@ -179,7 +203,7 @@ def build_input_ledger(
     if cost_coverage < 1.0:
         gaps.append(
             f"كلفة {n_with_cost}/{n_total} مدخل فقط معروفة "
-            f"(تغطية {cost_coverage:.0%}) — الإجمالي جزئيّ"
+            f"(تغطية {math.floor(cost_coverage * 100)}%) — الإجمالي جزئيّ"
         )
 
     return {
@@ -187,7 +211,7 @@ def build_input_ledger(
         "season_id": season_id,
         "state": state.value,
         "by_input_type": ordered,
-        "total_cost": total_cost,
+        "total_cost": round(total_cost, 2),
         "cost_coverage": cost_coverage,
         "cost_per_ha": cost_per_ha,
         "cost_per_ton": cost_per_ton,
@@ -198,7 +222,7 @@ def build_input_ledger(
         "gaps_ar": gaps,
         "honesty_note_ar": (
             "نَسَب المدخلات من البذرة للحصاد per حقل/موسم. الكلفة الغائبة تُستثنى "
-            "من الإجمالي (تُعلَن لا تُؤلَّف). كلفة/طنّ تتطلّب حصاداً فعليّاً ومساحة. "
+            "من الإجمالي (تُعلَن لا تُؤلَّف). كلفة/طنّ تتطلّب وزن الحصاد أو المساحة وإنتاجيّة الحصاد. "
             "المخزون والشراء يبقيان في ERPNext — هذا يجمع النَسَب الزراعي، لا يستبدله."
         ),
     }

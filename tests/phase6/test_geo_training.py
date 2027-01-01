@@ -137,3 +137,43 @@ def test_cli_exports_the_same_manifest_and_rows(samples, monkeypatch, capsys):
     )
     main()
     assert json.loads(capsys.readouterr().out) == build_geo_training_dataset(samples, **OPTIONS)
+
+
+def test_image_index_requires_current_scoped_grants_on_each_build(samples):
+    from hashlib import sha256
+
+    from shared.feature_store.geo_training import build_image_training_index
+
+    overrides = {}
+
+    def lookup(**scope):
+        return {**scope, "event_id": "grant-" + scope["sample_id"], "action": "grant", **overrides}
+
+    digests = {k: sha256(k.encode()).hexdigest() for k in ("train", "test")}
+
+    def build():
+        return build_image_training_index(
+            samples, image_digests=digests, current_grant=lookup, buffer_m=530, **OPTIONS
+        )["manifest"]
+
+    manifest = build()
+    assert set(manifest["images"]) == {"train", "test"} and not manifest["production_accepted"]
+    assert manifest["dataset_sha256"] == build()["dataset_sha256"]
+    for key in (
+        "tenant_id",
+        "field_id",
+        "season_id",
+        "purpose",
+        "sample_id",
+        "photo_sha256",
+        "action",
+        "event_id",
+    ):
+        overrides.clear()
+        overrides[key] = {"action": "revoke", "event_id": ""}.get(key, "other")
+        with pytest.raises(ValueError, match="consent"):
+            build()
+    overrides.clear()
+    digests["train"] = digests["test"]
+    with pytest.raises(ValueError, match="duplicate"):
+        build()

@@ -158,12 +158,21 @@ def summarize_season(
         )
     currency = currencies.pop() if currencies else "YER"
 
+    # Scope and currency must be checked before comparing identifiers.
+    # A replay is harmless only when the entire immutable entry agrees.
+    unique: dict[str, LedgerEntry] = {}
+    for entry in filtered:
+        if not isinstance(entry.entry_id, str) or not entry.entry_id.strip():
+            raise ValueError("missing_ledger_entry_id")
+        if unique.setdefault(entry.entry_id, entry) != entry:
+            raise ValueError("conflicting_ledger_entry")
+
     expense_breakdown: dict[str, float] = {}
     income_breakdown: dict[str, float] = {}
     total_expenses = 0.0
     total_income = 0.0
 
-    for e in filtered:
+    for e in unique.values():
         if e.kind in EXPENSE_KINDS:
             expense_breakdown[e.kind.value] = expense_breakdown.get(e.kind.value, 0.0) + e.amount
             total_expenses += e.amount
@@ -184,7 +193,7 @@ def summarize_season(
         net_profit=net_profit,
         expense_breakdown=expense_breakdown,
         income_breakdown=income_breakdown,
-        entry_count=len(filtered),
+        entry_count=len(unique),
     )
 
 

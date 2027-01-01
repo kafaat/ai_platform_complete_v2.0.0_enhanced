@@ -48,7 +48,10 @@ def _utc(value: str | datetime) -> datetime:
 def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
 
 
@@ -86,12 +89,12 @@ class NormalizedControllerTelemetry:
     speed_percent: float | None
     pressure_bar: float | None
     flow_lps: float | None
-    alarm_codes: list[str]
+    alarm_codes: tuple[str, ...]
     source_message_id: str
     payload_digest: str
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "alarm_codes": list(self.alarm_codes)}
 
 
 @dataclass(frozen=True)
@@ -154,7 +157,7 @@ def build_controller_handshake(
         "model": model,
         "firmware_version": firmware_version,
         "integration_mode": integration_mode,
-        "capabilities": {str(k): bool(v) for k, v in sorted(capabilities.items())},
+        "capabilities": {str(k): v is True for k, v in sorted(capabilities.items())},
         "certification_status": certification_status,
         "identity_fingerprint": identity_fingerprint,
         "observed_at": _utc(observed_at).isoformat(),
@@ -173,7 +176,7 @@ def normalize_controller_telemetry(
     previous_sequence_number: int | None = None,
     previous_observed_at: str | datetime | None = None,
 ) -> NormalizedControllerTelemetry:
-    if sequence_number < 0:
+    if type(sequence_number) is not int or sequence_number < 0:
         raise ValueError("SEQUENCE_NUMBER_INVALID")
     if previous_sequence_number is not None and sequence_number <= previous_sequence_number:
         raise ValueError("TELEMETRY_REPLAY_OR_OUT_OF_ORDER")
@@ -185,6 +188,20 @@ def normalize_controller_telemetry(
         raise ValueError("TELEMETRY_TIMESTAMP_REPLAY_OR_OUT_OF_ORDER")
     if not source_message_id:
         raise ValueError("SOURCE_MESSAGE_ID_REQUIRED")
+    codes = payload.get("alarm_codes")
+    if codes is None:
+        codes = []
+    if not isinstance(codes, (tuple, list)) or any(
+        not isinstance(code, str) or not code.strip() for code in codes
+    ):
+        raise ValueError("ALARM_CODES_INVALID")
+    alarms = set(codes)
+    for flag in ("emergency_stop", "manual_override", "overpressure", "power_loss", "dry_run"):
+        if flag in payload:
+            if not isinstance(payload[flag], bool):
+                raise ValueError(f"{flag.upper()}_INVALID")
+            if payload[flag]:
+                alarms.add(flag.upper())
     normalized_payload = {
         "connection_status": str(payload.get("connection_status") or "unknown"),
         "operating_state": str(payload.get("operating_state") or "unknown"),
@@ -192,7 +209,7 @@ def normalize_controller_telemetry(
         "speed_percent": _finite(payload.get("speed_percent")),
         "pressure_bar": _finite(payload.get("pressure_bar")),
         "flow_lps": _finite(payload.get("flow_lps")),
-        "alarm_codes": sorted({str(x) for x in payload.get("alarm_codes") or []}),
+        "alarm_codes": tuple(sorted(alarms)),
     }
     for key in ("position_percent", "speed_percent"):
         value = normalized_payload[key]
@@ -255,6 +272,17 @@ def build_controller_capability_snapshot(
     for name in REQUIRED_READ_CAPABILITIES:
         if not handshake.capabilities.get(name):
             blockers.append(f"CONTROLLER_CAPABILITY_{name.upper()}_REQUIRED")
+    if telemetry.operating_state.strip().lower() in {
+        "emergency_stop",
+        "e_stop",
+        "estop",
+        "manual_override",
+        "fault",
+        "overpressure",
+        "power_loss",
+        "dry_run",
+    }:
+        blockers.append("CONTROLLER_LOCAL_INTERLOCK")
     if telemetry.alarm_codes:
         blockers.append("CONTROLLER_ACTIVE_ALARM")
     if handshake.integration_mode == "read_only":
@@ -283,7 +311,7 @@ def build_controller_capability_snapshot(
         telemetry_fresh=fresh,
         telemetry_age_seconds=round(age, 3),
         integration_mode=handshake.integration_mode,
-        capabilities=handshake.capabilities,
+        capabilities=handshake.capabilities.copy(),
         last_sequence_number=telemetry.sequence_number,
         last_observed_at=telemetry.observed_at,
         handshake_digest=handshake.handshake_digest,
@@ -304,7 +332,7 @@ def controller_capability_to_graph_input(snapshot: ControllerCapabilitySnapshot)
         "certification_status": snapshot.certification_status,
         "connection_status": snapshot.connection_status,
         "telemetry_fresh": snapshot.telemetry_fresh,
-        "capabilities": snapshot.capabilities,
+        "capabilities": snapshot.capabilities.copy(),
         "capability_digest": snapshot.capability_digest,
         "blocking_reasons": snapshot.blocking_reasons,
     }
