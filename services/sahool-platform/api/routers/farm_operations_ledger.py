@@ -76,12 +76,8 @@ router = APIRouter()
 _FLAG = "FEATURE_FARM_OPERATIONS_LEDGER"
 
 
-def _enabled() -> bool:
-    return is_enabled(_FLAG, os.getenv("FEATURE_FARM_OPERATIONS_LEDGER", ""))
-
-
 def _require_enabled() -> None:
-    if not _enabled():
+    if not is_enabled(_FLAG, os.getenv("FEATURE_FARM_OPERATIONS_LEDGER", "")):
         raise HTTPException(status_code=404, detail="farm_operations_ledger_disabled")
 
 
