@@ -1211,11 +1211,14 @@ async def generate(
             return None
         async with httpx.AsyncClient(timeout=timeout) as client:
 
-            async def post(body: dict[str, Any]) -> httpx.Response:
+            async def send(body: dict[str, Any]) -> httpx.Response:
                 if loop.time() >= deadline:
                     raise TimeoutError
                 async with asyncio.timeout_at(deadline):
-                    response = await client.post(cfg.endpoint, headers=cfg.headers, json=body)
+                    return await client.post(cfg.endpoint, headers=cfg.headers, json=body)
+
+            async def post(body: dict[str, Any]) -> httpx.Response:
+                response = await send(body)
                 # A transport can complete during cancellation or without yielding.
                 if loop.time() >= deadline:
                     raise TimeoutError
