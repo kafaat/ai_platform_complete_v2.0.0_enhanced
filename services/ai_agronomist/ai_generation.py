@@ -1230,6 +1230,11 @@ async def generate(
 
             while True:
                 provider_calls = _extract_provider_tool_calls(cfg, data)
+                # Pending approval and text-only retries withdraw the tool schemas.
+                # A provider cannot resume execution by returning another call.
+                if provider_calls and not payload.get("tools"):
+                    stop_reason = "provider_error"
+                    break
                 if (
                     not provider_calls
                     or tool_fetcher is None
@@ -1303,7 +1308,7 @@ async def generate(
                         "توليد %s بعد الأدوات فشل: HTTP %s", cfg.provider, resp.status_code
                     )
                     # سقوط نصي متوافق مع الحراس القديمة/المزوّدات غير المكتملة.
-                    fallback_payload = _build_payload(
+                    payload = _build_payload(
                         cfg,
                         question,
                         context_text,
@@ -1312,7 +1317,7 @@ async def generate(
                         tool_results=tool_results,
                         redact_tool_results=redact_tools,
                     )
-                    resp = await post(fallback_payload)
+                    resp = await post(payload)
                     if resp.status_code >= 400:
                         stop_reason = "provider_error"
                         break

@@ -604,12 +604,23 @@ async def _latest_index_points_unbounded(
     if not matches(catalogue):
         return None  # another field's catalogue is not this field's evidence
     days: set[str] = set()
+    catalogue_scenes: dict[str, str] = {}
     for row in catalogue["dates"]:
         if not isinstance(row, dict) or row.get("has_cog") is not True:
             continue
         day = scene_day(row.get("date"))
         if not matches(row) or day is None or day in days:
             return None
+        # A day may have distinct captures for different indices. The general
+        # catalogue winner need not be the scene for the requested product.
+        scoped = row.get("scene_by_index", {})
+        if not isinstance(scoped, dict) or not isinstance(scoped.get(index, {}), dict):
+            return None
+        capture = scoped.get(index, {}).get("scene_id")
+        if capture is not None:
+            if not isinstance(capture, str) or not capture.strip():
+                return None
+            catalogue_scenes[day] = capture
         days.add(day)
     if not days:
         return []
@@ -639,6 +650,8 @@ async def _latest_index_points_unbounded(
             mean = _finite_mean(point)
             if point in skipped or day not in wanted or mean is None:
                 continue
+            if day in catalogue_scenes and point.get("scene_id") != catalogue_scenes[day]:
+                return None
             if day in by_day or (index == "ndvi" and not -1 <= mean <= 1):
                 return None
             if point.get("quality_gate_passed", True) is not True:
@@ -714,7 +727,13 @@ async def _latest_index_points_unbounded(
         # The common mean has a different denominator. The raw mean must be stable.
         if original["mean"] != mean:
             return None
-        for key in ("scene_id", "source_uri"):
+        if (
+            mask_summary
+            and mask_summary["status"] == "ok"
+            and not (original.get("scene_id") or original.get("source_uri"))
+        ):
+            return None
+        for key in ("scene_id", "source_uri", "algorithm_version", "qa_mask_version"):
             reference = original.get(key)
             if reference != point.get(key) or (key in scene and scene[key] != reference):
                 return None

@@ -80,8 +80,8 @@ async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
     calls: list = []
     body = {
         "points": [
-            {"datetime": "2026-10-31", "mean": 0.567, "common_mask_mean": 0.5},
-            {"datetime": "2026-11-10", "mean": 0.433, "common_mask_mean": 0.5},
+            {"datetime": "2026-10-31", "scene_id": "A", "mean": 0.567, "common_mask_mean": 0.5},
+            {"datetime": "2026-11-10", "scene_id": "B", "mean": 0.433, "common_mask_mean": 0.5},
         ],
         "common_mask": {
             "status": "ok",
@@ -144,13 +144,17 @@ async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monk
             return {
                 # A spare image in the response must not displace either selected date.
                 "points": [
-                    {"datetime": d, "mean": raw_means[d], "common_mask_mean": 0.5}
+                    {"datetime": d, "scene_id": d, "mean": raw_means[d], "common_mask_mean": 0.5}
                     for d in [dates[-1], *asked]
                 ],
                 "common_mask": _mask(),
             }
         # 2026-11-05 has a COG but no real grid: raster drops it from the plain read.
-        return {"points": [{"datetime": day, "mean": mean} for day, mean in raw_means.items()]}
+        return {
+            "points": [
+                {"datetime": day, "scene_id": day, "mean": mean} for day, mean in raw_means.items()
+            ]
+        }
 
     monkeypatch.setattr(rsc, "raster_get_json", fake_get_json)
     got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
@@ -485,6 +489,11 @@ async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
     "issue",
     [
         "scene_swap",
+        "catalogue_swap",
+        "unidentified",
+        "algorithm_version",
+        "qa_mask_version",
+        "mixed_boundaries",
         "mask_tenant",
         "mask_scene",
         "mask_duplicate",
@@ -499,14 +508,44 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
 
     async def read(path, *, params, **kwargs):
         if path.endswith("/available-dates"):
-            return {"dates": [{"date": day, "has_cog": True} for day in days]}
-        rows = [{"datetime": day + "T12:00:00+03:00", "mean": 0.4, "scene_id": day} for day in days]
+            entries = [{"date": day, "has_cog": True} for day in days]
+            if issue != "unidentified":
+                for entry in entries:
+                    entry["scene_by_index"] = {
+                        "ndvi": {
+                            "scene_id": "replacement"
+                            if issue == "catalogue_swap"
+                            else entry["date"]
+                        },
+                        "ndmi": {"scene_id": "different-product"},
+                    }
+            return {"dates": entries}
+        rows = [
+            {
+                "datetime": day + "T12:00:00+03:00",
+                "mean": 0.4,
+                "scene_id": day,
+                "algorithm_version": "v1",
+                "qa_mask_version": "mask-1",
+            }
+            for day in days
+        ]
+        if issue == "unidentified":
+            for row in rows:
+                row.pop("scene_id")
+        if issue == "mixed_boundaries":
+            rows[0]["geometry_revision"], rows[1]["geometry_revision"] = 1, 2
         if not params.get("common_mask"):
             return {"points": rows}
         mask = _mask()
         scenes = [{"datetime": day, "scene_id": day, "status": "used"} for day in days]
         mask["scenes"] = scenes
-        if issue == "conflict_mean":
+        if issue == "unidentified":
+            for scene in scenes:
+                scene.pop("scene_id")
+        elif issue in {"algorithm_version", "qa_mask_version"}:
+            rows[0][issue] = "v2"
+        elif issue == "conflict_mean":
             scenes[0]["common_mean"] = 0.7
         elif issue == "conflict_revision":
             mask["geometry_revision"] = 3

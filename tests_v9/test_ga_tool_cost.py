@@ -100,7 +100,13 @@ def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
 
 @pytest.mark.parametrize(
     ("late_reply", "id_mode"),
-    [(False, "given"), (True, "given"), (False, "missing"), (False, "duplicate")],
+    [
+        (False, "given"),
+        (True, "given"),
+        (False, "missing"),
+        (False, "duplicate"),
+        (False, "fallback"),
+    ],
 )
 def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
     monkeypatch, late_reply, id_mode
@@ -116,7 +122,9 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
     async def handler(request):
         requests.append(json.loads(request.content))
         message = {"content": "ok"}
-        if len(requests) == 1:
+        if id_mode == "fallback" and len(requests) == 2:
+            return httpx.Response(400)
+        if len(requests) == 1 or (id_mode == "fallback" and len(requests) == 3):
             message = {
                 "content": None,
                 "tool_calls": [
@@ -128,7 +136,7 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
                             "arguments": json.dumps({"field_id": f"f{i}", "days": 30}),
                         },
                     }
-                    for i in range(4)
+                    for i in range(1 if id_mode == "fallback" else 4)
                 ],
             }
         elif late_reply:
@@ -165,6 +173,11 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
             timeout=0.3 if late_reply else 2,
         )
     )
+    if id_mode == "fallback":
+        assert reads == ["f0"] and len(requests) == 3
+        assert "tools" not in requests[2]
+        assert result and result.incomplete and len(result.tool_calls) == 1
+        return
     if id_mode == "duplicate":
         assert not reads and len(requests) == 1 and result is None
         return
