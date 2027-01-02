@@ -66,13 +66,33 @@ async def test_timeout_restart_replay_keeps_entire_envelope(sync, respx_mock):
     assert restarted.queue_size() == 0
 
 
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"status": "ok"},
+        {"status": "stored"},
+        {"status": "stored", "idempotency_key": "wrong"},
+        {"status": "duplicate_ignored", "idempotency_key": "wrong"},
+    ],
+)
 @pytest.mark.asyncio
-async def test_http_200_without_matching_receipt_is_not_sync_success(sync, respx_mock):
-    respx_mock.post("https://edge.example.test/v1/edge/sync").mock(
-        return_value=httpx.Response(200, json={"status": "ok"})
-    )
+async def test_http_200_without_matching_receipt_is_not_sync_success(sync, respx_mock, receipt):
+    route = respx_mock.post("https://edge.example.test/v1/edge/sync")
+    route.mock(return_value=httpx.Response(200, json=receipt))
     assert await sync.sync_result("pest_detection", observation()) is False
     assert sync.queue_size() == 1
+    sent = json.loads(route.calls[0].request.content)
+    restarted = type(sync)(sync.cloud_url, sync.token, sync.sync_dir)
+    assert await restarted.process_queue() == 0
+    assert restarted.queue_size() == 1
+    route.mock(
+        return_value=httpx.Response(
+            200, json={"status": "stored", "idempotency_key": sent["idempotency_key"]}
+        )
+    )
+    assert await restarted.process_queue() == 1
+    assert restarted.queue_size() == 0
+    assert all(json.loads(call.request.content) == sent for call in route.calls)
 
 
 def test_offline_envelope_has_identity_and_distinct_measurements(sync):
