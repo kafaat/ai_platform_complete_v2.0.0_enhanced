@@ -1,151 +1,95 @@
-name: Farmland 2316 exact candidate ASGI PostgreSQL RLS
+name: Farmland 2317 regenerate embedded owner source manifest
 on:
   push:
     branches: [qualification/farmland-2316-mask-gen-d5671c2]
 permissions:
   contents: read
+  pull-requests: read
 jobs:
-  owner-mask-live-pg:
+  regenerate:
     if: github.ref == 'refs/heads/qualification/farmland-2316-mask-gen-d5671c2'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      SOURCE: ef9d968b3bb5be8fe79c93b19dfd3b5631a39434
+      EXPECTED_MAIN: c93827305bb76e8e4bf2c2350a390cee06126150
+      EXPECTED_CARRIER: 2d00d9a95b523cb84ff1f8033bd23bc849f3bc08
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 'ef9d968b3bb5be8fe79c93b19dfd3b5631a39434'
+          ref: ef9d968b3bb5be8fe79c93b19dfd3b5631a39434
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify immutable checkout
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'ef9d968b3bb5be8fe79c93b19dfd3b5631a39434'
-          test -z "$(git status --porcelain)"
-          git rev-parse HEAD HEAD^{tree}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+      - name: Verify source and reproduce exact failure
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
-          postgis_image=sahool-postgis-15:ci
-          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
-          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
-          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
-          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
-          # md5: the client derives a SCRAM key in Python on every connect (4096 rounds, ~25 ms), and
-          # this job connects thousands of times. fsync: nothing here outlives the server.
-          docker run -d --name sahool-pg \
-            -e POSTGRES_INITDB_ARGS=--auth-host=md5 -e POSTGRES_HOST_AUTH_METHOD=md5 \
-            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
-            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image" -c fsync=off
-          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
-          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
-          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
-          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
-          bash scripts/ci/provision_pg_client.sh sahool-pg
-          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
-          command -v pg_isready >/dev/null
-          for i in $(seq 1 30); do
-            pg_isready -h localhost -p 5433 -U sahool_test && break
-            echo "بانتظار Postgres ($i)"; sleep 2
-          done
-          pg_isready -h localhost -p 5433 -U sahool_test
-          for i in $(seq 1 30); do
-            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
-            echo "بانتظار Redis ($i)"; sleep 2
-          done
-          docker exec sahool-redis redis-cli ping | grep -qx PONG
-      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
-      - name: Apply migrations to test DB
-        env:
-          PGPASSWORD: test_password
-        run: |
-          bash scripts/ci/apply_migration_manifest.sh \
-            --port 5433 --user sahool_test --db sahool_test
-      - name: Migrations must have created a schema (a silent no-op is a failure)
-        # MIGRATIONS-PASSED-WITHOUT-CREATING-ANYTHING-01 — الحلقة أعلاه تقرأ قائمتها
-        # من stdin، فأيّ أداةٍ تستنزف المجرى تُنهيها بعد أوّل ملفّ **بنجاح**. وقع
-        # مقيساً في 32283081538: الخطوة خضراء ثمّ 57 حالةً بـ`relation ... does not
-        # exist`. فالعدّ هنا يحوّل الصمت إلى فشلٍ يسمّي نفسه في موضعه.
-        env: {PGPASSWORD: test_password}
-        run: |
-          set -euo pipefail
-          declared=$(grep -cvE '^[[:space:]]*#|^[[:space:]]*$' migrations/MANIFEST.txt)
-          tables=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
-            "select count(*) from information_schema.tables where table_schema='public'")
-          echo "هجرات مُعلَنة=$declared . جداول مُنشأة=$tables"
-          [ "$tables" -gt 0 ] || {
-            echo "::error::MIGRATIONS_APPLIED_NOTHING - الخطوة مرّت والمخطَّط فارغ"; exit 1; }
-      # MIGRATION-REAPPLY-IDEMPOTENCY-UNMEASURED-01 — «idempotent — آمنة على التكرار»
-      # كان يُطبَع ولا يُقاس: الخطوةُ أعلاه تطبّق البيان على الفراغ **مرّةً واحدة**، فكلُّ
-      # هجرةٍ تمرّ على قاعدةٍ جديدة وتنكسر على قاعدةٍ قائمة (حارسُ `to_regclass` يحمي من
-      # «لم يُنشأ بعد» ويعمى عن «موجودٌ بشكلٍ آخر») غيرُ مرئيّةٍ هنا. مقيس على مكدّس
-      # المالك 2026-09-07: `up --force-recreate` ⇒ sahool-migrate exit 3 على فهرسٍ يسمّي
-      # عموداً لا يُعرِّفه الجدول (v9_new_tables.sql:165 ↔ v229). التطبيقُ الثاني على القاعدة
-      # نفسِها هو القياسُ الحقيقيّ للادّعاء، بالمُشغِّل القانونيّ نفسِه (لا حلقةٌ منسوخة)،
-      # ويُفشِل على أوّل خطأ (ON_ERROR_STOP) ويتحقّق من عدّ ما طُبِّق. نُفِّذ بإذن المالك.
-      - name: Create restricted application role for RLS certification
-        env:
-          PGPASSWORD: test_password
-        run: |
-          psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_app_test') THEN
-              CREATE ROLE sahool_app_test LOGIN PASSWORD 'app_test_password'
-                NOSUPERUSER NOBYPASSRLS NOINHERIT;
-            END IF;
-          END $$;
-          GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
-          GRANT USAGE ON SCHEMA public TO sahool_app_test;
-          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
-          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
-          GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public
-            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_app_test;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public
-            GRANT USAGE, SELECT ON SEQUENCES TO sahool_app_test;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public
-            GRANT EXECUTE ON FUNCTIONS TO sahool_app_test;
-          -- As production takes them back after its broad GRANT (migrations/apply_in_compose.sh).
-          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.task_cost_history, public.farm_access_grants
-            FROM sahool_app_test;
-          REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM sahool_app_test;
-          -- The ledger worker scans every active field. Keep a migrated database from
-          -- before the other suites insert fields, so concurrent corrections target only
-          -- the test's ledger and the worker cannot rewrite another suite's evidence.
-          CREATE DATABASE sahool_partial_ledger TEMPLATE sahool_test;
-          GRANT CONNECT ON DATABASE sahool_partial_ledger TO sahool_app_test;
-          SQL
-          role_flags=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -Atc \
-            "SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname='sahool_app_test'")
-          test "$role_flags" = "false:false" || { echo "::error::invalid RLS role flags: $role_flags"; exit 1; }
-          wider=$(psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 -Atc \
-            "SELECT has_table_privilege(r, 'public.task_cost_history', w) \
-                 OR has_table_privilege(r, 'public.farm_access_grants', w) \
-                 OR has_function_privilege(r, 'public.record_field_task_cost()', 'EXECUTE') \
-               FROM (VALUES ('sahool_app_test', 'INSERT, UPDATE, DELETE, TRUNCATE')) AS v(r, w)")
-          test "$wider" = f || { echo "::error::sahool_app_test keeps rights that production revokes"; exit 1; }
-      - name: Exact candidate existing six two-tenant ASGI and RLS cases
-        env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
-          FRESHNESS_CERTIFICATION_REQUIRED: "1"
-        run: |
-          set -euo pipefail
-          pytest -v -m integration -rs tests_v9/test_nl_gis_evidence_live_pg.py --junitxml="$RUNNER_TEMP/nl-gis-live.xml"
-          python - "$RUNNER_TEMP/nl-gis-live.xml" <<'PY'
-          import sys
-          import hashlib
-          from pathlib import Path
-          from xml.etree import ElementTree
-          p = Path(sys.argv[1])
-          cases = ElementTree.parse(p).findall(".//testcase")
-          assert len(cases) == 6, len(cases)
-          assert not any(c.find(t) is not None for c in cases for t in ("skipped", "failure", "error"))
-          print("LIVE_ASGI_PG_RLS: 6/6; raster responses and authentication fixture-backed")
-          print("JUNIT_SHA256", hashlib.sha256(p.read_bytes()).hexdigest())
-          PY
+          test "$(git rev-parse HEAD)" = "$SOURCE"
           test -z "$(git status --porcelain)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2317" --jq .head.sha)" = "$SOURCE"
+          git rev-parse HEAD HEAD^{tree}
+          if python scripts/ci/embedded_writer_sources.py >"$RUNNER_TEMP/red.txt" 2>&1; then
+            echo "Expected original stale manifest failure"; exit 1
+          fi
+          cat "$RUNNER_TEMP/red.txt"
+          grep -Fx 'services/raster-service/owner_sources.sha256' "$RUNNER_TEMP/red.txt"
+          python scripts/ci/embedded_writer_sources.py --write
+          test "$(git diff --name-only)" = 'services/raster-service/owner_sources.sha256'
+          python scripts/ci/embedded_writer_sources.py
+          git diff -- services/raster-service/owner_sources.sha256
+      - name: Official regeneration and strict verification
+        run: |
+          set -euo pipefail
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
+          bash scripts/ci/regenerate_all_generated.sh
+          python scripts/ci/embedded_writer_sources.py
+          python -m scripts.ci.owner_call_contract
+          pytest -q tests_v9/test_embedded_writer_sources.py --junitxml="$RUNNER_TEMP/owner-sources.xml"
+          git diff --check
+          test -z "$(git ls-files --others --exclude-standard)"
+      - name: Package exact postimages for coordinated transfer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2317" --jq .head.sha)" = "$SOURCE"
+          mkdir -p "$RUNNER_TEMP/farm2317"
+          git diff --binary >"$RUNNER_TEMP/farm2317/generated.patch"
+          cp "$RUNNER_TEMP/owner-sources.xml" "$RUNNER_TEMP/red.txt" "$RUNNER_TEMP/farm2317/"
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          from xml.etree import ElementTree as ET
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "farm2317"
+          cases = ET.parse(out / "owner-sources.xml").findall(".//testcase")
+          assert cases and not any(c.find(t) is not None for c in cases for t in ("skipped", "failure", "error"))
+          files = []
+          for name in git("diff", "--name-only", "-z").decode().split("\0"):
+              if not name:
+                  continue
+              p = pathlib.Path(name)
+              assert p.is_file() and not p.is_symlink()
+              assert name == "services/raster-service/owner_sources.sha256" or name.startswith(("docs/architecture/", "docs/capability-registry/generated/", "execution-audit/generated/", "governance/generated/", "release/")) or name in {"SERVICE_REGISTRY.md", "api_versioning_inventory.csv", "api_versioning_inventory.generated.json", "route_inventory.csv", "route_inventory.generated.json", "service_inventory.csv", "service_inventory.generated.json"}, name
+              files.append({"path": name, "blob": git("hash-object",name).decode().strip(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
+          assert any(f["path"] == "services/raster-service/owner_sources.sha256" for f in files)
+          manifest = {"source": git("rev-parse","HEAD").decode().strip(), "tree": git("rev-parse","HEAD^{tree}").decode().strip(), "tests": len(cases), "files": files}
+          (out / "manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+          sha256sum "$RUNNER_TEMP/farm2317/"*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-2317-owner-source-generated
+          path: ${{ runner.temp }}/farm2317/
+          if-no-files-found: error
+          retention-days: 7
