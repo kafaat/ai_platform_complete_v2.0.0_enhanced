@@ -113,6 +113,15 @@ def _catalogue_and_series(dates, points, *, calls=None, fail=None):
     return fake_get_json
 
 
+async def test_latest_points_refuse_an_unorderable_processed_date(monkeypatch):
+    dates = [{"date": "2026-10-20", "has_cog": True}, {"date": "not-a-date", "has_cog": True}]
+    calls = []
+    points = [{"datetime": "2026-10-20", "mean": 0.61}]
+    monkeypatch.setattr(rsc, "raster_get_json", _catalogue_and_series(dates, points, calls=calls))
+    assert await rsc.latest_index_points("F-1", tenant_id="t-1") is None
+    assert not any(call[0].endswith("/timeseries") for call in calls)
+
+
 async def test_latest_points_reads_only_the_newest_processed_dates(monkeypatch):
     calls: list = []
     dates = [
@@ -122,7 +131,6 @@ async def test_latest_points_reads_only_the_newest_processed_dates(monkeypatch):
         {"date": "2026-11-01", "has_cog": True},
         {"date": "2026-09-01", "has_cog": True},
         {"date": "2026-08-01", "has_cog": True},
-        {"date": "not-a-date", "has_cog": True},
     ]
     points = [
         {"datetime": "2026-10-20", "mean": 0.61, "scene_id": "S2"},

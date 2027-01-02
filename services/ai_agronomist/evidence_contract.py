@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, date, datetime
 from typing import Any
+from uuid import UUID
 
 try:  # pragma: no cover - trivial import shim (mirrors vra_prescription_engine)
     from .runtime_evidence import zoning_is_evidence_backed
@@ -58,7 +59,7 @@ def _ratio(value: Any) -> float | None:
 
 def _iso_date(value: Any) -> str | None:
     if isinstance(value, datetime):
-        return value.date().isoformat()
+        return _utc_day(value).isoformat()
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, str) and value.strip():
@@ -127,12 +128,12 @@ def build_ndvi_grid_evidence(
     a ratio in [0,1] (convert cloud_pct/100 at the caller). Invalid ratios become None.
     """
     return {
+        "scene_id": str(scene_id).strip() or None if isinstance(scene_id, (str, UUID)) else None,
         "field_id": str(field_id) if field_id is not None else None,
         "tenant_id": str(tenant_id) if tenant_id is not None else None,
-        "source": str(source) if source else None,
-        "scene_id": str(scene_id) if scene_id else None,
+        "source": source.strip() if isinstance(source, str) and source.strip() else None,
         "acquisition_date": _iso_date(acquisition_date),
-        "index": str(index or "ndvi"),
+        "index": str(index or "ndvi").strip().lower(),
         "grid": _normalize_grid(grid),
         "quality": {
             "cloud_cover": _ratio(cloud_cover),
@@ -149,27 +150,29 @@ def build_ndvi_grid_evidence(
     }
 
 
-def _scene_age_days(acquisition_date: Any, now: Any = None) -> int | None:
-    """Whole days between the scene's acquisition date and ``now`` (default: today, UTC).
-    Returns None when the acquisition date is missing/unparseable (⇒ unknown age)."""
-    acq: date | None = None
-    if isinstance(acquisition_date, datetime):
-        acq = acquisition_date.date()
-    elif isinstance(acquisition_date, date):
-        acq = acquisition_date
-    elif isinstance(acquisition_date, str) and acquisition_date.strip():
+def _utc_day(value: datetime) -> date:
+    return value.astimezone(UTC).date() if value.tzinfo else value.date()
+
+
+def _scene_day(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return _utc_day(value)
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
         try:
-            acq = date.fromisoformat(acquisition_date.strip()[:10])
-        except ValueError:
-            acq = None
-    if acq is None:
+            return _utc_day(datetime.fromisoformat(value.strip()))
+        except (ValueError, OverflowError):
+            return None
+    return None
+
+
+def _scene_age_days(acquisition_date: Any, now: Any = None) -> int | None:
+    """Compare UTC calendar days; a negative age blocks machine export."""
+    acq = _scene_day(acquisition_date)
+    today = _scene_day(now) if now is not None else datetime.now(UTC).date()
+    if acq is None or today is None:
         return None
-    if isinstance(now, datetime):
-        today = now.date()
-    elif isinstance(now, date):
-        today = now
-    else:
-        today = datetime.now(UTC).date()
     return (today - acq).days
 
 
@@ -181,9 +184,9 @@ def evaluate_machine_readiness(
 ) -> dict[str, Any]:
     """Fail-closed gate: is this evidence strong enough to anchor VRA / machine export?
 
-    Blocking (⇒ not machine-ready): missing or invalid NDVI grid, valid_pixel_ratio
+    Blocking: untraceable or undated scenes, future scenes, invalid NDVI grids, valid_pixel_ratio
     missing or < 0.7, coverage_ratio missing or < 0.75, or geometry-only zones. Advisory warnings: cloud
-    cover > 0.35; scene older than 14 days; unknown scene age. Missing metrics block (we
+    cover > 0.35; scene older than 14 days. Missing metrics block (we
     never assume unseen quality).
     """
     evidence = evidence if isinstance(evidence, dict) else {}
@@ -196,6 +199,11 @@ def evaluate_machine_readiness(
     blocking: list[str] = []
     warnings: list[str] = []
 
+    for key in ("source", "scene_id"):
+        if not isinstance(evidence.get(key), str) or not evidence[key].strip():
+            blocking.append(f"missing_{key}")
+    if evidence.get("index") != "ndvi":
+        blocking.append("invalid_ndvi_index")
     if _normalize_grid(evidence.get("grid")) is None:
         blocking.append("missing_or_invalid_ndvi_grid")
     if vpr is None:
@@ -212,7 +220,10 @@ def evaluate_machine_readiness(
 
     age = _scene_age_days(evidence.get("acquisition_date"), now)
     if age is None:
-        warnings.append("unknown_scene_age")
+        blocking.append("unknown_scene_age")
+        warnings.append("unknown_scene_age")  # preserve legacy display
+    elif age < 0:
+        blocking.append("future_scene")
     elif age > MAX_SCENE_AGE_DAYS:
         warnings.append("stale_scene")
 

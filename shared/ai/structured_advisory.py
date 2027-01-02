@@ -18,6 +18,24 @@ from typing import Any
 from uuid import UUID
 
 SCHEMA = "sahool.structured_advisory.v1"
+VALIDATION_SCOPE = "numeric_equality_to_owner_snapshot_not_scientific_certification"
+FACT_RECEIPT_KEYS = frozenset(
+    {
+        "schema_version",
+        "field_id",
+        "tenant_id",
+        "state_digest",
+        "evidence_fingerprint",
+        "claims",
+        "candidate_previews",
+        "answer_ar",
+        "executes_action",
+        "creates_decision",
+        "validation_scope",
+        "status",
+        "model_output_digest",
+    }
+)
 MAX_BYTES = 32_768
 MAX_ADVICE_EVIDENCE_IDS = 30
 MAX_CLAIMS = 24
@@ -31,12 +49,23 @@ SKIP = frozenset(
     {
         "confidence",
         "provenance",
+        "operational_eligible",
+        "quality_status",
+        "schema_version",
         "metadata",
         "quality",
         "limitations",
         "evidence",
         "sources",
         "source",
+        "neighbors",
+        "neighbours",
+        "similarity",
+        "similarity_score",
+        "retrieval",
+        "classification",
+        "explanation",
+        "conflicts",
         "coverage",
         "availability",
     }
@@ -209,12 +238,15 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
     catalog: dict[str, dict] = {}
     for product_name in sorted(PRODUCTS):
         product = state.get(product_name)
-        if not isinstance(product, dict):
+        availability = state["availability"]
+        if not isinstance(product, dict) or not isinstance(availability, dict):
             continue
         if (
-            not isinstance(product.get("quality_status"), str)
+            availability.get(product_name) is not True
+            or not isinstance(product.get("quality_status"), str)
             or product.get("quality_status") not in HEALTHY
-            or product.get("operational_eligible") is False
+            or product.get("operational_eligible", True) is not True
+            or product.get("conflicts")
             or withholding_limits(product_name, product)
         ):
             continue
@@ -223,10 +255,24 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
         if declared != actual:
             raise AdvisoryRejected("canonical_product_digest_mismatch")
 
-        # What the two limits do withhold: the image's own reading of water stress.
-        withheld = "/spectral/water_stress" if product.get("limitations") else None
+        if product_name == "spectral":
+            # Match the typed field answer: only direct owner indices are measurements.
+            # Scene attributes and derived stress assessments are context, even if numeric.
+            indices = product.get("indices")
+            if isinstance(indices, dict):
+                for name in ("msi", "ndmi", "ndre", "ndvi"):
+                    if len(catalog) >= 128:
+                        break
+                    value = indices.get(name)
+                    if not _number(value):
+                        continue
+                    if not (value >= 0 if name == "msi" else -1 <= value <= 1):
+                        continue
+                    pointer = f"/spectral/indices/{name}"
+                    catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
+            continue
 
-        def walk(node: dict, path: str, depth: int = 0, actual=actual, withheld=withheld) -> None:
+        def walk(node: dict, path: str, depth: int = 0, actual=actual) -> None:
             if depth > 5 or len(catalog) >= 128:
                 return
             for key in sorted(key for key in node if isinstance(key, str)):
@@ -236,9 +282,8 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                 if (
                     not isinstance(key, str)
                     or not SEGMENT.fullmatch(key)
-                    or key in SKIP
-                    or key.endswith(("_id", "_digest", "_hash"))
-                    or path + "/" + key == withheld
+                    or key.casefold() in SKIP
+                    or key.casefold().endswith(("_id", "_digest", "_hash", "_provenance"))
                 ):
                     continue
                 pointer = path + "/" + key
@@ -387,6 +432,54 @@ class OwnerCandidate:
 Evaluator = Callable[[dict], Awaitable[dict]]
 
 
+def render_fact_lines(facts: list[dict]) -> list[str]:
+    """One deterministic statement per owner measurement, with no inferred cause."""
+    return [f"القيمة المعلنة من مالك البيانات {f['path']}: {f['value']}" for f in facts]
+
+
+def confirmed_fact_answer(text: str, selection: dict, validation: dict) -> str | None:
+    """Bind final wording and receipt to the selected subset of the local owner catalog."""
+    try:
+        doc = parse_model_output(text)
+    except AdvisoryRejected:
+        return None
+    if (
+        not isinstance(selection, dict)
+        or not isinstance(validation, dict)
+        or validation.keys() != FACT_RECEIPT_KEYS
+        or validation.get("validation_scope") != VALIDATION_SCOPE
+        or not isinstance(validation.get("state_digest"), str)
+        or not HEX.fullmatch(validation["state_digest"])
+        or doc["candidate_ids"]
+        or doc["field_id"] != selection.get("field_id")
+        or doc["field_id"] != validation.get("field_id")
+        or doc["evidence_fingerprint"] != selection.get("evidence_fingerprint")
+        or validation.get("evidence_fingerprint") != selection["evidence_fingerprint"]
+    ):
+        return None
+    available = selection.get("available_claims")
+    if not isinstance(available, list):
+        return None
+    catalog = {}
+    for fact in available:
+        if not isinstance(fact, dict) or not isinstance(fact.get("path"), str):
+            return None
+        if fact["path"] in catalog or not _number(fact.get("value")):
+            return None
+        catalog[fact["path"]] = fact
+    facts = []
+    for claim in doc["claims"]:
+        fact = catalog.get(claim["path"])
+        if fact != claim:
+            return None
+        facts.append(fact)
+    # bool compares equal to 0/1 in Python; the receipt must carry the owner's JSON types.
+    if validation.get("claims") != facts or digest(validation["claims"]) != digest(facts):
+        return None
+    answer = "\n".join(render_fact_lines(facts))
+    return answer if validation.get("answer_ar") == answer else None
+
+
 async def preview_advisory(
     text: str,
     *,
@@ -460,7 +553,7 @@ async def preview_advisory(
                 except Exception:  # evaluation failure cannot release a candidate
                     record["reason"] = "guardrails_unavailable"
         previews.append(record)
-    lines = [f"القيمة المعلنة من مالك البيانات {f['path']}: {f['value']}" for f in facts]
+    lines = render_fact_lines(facts)
     for record in previews:
         if record["status"] == "review_required":
             lines.append(
@@ -482,7 +575,7 @@ async def preview_advisory(
         "answer_ar": "\n".join(lines),
         "executes_action": False,
         "creates_decision": False,
-        "validation_scope": "numeric_equality_to_owner_snapshot_not_scientific_certification",
+        "validation_scope": VALIDATION_SCOPE,
     }
 
 

@@ -28,9 +28,9 @@ _DEFAULT_IRRIGATION_GAP_DAYS = 5
 
 # خرائط مفردات عربيّة → قيم مجال القاعدة (CHECK constraints الفعليّة).
 _ALERT_TYPE_TERMS: dict[str, tuple[str, ...]] = {
-    "heat_stress": ("حرار", "حر ", "إجهاد حراري", "اجهاد حراري", "موجة حر"),
-    "low_moisture": ("رطوب", "جفاف", "عطش", "نقص ماء", "نقص الماء"),
-    "heavy_rain": ("مطر", "أمطار", "امطار", "سيول", "غزير"),
+    "heat_stress": ("حرارة", "حراري", "حر", "إجهاد حراري", "اجهاد حراري", "موجة حر"),
+    "low_moisture": ("رطوبة", "جفاف", "عطش", "نقص ماء", "نقص الماء"),
+    "heavy_rain": ("مطر", "أمطار غزيرة", "امطار غزيرة", "أمطار", "امطار", "سيول", "غزير"),
     "disease_risk": ("مرض", "أمراض", "امراض", "إصابة", "اصابة", "فطر", "آفة", "افة"),
     "frost_risk": ("صقيع", "تجمّد", "تجمد", "برد قارس"),
 }
@@ -72,41 +72,52 @@ _REGION_TERMS: tuple[str, ...] = (
 )
 
 # كلمات دالّة على كلّ نيّة (لكشف النيّة).
-_NDVI_TERMS = ("ndvi", "إن دي في", "الغطاء النبات", "الغطاء الأخضر", "الإخضرار", "الاخضرار")
-_DROP_TERMS = ("انخفض", "انخفاض", "تراجع", "تراجعت", "نقص", "هبط", "هبوط", "تدهور")
-_IRRIGATION_TERMS = ("ريّ", "ري", "تُروَ", "تروى", "تُسقَ", "تسقى", "سقي", "روي")
-_GAP_TERMS = ("لم", "منذ", "متأخّر", "متأخر", "تأخّر", "تأخر", "فجوة")
+_NDVI_TERMS = ("ndvi", "إن دي في", "الغطاء النباتي", "الغطاء الأخضر", "الإخضرار", "الاخضرار")
+_DROP_TERMS = ("انخفض", "انخفضت", "انخفاض", "تراجع", "تراجعت", "نقص", "هبط", "هبوط", "تدهور")
+_IRRIGATION_TERMS = ("ري", "ريها", "ترويه", "ترو", "تروى", "تسق", "تسقى", "سقي", "سقيها", "روي")
+_GAP_TERMS = ("لم", "منذ", "متأخر", "متأخرة", "تأخر", "فجوة")
 _ALERT_TERMS = ("تنبيه", "تنبيهات", "إنذار", "انذار", "تحذير", "إشعار", "اشعار")
+
+# Only neutral words may remain after consuming the intent and its slots.
+# Unknown names, directions, time windows and negations must never disappear.
+_COMMON_WORDS = frozenset(
+    "اعرض أعرض أظهر اظهر أرني ارني وريني أريد اريد وين فين ايش هي أي اي هل لي كل جميع "
+    "حقول الحقول حقولي لحقول للحقول بحقول بالحقول في فيها التي اللي لديها عندها بها "
+    "محصول المحصول محافظة بمحافظة منطقة بمنطقة فقط من فضلك".split()
+)
+_PERCENT = re.compile(r"(?<![\d.,،٬+−-])(\d+(?:\.\d+)?)\s*(?:%|بالمئة|بالمائة|في المئة|في المائة)")
+_DAYS = re.compile(r"(?<![\d.,،٬+−-])(\d{1,5})\s*(?:يوم|يوما|أيام|ايام)(?!\w)")
 
 
 def _normalize(text: str) -> str:
-    """تطبيع خفيف: تصغير لاتينيّ + ضغط الفراغات (يبقي العربيّة كما هي)."""
-    return re.sub(r"\s+", " ", (text or "").strip().lower())
+    cleaned = re.sub(r"[ً-ْـ]", "", (text or "").lower()).replace("٪", "%").replace("٫", ".")
+    return " ".join(cleaned.split())
 
 
-def _find_number(text: str, unit_pattern: str) -> float | None:
-    """يستخرج رقماً يلي/يسبق وحدةً (يوم/٪) — None إن غاب (لا تلفيق)."""
-    # رقم قبل الوحدة: «5 أيّام»، «15 %»
-    m = re.search(r"(\d+(?:\.\d+)?)\s*" + unit_pattern, text)
-    if m:
-        return float(m.group(1))
-    return None
+def _consume(text: str, terms: tuple[str, ...]) -> tuple[str, set[str]]:
+    """Match entire words with Arabic clitics; keep all distinct values, never just the first."""
+    found = set()
+    for term in terms:
+        pattern = r"(?<!\w)(?:[وف]?[بكل]?(?:ال)?|[وف]?لل)" + re.escape(term) + r"(?!\w)"
+        text, count = re.subn(pattern, " ", text)
+        if count:
+            found.add(term)
+    return text, found
 
 
-def _detect_alert_type(text: str) -> str | None:
-    """يطابق نوع التنبيه العربيّ → قيمة CHECK الفعليّة، أو None إن لم يُذكر نوع."""
-    for db_value, terms in _ALERT_TYPE_TERMS.items():
-        if any(t in text for t in terms):
-            return db_value
-    return None
+def _unknown(text: str, allowed: str) -> bool:
+    words = set(re.sub(r"[؟?،,.!]", " ", text).split())
+    return bool(words.difference(_COMMON_WORDS, allowed.split()))
 
 
-def _detect_term(text: str, terms: tuple[str, ...]) -> str | None:
-    """يعيد أوّل مصطلح من القائمة ظهر في النصّ (كما ورد) — أو None."""
-    for t in terms:
-        if t in text:
-            return t
-    return None
+def _decline(reason: str) -> dict:
+    return {
+        "intent": "unsupported",
+        "slots": {},
+        "confidence": 0.0,
+        "supported": False,
+        "reason_ar": reason,
+    }
 
 
 def parse_nl_intent(text: str) -> dict:
@@ -119,8 +130,8 @@ def parse_nl_intent(text: str) -> dict:
     قواعد الصدق: الخانات من النصّ فقط؛ غيابها ⇒ افتراض مُوثَّق (عتبة 15٪/فجوة 5 أيّام)
     لا قيمة مُختلقة. النصّ بلا نيّة معروفة ⇒ unsupported (لا تخمين، لا SQL حُرّ).
     """
-    raw = text or ""
-    t = _normalize(raw)
+    t = _normalize(text)
+    t = re.sub(r"^ما (?=(?:هي |الحقول|حقول|التنبيهات|تنبيهات))", "", t)
     if not t:
         return {
             "intent": "unsupported",
@@ -130,24 +141,47 @@ def parse_nl_intent(text: str) -> dict:
             "reason_ar": "استعلام فارغ — اكتب طلباً مثل «اعرض حقول القمح التي لديها تنبيه حرارة».",
         }
 
-    has_ndvi = any(term in t for term in _NDVI_TERMS)
-    has_drop = any(term in t for term in _DROP_TERMS)
-    has_irrigation = any(term in t for term in _IRRIGATION_TERMS)
-    has_gap = any(term in t for term in _GAP_TERMS)
-    has_alert = any(term in t for term in _ALERT_TERMS)
+    rest, crops = _consume(t, _CROP_TERMS)
+    rest, regions = _consume(rest, _REGION_TERMS)
+    if len(crops) > 1 or len(regions) > 1:
+        return _decline("حدّد محصولاً واحداً ومنطقة واحدة لكل طلب.")
+    crop = next(iter(crops), None)
+    region = next(iter(regions), None)
+    rest, ndvi = _consume(rest, _NDVI_TERMS)
+    rest, alerts = _consume(rest, _ALERT_TERMS)
+    rest, irrigation = _consume(rest, _IRRIGATION_TERMS)
+    if not region and re.search(r"(?<!\w)(?:ب?محافظة|ب?منطقة)(?!\w)", rest):
+        return _decline("حدّد اسم منطقة معروفة.")
+    if not crop and re.search(r"(?<!\w)(?:ال)?محصول(?!\w)", rest):
+        return _decline("حدّد اسم محصول معروف.")
+    if sum(map(bool, (ndvi, alerts, irrigation))) > 1:
+        return _decline("اطلب نوع استعلام واحداً في كل مرة.")
 
-    crop = _detect_term(t, _CROP_TERMS)
-    region = _detect_term(t, _REGION_TERMS)
-
-    # ١) NDVI drop — أقوى إشارة (مصطلح NDVI صريح) مع كلمة انخفاض.
-    if has_ndvi and has_drop:
-        pct = _find_number(t, r"%") or _find_number(t, r"(?:بالمئة|بالمائة|في المئة)")
+    if ndvi:
+        rest, drop = _consume(rest, _DROP_TERMS)
+        if not drop:
+            return _decline("اذكر انخفاض مؤشر الغطاء النباتي.")
+        match = _PERCENT.search(rest)
+        pct = float(match[1]) if match else None
+        if match:
+            rest = rest[: match.start()] + " " + rest[match.end() :]
+        if (pct is not None and not 0 <= pct <= 100) or (pct is None and "نسبة" in rest):
+            return _decline("حدّد نسبة انخفاض واحدة بين 0 و100٪.")
+        rest, strict = re.subn(r"(?<!\w)(?:أكثر|اكثر|أكبر|اكبر) من(?!\w)", " ", rest)
+        if strict and pct is None:
+            return _decline("حدّد نسبة الانخفاض المطلوبة.")
+        if _unknown(rest, "مؤشر المؤشر لمؤشر لمؤشرها نسبة بنسبة بمقدار عن"):
+            return _decline(
+                "المقارنة بين آخر رصدين فقط؛ حدّد محصولاً ومنطقة معروفين دون اتجاه أو فترة إضافية."
+            )
         slots = {
             "threshold_pct": pct if pct is not None else _DEFAULT_NDVI_DROP_PCT,
             "threshold_is_default": pct is None,
             "crop": crop,
             "region": region,
         }
+        if strict:
+            slots["strict_threshold"] = True
         return {
             "intent": "ndvi_drop",
             "slots": slots,
@@ -156,10 +190,18 @@ def parse_nl_intent(text: str) -> dict:
         }
 
     # ٢) فجوة ريّ — كلمات الريّ + (لم/منذ + رقم أيّام).
-    if has_irrigation and (has_gap or _find_number(t, r"(?:يوم|أيّام|أيام|يوماً|يومًا)")):
-        days = _find_number(t, r"(?:يوم|أيّام|أيام|يوماً|يومًا)")
+    if irrigation:
+        rest, gap = _consume(rest, _GAP_TERMS)
+        match = _DAYS.search(rest)
+        days = int(match[1]) if match else None
+        if match:
+            rest = rest[: match.start()] + " " + rest[match.end() :]
+        if (not gap or "منذ" in gap) and days is None:
+            return _decline("حدّد مدة انقطاع الري بالأيام.")
+        if days == 0 or _unknown(rest, "مؤخرا يتم عن"):
+            return _decline("حدّد عدد أيام صحيحاً موجباً دون قيود أخرى غير مدعومة.")
         slots = {
-            "days": int(days) if days is not None else _DEFAULT_IRRIGATION_GAP_DAYS,
+            "days": days if days is not None else _DEFAULT_IRRIGATION_GAP_DAYS,
             "days_is_default": days is None,
             "crop": crop,
             "region": region,
@@ -172,8 +214,15 @@ def parse_nl_intent(text: str) -> dict:
         }
 
     # ٣) تصفية تنبيهات — كلمة تنبيه (+ نوع/محصول/منطقة اختياريّة).
-    if has_alert:
-        alert_type = _detect_alert_type(t)
+    if alerts:
+        types = set()
+        for value, terms in _ALERT_TYPE_TERMS.items():
+            rest, matched = _consume(rest, tuple(sorted(terms, key=len, reverse=True)))
+            if matched:
+                types.add(value)
+        if len(types) > 1 or _unknown(rest, "عن خطر مخاطر نشط نشطة النشطة النشط إجهاد اجهاد"):
+            return _decline("حدّد نوع تنبيه واحداً ومنطقة معروفة؛ المتاح هو التنبيهات النشطة فقط.")
+        alert_type = next(iter(types), None)
         slots = {
             "alert_type": alert_type,  # None ⇒ كلّ الأنواع النشطة
             "crop": crop,
