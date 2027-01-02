@@ -1,20 +1,26 @@
-name: Farmland 2317 reconcile source with main 2c64db2d
+name: Farmland 2317 verify and transfer reconciled candidate
 on:
   push:
     branches: [qualification/farmland-2316-mask-gen-d5671c2]
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 jobs:
-  reconcile:
+  transfer:
     if: github.ref == 'refs/heads/qualification/farmland-2316-mask-gen-d5671c2'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
     env:
       BASE: c93827305bb76e8e4bf2c2350a390cee06126150
       EXPECTED_MAIN: 2c64db2de28c63e2879809b654c5de8f92c24854
       EXPECTED_CARRIER: 2d00d9a95b523cb84ff1f8033bd23bc849f3bc08
       SOURCE: 16d3f0e88b684af8a4fd190656af335f0a57bfa7
+      TARGET: qualification/farmland-2317-main-2c64db2d
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -24,7 +30,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Reconcile pinned sources without importing old generated outputs
+      - name: Authenticate exact source and immutable reconciliation output
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -34,202 +40,76 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2317" --jq .head.sha)" = "$SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED_MAIN"
           git merge-base --is-ancestor "$BASE" "$EXPECTED_MAIN"
           git merge-base --is-ancestor "$EXPECTED_CARRIER" "$SOURCE"
-          git diff --binary "$BASE" "$SOURCE" -- \
-            .env.example \
-            .github/workflows/ci.yml \
-            docker-compose.v9.yml \
-            docs/architecture/platform_extraction_map.json \
-            services/ai_agronomist/advisor_metrics.py \
-            services/ai_agronomist/advisory_contract.py \
-            services/ai_agronomist/ai_evidence_runtime.py \
-            services/ai_agronomist/evidence_contract.py \
-            services/ai_agronomist/field_answer.py \
-            services/ai_agronomist/field_measurements.py \
-            services/raster-service/test_ga_remote_revision.py \
-            services/sahool-platform/api/ai_provider_config.py \
-            services/sahool-platform/api/nl_gis_intent.py \
-            services/sahool-platform/api/raster_service_client.py \
-            services/sahool-platform/api/routers/nl_gis.py \
-            shared/ai/structured_advisory.py \
-            tests_v9/test_advisor_shows_measurements.py \
-            tests_v9/test_evidence_contract_v62_3.py \
-            tests_v9/test_ga_publication_guard.py \
-            tests_v9/test_ga_tool_cost.py \
-            tests_v9/test_nl_gis_common_mask_drop.py \
-            tests_v9/test_nl_gis_evidence_live_pg.py \
-            tests_v9/test_nl_gis_intent.py \
-            tests_v9/test_v25_advisory_publication.py \
-            tests_v9/test_vis_field_eval.py \
-            tests_v9/test_vllm_operator_choice.py \
-            tests_v9/test_w1_21_ndvi_raster_readers.py \
-            tools/eo_acceptance/raster.py \
-            tools/eo_acceptance/tests/test_ga_window.py \
-            tools/vis_qualification/encoding_probe.py \
-            tools/vis_qualification/field_eval.py >"$RUNNER_TEMP/source.patch"
-          git apply --check --index "$RUNNER_TEMP/source.patch"
-          git apply --index "$RUNNER_TEMP/source.patch"
-          python - <<'PY'
-          import os, pathlib, subprocess
-          p = "services/ai_agronomist/ai_generation.py"
-          def source(ref):
-              return subprocess.check_output(["git", "show", f"{ref}:{p}"]).decode()
-          old = source(os.environ["SOURCE"])
-          main = source(os.environ["EXPECTED_MAIN"])
-          def replace_once(s, before, after):
-              assert s.count(before) == 1, before
-              return s.replace(before, after, 1)
-          # Retain GA-52's send/post deadline checks and all tool-budget guards,
-          # but use main's per-request model pin check, including later rounds.
-          # Use exact source text for indentation and guard against unexpected changes.
-          start = old.index("        async with asyncio.timeout_at(deadline):\n            pin_failure = await _ollama_pin_failure(cfg)", old.index("async def generate("))
-          end = old.index("        async with httpx.AsyncClient(timeout=timeout) as client:", start)
-          old = old[:start] + old[end:]
-          before = "                    return await client.post(cfg.endpoint, headers=cfg.headers, json=body)"
-          # Extract main's real source rather than retyping its indentation.
-          a = main.index("                    pin_failure = await _ollama_pin_failure(cfg)", main.index("async def generate("))
-          z = main.index(before, a) + len(before)
-          main_pin = main[a:z]
-          old = replace_once(old, before, main_pin)
-          anchor = "                provider_calls = _extract_provider_tool_calls(cfg, data)\n"
-          a = main.index(anchor, main.index("async def generate(")) + len(anchor)
-          z = main.index("                if (\n", a)
-          guard = main[a:z]
-          assert 'provider_model_mismatch' in guard
-          old = replace_once(old, anchor, anchor + guard)
-          for required in ("def _native_tool_budget(", "if provider_calls and not payload.get", "response = await send(body)", "provider_model_mismatch", "duplicate tool call id"):
-              assert required in old, required
-          pathlib.Path(p).write_text(old, encoding="utf-8")
-          PY
-          # The merged provider contract requires model identity for tool responses.
-          # Fix the synthetic provider, not the production guard; retain original assertions.
-          python - <<'PY'
-          from pathlib import Path
-          p = Path("tests_v9/test_ga_tool_cost.py")
-          s = p.read_text()
-          marker = '            json={\n                "choices": ['
-          assert s.count(marker) == 2
-          s = s.replace(marker, '            json={\n                "model": requests[-1]["model"],\n                "choices": [')
-          s += '''
-
-          @pytest.mark.parametrize("bad_round", [1, 2])
-          @pytest.mark.parametrize("bad_model", [None, "unexpected-model"])
-          def test_tool_model_identity_guard_precedes_reads(monkeypatch, bad_round, bad_model):
-              _configure(monkeypatch, None, None)
-              reads = []
-              requests = []
-
-              def fetch(name, args):
-                  reads.append(args["field_id"])
-                  return {"field_id": args["field_id"]}
-
-              def handler(request):
-                  requests.append(json.loads(request.content))
-                  n = len(requests)
-                  data = {
-                      "model": requests[-1]["model"],
-                      "choices": [
-                          {
-                              "message": {
-                                  "content": None,
-                                  "tool_calls": [
-                                      {
-                                          "id": str(n),
-                                          "type": "function",
-                                          "function": {
-                                              "name": "get_weather_history",
-                                              "arguments": json.dumps({"field_id": f"f{n}", "days": 30}),
-                                          },
-                                      }
-                                  ],
-                              },
-                              "finish_reason": "tool_calls",
-                          }
-                      ],
-                  }
-                  if n == bad_round:
-                      if bad_model is None:
-                          del data["model"]
-                      else:
-                          data["model"] = bad_model
-                  return httpx.Response(200, json=data)
-
-              client = httpx.AsyncClient
-              monkeypatch.setattr(
-                  gen.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw)
-              )
-              asyncio.run(
-                  gen.generate(
-                      "سؤال",
-                      "سياق",
-                      allowed_capabilities=["can_read_field_data", "can_read_historical_imagery"],
-                      tool_fetcher=fetch,
-                      tenant_id="t",
-                      max_tool_rounds=3,
-                      allowed_tools={"get_weather_history"},
-                  )
-              )
-              assert len(requests) == bad_round
-              assert reads == (["f1"] if bad_round == 2 else [])
-          '''
-          p.write_text(s)
-          PY
-          git add tests_v9/test_ga_tool_cost.py
-          git add services/ai_agronomist/ai_generation.py
+          out="$RUNNER_TEMP/farm2317-transfer"
+          mkdir -p "$out"
+          gh run download 53308414163 --repo "$GITHUB_REPOSITORY" --name farmland-2317-main-reconciliation --dir "$out"
+          cd "$out"
+          printf '%s\n' 'f87c053d727428d23ac6d39fc6e9471876e9e0f0e97a6e966f52793a07cbb618  manifest.json' '5b42f6c4dd755c39d208586765258e624358983277b65987f867166af2d8b73c  reconciled.patch' '55e40e2e877aa058ff51cc960e500a63945158ec9c700cc6610b4bf445fd938e  reconciled.xml' | sha256sum --check
+      - name: Apply exact patch and verify 73 staged postimages
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/farm2317-transfer"
+          git apply --check --index "$out/reconciled.patch"
+          git apply --index "$out/reconciled.patch"
           git diff --cached --check
-          git diff --cached --stat
-          git diff --cached -- services/ai_agronomist/ai_generation.py .github/workflows/ci.yml
-      - name: Run existing provider and GIS regressions and official regeneration
+          cat > "$RUNNER_TEMP/verify-farm2317.py" <<'PY'
+          import hashlib, json, os, pathlib, subprocess, xml.etree.ElementTree as ET
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "farm2317-transfer"
+          m = json.loads((out / "manifest.json").read_text())
+          for k, env in (("main","EXPECTED_MAIN"),("base","BASE"),("carrier","EXPECTED_CARRIER"),("source","SOURCE")):
+              assert m[k] == os.environ[env], k
+          cases = ET.parse(out / "reconciled.xml").findall(".//testcase")
+          assert len(cases) == m["tests"] == 209
+          assert not any(c.find(t) is not None for c in cases for t in ("skipped","failure","error"))
+          rows = m["files"]
+          paths = sorted(r["path"] for r in rows)
+          assert len(paths) == len(set(paths)) == 73
+          actual = sorted(p.decode() for p in git("diff","--cached","--name-only","-z").split(b"\0") if p)
+          assert paths == actual, (paths, actual)
+          assert not git("diff","--name-only")
+          assert not git("ls-files","--others","--exclude-standard")
+          for r in rows:
+              p = pathlib.Path(r["path"])
+              assert p.is_file() and not p.is_symlink()
+              assert git("hash-object",str(p)).decode().strip() == r["blob"], p
+              assert git("rev-parse",":"+str(p)).decode().strip() == r["blob"], p
+              assert hashlib.sha256(p.read_bytes()).hexdigest() == r["sha256"], p
+              print("VERIFIED",p,r["blob"])
+          print("VERIFIED_POSTIMAGES",len(paths))
+          PY
+          python "$RUNNER_TEMP/verify-farm2317.py"
+      - name: Repeat official deterministic generation
         run: |
           set -euo pipefail
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
           python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
-          ruff check services/ai_agronomist/ai_generation.py
-          ruff format --check services/ai_agronomist/ai_generation.py
-          ruff format tests_v9/test_ga_tool_cost.py
-          ruff check tests_v9/test_ga_tool_cost.py
-          python scripts/ci/embedded_writer_sources.py --write
           bash scripts/ci/regenerate_all_generated.sh
-          python scripts/ci/embedded_writer_sources.py
-          python -m scripts.ci.owner_call_contract
-          pytest -q tests_v9/test_ga_tool_cost.py tests_v9/test_vllm_operator_choice.py tests_v9/test_ai_agronomist_vllm_startup_probe.py tests_v9/test_ai_provider_native_multiround_audit_v58.py tests_v9/test_nl_gis_common_mask_drop.py tests_v9/test_nl_gis_intent.py --junitxml="$RUNNER_TEMP/reconciled.xml"
-          git diff HEAD --check
-          test -z "$(git ls-files --others --exclude-standard)"
-      - name: Package immutable reconciliation witness for the single carrier writer
+          python "$RUNNER_TEMP/verify-farm2317.py"
+          git diff --cached --check
+      - name: Commit verified reconciliation to isolated candidate only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$TARGET" = 'qualification/farmland-2317-main-2c64db2d'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MAIN"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2317" --jq .head.sha)" = "$SOURCE"
-          mkdir -p "$RUNNER_TEMP/farm2317"
-          git diff HEAD --binary >"$RUNNER_TEMP/farm2317/reconciled.patch"
-          cp "$RUNNER_TEMP/reconciled.xml" "$RUNNER_TEMP/farm2317/"
-          python - <<'PY'
-          import hashlib, json, os, pathlib, subprocess
-          from xml.etree import ElementTree as ET
-          def git(*args):
-              return subprocess.check_output(["git", *args])
-          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "farm2317"
-          cases = ET.parse(out / "reconciled.xml").findall(".//testcase")
-          assert cases and not any(c.find(t) is not None for c in cases for t in ("skipped", "failure", "error"))
-          files = []
-          for name in git("diff", "HEAD", "--name-only", "-z").decode().split("\0"):
-              if not name:
-                  continue
-              p = pathlib.Path(name)
-              assert p.is_file() and not p.is_symlink()
-              files.append({"path": name, "blob": git("hash-object",name).decode().strip(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
-          manifest = {"main": os.environ["EXPECTED_MAIN"], "base": os.environ["BASE"], "carrier": os.environ["EXPECTED_CARRIER"], "source": os.environ["SOURCE"], "tests": len(cases), "files": files}
-          (out / "manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
-          print(json.dumps(manifest, indent=2))
-          PY
-          sha256sum "$RUNNER_TEMP/farm2317/"*
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: farmland-2317-main-reconciliation
-          path: ${{ runner.temp }}/farm2317/
-          if-no-files-found: error
-          retention-days: 7
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED_MAIN"
+          python "$RUNNER_TEMP/verify-farm2317.py"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(farmland): reconcile GA-52 and owner-mask evidence on current main'
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_MAIN"
+          test -z "$(git status --porcelain)"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$(git rev-parse HEAD)"
+          echo "TRANSFERRED_SHA=$(git rev-parse HEAD)"
+          echo "TRANSFERRED_TREE=$(git rev-parse HEAD^{tree})"
