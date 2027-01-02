@@ -23145,7 +23145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a75322ccd25d4c23db4428dd22d043c7104f06834403ebaa9f86692b803df8d2"
+          "content": "d3edf719b6990740acd40522870dac20bea3de218cdac33b0df42552cba4da62"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -23155,7 +23155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e8a7e63ca3395cac66d936ac7082c6af839272d78949038e5d116047db21f8df"
+          "content": "fe18901e71411be90788fdcfa472e1d96f4fc24c842a158e39e5b7f2fbbc533e"
         }
       ],
       "name": "services/ai_agronomist/ai_generation.py",
@@ -23195,7 +23195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4accc0b66f3d73e7c29b4a20c31afc2853696a246f91edf11e5e98e467d346ac"
+          "content": "0fd9b0740dfbcd0a4242cff9acd4a4b8b5253d495fd2daa449aedd7fd566da17"
         }
       ],
       "name": "services/ai_agronomist/approval_receipts.py",
@@ -23245,7 +23245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d9888cc3a2e7ca45db6af6d93d322ab129b6c78fb55c5dc99aa150ef786694f"
+          "content": "f2937bba6fa47c5acd3b58b612a081299c1a6c5fe1022b17d51b0a7311cb2cf8"
         }
       ],
       "name": "services/ai_agronomist/evidence_contract.py",
@@ -23275,7 +23275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "430b5c0f8256d828476ab1d3b00195f1c762f1a044d87ce7299beed373624e36"
+          "content": "85449e9c1c2c692ce860e2a9ac1214f2f8493758336fa1a3a0d200ee4f90336d"
         }
       ],
       "name": "services/ai_agronomist/field_answer.py",
@@ -23315,7 +23315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f104111f337b437d3ae1c2f7a5aa24bd058f1d304d36e334802c575435fe3221"
+          "content": "e52e55c1b1fe8fd6956eecc6c66d0a0f388ecb2bd9b419da894e3617a8c46c37"
         }
       ],
       "name": "services/ai_agronomist/field_measurements.py",
@@ -28115,7 +28115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e256bbfeafe5505909549c35e19e214a0706937923821dfaedb29239561e9f1"
+          "content": "2669f3719dc5940d1c1bc52be12dad811f8b55275329b372b61c69ac6373bba9"
         }
       ],
       "name": "services/raster-service/owner_sources.sha256",
@@ -29695,7 +29695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f1a145f99ec96da3ad7f757c73b7983977f6a0162b45bb96e3c9e7aed5e3e61d"
+          "content": "78c987e5ae41ed9edd038579814e969f08114fc944a26fb69453d5880d8cb85a"
         }
       ],
       "name": "services/raster-service/test_ga_remote_revision.py",
@@ -33395,7 +33395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "96daa81c2bd50159b38976bf63aac8e51968729f1ff913729a0286d89fc09c4e"
+          "content": "11f3e4f52d165d9048b482f1e00e73a06687378e9833a435839d64fc476e9161"
         }
       ],
       "name": "services/sahool-platform/api/nl_gis_intent.py",
@@ -33655,7 +33655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0827479f07430ed9743bbd46848a9bf1aaf1f48af3bca2168e38e2195edebe32"
+          "content": "5664d49e8b77fcc6ee9c04dff0f39615ab9ff80f7399f39d689ab41362820a62"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -34785,7 +34785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "448af35d1139787190809378dab2e81f2f71b4b3c1d3dcee372825d61545f64a"
+          "content": "4149a985c7c8a55c9734aac7df42576dd0410e8e2726183cc1361fb3815409ff"
         }
       ],
       "name": "services/sahool-platform/api/routers/nl_gis.py",
@@ -50165,7 +50165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6526e56cf9b25e90912f025eba5d80d10869bc9d2af0f664d77564019e8b6942"
+          "content": "790948470f7f2bc40ba4206d2ff71ade291005f46191a995c68bf87141eb238b"
         }
       ],
       "name": "shared/ai/structured_advisory.py",
