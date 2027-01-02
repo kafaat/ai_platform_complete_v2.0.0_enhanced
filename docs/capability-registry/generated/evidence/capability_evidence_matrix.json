@@ -11256,6 +11256,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_advisor_shows_measurements.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_field_state_unification.py",
           "signal": "pytest.mark.unit"
         },
@@ -11280,6 +11285,7 @@
         "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "services/vegetation-analysis-service/test_water_stress_availability.py",
+        "tests_v9/test_advisor_shows_measurements.py",
         "tests_v9/test_field_state_unification.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_spectral_decision_link_is_bound_to_the_chain.py"

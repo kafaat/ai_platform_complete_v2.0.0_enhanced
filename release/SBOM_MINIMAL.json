@@ -28115,7 +28115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42812768018234b3df3713cd5feea8cbc9b911aac31573222231ce95050fdf42"
+          "content": "b43da9e54b0998d8fba0cad2b2a58d760c03747792679d0b80a3e9b2916db95d"
         }
       ],
       "name": "services/raster-service/owner_sources.sha256",
@@ -28625,7 +28625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "995ea1200b140a114d129ea53f574eb547ebef843b2f4cd063cacabf5cbb6cd2"
+          "content": "ccee4e7845cd46bacb5fe0a4086348a6532aa9381ebe578b59e9b541fa88c0c6"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -30865,7 +30865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8e85718f20d6cac7499903e70b43c22b1137d22bfa727ed6b07ca737592fe52d"
+          "content": "434a7b3ff9f581dd273a66e8783d8be98ff28516ca031bc81427fea888e97ae8"
         }
       ],
       "name": "services/raster-service/test_validated_ndvi_series.py",
@@ -33655,7 +33655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "22e582afef561b18373135ba715fadfa4d7d448a457b562e1ebb57374c8113b5"
+          "content": "22b2967b83a5eade27145512452393568ee991633e6d42104248a305b1f3c69d"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
