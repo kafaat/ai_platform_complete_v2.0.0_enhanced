@@ -159,3 +159,15 @@ def test_quantity_overflow_is_local_to_the_group_and_does_not_erase_valid_costs(
     assert ledger["state"] == "partial"
     assert ledger["total_cost"] == 7
     assert {r["unit"]: r["quantity"] for r in ledger["quantities"]} == {"L": 2, "kg": None}
+
+
+def test_unrepresentable_input_amount_is_not_zero_or_complete_cost():
+    import json
+
+    row = InputApplication("planting", quantity=10**400, unit="kg", cost=10**400)
+    ledger = build_input_ledger([row, _fert(3)], field_id="f", area_ha=1, harvest_quantity_t=1)
+    assert ledger["state"] == "partial"
+    assert ledger["total_cost"] == 3 and ledger["cost_coverage"] == 0.5
+    assert next(r["quantity"] for r in ledger["quantities"] if r["unit"] == "kg") is None
+    assert ledger["gaps_ar"]
+    json.dumps(ledger, allow_nan=False)

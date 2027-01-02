@@ -263,3 +263,50 @@ def test_zero_rate_exclusion_zone_has_no_defined_percent_error():
     assert truth.verification_state == "verified_failure"
     assert truth.to_dict()["zone_variances"][0]["variance_pct"] is None
     json.dumps(truth.to_dict(), allow_nan=False)
+
+
+def test_as_applied_rejects_unrepresentable_rates_and_unique_zone_identity():
+    import pytest
+
+    row = dict(zone_id="A", actual_rate=10, unit="kg/ha")
+    with pytest.raises(ValueError, match="outside numeric range"):
+        _check_receipt([row], tolerance=10**400)
+    assert not _check_receipt([dict(row, actual_rate=10**400)]).outcome_eligible
+    with pytest.raises(ValueError, match="invalid rate"):
+        _check_receipt([row], expected=10**400)
+
+    for zones, match in (
+        ([{"rate": 10, "unit": "kg/ha"}], "missing zone identity"),
+        ([dict(zone_id="A", rate=10, unit="kg/ha")] * 2, "duplicate expected zone"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            verify_machinery_as_applied(
+                artifact_id="a",
+                expected_package_sha256="p",
+                expected_prescription_digest="d",
+                expected_zones=zones,
+                allowed_rate_variance_pct=5,
+                receipt={
+                    "receipt_id": "r",
+                    "observed_at": "2025-01-01T00:00:00Z",
+                    "device_id": "m",
+                    "device_identity_verified": True,
+                    "package_sha256": "p",
+                    "prescription_digest": "d",
+                    "applied_zones": [row],
+                },
+            )
+
+
+def test_unrepresentable_relative_error_is_verified_failure_and_json_safe():
+    import json
+
+    truth = _check_receipt(
+        [dict(zone_id="A", actual_rate=1e308, unit="kg/ha")],
+        expected=1e-308,
+    )
+    assert truth.verification_state == "verified_failure"
+    assert truth.outcome_eligible
+    assert truth.zone_variances[0].variance_pct is None
+    assert "zone_rate_variance_exceeded:A" in truth.limitations
+    json.dumps(truth.to_dict(), allow_nan=False)

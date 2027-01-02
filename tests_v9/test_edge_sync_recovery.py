@@ -348,3 +348,27 @@ def test_invalid_observation_cannot_poison_durable_queue(sync, damage):
     with pytest.raises(ValueError):
         sync.queue_result("pest_detection", observation() | damage)
     assert not list(Path(sync.sync_dir).iterdir())
+
+
+@pytest.mark.asyncio
+async def test_failed_dead_letter_move_retains_original_and_retries_it(
+    sync, respx_mock, monkeypatch
+):
+    sync.queue_result("pest_detection", observation())
+    original = next(Path(sync.sync_dir).glob("*.json"))
+    contents = original.read_bytes()
+    route = respx_mock.post("https://edge.example.test/v1/edge/sync").mock(
+        return_value=httpx.Response(404, json={"detail": "field_not_found"})
+    )
+
+    def blocked_move(*args):
+        raise OSError("synthetic disk failure")
+
+    with monkeypatch.context() as m:
+        m.setattr(sync, "_dead_letter", blocked_move)
+        assert await sync.process_queue() == 0
+    assert original.read_bytes() == contents and sync.queue_size() == 1
+    assert not _dead_letter_files(sync)
+    assert await sync.process_queue() == 0
+    assert sync.queue_size() == 0 and len(_dead_letter_files(sync)) == 1
+    assert route.call_count == 2

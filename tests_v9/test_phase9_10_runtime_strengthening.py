@@ -125,3 +125,21 @@ def test_ack_during_controller_interlock_is_not_completion(signals):
     for result in [loop, verify_execution_effect(plan, telemetry=frame)]:
         assert result["status"] == "failed"
         assert result["fault"] and not result["operation_completed"]
+
+
+@pytest.mark.parametrize("state", [None, False, "", "  "])
+def test_invalid_operating_state_blocks_plan(state):
+    from shared.autonomous_farm_os_phase9 import plan_closed_loop_execution
+
+    rec = {
+        "status": "approved",
+        "action_type": "irrigation",
+        "decision": {
+            "action_type": "irrigation",
+            "water_mm": 5,
+            "operator_approved": True,
+            "risk_score": 0.1,
+        },
+    }
+    plan = plan_closed_loop_execution(rec, telemetry={"operating_state": state})
+    assert plan["status"] == "safety_blocked" and not plan["commands"]
