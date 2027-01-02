@@ -131,76 +131,13 @@ def test_impossible_percentages_are_missing_evidence():
     assert out["factors"] == {"freshness": 1.0}
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("include", [False, True])
-async def test_device_twin_opt_in_returns_receipt_coverage_not_sla(monkeypatch, include):
-    from contextlib import asynccontextmanager
+def test_device_twin_ignores_ambiguous_time_and_unrepresentable_metadata():
     from datetime import UTC, datetime
-    from types import SimpleNamespace
 
     from api.routers import device_twin
 
     now = datetime(2024, 3, 1, tzinfo=UTC)
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now
-
-    rows = [
-        {
-            "device_id": key,
-            "name": key,
-            "type": "sensor",
-            "field_id": None,
-            "status": "online",
-            "last_seen_at": datetime(2024, 2, 29),
-            "firmware_version": None,
-            "metadata": {"battery_pct": True, "battery": 10**400, "signal_quality": 0.8},
-        }
-        for key in ("observed", "unobserved")
-    ]
-
-    class ReadConnection:
-        calls = []
-
-        async def fetch(self, sql, *args):
-            if "WITH windows AS" in sql:
-                assert args[0] == ["observed", "unobserved"]
-                assert args[1] == datetime(2024, 2, 1, tzinfo=UTC)
-                assert args[2] == now
-                self.calls.append("coverage")
-                return [{"device_id": "observed", "seconds": 86400}]
-            if "FROM iot_devices" in sql:
-                return rows
-            if "DISTINCT ON" in sql:
-                return []
-            raise AssertionError(sql)
-
-    conn = ReadConnection()
-    user = SimpleNamespace(tenant_id="tenant-test")
-
-    @asynccontextmanager
-    async def connection(actual_user):
-        assert actual_user is user
-        yield conn
-
-    monkeypatch.setenv("FEATURE_DEVICE_TWIN", "1")
-    monkeypatch.setattr(device_twin, "tenant_connection", connection)
-    monkeypatch.setattr(device_twin, "datetime", Clock)
-    result = await device_twin.device_twin_endpoint(user, include_monthly_coverage=include)
-    assert result["tenant_id"] == "tenant-test"
-    devices = {d["device_id"]: d for d in result["devices"]}
-    assert all("battery" in d["missing_signals"] for d in devices.values())
-    assert all("freshness" in d["missing_signals"] for d in devices.values())
-    if include:
-        assert conn.calls == ["coverage"]
-        assert result["monthly_coverage"]["basis"] == "fresh_receipts"
-        assert result["monthly_coverage"]["sla"] is False
-        assert result["monthly_coverage"]["period_seconds"] == 29 * 86400
-        assert devices["observed"]["covered_seconds"] == 86400
-        assert devices["observed"]["coverage_pct"] == round(100 / 29, 4)
-        assert devices["unobserved"]["coverage_pct"] == 0
-    else:
-        assert not conn.calls and "monthly_coverage" not in result
-        assert all("coverage_pct" not in d for d in devices.values())
+    assert device_twin._age_sec(datetime(2024, 2, 29), now) is None
+    meta = {"battery_pct": True, "battery": 10**400, "rssi_pct": "80"}
+    assert device_twin._num(meta, "battery_pct", "battery") is None
+    assert device_twin._num(meta, "battery", "rssi_pct") == 80

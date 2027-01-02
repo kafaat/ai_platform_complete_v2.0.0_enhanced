@@ -16,10 +16,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
 @asynccontextmanager
-async def caller(monkeypatch, *, authorized=True):
+async def caller(monkeypatch, *, authorized=True, twin=False):
     async with _caller(authorized=authorized) as (db, _, tenant, _, role):
         await db.execute("RESET SESSION AUTHORIZATION")
         await db.execute(f"GRANT SELECT ON iot_devices,device_telemetry TO {role}")
+        if twin:
+            await db.execute(f"GRANT SELECT (field_id) ON fields TO {role}")
         await db.execute(f"SET LOCAL SESSION AUTHORIZATION {role}")
         for table in ("iot_devices", "device_telemetry"):
             assert not await db.fetchval(
@@ -169,7 +171,7 @@ async def test_device_concentrations_use_registered_scope_and_one_owner_key(monk
 async def test_monthly_coverage_clips_overlaps_and_excludes_late_readings(monkeypatch):
     from api.routers import device_twin
 
-    async with caller(monkeypatch) as (db, user):
+    async with caller(monkeypatch, twin=True) as (db, user):
         device = await register(user)
         month = datetime(2024, 3, 1, tzinfo=UTC)
         start = datetime(2024, 2, 1, tzinfo=UTC)
@@ -200,3 +202,27 @@ async def test_monthly_coverage_clips_overlaps_and_excludes_late_readings(monkey
         assert period["period_seconds"] == 29 * 86400
         assert by_device == {device: 19 * 60}
         assert (await device_twin._coverage(db, [], month))[1] == {}
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return month
+
+        monkeypatch.setattr(device_twin, "datetime", Clock)
+        monkeypatch.setenv("FEATURE_DEVICE_TWIN", "1")
+        silent = await register(user)
+        default = await device_twin.device_twin_endpoint(user)
+        assert "monthly_coverage" not in default
+        assert all("coverage_pct" not in row for row in default["devices"])
+        result = await device_twin.device_twin_endpoint(user, include_monthly_coverage=True)
+        assert result["tenant_id"] == str(user.tenant_id)
+        assert result["monthly_coverage"] == period
+        assert period["basis"] == "fresh_receipts" and period["sla"] is False
+        assert period["start"] == start.isoformat() and period["end_exclusive"] == month.isoformat()
+        observed = {row["device_id"]: row for row in result["devices"]}
+        assert set(observed) == {device, silent}
+        assert observed[device]["covered_seconds"] == 19 * 60
+        assert observed[device]["coverage_pct"] == round(100 * 19 * 60 / (29 * 86400), 4)
+        assert observed[silent]["coverage_pct"] == 0
+        assert "freshness" in observed[silent]["missing_signals"]
+        assert all("battery" in row["missing_signals"] for row in observed.values())
