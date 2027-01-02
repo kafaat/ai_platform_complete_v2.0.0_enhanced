@@ -13,7 +13,7 @@
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
 - Files scanned: **9143**
-- Ambiguous artifacts queued: **362**
+- Ambiguous artifacts queued: **363**
 - Unmapped artifacts queued: **4343**
 
 ## Capability coverage
@@ -72,7 +72,7 @@
 | SAT-001 | satellite | 51 | 100 | 21 | 44 | 6 | 0 | 78 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
 | SAT-003 | satellite | 69 | 50 | 7 | 100 | 45 | 5 | 100 | 7 |
-| SAT-004 | satellite | 10 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
+| SAT-004 | satellite | 10 | 4 | 5 | 12 | 3 | 0 | 13 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 18 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |

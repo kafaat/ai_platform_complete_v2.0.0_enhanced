@@ -51,7 +51,7 @@ PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
 SAT-001,satellite,Satellite scene search,True,6,51,100,21,44,6,0,78,0
 SAT-002,satellite,True color imagery,True,4,0,1,0,1,1,0,4,0
 SAT-003,satellite,NDVI,True,7,69,50,7,100,45,5,100,0
-SAT-004,satellite,NDMI,True,6,10,4,5,10,3,0,12,0
+SAT-004,satellite,NDMI,True,6,10,4,5,12,3,0,13,0
 SAT-005,satellite,Cloud screening,True,4,7,6,0,1,0,0,18,0
 SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0
 SAT-007,satellite,Change detection,True,3,1,1,0,0,0,0,3,0
