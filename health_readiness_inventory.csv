@@ -6,7 +6,7 @@ services/ai_agronomist/main.py,readyz,/readyz,485,True,True,True,ok
 services/decision-service/main.py,healthz,/healthz,628,True,True,True,ok
 services/decision-service/main.py,readyz,/readyz,633,True,True,True,ok
 services/edge-inference/main.py,health_check,/healthz,216,True,True,True,ok
-services/edge-inference/main.py,readyz,/readyz,592,True,True,True,ok
+services/edge-inference/main.py,readyz,/readyz,596,True,True,True,ok
 services/field-management-service/main.py,healthz,/healthz,250,True,True,True,ok
 services/field-management-service/main.py,readyz,/readyz,260,True,True,True,ok
 services/field-segmentation/main.py,healthz,/healthz,546,True,True,True,ok

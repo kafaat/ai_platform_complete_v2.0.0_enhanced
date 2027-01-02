@@ -170,12 +170,12 @@
     },
     "custody_chain_events::mcp_servers": {
       "owner": "sahool-platform",
-      "purpose": "Exclude legacy offers with a failed quality check even if the lot subsequently moved",
+      "purpose": "Keep failed custody checks binding after transport, including for branded offers within their availability dates",
       "queries": [
         [
           "services/mcp_servers/market_db_authz.py",
           "<module>",
-          "8cbbc7c451196a6bec62af9f7a25522804221328e629cff483d1946ace771297"
+          "615644b7a2b6409df3f700b10d646104131e13dd42819a30aa205e72398d33d9"
         ]
       ]
     },
@@ -429,12 +429,12 @@
     },
     "harvest_lots::mcp_servers": {
       "owner": "sahool-platform",
-      "purpose": "Exclude missing, rejected and sold lots from active offers before limiting results or summing values",
+      "purpose": "Exclude missing, rejected, sold or processed lots and out-of-term branded offers before pagination or aggregation",
       "queries": [
         [
           "services/mcp_servers/market_db_authz.py",
           "<module>",
-          "8cbbc7c451196a6bec62af9f7a25522804221328e629cff483d1946ace771297"
+          "615644b7a2b6409df3f700b10d646104131e13dd42819a30aa205e72398d33d9"
         ]
       ]
     },

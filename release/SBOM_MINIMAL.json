@@ -11485,7 +11485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9ca0a9ca3f255caab00415e427bee24226f1dc33b341e84414498df45093e54"
+          "content": "142faf2ecd1eb85988811073b07025b130fa57a61c2e5f45023047fb1eaafa0d"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -43755,7 +43755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8db22c186b75f301f0bcdd74ea1965d314c80b23f2e6e3a682bb323be50080e5"
+          "content": "940404fedc462689eb866d68f1267fad18908ddb373df4196fc163fac47a23bb"
         }
       ],
       "name": "services/sahool-platform/tests/test_operations_summary_endpoint.py",
