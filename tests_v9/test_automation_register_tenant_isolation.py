@@ -545,6 +545,8 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
         }
     )
 
+    # Distinct markers catch a leak from either registration order, including nested data.
+    field_a, field_b = "private-field-A-4f9618", "private-field-B-6f120a"
     requested = []
 
     async def current(lat, lon, **_kw):
@@ -557,8 +559,8 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
         async def fetch(self, sql, *args):
             assert sql.startswith("SELECT location_key, lat, lon, field_id"), sql
             rows = [
-                {"location_key": "15.0,44.0", "lat": 15.0001, "lon": 44.0001, "field_id": "fa"},
-                {"location_key": "15.0,44.0", "lat": 15.0002, "lon": 44.0002, "field_id": "fb"},
+                {"location_key": "15.0,44.0", "lat": 15.0001, "lon": 44.0001, "field_id": field_a},
+                {"location_key": "15.0,44.0", "lat": 15.0002, "lon": 44.0002, "field_id": field_b},
             ]
             return rows if not requested else list(reversed(rows))
 
@@ -582,8 +584,7 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
 
     cached = wa.get_cached(15.0, 44.0)
     assert cached is not None and len(persisted) == 2
-    for payload in (cached.data, persisted[0]):
-        assert "field_id" not in payload and "fa" not in payload.values()
+    for payload in (cached.data, *persisted):
         assert payload["source"] == "weather-service"
 
     async def tracks(user, lat, lon, *, fetched_at=None):
@@ -593,7 +594,10 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
     monkeypatch.setattr(automation, "_caller_tracks", tracks)
     served = await automation.weather_cached_endpoint(lat=15.0, lon=44.0, user=_owner(_TENANT_B))
     assert served["found"] is True
-    assert "fa" not in json.dumps(served, default=str)
+    for payload in (cached.data, *persisted, served):
+        serialized = json.dumps(payload, default=str)
+        assert '"field_id"' not in serialized
+        assert field_a not in serialized and field_b not in serialized
 
 
 class _NoRlsWeatherDb(_SharedWeatherDb):
