@@ -1,0 +1,57 @@
+name: Isolated 2318 GA52 inventory verification
+on:
+  push:
+    branches: ['codex/qual-2318-89945b3b']
+    paths: ['.github/workflows/qual-2318-89945b3b.yml']
+permissions: {}
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 89945b3b97e3f88dc1038b04ecb12ff13e7dc918
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Regenerate and validate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "89945b3b97e3f88dc1038b04ecb12ff13e7dc918"
+          python -m pip install PyYAML==6.0.2
+          python scripts/ci/env_compose_drift_guard.py --check
+          python scripts/ci/fake_connection_debt_guard.py --check
+          python scripts/ci/prohibition_reason_guard.py --check
+          python scripts/ci/test_marker_coverage_guard.py --check
+          python scripts/ci/generate_service_inventory.py --write-registry
+          python scripts/ci/execution_dependency_audit.py --generate
+          python scripts/ci/generate_service_inventory.py --check
+          python scripts/ci/execution_dependency_audit.py --check
+          python scripts/release/build_release_bundle.py
+          python scripts/release/validate_release_package.py --root .
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          paths = subprocess.check_output(['git','diff','--name-only']).decode().splitlines()
+          assert paths and all(p in ['api_versioning_inventory.generated.json','api_versioning_inventory.csv','docs/architecture/generated/platform_route_ownership_inventory.json','docs/architecture/generated/platform_route_budget_inventory.json','docs/architecture/generated/platform_route_governance_attestation.json','release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json','route_inventory.csv','route_inventory.generated.json','SERVICE_REGISTRY.md','service_inventory.csv','service_inventory.generated.json','release/FILE_CHECKSUMS.sha256','release/SAHOOL_RELEASE_MANIFEST_20260626.json','release/SBOM_MINIMAL.json'] or p.startswith('execution-audit/generated/') for p in paths), paths
+          for p in paths:
+              print('GENERATED_BLOB',subprocess.check_output(['git','hash-object',p],text=True).strip(),p)
+          Path('../generated-paths').write_text('\n'.join(paths)+'\n')
+          PY
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: transfer
+          ref: ${{ github.sha }}
+      - name: Preserve generated objects only on the isolated branch
+        working-directory: transfer
+        run: |
+          set -euo pipefail
+          while read -r p; do cp "../source/$p" "$p"; git add -- "$p"; done < ../generated-paths
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Generate isolated 2318 inventory and release checksums'
+          git push origin HEAD:refs/heads/codex/qual-2318-89945b3b
