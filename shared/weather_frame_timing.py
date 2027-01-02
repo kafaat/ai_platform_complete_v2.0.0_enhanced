@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 
 
 def weather_frame_stale(cache_state, upstream_error) -> bool:
-    return bool(upstream_error) or str(cache_state) in {"stale_fallback", "stale", "unavailable"}
+    # Older summaries omit the cache state. When present, only the two successful
+    # states emitted by _cached_sample confirm a current observation.
+    return bool(upstream_error) or cache_state not in (None, "fresh", "refreshed")
 
 
 def _hour_stamp(value) -> datetime | None:

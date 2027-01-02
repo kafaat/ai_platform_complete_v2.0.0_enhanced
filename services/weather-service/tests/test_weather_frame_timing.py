@@ -110,3 +110,30 @@ def test_cached_future_spray_window_requires_hour_boundary(key, stamp, resolutio
         "operation": {"safe": True},
     }
     assert confirmed_spray_window([frame, following], frame) is valid
+
+
+@pytest.mark.parametrize("cache_state", ["unknown", "STALE", "error"])
+def test_unknown_cache_state_vetoes_window(cache_state):
+    from shared.spray_window import confirmed_spray_window
+
+    start = {
+        "time": "+0h",
+        "hour_offset": 0,
+        "weather_time": "2026-07-08T12:00",
+        "cache_state": cache_state,
+        "operation": {"safe": True},
+    }
+    end = {
+        "time": "+1h",
+        "hour_offset": 1,
+        "weather_time": "2026-07-08T13:00",
+        "operation": {"safe": True},
+    }
+    assert not confirmed_spray_window([start, end], start)
+
+
+@pytest.mark.parametrize("factor", ["WIND_SPEED_HIGH", "Rain_Present"])
+def test_recased_producer_veto_is_rejected(factor):
+    from shared.spray_window import spray_blocking_reasons
+
+    assert spray_blocking_reasons({"safe": True, "limiting_factors": [factor]})
