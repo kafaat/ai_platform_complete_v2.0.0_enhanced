@@ -103,7 +103,13 @@ async def test_remote_sensing_honest_unavailable_when_absent(core_on_path):
     conn = _Conn(ndvi_mean=None)  # لا قيمة محسوبة
     res = await recompute_field_state(conn, "fld_1")
     rs = res["state"]["remote_sensing"]
-    assert rs == {"available": False, "ndvi_mean": None, "ndvi_date": None, "source": None}
+    assert rs == {
+        "available": False,
+        "ndvi_mean": None,
+        "ndvi_date": None,
+        "age_days": None,
+        "source": None,
+    }
 
 
 @pytest.mark.asyncio

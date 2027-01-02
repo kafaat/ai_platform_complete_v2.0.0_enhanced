@@ -15,7 +15,7 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9152,
+    "files_scanned": 9153,
     "files_by_kind": {
       "backend": 1415,
       "database": 482,
@@ -23,13 +23,13 @@
       "mobile": 442,
       "other": 2517,
       "tests": 3385,
-      "web": 819
+      "web": 820
     },
-    "unmapped_artifacts": 4352,
+    "unmapped_artifacts": 4353,
     "ambiguous_artifacts": 363,
     "files_by_reading": {
       "python_functional": 5047,
-      "raw": 4105
+      "raw": 4106
     },
     "test_dependency_files": 2659,
     "test_dependency_edges": 9962,
@@ -43766,6 +43766,10 @@
     {
       "path": "frontend/src/services/api.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/services/api/alerts.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/services/api/calibration.ts",
@@ -114040,7 +114044,7 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 135
+          "line": 141
         },
         {
           "source": "services/sahool-platform/api/evidence_policy.py",
@@ -114055,7 +114059,7 @@
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 135
+          "line": 141
         },
         {
           "source": "services/sahool-platform/api/lab_store.py",
@@ -125075,7 +125079,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 432
+          "line": 442
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",

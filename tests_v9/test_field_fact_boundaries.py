@@ -85,6 +85,11 @@ def test_scoped_journal_fails_on_wrong_identity_even_for_an_optional_source(key)
 )
 async def test_bad_moisture_cannot_hide_temperature_or_become_available_water(bad):
     sample = {
+        # _soil ranks rows within each property and only uses declared depth bands.
+        "place": 1,
+        "depth_declared": False,
+        "depth_from_cm": None,
+        "depth_to_cm": None,
         "property": "soil_moisture",
         "observed_at": NOW,
         "quality_status": "accepted",

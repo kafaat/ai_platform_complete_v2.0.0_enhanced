@@ -3216,6 +3216,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/services/api/alerts.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/services/api/calibration.ts",
     "kind": "web"
   },
