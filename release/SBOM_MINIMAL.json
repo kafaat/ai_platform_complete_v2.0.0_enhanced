@@ -28115,7 +28115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2669f3719dc5940d1c1bc52be12dad811f8b55275329b372b61c69ac6373bba9"
+          "content": "42812768018234b3df3713cd5feea8cbc9b911aac31573222231ce95050fdf42"
         }
       ],
       "name": "services/raster-service/owner_sources.sha256",
@@ -33655,7 +33655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5664d49e8b77fcc6ee9c04dff0f39615ab9ff80f7399f39d689ab41362820a62"
+          "content": "22e582afef561b18373135ba715fadfa4d7d448a457b562e1ebb57374c8113b5"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
