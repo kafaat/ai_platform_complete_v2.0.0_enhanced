@@ -2916,13 +2916,6 @@ jobs:
           FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_ledger_inventory_deduction_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
-      - name: Private alert investigations and inventory review (real PostgreSQL, role isolation)
-        env:
-          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
-          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
-          FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
-          COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_alert_investigation_live_pg.py tests_v9/test_input_review_live_pg.py -p tests_v9.required_passes --required-passes 2 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # ACTIVITY-LIFECYCLE-CREATE-ONLY-01 (v319): completing an activity updates its own row
       # (no second row), a replay or a second device consumes inputs once, done does not move
       # back, a cancelled activity consumes nothing and a correction moves ledger and stock by the
@@ -3133,6 +3126,7 @@ jobs:
           PYTHONPATH: .
           COVERAGE_FILE: .coverage.integration-auth
           FIELD_GEOMETRY_CERTIFICATION_REQUIRED: "1"
+          FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
         run: |
           psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
             -c "CREATE DATABASE sahool_field_proofs OWNER sahool_test TEMPLATE sahool_test"
@@ -3151,7 +3145,9 @@ jobs:
             tests_v9/test_camera_owner_registration.py \
             tests_v9/test_field_priority_queue_paging_live_pg.py \
             tests_v9/test_notification_delivery_operator.py \
-            -p tests_v9.required_passes --required-passes 161 \
+            tests_v9/test_alert_investigation_live_pg.py \
+            tests_v9/test_input_review_live_pg.py \
+            -p tests_v9.required_passes --required-passes 163 \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
