@@ -1,14 +1,24 @@
-name: Farmland 2316 owner mask isolated qualification
+name: Farmland 2316 verify and transfer official generated outputs
 on:
   push:
     branches: [qualification/farmland-2316-mask-gen-d5671c2]
 permissions:
   contents: read
+  actions: read
 jobs:
-  generate:
+  transfer:
     if: github.ref == 'refs/heads/qualification/farmland-2316-mask-gen-d5671c2'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TARGET: qualification/farmland-2316-owner-mask-2d00d9a
+      SOURCE: 4641f774fed10e58b2419026ae1bdf15c30139d0
+      SOURCE_TREE: e9c241efed9d9bc1fdc777e2f48a2c01a174fddf
+      EXPECTED_MAIN: c93827305bb76e8e4bf2c2350a390cee06126150
+      EXPECTED_CARRIER: 2d00d9a95b523cb84ff1f8033bd23bc849f3bc08
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -18,62 +28,82 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Confirm source and focused field-mask regressions
+      - name: Fetch and authenticate immutable generated output
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '4641f774fed10e58b2419026ae1bdf15c30139d0'
-          test "$(git rev-parse HEAD^)" = 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
-          test "$(git rev-parse HEAD^^{tree})" = '293c9f00ff7290c1240e416920e010579efdca4f'
-          test "$(git diff --name-only HEAD^ HEAD)" = 'docs/architecture/platform_extraction_map.json'
-          echo "QUALIFIED_SOURCE_TREE=$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain)"
-          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
-          python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
-          paths=(services/sahool-platform/api/raster_service_client.py services/sahool-platform/api/routers/nl_gis.py tests_v9/test_nl_gis_common_mask_drop.py tests_v9/test_w1_21_ndvi_raster_readers.py tests_v9/test_nl_gis_evidence_live_pg.py)
-          ruff check "${paths[@]}"
-          ruff format --check "${paths[@]}"
-          mkdir -p "$RUNNER_TEMP/farmland-2316-mask"
-          python -m pytest -q -p no:cacheprovider tests_v9/test_nl_gis_common_mask_drop.py tests_v9/test_w1_21_ndvi_raster_readers.py --junitxml="$RUNNER_TEMP/farmland-2316-mask/focused.xml"
-          python - <<'PY'
-          import os, pathlib, xml.etree.ElementTree as ET
-          root = ET.parse(pathlib.Path(os.environ["RUNNER_TEMP"])/"farmland-2316-mask/focused.xml").getroot()
-          cases = root.findall(".//testcase")
-          assert cases and not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
-          print("FOCUSED_NO_SKIP", len(cases))
-          PY
-      - name: Official regeneration and final validation
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$SOURCE"
+          out="$RUNNER_TEMP/farm2316-transfer"
+          mkdir -p "$out"
+          gh run download 53252274682 --repo "$GITHUB_REPOSITORY" --name farmland-2316-mask-generated --dir "$out"
+          cd "$out"
+          printf '%s\n' '0ba927822f107310d1456bf61ca7197ecee034a9c5c9bdd1c4e4e0c7db7a9d0b  manifest.json' '973428daf92aac15a98958b74c0d99f0d1618b8dff3c2b43e5ea4065975bf65a  generated.patch' | sha256sum --check
+      - name: Apply exact patch to isolated source and verify every staged postimage
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/ci/regenerate_all_generated.sh
-      - name: Package generated changes for review only
-        shell: bash
-        run: |
-          set -euo pipefail
-          git diff --check HEAD
-          python - <<'PY'
+          out="$RUNNER_TEMP/farm2316-transfer"
+          git apply --check --index "$out/generated.patch"
+          git apply --index "$out/generated.patch"
+          git diff --cached --check
+          cat > "$RUNNER_TEMP/verify-farm2316.py" <<'PY'
           import hashlib, json, os, pathlib, subprocess
           def git(*args):
               return subprocess.check_output(["git", *args])
-          def names(*args):
-              return [s for s in git(*args).decode().split("\0") if s]
-          extra=names("ls-files","-z","--others","--exclude-standard")
-          assert not extra, ("unexpected untracked files", extra)
-          paths=names("diff","--name-only","-z","HEAD")
-          assert paths
-          assert all(pathlib.Path(p).is_file() and not pathlib.Path(p).is_symlink() for p in paths), paths
-          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"farmland-2316-mask"
-          rows=[{"path":p,"blob":git("hash-object",p).decode().strip(),"sha256":hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in sorted(paths)]
-          patch=git("diff","--binary","HEAD","--",*paths)
-          (out/"generated.patch").write_bytes(patch)
-          manifest={"source":git("rev-parse","HEAD").decode().strip(),"tree":git("rev-parse","HEAD^{tree}").decode().strip(),"patch_sha256":hashlib.sha256(patch).hexdigest(),"files":rows}
-          (out/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-          print(json.dumps(manifest,indent=2))
+          m=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"farm2316-transfer/manifest.json").read_text())
+          assert m["source"] == os.environ["SOURCE"] and m["tree"] == os.environ["SOURCE_TREE"]
+          rows=m["files"]
+          paths=sorted(r["path"] for r in rows)
+          assert len(paths)==len(set(paths))==26
+          actual=sorted(p.decode() for p in git("diff","--cached","--name-only","-z").split(b"\0") if p)
+          assert paths==actual, (paths,actual)
+          assert not git("diff","--name-only"), "unstaged changes"
+          assert not git("ls-files","--others","--exclude-standard"), "untracked changes"
+          for r in rows:
+              p=pathlib.Path(r["path"])
+              assert p.is_file() and not p.is_symlink()
+              assert git("hash-object",str(p)).decode().strip()==r["blob"], p
+              assert git("rev-parse",":"+str(p)).decode().strip()==r["blob"], p
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==r["sha256"], p
+              print("VERIFIED", p, r["blob"])
+          print("VERIFIED_POSTIMAGES",len(paths))
           PY
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: farmland-2316-mask-generated
-          path: ${{ runner.temp }}/farmland-2316-mask/
-          if-no-files-found: error
-          retention-days: 7
+          python "$RUNNER_TEMP/verify-farm2316.py"
+      - name: Repeat official deterministic generation and release validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
+          bash scripts/ci/regenerate_all_generated.sh
+          python "$RUNNER_TEMP/verify-farm2316.py"
+          git diff --cached --check
+      - name: Commit only verified generated files and fast-forward the isolated candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$TARGET" = 'qualification/farmland-2316-owner-mask-2d00d9a'
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_MAIN"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/2316" --jq .head.sha)" = "$EXPECTED_CARRIER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$SOURCE"
+          python "$RUNNER_TEMP/verify-farm2316.py"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(farmland): transfer verified official owner-mask generated outputs'
+          test "$(git rev-parse HEAD^)" = "$SOURCE"
+          test -z "$(git status --porcelain)"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$(git rev-parse HEAD)"
+          echo "TRANSFERRED_SHA=$(git rev-parse HEAD)"
+          echo "TRANSFERRED_TREE=$(git rev-parse HEAD^{tree})"
