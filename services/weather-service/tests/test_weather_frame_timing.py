@@ -110,3 +110,23 @@ def test_cached_future_spray_window_requires_hour_boundary(key, stamp, resolutio
         "operation": {"safe": True},
     }
     assert confirmed_spray_window([frame, following], frame) is valid
+
+
+@pytest.mark.parametrize(
+    ("stamp", "following", "valid"),
+    [
+        ("13:00:00.0000009", "14:00", False),
+        ("13:00:00.0000000", "14:00", True),
+        ("13:00+00:60", "14:00+01:00", False),
+        ("13:00+03:00", "14:00+03:00", True),
+        ("13:00Z", "14:00Z", True),
+        ("13:00", "14:00:00.0000001", False),
+        ("13:00", "14:00Z", False),
+    ],
+)
+def test_spray_pair_does_not_normalize_invalid_observations(stamp, following, valid):
+    frames = [
+        {"hour_offset": hour, "weather_time": f"2026-07-08T{time}", "operation": {"safe": True}}
+        for hour, time in enumerate((stamp, following), 1)
+    ]
+    assert confirmed_spray_window(frames, frames[0]) is valid

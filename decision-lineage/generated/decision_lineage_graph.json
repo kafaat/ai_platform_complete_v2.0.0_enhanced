@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1201,
+      "evidence_count": 1202,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -1142,6 +1142,7 @@
         "services/weather-service/tests/test_raw_weather_processing.py",
         "services/weather-service/tests/test_remaining_weather_request_boundaries.py",
         "services/weather-service/tests/test_thermal_stress.py",
+        "services/weather-service/tests/test_weather_frame_timing.py",
         "services/weather-service/thermal_stress.py",
         "services/weather-service/weather_runtime.py",
         "services/weather-signal-engine/src/main.py",
@@ -4642,7 +4643,7 @@
         "services/raster-service/layer_lookup.py",
         "services/raster-service/ndvi_batch.py"
       ],
-      "source_evidence_count": 1201,
+      "source_evidence_count": 1202,
       "target_evidence_count": 749,
       "static_supported": true,
       "runtime_verified": false
@@ -5263,5 +5264,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "6f11c61bfe4fce915afb731ea8d67890d86093cd0811d01d73ff5cc6988e80b9"
+  "content_sha256": "31a557a491e9fe4fd66e053d316a18591d54228cc4283f4ad45f2cc9343c14d4"
 }
