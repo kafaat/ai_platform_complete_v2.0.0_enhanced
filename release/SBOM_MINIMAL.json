@@ -175,7 +175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e54d6962ba123a823101940bec5aac12bb8b7ee3a2c00dfe61c5d67264c3bf9c"
+          "content": "bdcf954a9a0be6cc133cbd050fa95069d09f8b339c26cf93902b16496a705246"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -23075,7 +23075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "94172bcd85b7093804e4f412e95870170728e39788717c4317951a4ab0e12a69"
+          "content": "bc55fc2b47739707ad2fdadf9a55f917e83324ae61963f153e5b9c86e3a52b25"
         }
       ],
       "name": "services/ai_agronomist/advisor_metrics.py",
@@ -23105,7 +23105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8c2ea0dff9594839c601d5017b6cb114dc429199ae4a24c02f8432400865376"
+          "content": "e740dca14fcc2d67a145e856ba0e1c8f8c22ad8e4692560c2d401d4227c9fb01"
         }
       ],
       "name": "services/ai_agronomist/advisory_contract.py",
@@ -23125,7 +23125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "950523bdea62f011d9431e0c69c818737dfd68c6e8675ca6df10a6a67bdb7c90"
+          "content": "a75322ccd25d4c23db4428dd22d043c7104f06834403ebaa9f86692b803df8d2"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -23135,7 +23135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4425b0a6d15ae89eba156e245ad94fbe5d0da40940b3ca36ab84feaac84d32f3"
+          "content": "fd07494ad7fab36cee8b4a66d1130a21a960af789b5f1888d1a855d06b0921c0"
         }
       ],
       "name": "services/ai_agronomist/ai_generation.py",
@@ -23225,7 +23225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ade28920a4e416d86ca40a6e8c45bd8ddcdce809f2473015ac837a0808fbf713"
+          "content": "5e2b3354d4caed27faf25b9bdbcd3f163b0c54293fcb5f6c096f5798ae19f23f"
         }
       ],
       "name": "services/ai_agronomist/evidence_contract.py",
@@ -23255,7 +23255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0ef6a40c07b5707346c27552fd547c52d9df2d4d25916df085ef8cd0bd8a02ba"
+          "content": "430b5c0f8256d828476ab1d3b00195f1c762f1a044d87ce7299beed373624e36"
         }
       ],
       "name": "services/ai_agronomist/field_answer.py",
@@ -23295,7 +23295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99e747c62bb3102549f7488e0fb6c47819b39105c7aef19d445e8d31729dc732"
+          "content": "f104111f337b437d3ae1c2f7a5aa24bd058f1d304d36e334802c575435fe3221"
         }
       ],
       "name": "services/ai_agronomist/field_measurements.py",
@@ -29675,6 +29675,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f1a145f99ec96da3ad7f757c73b7983977f6a0162b45bb96e3c9e7aed5e3e61d"
+        }
+      ],
+      "name": "services/raster-service/test_ga_remote_revision.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "68b7ade7f8bbff44144b6d96561cc32cbd90c8f005a9428ff1be65828982250f"
         }
       ],
@@ -31585,7 +31595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "478af51cc52c734ba9c679c1a44cacb7e9b20898bfaa6ac743404ce4eb487b13"
+          "content": "ba65b721dba994da36624c1802ae4a1ffe30949be32454a262403c1859f838c3"
         }
       ],
       "name": "services/sahool-platform/api/ai_provider_config.py",
@@ -33355,7 +33365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6eb5d9025a8215a47c6c777f64dd87bd4a2026327f5d85726d7a1d1942f29c40"
+          "content": "96daa81c2bd50159b38976bf63aac8e51968729f1ff913729a0286d89fc09c4e"
         }
       ],
       "name": "services/sahool-platform/api/nl_gis_intent.py",
@@ -33615,7 +33625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b5f7121a5b11de30bccc6c98b950706ab8a28e575f19d27c92403974b3a8285c"
+          "content": "5b4d813cbcfcc7aa72955b772784b3ad3bd6a200eeff79621356e6712e2323e6"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -34745,7 +34755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d1439def300363d807350edbc7200125a17cb131152f436ef4540cc3164bf504"
+          "content": "df37a8562aa9302769d75694f6832c74a30f6139bd2d381c50aaecf4de70518e"
         }
       ],
       "name": "services/sahool-platform/api/routers/nl_gis.py",
@@ -50105,7 +50115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc340f516b173ff270876dba7667038b28c59db50d98058defa76e7364af46e4"
+          "content": "6526e56cf9b25e90912f025eba5d80d10869bc9d2af0f664d77564019e8b6942"
         }
       ],
       "name": "shared/ai/structured_advisory.py",

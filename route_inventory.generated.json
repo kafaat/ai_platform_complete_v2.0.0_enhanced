@@ -6650,7 +6650,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/nl_gis.py",
-    "line": 387,
+    "line": 428,
     "method": "POST",
     "path": "/api/v1/nl-gis/query",
     "function": "nl_gis_query_endpoint"
