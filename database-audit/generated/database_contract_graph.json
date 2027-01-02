@@ -333,6 +333,7 @@
       "v352_shared_battery_reservation_ledger.sql",
       "v353_inventory_batch_hold.sql",
       "v354_inventory_assurance.sql",
+      "v355_alert_investigations.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2711,6 +2712,15 @@
       "name": "extension_tenant",
       "source": "v350_extension_events.sql",
       "table": "extension_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "investigation_owner",
+      "source": "v355_alert_investigations.sql",
+      "table": "alert_investigations"
     }
   ],
   "policy_declarations": [
@@ -5080,6 +5090,15 @@
       "name": "extension_tenant",
       "source": "v350_extension_events.sql",
       "table": "extension_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "investigation_owner",
+      "source": "v355_alert_investigations.sql",
+      "table": "alert_investigations"
     }
   ],
   "policy_history": [
@@ -9627,6 +9646,24 @@
     },
     {
       "action": "drop",
+      "in_manifest_projection": true,
+      "line": 27,
+      "name": "investigation_owner",
+      "source": "v355_alert_investigations.sql",
+      "table": "alert_investigations"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "investigation_owner",
+      "source": "v355_alert_investigations.sql",
+      "table": "alert_investigations"
+    },
+    {
+      "action": "drop",
       "in_manifest_projection": false,
       "line": 15,
       "name": "sc_farm_scope",
@@ -9899,6 +9936,7 @@
       "v350_extension_events.sql",
       "v351_nursery_events.sql",
       "v352_shared_battery_reservation_ledger.sql",
+      "v355_alert_investigations.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9980,6 +10018,7 @@
       "v352_shared_battery_reservation_ledger.down.sql",
       "v353_inventory_batch_hold.down.sql",
       "v354_inventory_assurance.down.sql",
+      "v355_alert_investigations.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10323,6 +10362,7 @@
       "v352_shared_battery_reservation_ledger.sql",
       "v353_inventory_batch_hold.sql",
       "v354_inventory_assurance.sql",
+      "v355_alert_investigations.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10513,26 +10553,27 @@
       "v352_shared_battery_reservation_ledger.down.sql",
       "v353_inventory_batch_hold.down.sql",
       "v354_inventory_assurance.down.sql",
+      "v355_alert_investigations.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 333,
+    "manifest_entries": 334,
     "manifest_missing_count": 0,
-    "policies": 263,
-    "policy_declarations": 263,
+    "policies": 264,
+    "policy_declarations": 264,
     "production_certified": false,
-    "rls_enabled": 253,
-    "rls_forced": 236,
+    "rls_enabled": 254,
+    "rls_forced": 237,
     "runtime_verified": false,
-    "sql_files": 401,
-    "surviving_policies": 256,
-    "tables": 384,
+    "sql_files": 403,
+    "surviving_policies": 257,
+    "tables": 385,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 367,
+    "tenant_tables": 368,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -10607,6 +10648,15 @@
       "name": "tenant_agent_reputation_policy",
       "source": "v111_phase11_federated_agent_runtime.sql",
       "table": "agent_reputation_scores"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "investigation_owner",
+      "source": "v355_alert_investigations.sql",
+      "table": "alert_investigations"
     },
     {
       "has_using": true,
@@ -13231,6 +13281,38 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/alert_investigation.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/alert_investigation.py"
+      ],
+      "created_in": "v355_alert_investigations.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 331,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "alert_investigations",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 5,
+          "source": "v355_alert_investigations.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/api/alert_investigation.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
@@ -13241,6 +13323,7 @@
         "services/sahool-platform/api/routers/policy_learning.py",
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/scheduler.py",
+        "services/sahool-platform/core/input_review.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
       ],
       "code_writers": [
@@ -15057,6 +15140,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/alert_investigation.py",
         "services/sahool-platform/api/routers/documents.py",
         "services/sahool-platform/api/routers/inventory.py",
         "services/sahool-platform/api/routers/simple_farm_book.py",
@@ -17284,6 +17368,7 @@
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/recommendations_hub.py",
+        "services/sahool-platform/api/routers/agro_intelligence.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/break_glass.py",
         "services/sahool-platform/api/routers/calibration.py",
@@ -17341,6 +17426,7 @@
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
+        "services/sahool-platform/core/input_review.py",
         "services/sahool-platform/tests/test_extension_rules.py",
         "services/sahool-platform/tests/test_field_aggregate_ports.py",
         "services/sahool-platform/tests/test_field_delete_protected_reference.py",
@@ -18005,7 +18091,8 @@
         "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate.py",
         "services/sahool-platform/api/routers/inventory.py",
-        "services/sahool-platform/core/farm_operations_ledger.py"
+        "services/sahool-platform/core/farm_operations_ledger.py",
+        "services/sahool-platform/core/input_review.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/inventory.py",
@@ -20241,7 +20328,9 @@
     },
     {
       "code_readers": [
-        "services/mcp_servers/market_server.py"
+        "services/mcp_servers/market_server.py",
+        "services/sahool-platform/api/routers/inventory.py",
+        "services/sahool-platform/core/input_review.py"
       ],
       "code_writers": [],
       "created_in": "v229_market_mcp_schema.sql",
@@ -20303,7 +20392,8 @@
     {
       "code_readers": [
         "services/mcp_servers/input_supplier_commands.py",
-        "services/mcp_servers/market_server.py"
+        "services/mcp_servers/market_server.py",
+        "services/sahool-platform/core/input_review.py"
       ],
       "code_writers": [
         "services/mcp_servers/input_supplier_commands.py"

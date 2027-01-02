@@ -17412,6 +17412,7 @@
           "agent_queries",
           "agent_reputation_scores",
           "agent_tool_audit",
+          "alert_investigations",
           "alerts",
           "as_applied_irrigation_observations",
           "as_applied_irrigation_receipts",
@@ -18529,7 +18530,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "aaa76c3803d5495dd9797828055e007a23d4bcee2eaa368d01f12f1d35f74053",
+  "fingerprint": "d4ce13fd0cd76e5e5196686110d1f98386ffc590f2fe2e7e9862b185b16d3542",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18583,16 +18584,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1832,
+      "edge_count": 1843,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 1103,
+        "READS": 1113,
         "ROUTES_TO": 89,
-        "WRITES": 565
+        "WRITES": 566
       }
     },
     "u3_wiring_ownership": {
