@@ -779,7 +779,7 @@ sahool-platform,GET,/api/v1/me,me,services/sahool-platform/api/routers/me.py,27
 sahool-platform,POST,/api/v1/fields/{field_id}/ndvi-analysis,field_ndvi_analysis,services/sahool-platform/api/routers/ndvi_analysis.py,44
 sahool-platform,GET,/api/v1/niche-crops/list,niche_crops_list_endpoint,services/sahool-platform/api/routers/niche_crops.py,24
 sahool-platform,GET,/api/v1/niche-crops/detail,niche_crops_detail_endpoint,services/sahool-platform/api/routers/niche_crops.py,30
-sahool-platform,POST,/api/v1/nl-gis/query,nl_gis_query_endpoint,services/sahool-platform/api/routers/nl_gis.py,387
+sahool-platform,POST,/api/v1/nl-gis/query,nl_gis_query_endpoint,services/sahool-platform/api/routers/nl_gis.py,431
 sahool-platform,POST,/api/v1/nl-sql,nl_sql_endpoint,services/sahool-platform/api/routers/nl_sql.py,75
 sahool-platform,GET,/api/v1/notifications/preferences,get_notification_preferences,services/sahool-platform/api/routers/notifications.py,87
 sahool-platform,PUT,/api/v1/notifications/preferences,update_notification_preferences,services/sahool-platform/api/routers/notifications.py,117
@@ -1108,8 +1108,8 @@ vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/transition,tra
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-requests,request_ground_verification,services/vegetation-analysis-service/routers/anomalies.py,498
 vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/verification-results,accept_verification_result,services/vegetation-analysis-service/routers/anomalies.py,523
 vegetation-analysis-service,POST,/v1/fields/{field_id}/baseline-comparisons,baseline_comparisons,services/vegetation-analysis-service/routers/baselines.py,35
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,149
-vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,173
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/diagnoses,generate_diagnosis,services/vegetation-analysis-service/routers/diagnoses.py,150
+vegetation-analysis-service,POST,/v1/anomalies/{anomaly_ref:path}/decision-referrals,refer_to_decision,services/vegetation-analysis-service/routers/diagnoses.py,174
 vegetation-analysis-service,GET,/healthz,healthz,services/vegetation-analysis-service/routers/health.py,23
 vegetation-analysis-service,GET,/readyz,readyz,services/vegetation-analysis-service/routers/health.py,28
 vegetation-analysis-service,GET,/metrics,metrics,services/vegetation-analysis-service/routers/health.py,68
