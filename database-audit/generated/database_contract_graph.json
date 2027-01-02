@@ -334,6 +334,11 @@
       "v353_inventory_batch_hold.sql",
       "v354_inventory_assurance.sql",
       "v355_alert_investigations.sql",
+      "v356_device_telemetry_batch.sql",
+      "v357_farm_commercial_records.sql",
+      "v358_alert_hazards.sql",
+      "v359_scout_incident_media.sql",
+      "v360_inventory_lab_artifacts.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2721,6 +2726,24 @@
       "name": "investigation_owner",
       "source": "v355_alert_investigations.sql",
       "table": "alert_investigations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "commercial_actor",
+      "source": "v357_farm_commercial_records.sql",
+      "table": "farm_commercial_records"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 22,
+      "name": "scout_incident_media_tenant",
+      "source": "v359_scout_incident_media.sql",
+      "table": "scout_incident_media"
     }
   ],
   "policy_declarations": [
@@ -5099,6 +5122,24 @@
       "name": "investigation_owner",
       "source": "v355_alert_investigations.sql",
       "table": "alert_investigations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "commercial_actor",
+      "source": "v357_farm_commercial_records.sql",
+      "table": "farm_commercial_records"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 22,
+      "name": "scout_incident_media_tenant",
+      "source": "v359_scout_incident_media.sql",
+      "table": "scout_incident_media"
     }
   ],
   "policy_history": [
@@ -9664,6 +9705,42 @@
     },
     {
       "action": "drop",
+      "in_manifest_projection": true,
+      "line": 37,
+      "name": "commercial_actor",
+      "source": "v357_farm_commercial_records.sql",
+      "table": "farm_commercial_records"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "commercial_actor",
+      "source": "v357_farm_commercial_records.sql",
+      "table": "farm_commercial_records"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 21,
+      "name": "scout_incident_media_tenant",
+      "source": "v359_scout_incident_media.sql",
+      "table": "scout_incident_media"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 22,
+      "name": "scout_incident_media_tenant",
+      "source": "v359_scout_incident_media.sql",
+      "table": "scout_incident_media"
+    },
+    {
+      "action": "drop",
       "in_manifest_projection": false,
       "line": 15,
       "name": "sc_farm_scope",
@@ -9937,6 +10014,10 @@
       "v351_nursery_events.sql",
       "v352_shared_battery_reservation_ledger.sql",
       "v355_alert_investigations.sql",
+      "v356_device_telemetry_batch.sql",
+      "v357_farm_commercial_records.sql",
+      "v359_scout_incident_media.sql",
+      "v360_inventory_lab_artifacts.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10019,6 +10100,11 @@
       "v353_inventory_batch_hold.down.sql",
       "v354_inventory_assurance.down.sql",
       "v355_alert_investigations.down.sql",
+      "v356_device_telemetry_batch.down.sql",
+      "v357_farm_commercial_records.down.sql",
+      "v358_alert_hazards.down.sql",
+      "v359_scout_incident_media.down.sql",
+      "v360_inventory_lab_artifacts.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -10363,6 +10449,11 @@
       "v353_inventory_batch_hold.sql",
       "v354_inventory_assurance.sql",
       "v355_alert_investigations.sql",
+      "v356_device_telemetry_batch.sql",
+      "v357_farm_commercial_records.sql",
+      "v358_alert_hazards.sql",
+      "v359_scout_incident_media.sql",
+      "v360_inventory_lab_artifacts.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -10508,6 +10599,10 @@
       "v346_device_owner_commands.sql",
       "v347_field_lifecycle_season_identity.sql",
       "v349_weather_overlay_evidence.sql",
+      "v356_device_telemetry_batch.sql",
+      "v357_farm_commercial_records.sql",
+      "v358_alert_hazards.sql",
+      "v359_scout_incident_media.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -10554,26 +10649,30 @@
       "v353_inventory_batch_hold.down.sql",
       "v354_inventory_assurance.down.sql",
       "v355_alert_investigations.down.sql",
+      "v356_device_telemetry_batch.down.sql",
+      "v357_farm_commercial_records.down.sql",
+      "v359_scout_incident_media.down.sql",
+      "v360_inventory_lab_artifacts.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 334,
+    "manifest_entries": 339,
     "manifest_missing_count": 0,
-    "policies": 264,
-    "policy_declarations": 264,
+    "policies": 266,
+    "policy_declarations": 266,
     "production_certified": false,
-    "rls_enabled": 254,
-    "rls_forced": 237,
+    "rls_enabled": 257,
+    "rls_forced": 240,
     "runtime_verified": false,
-    "sql_files": 403,
-    "surviving_policies": 257,
-    "tables": 385,
+    "sql_files": 413,
+    "surviving_policies": 259,
+    "tables": 388,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 138,
-    "tenant_tables": 368,
+    "tenant_tables": 371,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -11116,6 +11215,15 @@
       "name": "tenant_isolation",
       "source": "v100_farm_operations_ledger.sql",
       "table": "farm_business_units"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 38,
+      "name": "commercial_actor",
+      "source": "v357_farm_commercial_records.sql",
+      "table": "farm_commercial_records"
     },
     {
       "has_using": true,
@@ -12327,6 +12435,15 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
+      "line": 22,
+      "name": "scout_incident_media_tenant",
+      "source": "v359_scout_incident_media.sql",
+      "table": "scout_incident_media"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
       "line": 104,
       "name": "scout_photo_detection_link_tenant",
       "source": "v266_scout_photo_detection_link_events.sql",
@@ -13331,7 +13448,6 @@
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/alerts.py",
         "services/sahool-platform/api/routers/inventory.py",
-        "services/sahool-platform/api/routers/weather.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/tests/test_inventory_disposition.py"
       ],
@@ -14293,7 +14409,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/field_readiness.py"
+      ],
       "code_writers": [
         "services/sahool-platform/api/canonical_root_zone_profile.py"
       ],
@@ -15933,6 +16051,36 @@
       "write_policy_with_check": true
     },
     {
+      "code_readers": [
+        "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/harvest_models.py"
+      ],
+      "code_writers": [],
+      "created_in": "v357_farm_commercial_records.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 333,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "farm_commercial_records",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 6,
+          "source": "v357_farm_commercial_records.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
       "code_readers": [],
       "code_writers": [],
       "created_in": "v115_precision_agriculture_phase6.sql",
@@ -17337,6 +17485,7 @@
         "services/raster-service/test_drone_quality_record_pg.py",
         "services/raster-service/test_ndvi_batch_pg.py",
         "services/raster-service/test_raster_read_pool.py",
+        "services/sahool-platform/api/alert_exposure.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/decision_lineage.py",
@@ -18153,6 +18302,35 @@
       ],
       "tenant_id_add_declarations": [],
       "tenant_rls_gap": true,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/core/farm_operations_ledger.py"
+      ],
+      "code_writers": [],
+      "created_in": "v360_inventory_lab_artifacts.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 336,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "inventory_lab_artifacts",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 5,
+          "source": "v360_inventory_lab_artifacts.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
       "write_policy_with_check": false
     },
     {
@@ -20363,6 +20541,7 @@
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/harvest_models.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "created_in": "v9_market.sql",
@@ -22264,6 +22443,37 @@
     },
     {
       "code_readers": [
+        "services/scout-ingest-service/media_api.py"
+      ],
+      "code_writers": [
+        "services/scout-ingest-service/media_api.py"
+      ],
+      "created_in": "v359_scout_incident_media.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 335,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "scout_incident_media",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 5,
+          "source": "v359_scout_incident_media.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
         "services/scout-ingest-service/detection_link_api.py"
       ],
       "code_writers": [
@@ -23233,6 +23443,7 @@
     {
       "code_readers": [
         "services/field-management-service/field_commands/lifecycle.py",
+        "services/sahool-platform/api/alert_exposure.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
         "services/sahool-platform/api/crop_stress_ingestion.py",

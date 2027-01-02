@@ -3960,7 +3960,35 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v356_device_telemetry_batch.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v356_device_telemetry_batch.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v358_alert_hazards.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v358_alert_hazards.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v359_scout_incident_media.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v359_scout_incident_media.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v35_activities.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v360_inventory_lab_artifacts.down.sql",
     "kind": "database"
   },
   {
@@ -8744,6 +8772,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/core/alert_severity.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/core/anwa_calendar.py",
     "kind": "backend"
   },
@@ -9917,6 +9949,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_alert_delivery.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_alert_hazards.py",
     "kind": "tests"
   },
   {
@@ -11220,6 +11256,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_sensor_installations.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_sensor_intake.py",
     "kind": "tests"
   },
@@ -11653,6 +11693,10 @@
   },
   {
     "path": "services/scout-ingest-service/human_review_api.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/scout-ingest-service/incident_recording.py",
     "kind": "backend"
   },
   {
@@ -12596,6 +12640,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests/integration/benchmark_device_batch_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests/integration/connected_records_browser.py",
     "kind": "tests"
   },
@@ -13313,6 +13361,10 @@
   },
   {
     "path": "tests_v9/test_alert_events_emitted.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_alert_hazards_live_pg.py",
     "kind": "tests"
   },
   {

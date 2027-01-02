@@ -1180,7 +1180,7 @@
     },
     {
       "kind": "router",
-      "line": 75,
+      "line": 77,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -1369,7 +1369,7 @@
     },
     {
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
       "route_count": 6,
@@ -1423,7 +1423,7 @@
     },
     {
       "kind": "router",
-      "line": 50,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.inventory",
       "node_id": "services.sahool-platform.api.routers.inventory:router",
       "route_count": 4,
@@ -2107,7 +2107,7 @@
     },
     {
       "kind": "router",
-      "line": 63,
+      "line": 65,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2242,10 +2242,10 @@
     },
     {
       "kind": "router",
-      "line": 48,
+      "line": 50,
       "module": "services.scout-ingest-service.media_api",
       "node_id": "services.scout-ingest-service.media_api:router",
-      "route_count": 5,
+      "route_count": 7,
       "statically_reachable": true,
       "symbol": "router"
     },
@@ -3559,7 +3559,7 @@
     },
     {
       "expression": "media_api.router",
-      "line": 256,
+      "line": 257,
       "module": "services/scout-ingest-service/tests/test_media_live.py",
       "prefix": null,
       "resolved": false,
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "85525e04f8a24619b196376e6bf68b9a3da6e5af333d9b6136eede6f56037125",
+  "inventory_sha256": "17a0dd868a53ab84511bd61fa182dc2ef7faeba86a2dabe70df0d6d8c1e5e47a",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -4688,7 +4688,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 75,
+      "line": 77,
       "module": "services.sahool-platform.api.routers.farm_operations_ledger",
       "node_id": "services.sahool-platform.api.routers.farm_operations_ledger:router",
       "route_count": 12,
@@ -4898,7 +4898,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 56,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
       "route_count": 6,
@@ -4958,7 +4958,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 50,
+      "line": 54,
       "module": "services.sahool-platform.api.routers.inventory",
       "node_id": "services.sahool-platform.api.routers.inventory:router",
       "route_count": 4,
@@ -5718,7 +5718,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 63,
+      "line": 65,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -6912,7 +6912,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/scout-ingest-service/tests/test_media_live.py",
-      "line": 256,
+      "line": 257,
       "module": "services.scout-ingest-service.tests.test_media_live",
       "source": null,
       "target_expression": "media_api.router"

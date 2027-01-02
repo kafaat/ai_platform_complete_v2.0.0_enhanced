@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "cfcb8c303e4fe4b08dfcf5ec898179e89cc69ca2",
+  "measured_on": "84e707faeaa3240a73837cde6ee346707a4b50fa",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -112,6 +112,7 @@
       "dispatch_decisions::sahool-platform",
       "distributed_raster_jobs::raster-service",
       "execution_ledger::sahool-platform",
+      "farm_commercial_records::field-management-service",
       "farm_energy_records::field-management-service",
       "farm_equipment_records::field-management-service",
       "farm_input_records::field-management-service",
@@ -125,6 +126,7 @@
       "farm_water_records::field-management-service",
       "field_state_snapshots::raster-service",
       "imagery_automation_fields::raster-service",
+      "inventory_lab_artifacts::rag-retrieval",
       "iot_command_dispatch::actuator-service",
       "iot_devices::actuator-service",
       "irrigation_controller_telemetry::sahool-platform",
@@ -255,6 +257,12 @@
         ],
         "table_name_value_sites": []
       },
+      "farm_commercial_records": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
       "farm_energy_records": {
         "measured_readers": [
           "sahool-platform"
@@ -348,6 +356,12 @@
         "table_name_value_sites": [
           "services/sahool-platform/api/routers/etc_dual.py"
         ]
+      },
+      "inventory_lab_artifacts": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": []
       },
       "iot_command_dispatch": {
         "measured_readers": [
@@ -728,12 +742,6 @@
       "auth_audit_log": {
         "measured_writers": [
           "auth"
-        ],
-        "table_name_value_sites": []
-      },
-      "canonical_root_zone_profiles": {
-        "measured_writers": [
-          "sahool-platform"
         ],
         "table_name_value_sites": []
       },

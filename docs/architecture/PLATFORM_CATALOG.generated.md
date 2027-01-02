@@ -3,9 +3,9 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `d4ce13fd0cd76e5e5196686110d1f98386ffc590f2fe2e7e9862b185b16d3542`
+- fingerprint: `0fc0ec8c1a66b68c8a7889efb624b36c749d7021d21f6e9ef3827603f408d86a`
 - components: **37** (backend: 33)
-- route rows: **1215** → unique method/path: **1091**
+- route rows: **1217** → unique method/path: **1093**
 - capabilities (derived, uncurated): **862**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
@@ -22,7 +22,7 @@
 | decision-service | service | decision-governance | sahool-decision-service | 45 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 49 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 50 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -35,7 +35,7 @@
 | model-registry-adapter | worker_adapter | decision-governance | sahool-model-lifecycle-adapter | 0 | True |
 | notification-agent | worker | notifications | sahool-notification-agent | 0 | None |
 | qdrant-seed | init_job | knowledge | sahool-qdrant-seed | 0 | None |
-| rag-retrieval | service | knowledge | sahool-rag-retrieval | 2 | True |
+| rag-retrieval | service | knowledge | sahool-rag-retrieval | 3 | True |
 | raster-service | service | remote-sensing-truth | sahool-raster-backfill-scan-worker, sahool-raster-cache-invalidation-worker, sahool-raster-service | 16 | True |
 | raster-tiler-service | service | remote-sensing-truth | — | 0 | True |
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
@@ -43,7 +43,7 @@
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
 | sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 205 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
-| scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 24 | True |
+| scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 25 | True |
 | soil-service | service | soil | sahool-soil-service | 34 | True |
 | supervisor-agent | service | agents | sahool-supervisor-agent | 0 | True |
 | telegram-bot | service | messaging-channel | sahool-telegram-bot | 0 | None |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1843**
-- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=1113, ROUTES_TO=89, WRITES=566
+- ARCH-S2 dependency truth: `PASS` — edges **1851**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=1120, ROUTES_TO=89, WRITES=567
 
 ## Governance gates (U3/U4)
 
