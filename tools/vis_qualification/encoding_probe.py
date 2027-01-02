@@ -51,6 +51,8 @@ def fit_and_score(
     seed: int,
 ):
     """Fit without labels; use the same train-only centering and paired 1-NN probe."""
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError("seed must be an unsigned 32-bit integer")
     check_holdout(train, test, buffer_m)
     sites = train + test
     x = np.asarray(features, dtype=np.float64)

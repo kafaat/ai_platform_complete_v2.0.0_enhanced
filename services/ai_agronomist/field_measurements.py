@@ -20,6 +20,7 @@ from typing import Any
 from shared.ai.structured_advisory import (
     AdvisoryRejected,
     fact_catalog,
+    verified_soil_layers,
     water_stress_unconfirmed,
 )
 from shared.contracts.soil.moisture_policy import (
@@ -339,6 +340,8 @@ def measurements_ar(
     except (AdvisoryRejected, *_MISSHAPEN):
         return " تعذّر التحقّق من سلامة قياسات الحقل، فلم تُعرض."
     vouched = {path.split("/")[1] for path in facts}
+    if verified_soil_layers(state, field_id=field_id):
+        vouched.add("soil")
     if permitted is not None:
         vouched &= permitted
     spectral = state.get("spectral") if "spectral" in vouched else None

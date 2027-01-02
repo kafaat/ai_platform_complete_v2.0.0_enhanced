@@ -201,3 +201,10 @@ def test_local_wording_preserves_all_filters(query, intent, expected):
     result = parse_nl_intent(query)
     assert result["intent"] == intent
     assert result["slots"].items() >= expected.items()
+
+
+@pytest.mark.parametrize("phrase", ["الأمطار الغزيرة", "الامطار الغزيرة", "المطر الغزير"])
+def test_definite_heavy_rain_filter(phrase):
+    query = f"اعرض تنبيهات {phrase}"
+    assert parse_nl_intent(query)["slots"]["alert_type"] == "heavy_rain"
+    assert not parse_nl_intent(query + " والصقيع")["supported"]

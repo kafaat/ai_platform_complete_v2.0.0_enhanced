@@ -48,6 +48,12 @@ SEGMENT = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,79}\Z")
 SKIP = frozenset(
     {
         "confidence",
+        "depletion_confidence",
+        "ledger_age_hours",
+        "real_data",
+        "estimated",
+        "stale",
+        "conflict",
         "provenance",
         "operational_eligible",
         "quality_status",
@@ -201,6 +207,42 @@ def parse_model_output(text: str) -> dict:
     return document
 
 
+def _measurement_withheld(record: Mapping[str, Any], product_name: str, field_id: str) -> bool:
+    # Nested observations inherit the parent gate but can add a stricter veto.
+    quality = record.get("quality_status", "verified")
+    return bool(
+        not isinstance(quality, str)
+        or quality not in HEALTHY
+        or record.get("field_id", field_id) != field_id
+        or record.get("operational_eligible", True) is not True
+        or record.get("real_data", True) is not True
+        or record.get("estimated")
+        or record.get("stale")
+        or record.get("conflict")
+        or record.get("conflicts")
+        or withholding_limits(product_name, record)
+    )
+
+
+def verified_soil_layers(state: Mapping[str, Any], *, field_id: str) -> bool:
+    """For typed display after fact_catalog has verified the enclosing snapshot.
+
+    A profile can flag changes between successive samples. Its dedicated reader
+    checks depth, time and disagreement. Do not make those exceptions for the LLM.
+    """
+    soil = state.get("soil")
+    return (
+        isinstance(soil, dict)
+        and soil.get("schema_version") == "soil-profile.v1"
+        and isinstance(soil.get("layers"), list)
+        and isinstance(soil.get("conflicts", []), list)
+        and state["availability"].get("soil") is True
+        and "quality_status" in soil
+        and not _measurement_withheld({**soil, "conflicts": []}, "soil", field_id)
+        and state["evidence_digests"].get("soil") == digest(soil)
+    )
+
+
 def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
     """Only a fresh owner-loaded snapshot may be passed here, never request JSON.
 
@@ -243,11 +285,8 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
             continue
         if (
             availability.get(product_name) is not True
-            or not isinstance(product.get("quality_status"), str)
-            or product.get("quality_status") not in HEALTHY
-            or product.get("operational_eligible", True) is not True
-            or product.get("conflicts")
-            or withholding_limits(product_name, product)
+            or "quality_status" not in product
+            or _measurement_withheld(product, product_name, field_id)
         ):
             continue
         declared = (state.get("evidence_digests") or {}).get(product_name)
@@ -259,7 +298,8 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
             # Match the typed field answer: only direct owner indices are measurements.
             # Scene attributes and derived stress assessments are context, even if numeric.
             indices = product.get("indices")
-            if isinstance(indices, dict):
+            records = product.get("index_provenance", {})
+            if isinstance(indices, dict) and isinstance(records, dict):
                 for name in ("msi", "ndmi", "ndre", "ndvi"):
                     if len(catalog) >= 128:
                         break
@@ -268,11 +308,22 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                         continue
                     if not (value >= 0 if name == "msi" else -1 <= value <= 1):
                         continue
+                    record = records.get(name, {})
+                    if (
+                        not isinstance(record, dict)
+                        or _measurement_withheld(record, product_name, field_id)
+                        or record.get("index", name) != name
+                        or not _number(record.get("value", value))
+                        or record.get("value", value) != value
+                    ):
+                        continue
                     pointer = f"/spectral/indices/{name}"
                     catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
             continue
 
-        def walk(node: dict, path: str, depth: int = 0, actual=actual) -> None:
+        def walk(
+            node: dict, path: str, depth: int = 0, actual=actual, product_name=product_name
+        ) -> None:
             if depth > 5 or len(catalog) >= 128:
                 return
             for key in sorted(key for key in node if isinstance(key, str)):
@@ -289,7 +340,9 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                 pointer = path + "/" + key
                 if _number(value):
                     catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
-                elif isinstance(value, dict):
+                elif isinstance(value, dict) and not _measurement_withheld(
+                    value, product_name, field_id
+                ):
                     walk(value, pointer, depth + 1)
 
         walk(product, "/" + product_name)

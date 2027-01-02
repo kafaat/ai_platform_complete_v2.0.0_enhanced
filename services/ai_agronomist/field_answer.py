@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from shared.ai.structured_advisory import (
     AdvisoryRejected,
     fact_catalog,
+    verified_soil_layers,
     water_stress_unconfirmed,
     withholding_limits,
 )
@@ -591,6 +592,8 @@ def field_answer(
                     if f"/spectral/indices/{ix}" in facts
                 ):
                     permitted.discard("spectral")
+            if "soil" in products and verified_soil_layers(state, field_id=field_id):
+                permitted.add("soil")
             if "soil" in permitted and any(
                 _unresolved(products["soil"], c, now)
                 for c in products["soil"].get("conflicts") or ()

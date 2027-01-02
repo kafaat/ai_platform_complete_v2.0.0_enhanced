@@ -192,3 +192,13 @@ def test_encoding_fit_uses_training_sites_only():
     sites[-1] = sites[0]
     with pytest.raises(ValueError, match="leakage"):
         score()
+
+
+@pytest.mark.parametrize("seed", [None, True, -1, 2**32, 3.5])
+def test_fit_requires_a_reproducible_seed(seed):
+    from tools.vis_qualification.encoding_probe import fit_and_score
+
+    with pytest.raises(ValueError, match="seed"):
+        fit_and_score(
+            [TRAIN], [TEST], np.ones((2, 2)), ["a", "b"], buffer_m=1, width=2, k=1, seed=seed
+        )

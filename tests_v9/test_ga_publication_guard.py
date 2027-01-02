@@ -123,7 +123,7 @@ def test_image_context_cannot_supply_field_measurements(branch):
     snapshot["availability"]["spectral"] = True
     catalog = fact_catalog(rehash(snapshot), field_id=FIELD)
     assert not any(path.startswith(f"/spectral/{branch}/") for path in catalog)
-    if branch == "conflicts":
+    if branch in {"conflicts", "index_provenance"}:
         assert "/spectral/indices/ndvi" not in catalog
     else:
         assert catalog["/spectral/indices/ndvi"]["value"] == 0.25
@@ -251,3 +251,91 @@ def test_explicit_product_availability_required(flag):
     assert not fact_catalog(rehash(snapshot), field_id=FIELD)
     snapshot["availability"].pop("weather")
     assert not fact_catalog(rehash(snapshot), field_id=FIELD)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"stale": True},
+        {"conflict": True},
+        {"real_data": False},
+        {"estimated": True},
+        {"quality_status": "invalid"},
+        {"operational_eligible": False},
+    ],
+)
+def test_unfit_branch_does_not_suppress_an_independent_measurement(bad):
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    snapshot["weather"]["air"].update(bad)
+    assert set(fact_catalog(rehash(snapshot), field_id=FIELD)) == {"/weather/rain_mm"}
+    snapshot["weather"].update(bad)
+    assert not fact_catalog(rehash(snapshot), field_id=FIELD)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"value": 0.41},
+        {"value": True},
+        {"stale": True},
+        {"conflict": True},
+        {"real_data": False},
+        {"estimated": True},
+        {"quality_status": "invalid"},
+        {"index": "ndmi"},
+        {"field_id": "elsewhere"},
+        None,
+        [],
+        {"value": 0.4},
+    ],
+)
+def test_measurement_respects_per_index_provenance(record):
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    snapshot["spectral"] = {
+        "quality_status": "verified",
+        "indices": {"ndvi": 0.4, "ndmi": 0.2},
+        "index_provenance": {"ndvi": record, "ndmi": {"value": 0.2, "quality_status": "validated"}},
+    }
+    snapshot["availability"]["spectral"] = True
+    catalog = fact_catalog(rehash(snapshot), field_id=FIELD)
+    assert "/spectral/indices/ndmi" in catalog
+    assert ("/spectral/indices/ndvi" in catalog) == (record == {"value": 0.4})
+
+
+def test_ledger_age_and_confidence_are_not_water_measurements():
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    snapshot["water"] = {
+        "quality_status": "verified",
+        "ledger_age_hours": 6,
+        "depletion_confidence": 0.9,
+        "depletion_mm": 11,
+    }
+    snapshot["availability"]["water"] = True
+    catalog = fact_catalog(rehash(snapshot), field_id=FIELD)
+    assert [p for p in catalog if p.startswith("/water/")] == ["/water/depletion_mm"]
+
+
+def test_soil_history_is_not_a_model_claim_or_a_digest_bypass():
+    from shared.ai.structured_advisory import verified_soil_layers
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    snapshot["soil"] = {
+        "schema_version": "soil-profile.v1",
+        "layers": [{"depth_from_cm": 0}],
+        "conflicts": [{"property": "ec"}],
+        "quality_status": "verified",
+        "model_inputs": {"field_capacity": 0.4},
+    }
+    snapshot["availability"]["soil"] = True
+    facts = fact_catalog(rehash(snapshot), field_id=FIELD)
+    assert not any(path.startswith("/soil/") for path in facts)
+    assert verified_soil_layers(snapshot, field_id=FIELD)
+    snapshot["soil"]["layers"][0]["depth_from_cm"] = 20
+    assert not verified_soil_layers(snapshot, field_id=FIELD)
