@@ -13304,7 +13304,7 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
           "score": 16
         },
         {
@@ -13352,15 +13352,15 @@
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
           "score": 16
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
           "score": 16
         },
         {
@@ -23687,7 +23687,7 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1355",
+          "value": "/v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1351",
           "score": 18
         },
         {
@@ -23735,15 +23735,15 @@
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1474",
+          "value": "/v1/fields/{field_id}/terrain @ services/raster-service/routers/fields.py:1470",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1542",
+          "value": "/v1/fields/{field_id}/tilejson @ services/raster-service/routers/fields.py:1538",
           "score": 18
         },
         {
-          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1270",
+          "value": "/v1/fields/{field_id}/tiles/{z}/{x}/{y}.png @ services/raster-service/routers/fields.py:1266",
           "score": 18
         },
         {
