@@ -118,6 +118,18 @@ async def test_latest_points_default_call_does_not_ask_for_the_common_mask(monke
     assert "common_mask" not in got[0], got
 
 
+async def test_raw_mean_overflow_cannot_become_a_zero_observation(monkeypatch):
+    body = {
+        "points": [
+            {"datetime": "2026-11-10", "mean": 10**400},
+            {"datetime": "2026-10-31", "mean": 0.0},
+        ]
+    }
+    monkeypatch.setattr(rsc, "raster_get_json", _fake_raster(body, []))
+    got = await rsc.latest_index_points("F-1", tenant_id="t", count=2)
+    assert [(point["datetime"], point["mean"]) for point in got] == [("2026-10-31", 0.0)]
+
+
 async def test_latest_points_common_mask_missing_object_is_carried_as_none(monkeypatch):
     calls: list = []
     body = {"points": [{"datetime": "2026-11-10", "mean": 0.5}]}

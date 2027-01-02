@@ -15,7 +15,7 @@ Pure/unit (no DB, no services).
 from __future__ import annotations
 
 import sys
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -278,6 +278,8 @@ def test_future_scene_blocks_machine_export_on_utc_day(acquired, now, age):
         coverage_ratio=1,
         cloud_cover=0,
     )
+    if isinstance(acquired, datetime):
+        assert evidence["acquisition_date"] == acquired.astimezone(UTC).date().isoformat()
     result = evaluate_machine_readiness(evidence, now=now)
     assert result["observed"]["scene_age_days"] == age
     assert result["machine_ready"] is (age >= 0)
