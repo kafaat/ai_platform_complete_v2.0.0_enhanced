@@ -3903,7 +3903,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 599,
+      "evidence_count": 600,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3999,6 +3999,7 @@
         "services/ai_agronomist/advisor_request.py",
         "services/ai_agronomist/agent_stores.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
+        "services/ai_agronomist/ai_generation.py",
         "services/ai_agronomist/approval_receipts.py",
         "services/ai_agronomist/main.py",
         "services/ai_agronomist/scouting_drafts.py",
@@ -5250,7 +5251,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 90,
-      "target_evidence_count": 599,
+      "target_evidence_count": 600,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -5260,5 +5261,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "882c3384835f18077d1649dd523cc63d6ecefef0cc1503755ad388dc530aadf6"
+  "content_sha256": "5626d3e3af27afa21e0c3f25248dc3f49d5b1090b94f037315ef929c56c3b46c"
 }

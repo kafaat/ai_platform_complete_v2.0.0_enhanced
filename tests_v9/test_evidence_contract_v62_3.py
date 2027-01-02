@@ -15,7 +15,7 @@ Pure/unit (no DB, no services).
 from __future__ import annotations
 
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -151,6 +151,8 @@ def test_vra_rejects_low_completeness():
 def test_vra_warns_stale_scene():
     evidence = build_ndvi_grid_evidence(
         field_id="f",
+        source="raster-service",
+        scene_id="old",
         grid=[[-0.2, None, 0.6]],
         acquisition_date="2000-01-01",  # far past ⇒ stale regardless of today
         valid_pixel_ratio=0.92,
@@ -184,6 +186,8 @@ def test_no_machine_export_from_geometry_fallback():
     good = build_ndvi_grid_evidence(
         field_id="f",
         acquisition_date="2026-06-25",
+        source="raster-service",
+        scene_id="s",
         grid=[[-1, None, 0], [0.25, 0.6, 1]],
         valid_pixel_ratio=0.95,
         coverage_ratio=0.9,
@@ -234,7 +238,14 @@ def test_invalid_grid_blocks_machine_readiness_even_with_high_reported_quality(g
 
 
 def test_out_of_range_reported_quality_is_unavailable():
-    evidence = build_ndvi_grid_evidence(grid=[[0.4]], valid_pixel_ratio=95, coverage_ratio=1.1)
+    evidence = build_ndvi_grid_evidence(
+        source="raster-service",
+        scene_id="s",
+        acquisition_date="2000-01-01",
+        grid=[[0.4]],
+        valid_pixel_ratio=95,
+        coverage_ratio=1.1,
+    )
     verdict = evaluate_machine_readiness(evidence, zoning_method="ndvi_kmeans_clustering")
     assert verdict["machine_ready"] is False
     assert verdict["blocking_reasons"] == ["missing_valid_pixel_ratio", "missing_coverage_ratio"]
@@ -242,3 +253,76 @@ def test_out_of_range_reported_quality_is_unavailable():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+@pytest.mark.parametrize(
+    "acquired,now,age",
+    [
+        (datetime.fromisoformat("2027-01-02T23:30:00-03:00"), "2027-01-02", -1),
+        (datetime.fromisoformat("2027-01-03T00:30:00+03:00"), "2027-01-02", 0),
+        ("2027-01-03", "2027-01-02", -1),
+        ("2027-01-03T00:30:00+03:00", "2027-01-02", 0),
+        ("2027-01-02T23:30:00-03:00", date(2027, 1, 2), -1),
+        ("2027-01-02", "2027-01-02T01:00:00+03:00", -1),
+        (date(2027, 1, 1), date(2027, 1, 2), 1),
+    ],
+)
+def test_future_scene_blocks_machine_export_on_utc_day(acquired, now, age):
+    evidence = build_ndvi_grid_evidence(
+        field_id="f",
+        scene_id="s",
+        source="raster-service",
+        acquisition_date=acquired,
+        grid=[[0.55]],
+        valid_pixel_ratio=1,
+        coverage_ratio=1,
+        cloud_cover=0,
+    )
+    if isinstance(acquired, datetime):
+        assert evidence["acquisition_date"] == acquired.astimezone(UTC).date().isoformat()
+    result = evaluate_machine_readiness(evidence, now=now)
+    assert result["observed"]["scene_age_days"] == age
+    assert result["machine_ready"] is (age >= 0)
+    assert result["blocking_reasons"] == (["future_scene"] if age < 0 else [])
+
+
+@pytest.mark.parametrize(
+    "key,bad",
+    [
+        ("scene_id", None),
+        ("scene_id", "  "),
+        ("scene_id", True),
+        ("source", None),
+        ("source", []),
+        ("source", "  "),
+        ("acquisition_date", None),
+        ("acquisition_date", "2026-02-30"),
+        ("index", "ndmi"),
+    ],
+)
+def test_untraceable_measurement_cannot_anchor_export(key, bad):
+    raw = dict(
+        field_id="plot",
+        scene_id="S2",
+        source="raster-service",
+        index="ndvi",
+        acquisition_date="2026-01-01",
+        grid=[[0]],
+        valid_pixel_ratio=1,
+        coverage_ratio=1,
+    )
+    ev = build_ndvi_grid_evidence(**raw)
+    assert evaluate_machine_readiness(ev, now="2026-01-02")["machine_ready"]
+    ev[key] = bad
+    raw[key] = bad
+    for item in [ev, build_ndvi_grid_evidence(**raw)]:
+        assert not evaluate_machine_readiness(item, now="2026-01-02")["machine_ready"]
+
+
+def test_normalize_native_scene_and_index():
+    from uuid import UUID
+
+    scene = UUID("beef5325-5f2d-4632-8538-09214dd05db2")
+    ev = build_ndvi_grid_evidence(scene_id=scene, index=" NDVI ")
+    assert ev["scene_id"] == str(scene)
+    assert ev["index"] == "ndvi"

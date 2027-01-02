@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from shared.ai.structured_advisory import (
     AdvisoryRejected,
     fact_catalog,
+    verified_soil_layers,
     water_stress_unconfirmed,
     withholding_limits,
 )
@@ -581,6 +582,8 @@ def field_answer(
             for key, product in products.items()
             if not _status(product, key) and any(p.startswith(f"/{key}/") for p in facts)
         }
+        if "soil" in products and verified_soil_layers(state, field_id=field_id):
+            permitted.add("soil")
         if day or topic == "inventory":
             # Dated requests already carry only the validated indices for that scene.
             if not day and "spectral" in permitted:

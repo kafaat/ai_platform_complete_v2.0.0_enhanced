@@ -459,7 +459,7 @@
       },
       "evidence_truncated": {
         "apis": 269,
-        "tests": 222,
+        "tests": 223,
         "mobile_consumers": 50
       }
     },
@@ -802,10 +802,10 @@
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farmland_earthworks_cost_consumer.py",
         "tests_v9/test_farmland_fertilizer_cost_consumer.py",
+        "tests_v9/test_ga_tool_cost.py",
         "tests_v9/test_nursery_economics.py",
         "tests_v9/test_rag_bm25_search_cost.py",
-        "tests_v9/test_season_cost_reconciliation.py",
-        "tests_v9/test_tool_loop_budget_v58_2c.py"
+        "tests_v9/test_season_cost_reconciliation.py"
       ],
       "runtime": {
         "metrics": [],
@@ -858,6 +858,9 @@
         "GeoPard": null,
         "Cropwise": null,
         "Farmonaut": null
+      },
+      "evidence_truncated": {
+        "tests": 1
       }
     },
     {
@@ -2343,7 +2346,7 @@
       },
       "evidence_truncated": {
         "apis": 71,
-        "tests": 242
+        "tests": 243
       }
     },
     {
@@ -5202,7 +5205,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 42
+        "tests": 43
       }
     },
     {

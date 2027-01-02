@@ -158,6 +158,8 @@ def _limitations(
             lim.append("imagery_date_measurements_unavailable")
         elif response.get("generation_status") == "answered_by_measurement":
             lim.append("answered_by_measurement_evidence_only")
+        elif response.get("generation_status") == "measurement_receipt_unconfirmed":
+            lim.append("measurement_receipt_unconfirmed")
         elif response.get("generation_status") == "attempted_failed":
             lim.append("generation_failed_evidence_only")
         elif response.get("generation_status") == "request_deadline_exceeded":

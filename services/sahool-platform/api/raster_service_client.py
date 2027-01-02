@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import math
 import os
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
@@ -419,6 +420,8 @@ async def _read_field_timeseries(
         and p.get("quality_gate_passed") is not False
         and (drone_images or not p.get("drone_image"))
     ]
+    if data.get("tenant_id", tenant_id) != tenant_id:
+        raise ValueError("wrong raster tenant")
     unread = _series_gaps(data, field_id, index)
     if start or end:
         # Keep the season boundary even when a rolling upgrade leaves an older provider in use.
@@ -498,13 +501,16 @@ def _raster_outage(reason: str = "raster_service_unavailable"):
     return HTTPException(503, reason, headers={"Cache-Control": "no-store"})
 
 
-def _finite_mean(point: Mapping[str, Any]) -> float | None:
+def _finite_mean(point: Mapping[str, Any], key: str = "mean") -> float | None:
     import math
 
-    value = point.get("mean")
+    value = point.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 async def latest_index_points(
@@ -569,7 +575,25 @@ async def _latest_index_points_unbounded(
     timeout_s: float,
     common_mask: bool = False,
 ) -> list[dict[str, Any]] | None:
-    from datetime import date as _date
+    def matches(row: Mapping[str, Any]) -> bool:
+        return (
+            row.get("field_id", field_id) == field_id
+            and row.get("index", index) == index
+            and row.get("tenant_id", tenant_id) == tenant_id
+        )
+
+    def scene_day(value: Any) -> str | None:
+        # Validate the entire timestamp before reducing it to its acquisition day.
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ][0-9:.,]+(?:Z|[+-][0-9]{2}(?::?[0-5][0-9]){0,2})?)?",
+            value,
+        ):
+            return None
+        try:
+            day = datetime.fromisoformat(value).date().isoformat()
+        except ValueError:
+            return None
+        return day if day == value[:10] else None
 
     try:
         catalogue = await get_available_dates(field_id, tenant_id=tenant_id, index=index, limit=500)
@@ -577,16 +601,27 @@ async def _latest_index_points_unbounded(
         return None
     if not isinstance(catalogue, dict) or not isinstance(catalogue.get("dates"), list):
         return None
-    if catalogue.get("field_id") not in (None, field_id):
+    if not matches(catalogue):
         return None  # another field's catalogue is not this field's evidence
     days: set[str] = set()
+    catalogue_scenes: dict[str, str] = {}
     for row in catalogue["dates"]:
         if not isinstance(row, dict) or row.get("has_cog") is not True:
             continue
-        try:
-            days.add(_date.fromisoformat(str(row.get("date"))[:10]).isoformat())
-        except ValueError:
-            continue
+        day = scene_day(row.get("date"))
+        if not matches(row) or day is None or day in days:
+            return None
+        # A day may have distinct captures for different indices. The general
+        # catalogue winner need not be the scene for the requested product.
+        scoped = row.get("scene_by_index", {})
+        if not isinstance(scoped, dict) or not isinstance(scoped.get(index, {}), dict):
+            return None
+        capture = scoped.get(index, {}).get("scene_id")
+        if capture is not None:
+            if not isinstance(capture, str) or not capture.strip():
+                return None
+            catalogue_scenes[day] = capture
+        days.add(day)
     if not days:
         return []
     # A processed date can still yield no real grid (raster drops it), so ask for two spare.
@@ -609,9 +644,17 @@ async def _latest_index_points_unbounded(
         # Two or more are asked for to be compared, so a drone's day gives its place to an older one.
         skipped = [p for p in points if count > 1 and p.get("drone_image")]
         for point in points:
-            day = str(point.get("datetime") or "")[:10]
+            day = scene_day(point.get("datetime"))
+            if day is None or not matches(point):
+                return None
             mean = _finite_mean(point)
-            if point in skipped or day not in wanted or mean is None or day in by_day:
+            if point in skipped or day not in wanted or mean is None:
+                continue
+            if day in catalogue_scenes and point.get("scene_id") != catalogue_scenes[day]:
+                return None
+            if day in by_day or (index == "ndvi" and not -1 <= mean <= 1):
+                return None
+            if point.get("quality_gate_passed", True) is not True:
                 continue
             by_day[day] = {**point, "datetime": day, "mean": mean}
         if not skipped or len(by_day) >= count:
@@ -635,7 +678,7 @@ async def _latest_index_points_unbounded(
     except Exception:  # noqa: BLE001 — outage is reported as None, never as "no data"
         return None
     raw = body.get("points") if isinstance(body, dict) else None
-    if not isinstance(raw, list):
+    if not isinstance(raw, list) or not matches(body):
         return None
     try:
         unread_mask = _series_gaps(body, field_id, index)
@@ -645,22 +688,87 @@ async def _latest_index_points_unbounded(
         return None
     cm = body.get("common_mask")
     mask_summary: dict[str, Any] | None = None
+    mask_scenes: dict[str, dict[str, Any]] = {}
+    boundary_revision: int | None = None
     if isinstance(cm, dict):
+        scenes = cm.get("scenes", [])
+        if not matches(cm) or not isinstance(scenes, list):
+            return None
+        for scene in scenes:
+            if not isinstance(scene, dict) or not matches(scene):
+                return None
+            day = scene_day(scene.get("datetime"))
+            if day is None or day in mask_scenes or day not in selected:
+                return None
+            mask_scenes[day] = scene
+        if mask_scenes and len(mask_scenes) != len(selected):
+            return None
         mask_summary = {
             k: cm.get(k)
-            for k in ("status", "reason", "common_coverage_ratio", "min_common_coverage")
+            for k in (
+                "status",
+                "reason",
+                "field_mask_basis",
+                "common_coverage_ratio",
+                "min_common_coverage",
+            )
         }
     masked: dict[str, dict[str, Any]] = {}
     for point in raw:
         if not isinstance(point, dict):
             continue
-        day = str(point.get("datetime") or "")[:10]
+        day = scene_day(point.get("datetime"))
+        if day is None or not matches(point):
+            return None
         mean = _finite_mean(point)
         if day not in selected:
             continue
-        if mean is None or point.get("quality_gate_passed") is False or day in masked:
+        if mean is None or point.get("quality_gate_passed", True) is not True or day in masked:
             return None
         if count > 1 and point.get("drone_image"):
+            return None
+        # A replacement on the same day is not the image selected in the plain read.
+        scene = mask_scenes.get(day, {})
+        original = by_day[day]
+        # The common mean has a different denominator. The raw mean must be stable.
+        if original["mean"] != mean:
+            return None
+        if (
+            mask_summary
+            and mask_summary["status"] == "ok"
+            and not (original.get("scene_id") or original.get("source_uri"))
+        ):
+            return None
+        for key in ("scene_id", "source_uri", "algorithm_version", "qa_mask_version"):
+            reference = original.get(key)
+            if reference != point.get(key) or (key in scene and scene[key] != reference):
+                return None
+            if reference is not None and (not isinstance(reference, str) or not reference.strip()):
+                return None
+        if original.get("geometry_revision") != point.get("geometry_revision"):
+            return None
+        for row in (original, point, scene):
+            revision = row.get("geometry_revision")
+            if revision is None:
+                continue
+            if type(revision) is not int or boundary_revision not in (None, revision):
+                return None
+            boundary_revision = revision
+        common = point.get("common_mask_mean")
+        if common is not None and (
+            _finite_mean(point, "common_mask_mean") is None
+            or (index == "ndvi" and not -1 <= common <= 1)
+        ):
+            return None
+        if "common_mean" in scene and (
+            isinstance(scene["common_mean"], bool) or scene["common_mean"] != common
+        ):
+            return None
+        if isinstance(cm, dict) and cm.get("geometry_revision") is not None:
+            revision = cm["geometry_revision"]
+            if type(revision) is not int or boundary_revision not in (None, revision):
+                return None
+        if scene.get("status") == "excluded" and point.get("common_mask_mean") is not None:
             return None
         masked[day] = {**point, "datetime": day, "mean": mean, "common_mask": mask_summary}
     # All selected images were readable in the first pass. A missing/refused image now

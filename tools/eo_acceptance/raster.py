@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
 import sys
 import tempfile
 import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,6 +106,14 @@ def compare_window(paths, geometry, directory):
     order_delta = float(np.mean(expected) - (np.mean(n) - np.mean(r)) / (np.mean(n) + np.mean(r)))
     return {
         "valid_pixels": int(av.sum()),
+        "mean_ndvi": float(np.mean(actual_ndvi, dtype=np.float64)),
+        "grid_sha256": hashlib.sha256(
+            json.dumps(
+                [shape, list(transform), crs.to_epsg(), geometry], sort_keys=True, allow_nan=False
+            ).encode()
+        ).hexdigest(),
+        "mask_sha256": hashlib.sha256(av.tobytes()).hexdigest(),
+        "ndvi_sha256": hashlib.sha256(actual_ndvi.astype("<f8").tobytes()).hexdigest(),
         "mask_equal": True,
         "max_error": error,
         "mean_ndvi_minus_ndvi_of_means": order_delta,
@@ -238,3 +252,151 @@ def benchmark_windows(paths, geometries, repeats=20):
         "peak_process_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "scope": "VRT helpers; excludes discovery, HTTP API, upload and persistence",
     }
+
+
+def freeze_window(result: dict) -> bytes:
+    """Only serialize a successful, nonempty comparison for an independent scorer."""
+    if (
+        not isinstance(result, dict)
+        or result.get("mask_equal") is not True
+        or result.get("correctness_pass") is not True
+        or type(result.get("valid_pixels")) is not int
+        or result["valid_pixels"] <= 0
+    ):
+        raise ValueError("unqualified_window")
+    for key in ("grid_sha256", "mask_sha256", "ndvi_sha256"):
+        value = result.get(key)
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(c not in "0123456789abcdef" for c in value)
+        ):
+            raise ValueError("stage_digest_missing")
+    for key, low, high in (("mean_ndvi", -1, 1), ("max_error", 0, 1e-6)):
+        if type(result.get(key)) not in (float, int) or not low <= result[key] <= high:
+            raise ValueError("invalid_window_metric")
+    return json.dumps(result, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def score_window(
+    receipt: bytes, expected_digest: str, *, expected_pixels: int, expected_mean: float
+):
+    """Evaluator only: caller supplies a separately pinned digest and withheld controls."""
+    if hashlib.sha256(receipt).hexdigest() != expected_digest:
+        raise ValueError("window_digest_mismatch")
+    result = json.loads(receipt)
+    if freeze_window(result) != receipt:
+        raise ValueError("noncanonical_window")
+    if (
+        type(expected_pixels) is not int
+        or expected_pixels != result["valid_pixels"]
+        or type(expected_mean) not in (float, int)
+        or not -1 <= expected_mean <= 1
+        or not math.isclose(expected_mean, result["mean_ndvi"], abs_tol=1e-6, rel_tol=0)
+    ):
+        raise ValueError("reference_mismatch")
+    return {"status": "PASS_SCOPED", "window_sha256": expected_digest}
+
+
+@dataclass(frozen=True)
+class WindowControl:
+    receipt_sha256: str
+    grid_sha256: str
+    mask_sha256: str
+    pixels: int
+    mean: float
+
+
+def score_batch(
+    windows: Iterable[tuple[tuple[str, str], bytes]],
+    controls: Mapping[tuple[str, str], WindowControl],
+) -> dict:
+    """All or nothing for one tenant and revision; keys are field ID and UTC day.
+
+    The evaluator supplies the trusted snapshot index and independent spatial
+    and numerical controls. No decision is emitted for incomplete submissions.
+    """
+    pending = dict(controls)
+    if not pending:
+        raise ValueError("empty_controls")
+    accepted = []
+    for key, receipt in windows:
+        if (
+            not isinstance(key, tuple)
+            or len(key) != 2
+            or not isinstance(key[0], str)
+            or not key[0].strip()
+            or not isinstance(key[1], str)
+            or date.fromisoformat(key[1]).isoformat() != key[1]
+            or key not in pending
+        ):
+            raise ValueError("unexpected_or_duplicate_window")
+        ref = pending.pop(key)
+        score_window(
+            receipt, ref.receipt_sha256, expected_pixels=ref.pixels, expected_mean=ref.mean
+        )
+        result = json.loads(receipt)
+        if ref.grid_sha256 != result["grid_sha256"] or ref.mask_sha256 != result["mask_sha256"]:
+            raise ValueError("spatial_reference_mismatch")
+        accepted.append((key, ref.receipt_sha256))
+    if pending:
+        raise ValueError("incomplete_batch")
+    manifest = json.dumps(sorted(accepted), separators=(",", ":")).encode()
+    return {
+        "status": "PASS_SCOPED",
+        "windows": len(accepted),
+        "manifest_sha256": hashlib.sha256(manifest).hexdigest(),
+    }
+
+
+def freeze_submission(
+    path: Path, windows: Iterable[tuple[tuple[str, str], bytes]], *, tenant: str, revision: str
+) -> str:
+    """Create a single write-once snapshot. Keep its returned digest separately."""
+    import os
+
+    if not all(type(v) is str and v.strip() and v == v.strip() for v in (tenant, revision)):
+        raise ValueError("invalid_scope")
+    rows = []
+    seen = set()
+    for key, receipt in windows:
+        if (
+            not isinstance(key, tuple)
+            or len(key) != 2
+            or not all(type(t) is str and t.strip() and t == t.strip() for t in key)
+            or date.fromisoformat(key[1]).isoformat() != key[1]
+            or key in seen
+        ):
+            raise ValueError("invalid_observation_id")
+        if type(receipt) is not bytes or freeze_window(json.loads(receipt)) != receipt:
+            raise ValueError("noncanonical_window")
+        seen.add(key)
+        rows.append([key, receipt.decode()])
+    if not rows:
+        raise ValueError("empty_submission")
+    raw = json.dumps([tenant, revision, sorted(rows)], separators=(",", ":")).encode()
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        draft = Path(folder) / "draft"
+        draft.write_bytes(raw)
+        draft.chmod(0o400)
+        os.link(draft, path)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def evaluate_submission(
+    path: Path,
+    expected_sha256: str,
+    controls: Mapping[tuple[str, str], WindowControl],
+    *,
+    tenant: str,
+    revision: str,
+) -> dict:
+    """Read the pinned bytes once. Controls are only supplied to this evaluator."""
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("submission_digest_mismatch")
+    owner, version, rows = json.loads(raw)
+    if (owner, version) != (tenant, revision):
+        raise ValueError("scope_mismatch")
+    result = score_batch(((tuple(key), receipt.encode()) for key, receipt in rows), controls)
+    return {**result, "submission_sha256": expected_sha256}

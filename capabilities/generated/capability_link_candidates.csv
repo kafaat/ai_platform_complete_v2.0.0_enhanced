@@ -84,6 +84,7 @@ DEC-001,test,tests_v9/test_irrigation_measured_evidence_journey_live_pg.py,3,app
 DEC-001,test,tests_v9/test_live_pg_evidence_guard.py,3,applied
 DEC-001,test,tests_v9/test_manual_measurement_evidence_binding.py,3,applied
 DEC-001,test,tests_v9/test_ndvi_evidence_policy.py,3,applied
+DEC-001,test,tests_v9/test_nl_gis_evidence_live_pg.py,3,applied
 DEC-001,test,tests_v9/test_operational_evidence_artefacts.py,3,applied
 DEC-001,test,tests_v9/test_orphan_evidence_live_consumers.py,3,applied
 DEC-001,test,tests_v9/test_planting_field_evidence.py,3,applied
@@ -1261,6 +1262,7 @@ FM-003,test,tests_v9/test_tts_network_boundary.py,3,applied
 FM-003,test,tests_v9/test_v204_field_forms_static.py,3,applied
 FM-003,test,tests_v9/test_video_stream_field_ownership_w0_07.py,3,applied
 FM-003,test,tests_v9/test_video_stream_inference_field_binding.py,3,applied
+FM-003,test,tests_v9/test_vis_field_eval.py,3,applied
 FM-003,test,tests_v9/test_weather_save_point_in_field_live_pg.py,3,applied
 FM-003,test,tests_v9/test_weather_solar_fields.py,3,applied
 FM-003,test,tests_v9/test_work_order_field_task_link_live_pg.py,3,applied
@@ -1519,6 +1521,7 @@ FM-006,test,tests_v9/test_energy_horizon_budget.py,3,applied
 FM-006,test,tests_v9/test_farm_ledger_cost_coverage_live_pg.py,3,applied
 FM-006,test,tests_v9/test_farmland_earthworks_cost_consumer.py,3,applied
 FM-006,test,tests_v9/test_farmland_fertilizer_cost_consumer.py,3,applied
+FM-006,test,tests_v9/test_ga_tool_cost.py,3,applied
 FM-006,test,tests_v9/test_nursery_economics.py,3,applied
 FM-006,test,tests_v9/test_rag_bm25_search_cost.py,3,applied
 FM-006,test,tests_v9/test_season_cost_reconciliation.py,3,applied
@@ -2865,6 +2868,7 @@ SAT-009,test,services/raster-service/test_field_tile_asset_cache.py,5,applied
 SAT-009,test,services/raster-service/test_field_window_crs_authority.py,3,applied
 SAT-009,test,services/raster-service/test_field_window_extent.py,3,applied
 SAT-009,test,services/raster-service/test_final_field_imagery_runtime_contract_static_20260626.py,3,applied
+SAT-009,test,services/raster-service/test_ga_remote_revision.py,3,applied
 SAT-009,test,services/raster-service/test_geo01_coverage.py,3,applied
 SAT-009,test,services/raster-service/test_geo03_pair.py,3,applied
 SAT-009,test,services/raster-service/test_geo_cold.py,3,applied

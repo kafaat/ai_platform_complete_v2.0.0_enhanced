@@ -7228,6 +7228,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_ga_remote_revision.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_geo_prepared.py",
     "kind": "tests"
   },
@@ -14536,6 +14540,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_ga_tool_cost.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_gap_closure_v6.py",
     "kind": "tests"
   },
@@ -15344,11 +15352,7 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_nl_gis_common_mask_drop.py",
-    "kind": "tests"
-  },
-  {
-    "path": "tests_v9/test_nl_gis_intent.py",
+    "path": "tests_v9/test_nl_gis_evidence_live_pg.py",
     "kind": "tests"
   },
   {
@@ -17016,6 +17020,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_vis_field_eval.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_vis_masks.py",
     "kind": "tests"
   },
@@ -17037,6 +17045,10 @@
   },
   {
     "path": "tests_v9/test_vllm_jais_runtime_contract.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_vllm_operator_choice.py",
     "kind": "tests"
   },
   {
@@ -17313,6 +17325,10 @@
   },
   {
     "path": "tools/eo_acceptance/tests/test_experiments.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tools/eo_acceptance/tests/test_ga_window.py",
     "kind": "tests"
   },
   {
