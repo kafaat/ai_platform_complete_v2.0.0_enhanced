@@ -23245,7 +23245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5e2b3354d4caed27faf25b9bdbcd3f163b0c54293fcb5f6c096f5798ae19f23f"
+          "content": "5d9888cc3a2e7ca45db6af6d93d322ab129b6c78fb55c5dc99aa150ef786694f"
         }
       ],
       "name": "services/ai_agronomist/evidence_contract.py",
@@ -28115,7 +28115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "061c9b8cd5b695251a2456591f3047f046626c79d59a7b32f4712bdec287596a"
+          "content": "9e256bbfeafe5505909549c35e19e214a0706937923821dfaedb29239561e9f1"
         }
       ],
       "name": "services/raster-service/owner_sources.sha256",
@@ -33655,7 +33655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4ee577409183246b2ecc21ea3b7a79fa2d6673c5fb917a21860fa23b00d5dc56"
+          "content": "0827479f07430ed9743bbd46848a9bf1aaf1f48af3bca2168e38e2195edebe32"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
