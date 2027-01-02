@@ -7690,6 +7690,28 @@
     ]
   },
   {
+    "path": "tests_v9/test_advisor_shows_measurements.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SAT-004",
+        "score": 8,
+        "signals": [
+          "content:NDMI",
+          "dedup:NDMI=ndmi"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_aquifer_budget_live_pg.py",
     "kind": "tests",
     "candidates": [
