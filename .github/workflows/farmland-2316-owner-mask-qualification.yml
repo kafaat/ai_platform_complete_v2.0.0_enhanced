@@ -1,0 +1,76 @@
+name: Farmland 2316 owner mask isolated qualification
+on:
+  push:
+    branches: [qualification/farmland-2316-mask-gen-d5671c2]
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/qualification/farmland-2316-mask-gen-d5671c2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Confirm source and focused field-mask regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
+          test "$(git rev-parse HEAD^{tree})" = '293c9f00ff7290c1240e416920e010579efdca4f'
+          test -z "$(git status --porcelain)"
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
+          paths=(services/sahool-platform/api/raster_service_client.py services/sahool-platform/api/routers/nl_gis.py tests_v9/test_nl_gis_common_mask_drop.py tests_v9/test_w1_21_ndvi_raster_readers.py tests_v9/test_nl_gis_evidence_live_pg.py)
+          ruff check "${paths[@]}"
+          ruff format --check "${paths[@]}"
+          mkdir -p "$RUNNER_TEMP/farmland-2316-mask"
+          python -m pytest -q -p no:cacheprovider tests_v9/test_nl_gis_common_mask_drop.py tests_v9/test_w1_21_ndvi_raster_readers.py --junitxml="$RUNNER_TEMP/farmland-2316-mask/focused.xml"
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root = ET.parse(pathlib.Path(os.environ["RUNNER_TEMP"])/"farmland-2316-mask/focused.xml").getroot()
+          cases = root.findall(".//testcase")
+          assert cases and not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          print("FOCUSED_NO_SKIP", len(cases))
+          PY
+      - name: Official regeneration and final validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+      - name: Package generated changes for review only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check HEAD
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          def names(*args):
+              return [s for s in git(*args).decode().split("\0") if s]
+          extra=names("ls-files","-z","--others","--exclude-standard")
+          assert not extra, ("unexpected untracked files", extra)
+          paths=names("diff","--name-only","-z","HEAD")
+          assert paths
+          assert all(pathlib.Path(p).is_file() and not pathlib.Path(p).is_symlink() for p in paths), paths
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"farmland-2316-mask"
+          rows=[{"path":p,"blob":git("hash-object",p).decode().strip(),"sha256":hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()} for p in sorted(paths)]
+          patch=git("diff","--binary","HEAD","--",*paths)
+          (out/"generated.patch").write_bytes(patch)
+          manifest={"source":git("rev-parse","HEAD").decode().strip(),"tree":git("rev-parse","HEAD^{tree}").decode().strip(),"patch_sha256":hashlib.sha256(patch).hexdigest(),"files":rows}
+          (out/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-2316-mask-generated
+          path: ${{ runner.temp }}/farmland-2316-mask/
+          if-no-files-found: error
+          retention-days: 7
