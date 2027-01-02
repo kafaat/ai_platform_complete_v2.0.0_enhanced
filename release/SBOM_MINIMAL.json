@@ -33625,7 +33625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5b4d813cbcfcc7aa72955b772784b3ad3bd6a200eeff79621356e6712e2323e6"
+          "content": "4ee577409183246b2ecc21ea3b7a79fa2d6673c5fb917a21860fa23b00d5dc56"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -34755,7 +34755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "df37a8562aa9302769d75694f6832c74a30f6139bd2d381c50aaecf4de70518e"
+          "content": "448af35d1139787190809378dab2e81f2f71b4b3c1d3dcee372825d61545f64a"
         }
       ],
       "name": "services/sahool-platform/api/routers/nl_gis.py",
