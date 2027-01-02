@@ -1202,11 +1202,9 @@ async def field_timeseries(
 ):
     """السلسلة الزمنيّة الحقيقيّة لمتوسّط المؤشّر للحقل عبر التواريخ المتاحة.
 
-    لكلّ تاريخ يبني شبكة المؤشّر من COG الحقل المقصوص ويأخذ متوسّطها الحقيقي
-    (real_data). يجمّعها شهريّاً ويحسب الاتّجاه/الشذوذ عبر time_series. صدق:
-    لا COG ⇒ نقطة محذوفة (لا تُخترع قيمة)؛ لا نقاط حقيقيّة ⇒ available=False.
-
-    أُزيل x_agent_token (كان مُعلَناً بلا فرض — مسار متصفّح). التفويض عبر ملكيّة الحقل.
+    تُحسب المتوسطات من ملفات COG بعد التحقّق من ملكيّة الحقل. عند غياب النقاط
+    تكون available=False، ولا يثبت الغياب إلا بقراءة المخزن للفترة المطلوبة.
+    يحدّد query_window بداية الفترة ونهايتها غير المشمولة حتى لو خلا الأرشيف.
     """
     import db_persist
 
@@ -1243,12 +1241,10 @@ async def field_timeseries(
         window is not None,
     )
     if not points:
-        proved = strict and await field_series.is_absent(field_id, index, window, since, before)
-        answer = rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
-        if proved:
-            # A selected window can be empty for many different queries.
-            answer["query_window"] = rhp.asked_days(since, before)
-        return answer
+        answer = await field_series.empty_series(
+            field_id, index, out_index, dates_list, window, rejected, strict, since, before
+        )
+        return answer | gaps
 
     import time_series as ts
 

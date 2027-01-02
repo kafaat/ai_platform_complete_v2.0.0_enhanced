@@ -83,6 +83,18 @@ async def is_absent(field_id, index, window, since, before) -> bool:
         raise HTTPException(503, "raster_lookup_failed") from e
 
 
+async def empty_series(
+    field_id, index, display_index, dates, window, rejected, strict, since, before
+):
+    """Return absence only for the store lookup that actually ruled out an image."""
+    proved = strict and await is_absent(field_id, index, window, since, before)
+    answer = rhp.no_series(field_id, display_index, dates, window, rejected, proved)
+    if proved:
+        # The selected range may be empty for many different requested days.
+        answer["query_window"] = rhp.asked_days(since, before)
+    return answer
+
+
 def _matches_grid_day(real: dict, day: str) -> bool:
     """A foreign grid proves neither a value nor the absence of one on this day."""
     dates = [real.get("date")]
