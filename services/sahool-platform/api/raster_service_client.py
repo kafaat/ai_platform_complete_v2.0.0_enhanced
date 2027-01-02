@@ -370,9 +370,21 @@ async def get_field_timeseries_or_none(
         return None
 
 
+def _check_observation_status(data: dict[str, Any]) -> None:
+    """Older replies omit flags; explicit flags must agree with nonempty observations."""
+    if data.get("points") and (
+        data.get("absence_confirmed", False) is not False
+        or data.get("imagery_outside_window", False) is not False
+        or data.get("available", True) is not True
+        or data.get("real_data", True) is not True
+    ):
+        raise ValueError("observations contradict raster status")
+
+
 def _series_gaps(data: dict[str, Any], field_id: str, index: str) -> set[str]:
     if data.get("field_id", field_id) != field_id or data.get("index", index) != index:
         raise ValueError("wrong raster series")
+    _check_observation_status(data)
     gaps = data.get("unreadable_dates", [])
     if not isinstance(gaps, list) or not all(isinstance(day, str) for day in gaps):
         raise ValueError("invalid raster gaps")
@@ -1232,8 +1244,7 @@ def _approved_scope(answer, field_id, tenant_id):
         or answer.get("tenant_id", tenant_id) != tenant_id
     ):
         raise ValueError("raster answered for something else")
-    if answer.get("points") and answer.get("absence_confirmed", False) is not False:
-        raise ValueError("approved observations contradict absence status")
+    _check_observation_status(answer)
 
 
 def _approved_observation(point, field_id, tenant_id):

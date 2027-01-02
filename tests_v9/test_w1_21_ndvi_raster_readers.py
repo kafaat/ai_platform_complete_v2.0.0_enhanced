@@ -524,6 +524,9 @@ async def test_a_point_raster_only_shows_is_no_observation_for_any_reader(monkey
         "boolean_revision",
         "conflicting_absence",
         "malformed_absence",
+        "available",
+        "real_data",
+        "imagery_outside_window",
     ],
 )
 async def test_approved_read_scope_and_day(monkeypatch, single, fault):
@@ -553,6 +556,8 @@ async def test_approved_read_scope_and_day(monkeypatch, single, fault):
         reply.update(points=[], absence_confirmed=True, tenant_id="other")
     elif fault == "conflicting_absence":
         reply["absence_confirmed"] = True
+    elif fault in ("available", "real_data", "imagery_outside_window"):
+        reply[fault] = fault == "imagery_outside_window"
     elif fault == "malformed_absence":
         reply["absence_confirmed"] = 0
     elif fault == "boolean_revision":

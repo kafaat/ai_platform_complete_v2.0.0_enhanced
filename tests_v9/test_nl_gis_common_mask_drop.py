@@ -784,3 +784,37 @@ async def test_cancel_scan_drains_active_and_queued_reads(monkeypatch, limit):
     finally:
         release.set()
         await asyncio.gather(*[scan, *(asyncio.all_tasks() - before)], return_exceptions=True)
+
+
+@pytest.mark.parametrize("stage", ["plain", "masked"])
+@pytest.mark.parametrize(
+    "flag,value",
+    [
+        ("absence_confirmed", True),
+        ("absence_confirmed", 0),
+        ("available", False),
+        ("real_data", False),
+        ("imagery_outside_window", True),
+    ],
+)
+async def test_contradictory_series_cannot_drive_drop(monkeypatch, stage, flag, value):
+    points = [
+        {"datetime": day, "scene_id": day, "mean": 0.5, "quality_gate_passed": True}
+        for day in ("2026-11-10", "2026-10-31")
+    ]
+
+    async def read(path, *, params, **kwargs):
+        if path.endswith("/available-dates"):
+            return {"dates": [{"date": row["datetime"], "has_cog": True} for row in points]}
+        body = {"points": points, "real_data": True, "available": True}
+        masked = params.get("common_mask") == "true"
+        if masked:
+            body.update(
+                points=[dict(row, common_mask_mean=0.5) for row in points], common_mask=_mask()
+            )
+        if stage == ("masked" if masked else "plain"):
+            body[flag] = value
+        return body
+
+    monkeypatch.setattr(rsc, "raster_get_json", read)
+    assert await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True) is None
