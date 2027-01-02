@@ -321,7 +321,7 @@ async def test_spray_save_checks_the_actual_two_hours_before_writing(monkeypatch
             assert exc.value.detail["reason_code"] == "weather_window_not_safe"
 
 
-@pytest.mark.parametrize("following", ["missing", "rain", "calm"])
+@pytest.mark.parametrize("following", ["missing", "rain", "calm", "partial_start", "precision"])
 def test_future_spray_signal_requires_a_complete_safe_pair(following):
     from core.weather_signals import SPRAY_WINDOW_OPEN, spray_signals_from_operation_plan
 
@@ -336,13 +336,28 @@ def test_future_spray_signal_requires_a_complete_safe_pair(following):
     item["frames"] = [frame(0, True), frame(1, False)]
     if following != "missing":
         item["frames"].append(frame(2, following == "rain"))
+    if following == "partial_start":
+        item["frames"][1]["weather_time"] = "2026-07-08T13:59"
+    elif following == "precision":
+        item["frames"][2]["weather_time"] = "2026-07-08T14:00:00.0000001"
     signals = spray_signals_from_operation_plan({"operations": [item]})
     assert any(s.signal_type == SPRAY_WINDOW_OPEN for s in signals) is (following == "calm")
 
 
 @pytest.mark.parametrize(
     "case",
-    ["empty", "missing", "stale", "rain", "nearest", "ambiguous", "mismatch", "corrupt_time"],
+    [
+        "empty",
+        "missing",
+        "stale",
+        "rain",
+        "nearest",
+        "ambiguous",
+        "mismatch",
+        "corrupt_time",
+        "partial_start",
+        "precision",
+    ],
 )
 @pytest.mark.asyncio
 async def test_spray_save_rechecks_both_hours_despite_recommended_flag(monkeypatch, case):
@@ -356,6 +371,10 @@ async def test_spray_save_rechecks_both_hours_despite_recommended_flag(monkeypat
         frames.pop()
     elif case == "rain":
         frames[1]["operation"] = {"safe": False, "limiting_factors": ["rain_present"]}
+    elif case == "partial_start":
+        frames[0]["weather_time"] = "2026-07-08T15:59"
+    elif case == "precision":
+        frames[1]["weather_time"] = "2026-07-08T16:00:00.0000001"
     elif case == "corrupt_time":
         frames[1]["sample"] = {"time_resolution": []}
     elif case == "nearest":

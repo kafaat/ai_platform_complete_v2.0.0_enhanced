@@ -12,8 +12,16 @@ def weather_frame_stale(cache_state, upstream_error) -> bool:
     return bool(upstream_error) or cache_state not in (None, "fresh", "refreshed")
 
 
+# fromisoformat truncates sub-microsecond digits and normalizes offset minutes.
+# Only discard precision when every discarded digit is zero.
+_OBSERVATION = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
+    r"(?::[0-9]{2}(?:[.][0-9]{1,6}0*)?)?(?:Z|[+-][0-9]{2}:?[0-5][0-9])?"
+)
+
+
 def _hour_stamp(value) -> datetime | None:
-    if not isinstance(value, str) or "T" not in value:
+    if not isinstance(value, str) or not _OBSERVATION.fullmatch(value):
         return None
     try:
         return datetime.fromisoformat(value)
