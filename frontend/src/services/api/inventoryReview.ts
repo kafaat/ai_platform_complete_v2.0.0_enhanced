@@ -41,7 +41,9 @@ export async function getBatchReview(batchId: string, expectedAuthScope: string)
       !Number.isSafeInteger(row.hold_revision) || row.hold_revision < 0 || !Number.isSafeInteger(row.hold_revision + 1) ||
       !Number.isSafeInteger(row.lab_report_count) || row.lab_report_count < 0 ||
       typeof row.on_hold !== 'boolean' || typeof row.recalled !== 'boolean' ||
-      typeof row.lab_release_invalidated !== 'boolean') {
+      typeof row.lab_release_invalidated !== 'boolean' ||
+      (row.on_hold && row.hold_revision === 0) || (row.recalled && !row.on_hold) ||
+      (row.lab_release_invalidated && (row.on_hold || row.lab_report_count === 0))) {
     throw new Error('Invalid inventory batch review');
   }
   return row;
@@ -60,7 +62,9 @@ export async function submitBatchDecision(
   );
   if (getAuthScope() !== expectedAuthScope || data?.batch_id !== batch.batch_id || data.item_id !== batch.item_id ||
       data.hold_revision !== batch.hold_revision + 1 || data.on_hold !== (decision.action !== 'release') ||
-      (decision.action === 'recall' && (typeof data.recall_alert_id !== 'string' || !data.recall_alert_id.trim()))) {
+      (decision.action === 'recall'
+        ? typeof data.recall_alert_id !== 'string' || !data.recall_alert_id.trim()
+        : data.recall_alert_id != null)) {
     throw new Error('Unexpected inventory decision receipt');
   }
   return data;

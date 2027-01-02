@@ -1273,6 +1273,90 @@ def test_recall_alert_atomicity_replay_visibility_and_debit_refusal(monkeypatch)
     _run(monkeypatch, case, flag=True)
 
 
+@pytest.mark.parametrize("prior", ["null", "empty", "sampled_on", "reported_on", "bad_date"])
+def test_incomplete_lab_history_requires_new_evidence_and_explicit_release(monkeypatch, prior):
+    """A partial historical report cannot release the lot or strand it on hold."""
+    import json
+
+    from api.inventory_models import InventoryBatchHoldRequest, InventoryLabEvidence
+    from api.routers.inventory import add_inventory_batch, list_inventory_items
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        owner = _user(live.tenant)
+        today = await live.owner.fetchval("SELECT CURRENT_DATE")
+        doc = str(uuid.uuid4())
+        new = InventoryLabEvidence(
+            doc_id=doc,
+            version=1,
+            laboratory="lab",
+            sample_id="sample",
+            result="pass",
+            sampled_on=today.isoformat(),
+            reported_on=today.isoformat(),
+        )
+
+        async def command(action, revision, evidence=None):
+            req = InventoryBatchHoldRequest(
+                action=action,
+                expected_revision=revision,
+                batch_id=live.batch_id,
+                reason="review",
+                lab_evidence=evidence,
+            )
+            return await add_inventory_batch(live.item_id, req, idem=str(uuid.uuid4()), user=owner)
+
+        await command("hold", 0)
+        old = {"doc_id": "old", "version": 1, "result": "pass"}
+        if prior in {"sampled_on", "reported_on"}:
+            old[prior] = today.isoformat()
+        if prior == "bad_date":
+            old.update(sampled_on=None, reported_on="not-a-date")
+        record = {"evidence": [] if prior == "empty" else old} if prior != "null" else None
+        await live.owner.execute(
+            "UPDATE inventory_batches SET lab_reports=$1::jsonb WHERE batch_id=$2",
+            json.dumps([record]),
+            live.batch_id,
+        )
+        with pytest.raises(HTTPException) as blocked:
+            await command("release", 1)
+        assert (blocked.value.status_code, blocked.value.detail) == (
+            422,
+            "inventory_lab_document_unavailable",
+        )
+        try:
+            await live.owner.execute(
+                """INSERT INTO documents (doc_id,tenant_id,category,title,storage_ref)
+                   VALUES ($1,$2::uuid,'lab_result','QA','report.new')""",
+                doc,
+                live.tenant,
+            )
+            if prior in {"sampled_on", "reported_on"}:
+                yesterday = (today - timedelta(days=1)).isoformat()
+                outdated = new.model_copy(
+                    update={"sampled_on": yesterday, "reported_on": yesterday}
+                )
+                with pytest.raises(HTTPException) as stale:
+                    await command("record_lab", 1, outdated)
+                assert (stale.value.status_code, stale.value.detail) == (
+                    409,
+                    "inventory_lab_older_report",
+                )
+            try:
+                receipt = await command("record_lab", 1, new)
+            except HTTPException as exc:
+                pytest.fail(f"Valid same-day replacement rejected: {exc.status_code} {exc.detail}")
+            assert receipt["on_hold"] and receipt["hold_revision"] == 2
+            assert (await list_inventory_items(user=owner))[0]["total_quantity"] == 0
+            assert (await command("release", 2))["on_hold"] is False
+            assert (await list_inventory_items(user=owner))[0]["total_quantity"] == 10
+            assert (await live.stock(), await live.operations()) == (10.0, 0)
+        finally:
+            await live.owner.execute("DELETE FROM documents WHERE doc_id=$1", doc)
+
+    _run(monkeypatch, case, flag=True)
+
+
 @pytest.mark.parametrize(
     "change",
     [

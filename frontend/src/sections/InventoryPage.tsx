@@ -282,11 +282,14 @@ function BatchReviewForm({ scope, tenant }: { scope: string; tenant: string }) {
         : action === 'hold' ? 'حُجزت الدفعة' : 'رُفع الحجز عن الدفعة';
       setReceipt(`${message} · ${batch.batch_id} · المراجعة ${result.hold_revision}`);
     } catch (err) {
-      const status = asApiError(err).response?.status;
+      const response = asApiError(err).response;
+      const status = response?.status;
       if (status === 409 || status === 404 || status === 403) {
         resetReview();
         setError(status === 403 ? 'لا تملك صلاحية تنفيذ الإجراء.'
           : 'تعذّر تنفيذ الإجراء. راجع الفحص وحالة الدفعة ثم اجلبها مجددًا.');
+      } else if (action === 'release' && status === 422 && response?.data?.detail === 'inventory_lab_document_unavailable') {
+        setError('تعذّر التحقق من وثيقة الفحص. يلزم فحص جديد.');
       } else {
         setError(status === 422 ? 'راجع البيانات وتواريخ الفحص وصلاحية إصدار الوثيقة.'
           : 'لم يتأكد حفظ الإجراء. تحقّق من الدفعة أو أعد المحاولة بنفس البيانات.');

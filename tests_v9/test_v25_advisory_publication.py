@@ -327,7 +327,7 @@ async def scene_state(monkeypatch, day, mean, *, gate=True):
     ).to_dict()
 
 
-async def ask_about_scene(monkeypatch, current, day):
+async def ask_about_scene(monkeypatch, current, day, *, persisted=True):
     """The whole answer with generation allowed, and the model that may have been called."""
     current["ai_context_pack"] = {
         "field_id": FIELD,
@@ -350,7 +350,7 @@ async def ask_about_scene(monkeypatch, current, day):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     receipt = {
         "status": "recorded",
-        "persisted": True,
+        "persisted": persisted,
         "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
         "entity_id": FIELD,
     }
@@ -540,3 +540,27 @@ def test_owner_accepts_full_evidence_budget_and_rejects_oversize_before_event(mo
 def test_selected_scene_request_requires_a_calendar_day(value):
     with pytest.raises(ValidationError):
         AdvisorQuery(field_id=FIELD, question="q", selected_imagery_date=value)
+
+
+@pytest.mark.parametrize("persisted", [False, True])
+async def test_measurement_receipt_status(monkeypatch, persisted):
+    day = "2026-09-14"
+    current = state()
+    current["spectral"] = {
+        "indices": {"ndvi": 0.73},
+        "quality_status": "validated",
+        "operational_eligible": True,
+        "limitations": ["spectral_water_confirmation_unavailable"],
+        "index_provenance": {"ndvi": {"acquisition_date": day}},
+    }
+    current["availability"]["spectral"] = True
+    rehash(current)
+    result, generated = await ask_about_scene(monkeypatch, current, day, persisted=persisted)
+    generated.assert_not_awaited()
+    limits = result["advisory"]["limitations"]
+    assert ("0.73" in result["answer_ar"]) is persisted
+    assert ("answered_by_measurement_evidence_only" in limits) is persisted
+    assert ("measurement_receipt_unconfirmed" in limits) is not persisted
+    expected = "answered_by_measurement" if persisted else "measurement_receipt_unconfirmed"
+    assert result["generation_status"] == expected
+    assert result["guardrail_result"]["generation_status"] == expected

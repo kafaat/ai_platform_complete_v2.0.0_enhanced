@@ -26,6 +26,7 @@ import asyncio
 import json as _json
 import math
 import os
+from datetime import UTC, date, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -118,7 +119,10 @@ async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
 def _finite(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) else None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _common_mask_pair(latest: dict, prev: dict) -> tuple[float, float, float] | str:
@@ -129,21 +133,49 @@ def _common_mask_pair(latest: dict, prev: dict) -> tuple[float, float, float] | 
     the same pixels, and only when raster's mask status is ``ok`` and its coverage reaches the
     owner's ``min_common_coverage``. Returns ``(latest, prev, coverage)`` or a reason string.
     """
+    if not isinstance(latest, dict) or not isinstance(prev, dict):
+        return "invalid_scene_pair"
+    for point in (latest, prev):
+        day = point.get("datetime")
+        try:
+            if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+                return "invalid_scene_date"
+        except ValueError:
+            return "invalid_scene_date"
+    if latest["datetime"] > datetime.now(UTC).date().isoformat():
+        return "future_scene_date"
+    if latest["datetime"] <= prev["datetime"]:
+        return "invalid_scene_order"
     mask = latest.get("common_mask")
-    if not isinstance(mask, dict):
+    previous_mask = prev.get("common_mask")
+    if not isinstance(mask, dict) or not isinstance(previous_mask, dict):
         return "common_mask_unreported"
+    if previous_mask != mask:
+        return "common_mask_mismatch"
     if mask.get("status") != "ok":
         return str(mask.get("reason") or f"common_mask_{mask.get('status') or 'unreported'}")
+    # A scene-union mask is diagnostic, not measured coverage of the owner field.
+    if mask.get("field_mask_basis") != "saved_field_geometry":
+        return "owner_field_mask_unverified"
     ratio = _finite(mask.get("common_coverage_ratio"))
     minimum = _finite(mask.get("min_common_coverage"))
-    if ratio is None or minimum is None:
+    if (
+        ratio is None
+        or minimum is None
+        or _finite(previous_mask.get("common_coverage_ratio")) is None
+        or _finite(previous_mask.get("min_common_coverage")) is None
+    ):
         return "common_coverage_unreported"
+    if not 0 < ratio <= 1 or not 0 <= minimum <= 1:
+        return "invalid_common_coverage"
     if ratio < minimum:
         return "common_coverage_below_min"
     latest_cm = _finite(latest.get("common_mask_mean"))
     prev_cm = _finite(prev.get("common_mask_mean"))
     if latest_cm is None or prev_cm is None:
         return "scene_excluded_from_common_mask"
+    if not -1 <= latest_cm <= 1 or not -1 <= prev_cm <= 1:
+        return "invalid_common_ndvi"
     return latest_cm, prev_cm, ratio
 
 
@@ -200,10 +232,14 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     for field, points in zip(candidates, readings, strict=True):
         if points is None:
             continue  # عُدّ أعلاه في raster_unavailable
-        if len(points) < 2:
+        if isinstance(points, list) and len(points) < 2:
             insufficient += 1  # لا قراءتين مرصودتين ⇒ مجهول، لا «بلا انخفاض»
             continue
-        pair = _common_mask_pair(points[0], points[1])
+        pair = (
+            _common_mask_pair(points[0], points[1])
+            if isinstance(points, list) and len(points) == 2
+            else "invalid_scene_pair"
+        )
         if isinstance(pair, str):  # لا قناع مشترك صالح ⇒ «المقارنة غير متاحة» بسببها، لا رقم
             unavailable_reasons[pair] = unavailable_reasons.get(pair, 0) + 1
             unavailable_fields.append({"field_id": field.get("field_id"), "reason": pair})
@@ -213,7 +249,15 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
             not_comparable += 1  # لا نسبة انخفاض معرَّفة ⇒ مجهول
             continue
         drop_pct = (prev - latest) / prev * 100
-        if drop_pct < threshold:
+        if not math.isfinite(drop_pct):
+            not_comparable += 1
+            continue
+        at_threshold = math.isclose(drop_pct, threshold, rel_tol=1e-12)
+        if (
+            drop_pct <= 0
+            or (at_threshold and slots.get("strict_threshold"))
+            or (not at_threshold and drop_pct < threshold)
+        ):
             continue
         items.append(
             {
@@ -328,8 +372,8 @@ def _partial_note_ar(coverage: dict, count: int) -> str:
     not_comparable = int(coverage.get("not_comparable") or 0)
     if not_comparable:
         parts.append(
-            f"{not_comparable} من {coverage.get('fields_scanned')} حقل قراءته السابقة ≤ 0"
-            " فلا نسبة انخفاض معرَّفة"
+            f"{not_comparable} من {coverage.get('fields_scanned')} حقل لا يمكن حساب نسبة"
+            " انخفاضه (قراءة سابقة ≤ 0 أو نسبة غير منتهية)"
         )
     cm_unavailable = int(coverage.get("comparison_unavailable") or 0)
     if cm_unavailable:

@@ -360,7 +360,8 @@ def test_the_two_names_free_no_other_product():
 def test_a_confirmed_image_is_told_without_the_sentence(monkeypatch):
     _at_fixture_time(monkeypatch)
     current = owner_state(spectral=_image([]))
-    assert "/spectral/water_stress/independent_evidence_count" in fact_catalog(
+    # A confirmed image still supplies NDVI. Its evidence count is metadata.
+    assert "/spectral/water_stress/independent_evidence_count" not in fact_catalog(
         current, field_id=FIELD
     )
     for question in ("كم NDVI؟", "ما قياسات الحقل؟"):
