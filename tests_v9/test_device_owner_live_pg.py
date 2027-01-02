@@ -251,6 +251,7 @@ async def test_device_twin_opt_in_returns_receipt_coverage_not_sla(monkeypatch, 
         rows = {r["device_id"]: r for r in result["devices"]}
         assert set(rows) == {observed, unobserved}
         assert all("battery" in r["missing_signals"] for r in rows.values())
+        assert "freshness" in rows[unobserved]["missing_signals"]
         if include:
             period = result["monthly_coverage"]
             assert period["start"] == start.isoformat()
