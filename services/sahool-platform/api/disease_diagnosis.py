@@ -205,7 +205,13 @@ def diagnose(crop: str, symptoms: list[str]) -> DiagnosisResult:
 
     candidates.sort(key=lambda c: c.confidence, reverse=True)
 
-    if not candidates:
+    categories = {candidate.category for candidate in candidates}
+    if "nutrient" in categories and categories.intersection({"disease", "pest"}):
+        next_step = (
+            "تتداخل أعراض نقص العناصر والآفات أو الأمراض. اطلب تحليل تربة أو نسيج مختبري "
+            "ووثّق الأعراض بصورة يعاينها مهندس زراعي قبل أي تسميد أو مبيد."
+        )
+    elif not candidates:
         next_step = (
             "لا تطابق واضح مع الأعراض المُدخَلة. أضف صورة عالية الدقّة وأنشئ "
             "نقطة استكشاف (scouting pin)، أو استشر مهندساً زراعيّاً."

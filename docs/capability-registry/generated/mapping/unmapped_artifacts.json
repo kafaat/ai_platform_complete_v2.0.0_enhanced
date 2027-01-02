@@ -3952,6 +3952,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v355_alert_investigations.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v355_alert_investigations.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v35_activities.sql",
     "kind": "database"
   },
@@ -7640,6 +7648,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/alert_investigation.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/alert_models.py",
     "kind": "backend"
   },
@@ -9408,6 +9420,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/core/input_review.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/core/internal_orchestrator.py",
     "kind": "backend"
   },
@@ -9521,6 +9537,10 @@
   },
   {
     "path": "services/sahool-platform/core/prod_readiness.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/sahool-platform/core/product_registration.py",
     "kind": "backend"
   },
   {
@@ -14060,15 +14080,15 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_device_owner_live_pg.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_device_telemetry_time_identity.py",
     "kind": "tests"
   },
   {
     "path": "tests_v9/test_diagnose_crop_normalisation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_disease_differential.py",
     "kind": "tests"
   },
   {
@@ -14821,6 +14841,14 @@
   },
   {
     "path": "tests_v9/test_ingest_projection.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_input_review.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_input_review_live_pg.py",
     "kind": "tests"
   },
   {
@@ -16481,6 +16509,10 @@
   },
   {
     "path": "tests_v9/test_shared_battery_settlement_simulation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_sharing_key_revoke_live_pg.py",
     "kind": "tests"
   },
   {

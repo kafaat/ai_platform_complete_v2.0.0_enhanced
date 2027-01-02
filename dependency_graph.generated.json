@@ -1,5 +1,5 @@
 {
-  "edge_count": 1832,
+  "edge_count": 1843,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3142,6 +3142,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/alert_investigation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://alert_investigations",
+      "to": "db://alert_investigations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/alert_investigation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://alerts",
+      "to": "db://alerts",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3233,6 +3253,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/scheduler.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://alerts",
+      "to": "db://alerts",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/core/input_review.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4279,6 +4309,16 @@
       "relation": "READS",
       "resource": "db://dispatch_decisions",
       "to": "db://dispatch_decisions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/alert_investigation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://documents",
+      "to": "db://documents",
       "to_kind": "resource"
     },
     {
@@ -6012,6 +6052,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/agro_intelligence.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/automation.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6582,6 +6632,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/core/input_review.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/tests/test_extension_rules.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7113,6 +7173,16 @@
     },
     {
       "evidence": "services/sahool-platform/core/farm_operations_ledger.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inventory_batches",
+      "to": "db://inventory_batches",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/core/input_review.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8422,6 +8492,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/inventory.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://market_products",
+      "to": "db://market_products",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/core/input_review.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://market_products",
+      "to": "db://market_products",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/harvest_traceability.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8429,6 +8519,16 @@
       "relation": "READS",
       "resource": "db://market_sales_listings",
       "to": "db://market_sales_listings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/core/input_review.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://market_suppliers",
+      "to": "db://market_suppliers",
       "to_kind": "resource"
     },
     {
@@ -14502,6 +14602,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/alert_investigation.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://alert_investigations",
+      "to": "db://alert_investigations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -18340,9 +18450,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 1103,
+    "READS": 1113,
     "ROUTES_TO": 89,
-    "WRITES": 565
+    "WRITES": 566
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -18357,8 +18467,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1671,
-      "resolved": 1668,
+      "observed": 1682,
+      "resolved": 1679,
       "unresolved_component_paths": 0
     }
   }

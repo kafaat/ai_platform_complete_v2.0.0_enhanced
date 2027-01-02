@@ -144,7 +144,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 78. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 79. Live proofs that no other step runs (restricted role, on copies of the database)
 80. Field ownership and cross-role proofs on the migrated database copy
-    - Creates a separate copy named `sahool_field_proofs` and requires 157 passing cases across ten files using separate application and test administrator roles.
+    - Uses separate application and test administrator roles on a copy named `sahool_field_proofs`. All 163 cases across 16 files must pass, including private alert investigations and inventory review.
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires every case
 it names without skips, failures or duplicates. These include NDVI ownership and date-window

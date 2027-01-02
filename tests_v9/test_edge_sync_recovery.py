@@ -66,13 +66,33 @@ async def test_timeout_restart_replay_keeps_entire_envelope(sync, respx_mock):
     assert restarted.queue_size() == 0
 
 
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"status": "ok"},
+        {"status": "stored"},
+        {"status": "stored", "idempotency_key": "wrong"},
+        {"status": "duplicate_ignored", "idempotency_key": "wrong"},
+    ],
+)
 @pytest.mark.asyncio
-async def test_http_200_without_matching_receipt_is_not_sync_success(sync, respx_mock):
-    respx_mock.post("https://edge.example.test/v1/edge/sync").mock(
-        return_value=httpx.Response(200, json={"status": "ok"})
-    )
+async def test_http_200_without_matching_receipt_is_not_sync_success(sync, respx_mock, receipt):
+    route = respx_mock.post("https://edge.example.test/v1/edge/sync")
+    route.mock(return_value=httpx.Response(200, json=receipt))
     assert await sync.sync_result("pest_detection", observation()) is False
     assert sync.queue_size() == 1
+    sent = json.loads(route.calls[0].request.content)
+    restarted = type(sync)(sync.cloud_url, sync.token, sync.sync_dir)
+    assert await restarted.process_queue() == 0
+    assert restarted.queue_size() == 1
+    route.mock(
+        return_value=httpx.Response(
+            200, json={"status": "stored", "idempotency_key": sent["idempotency_key"]}
+        )
+    )
+    assert await restarted.process_queue() == 1
+    assert restarted.queue_size() == 0
+    assert all(json.loads(call.request.content) == sent for call in route.calls)
 
 
 def test_offline_envelope_has_identity_and_distinct_measurements(sync):
@@ -271,3 +291,60 @@ async def test_a_tenant_envelope_without_an_assertion_key_stays_queued(tmp_path,
     assert await svc.sync_result("pest_detection", data, tenant_id=_TENANT_B) is False
     assert not route.called, "never sent under the bearer's tenant instead"
     assert svc.queue_size() == 1, "kept for a retry once the key is configured"
+
+
+@pytest.mark.asyncio
+async def test_one_sender_and_cancelled_delivery_reuses_key(sync, monkeypatch):
+    import asyncio
+
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    keys = []
+
+    async def send(client, item):
+        keys.append(item["idempotency_key"])
+        started.set()
+        await gate.wait()
+
+    monkeypatch.setattr(sync, "_send", send)
+    task = asyncio.create_task(sync.sync_result("pest_detection", observation()))
+    await asyncio.wait_for(started.wait(), 5)
+    try:
+        assert await asyncio.wait_for(sync.process_queue(), 5) == 0
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    gate.set()
+    assert await sync.process_queue() == 1
+    assert keys == [keys[0]] * 2 and sync.queue_size() == 0
+
+
+@pytest.mark.asyncio
+async def test_complete_envelope_needs_no_rewrite_and_blank_tenant_cannot_fall_back(
+    sync, monkeypatch
+):
+    first = sync.queue_result("pest_detection", observation())
+    envelope = json.loads(first.read_text(encoding="utf-8"))
+    first.write_text(json.dumps(dict(envelope, tenant_id="")), encoding="utf-8")
+    other = sync.queue_result("pest_detection", observation())
+
+    def full(*args):
+        raise OSError("disk full")
+
+    async def send(client, item):
+        sync._headers(item)
+
+    monkeypatch.setattr(sync, "_persist", full)
+    monkeypatch.setattr(sync, "_send", send)
+    assert await sync.process_queue() == 1
+    assert first.exists() and not other.exists()
+
+
+@pytest.mark.parametrize(
+    "damage", [{"value": float("nan")}, {"timestamp": 1}, {"timestamp": ""}, {"occurred_at": None}]
+)
+def test_invalid_observation_cannot_poison_durable_queue(sync, damage):
+    with pytest.raises(ValueError):
+        sync.queue_result("pest_detection", observation() | damage)
+    assert not list(Path(sync.sync_dir).iterdir())

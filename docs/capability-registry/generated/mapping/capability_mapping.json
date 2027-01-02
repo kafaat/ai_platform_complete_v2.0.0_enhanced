@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9124,
+    "files_scanned": 9134,
     "files_by_kind": {
-      "backend": 1409,
-      "database": 470,
+      "backend": 1412,
+      "database": 472,
       "governance": 92,
       "mobile": 442,
       "other": 2517,
-      "tests": 3375,
+      "tests": 3380,
       "web": 819
     },
-    "unmapped_artifacts": 4331,
+    "unmapped_artifacts": 4339,
     "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5031,
-      "raw": 4093
+      "python_functional": 5039,
+      "raw": 4095
     },
-    "test_dependency_files": 2650,
-    "test_dependency_edges": 9908,
-    "test_dependency_bounded_files": 1470,
+    "test_dependency_files": 2655,
+    "test_dependency_edges": 9933,
+    "test_dependency_bounded_files": 1471,
     "test_dependency_unresolved_relations": 50
   },
   "capabilities": [
@@ -7289,7 +7289,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 53,
-        "tests": 47
+        "tests": 48
       },
       "evidence_counts": {
         "backend": 55,
@@ -8974,27 +8974,27 @@
           "score": 10
         },
         {
-          "value": "/api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:181",
+          "value": "/api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:183",
           "score": 9
         },
         {
-          "value": "/api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:216",
+          "value": "/api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:218",
           "score": 9
         },
         {
-          "value": "/api/v1/agro/decision-playbook @ services/sahool-platform/api/routers/agro_intelligence.py:241",
+          "value": "/api/v1/agro/decision-playbook @ services/sahool-platform/api/routers/agro_intelligence.py:243",
           "score": 9
         },
         {
-          "value": "/api/v1/agro/plant-soil-feedback @ services/sahool-platform/api/routers/agro_intelligence.py:194",
+          "value": "/api/v1/agro/plant-soil-feedback @ services/sahool-platform/api/routers/agro_intelligence.py:196",
           "score": 9
         },
         {
-          "value": "/api/v1/agro/plant-soil-feedback/trend @ services/sahool-platform/api/routers/agro_intelligence.py:202",
+          "value": "/api/v1/agro/plant-soil-feedback/trend @ services/sahool-platform/api/routers/agro_intelligence.py:204",
           "score": 9
         },
         {
-          "value": "/api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:233",
+          "value": "/api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:235",
           "score": 9
         },
         {
@@ -9022,7 +9022,7 @@
           "score": 9
         },
         {
-          "value": "/api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:379",
+          "value": "/api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:381",
           "score": 9
         }
       ],
@@ -9651,11 +9651,11 @@
           "score": 12
         },
         {
-          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/core/season_stage_risk.py:172",
+          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/core/season_stage_risk.py:213",
           "score": 11
         },
         {
-          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/tests/test_season_stage_risk.py:136",
+          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/tests/test_season_stage_risk.py:137",
           "score": 11
         },
         {
@@ -9683,7 +9683,7 @@
           "score": 9
         },
         {
-          "value": "sahool.agro_intelligence @ services/sahool-platform/api/routers/agro_intelligence.py:56",
+          "value": "sahool.agro_intelligence @ services/sahool-platform/api/routers/agro_intelligence.py:58",
           "score": 9
         },
         {
@@ -11573,19 +11573,19 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:235",
+          "value": "/api/v1/inventory/expiring @ services/sahool-platform/api/routers/inventory.py:298",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:129",
+          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:156",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:75",
+          "value": "/api/v1/inventory/items @ services/sahool-platform/api/routers/inventory.py:78",
           "score": 14
         },
         {
-          "value": "/api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:150",
+          "value": "/api/v1/inventory/items/{item_id}/batches @ services/sahool-platform/api/routers/inventory.py:213",
           "score": 14
         },
         {
@@ -11787,7 +11787,7 @@
           "score": 18
         },
         {
-          "value": "documents.field_id @ services/sahool-platform/api/routers/inventory.py:481",
+          "value": "documents.field_id @ services/sahool-platform/api/routers/inventory.py:544",
           "score": 14
         }
       ],
@@ -18726,27 +18726,27 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:181",
+          "value": "/api/v1/agro/crop-risk @ services/sahool-platform/api/routers/agro_intelligence.py:183",
           "score": 12
         },
         {
-          "value": "/api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:216",
+          "value": "/api/v1/agro/crop-rotation @ services/sahool-platform/api/routers/agro_intelligence.py:218",
           "score": 12
         },
         {
-          "value": "/api/v1/agro/decision-playbook @ services/sahool-platform/api/routers/agro_intelligence.py:241",
+          "value": "/api/v1/agro/decision-playbook @ services/sahool-platform/api/routers/agro_intelligence.py:243",
           "score": 12
         },
         {
-          "value": "/api/v1/agro/plant-soil-feedback @ services/sahool-platform/api/routers/agro_intelligence.py:194",
+          "value": "/api/v1/agro/plant-soil-feedback @ services/sahool-platform/api/routers/agro_intelligence.py:196",
           "score": 12
         },
         {
-          "value": "/api/v1/agro/plant-soil-feedback/trend @ services/sahool-platform/api/routers/agro_intelligence.py:202",
+          "value": "/api/v1/agro/plant-soil-feedback/trend @ services/sahool-platform/api/routers/agro_intelligence.py:204",
           "score": 12
         },
         {
-          "value": "/api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:233",
+          "value": "/api/v1/agro/season-comparison @ services/sahool-platform/api/routers/agro_intelligence.py:235",
           "score": 12
         },
         {
@@ -18758,7 +18758,7 @@
           "score": 12
         },
         {
-          "value": "/api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:379",
+          "value": "/api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:381",
           "score": 12
         }
       ],
@@ -18816,7 +18816,7 @@
           "score": 12
         },
         {
-          "value": "sahool.agro_intelligence @ services/sahool-platform/api/routers/agro_intelligence.py:56",
+          "value": "sahool.agro_intelligence @ services/sahool-platform/api/routers/agro_intelligence.py:58",
           "score": 12
         },
         {
@@ -31130,11 +31130,11 @@
           "score": 9
         },
         {
-          "value": "/api/v1/sharing/keys @ services/sahool-platform/api/routers/sharing.py:59",
+          "value": "/api/v1/sharing/keys @ services/sahool-platform/api/routers/sharing.py:61",
           "score": 9
         },
         {
-          "value": "/api/v1/sharing/keys/{key_id}/revoke @ services/sahool-platform/api/routers/sharing.py:71",
+          "value": "/api/v1/sharing/keys/{key_id}/revoke @ services/sahool-platform/api/routers/sharing.py:73",
           "score": 9
         },
         {
@@ -33749,7 +33749,7 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 968,
-        "tests": 5
+        "tests": 6
       },
       "evidence_counts": {
         "backend": 19,
@@ -44483,6 +44483,14 @@
       "kind": "database"
     },
     {
+      "path": "migrations/v355_alert_investigations.down.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v355_alert_investigations.sql",
+      "kind": "database"
+    },
+    {
       "path": "migrations/v35_activities.sql",
       "kind": "database"
     },
@@ -48171,6 +48179,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/api/alert_investigation.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/api/alert_models.py",
       "kind": "backend"
     },
@@ -49939,6 +49951,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/core/input_review.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/core/internal_orchestrator.py",
       "kind": "backend"
     },
@@ -50052,6 +50068,10 @@
     },
     {
       "path": "services/sahool-platform/core/prod_readiness.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/sahool-platform/core/product_registration.py",
       "kind": "backend"
     },
     {
@@ -54591,15 +54611,15 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_device_owner_live_pg.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_device_telemetry_time_identity.py",
       "kind": "tests"
     },
     {
       "path": "tests_v9/test_diagnose_crop_normalisation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_disease_differential.py",
       "kind": "tests"
     },
     {
@@ -55352,6 +55372,14 @@
     },
     {
       "path": "tests_v9/test_ingest_projection.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_input_review.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_input_review_live_pg.py",
       "kind": "tests"
     },
     {
@@ -57012,6 +57040,10 @@
     },
     {
       "path": "tests_v9/test_shared_battery_settlement_simulation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_sharing_key_revoke_live_pg.py",
       "kind": "tests"
     },
     {
@@ -88180,12 +88212,12 @@
         {
           "source": "services/sahool-platform/core/crop_cards/loader.py",
           "kind": "import",
-          "line": 7
+          "line": 8
         },
         {
           "source": "services/sahool-platform/core/season_stage_risk.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
@@ -100703,6 +100735,34 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_alert_investigation_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 36
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 37
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_alert_senders_push_fcm_v1.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -106540,6 +106600,11 @@
           "source": "services/sahool-platform/api/controller_edge_adapter.py",
           "kind": "import",
           "line": 5
+        },
+        {
+          "source": "shared/autonomous_farm_os_phase9.py",
+          "kind": "import",
+          "line": 275
         }
       ],
       "unresolved": []
@@ -108476,6 +108541,11 @@
           "line": 10
         },
         {
+          "source": "services/sahool-platform/api/routers/device_twin.py",
+          "kind": "import",
+          "line": 170
+        },
+        {
           "source": "services/sahool-platform/api/routers/devices.py",
           "kind": "import",
           "line": 10
@@ -108579,6 +108649,26 @@
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 95
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_disease_differential.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
+          "source": "services/sahool-platform/api/disease_diagnosis.py",
+          "kind": "import",
+          "line": 4
         }
       ],
       "unresolved": []
@@ -109252,7 +109342,7 @@
         {
           "source": "shared/security/service_tenant_assertion.py",
           "kind": "import",
-          "line": 227
+          "line": 247
         }
       ],
       "unresolved": []
@@ -117150,6 +117240,86 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_input_review.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/api/routers/agro_intelligence.py",
+          "kind": "import",
+          "line": 37
+        },
+        {
+          "source": "services/sahool-platform/core/input_review.py",
+          "kind": "import",
+          "line": 115
+        },
+        {
+          "source": "services/sahool-platform/core/product_registration.py",
+          "kind": "import",
+          "line": 38
+        },
+        {
+          "source": "tests_v9/test_work_order_from_recommendation_rbac.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_input_review_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "services/sahool-platform/api/inventory_models.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 21
+        },
+        {
+          "source": "services/sahool-platform/api/routers/agro_intelligence.py",
+          "kind": "import",
+          "line": 21
+        },
+        {
+          "source": "services/sahool-platform/api/routers/inventory.py",
+          "kind": "import",
+          "line": 21
+        },
+        {
+          "source": "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_internal_field_read_channel.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -123258,92 +123428,102 @@
         {
           "source": "tests_v9/test_admin_reviewed_requeue_live_pg.py",
           "kind": "source_read",
-          "line": 121
+          "line": 122
+        },
+        {
+          "source": "tests_v9/test_alert_investigation_live_pg.py",
+          "kind": "source_read",
+          "line": 126
         },
         {
           "source": "tests_v9/test_camera_owner_registration.py",
           "kind": "source_read",
-          "line": 122
+          "line": 123
         },
         {
           "source": "tests_v9/test_embedded_writer_commands.py",
           "kind": "source_read",
-          "line": 120
+          "line": 121
         },
         {
           "source": "tests_v9/test_farm180_measurement_identity_live_pg.py",
           "kind": "source_read",
-          "line": 139
+          "line": 142
         },
         {
           "source": "tests_v9/test_farm180_root_storage_live_pg.py",
           "kind": "source_read",
-          "line": 140
+          "line": 143
         },
         {
           "source": "tests_v9/test_farm180_wheat_scope.py",
           "kind": "source_read",
-          "line": 138
+          "line": 141
         },
         {
           "source": "tests_v9/test_field_fact_consumers_live_pg.py",
           "kind": "source_read",
-          "line": 116
+          "line": 117
         },
         {
           "source": "tests_v9/test_field_geometry_save_atomic_live_pg.py",
           "kind": "source_read",
-          "line": 114
+          "line": 115
         },
         {
           "source": "tests_v9/test_field_owner_commands_live_pg.py",
           "kind": "source_read",
-          "line": 111
+          "line": 112
         },
         {
           "source": "tests_v9/test_field_priority_queue_paging_live_pg.py",
           "kind": "source_read",
-          "line": 123
+          "line": 124
         },
         {
           "source": "tests_v9/test_guarded_irrigation_calibration_live_pg.py",
           "kind": "source_read",
-          "line": 115
+          "line": 116
         },
         {
           "source": "tests_v9/test_harvest_finance_live_pg.py",
           "kind": "source_read",
-          "line": 112
+          "line": 113
+        },
+        {
+          "source": "tests_v9/test_input_review_live_pg.py",
+          "kind": "source_read",
+          "line": 127
         },
         {
           "source": "tests_v9/test_notification_delivery_operator.py",
           "kind": "source_read",
-          "line": 124
+          "line": 125
         },
         {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 245
+          "line": 248
         },
         {
           "source": "tests_v9/test_recommendation_writer_boundary_live_pg.py",
           "kind": "source_read",
-          "line": 118
+          "line": 119
         },
         {
           "source": "tests_v9/test_selected_dispatch_handoff_live_pg.py",
           "kind": "source_read",
-          "line": 119
+          "line": 120
         },
         {
           "source": "tests_v9/test_weather_owner_commands_live_pg.py",
           "kind": "source_read",
-          "line": 117
+          "line": 118
         },
         {
           "source": "tests_v9/test_weather_station_archive_live_pg.py",
           "kind": "source_read",
-          "line": 113
+          "line": 114
         }
       ],
       "unresolved": []
@@ -124225,6 +124405,11 @@
           "source": "services/sahool-platform/api/phase_runtime_store.py",
           "kind": "source_read",
           "line": 37
+        },
+        {
+          "source": "shared/autonomous_farm_os_phase9.py",
+          "kind": "import",
+          "line": 48
         }
       ],
       "unresolved": []
@@ -133061,6 +133246,26 @@
           "source": "tests_v9/test_energy_horizon_budget.py",
           "kind": "import",
           "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_sharing_key_revoke_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "services/sahool-platform/api/sharing.py",
+          "kind": "import",
+          "line": 17
         }
       ],
       "unresolved": []

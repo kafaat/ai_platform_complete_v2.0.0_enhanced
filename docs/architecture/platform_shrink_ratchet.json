@@ -436,6 +436,13 @@
   },
   "exceptions": [
     {
+      "category": "platform_domain_table_ownership",
+      "identity": "alert_investigations",
+      "owner": "sahool-platform",
+      "reason": "Draft #2314, v355. Proposed for owner review on HOLD. The sole writer locks the platform-owned parent alert and checks its field and document in the same tenant transaction. Separate owner-only RLS keeps private notes out of public alert reads. Resolve with the owner of alerts before expiry by moving the journal together with its parent or retiring the exception. No other table or writer is covered.",
+      "target_close_by": "2027-02-28"
+    },
+    {
       "category": "platform_domain_compute",
       "identity": "services/sahool-platform/api/irrigation_automatic_reservation.py",
       "owner": "IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01",
