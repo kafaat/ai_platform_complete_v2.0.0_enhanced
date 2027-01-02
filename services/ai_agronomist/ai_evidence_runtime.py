@@ -1772,6 +1772,7 @@ def _public_receipt(event, scoped):
         public["status"] = event["status"]
     if event.get("reason") in (
         "invalid_owner_receipt",
+        "owner_receipt_scope_mismatch",
         "SAHOOL_AGENT_TOKEN not configured",
         "PLATFORM_TENANT_ASSERTION_KEY not configured",
         "ReadTimeout",
