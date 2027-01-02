@@ -513,6 +513,26 @@ def _finite_mean(point: Mapping[str, Any], key: str = "mean") -> float | None:
         return None
 
 
+def _consistent_mask_counts(mask: Mapping[str, Any], selected_count: int) -> bool:
+    # Legacy summaries omit counts. When present they must support the means
+    # for every selected scene and the six-decimal ratio in time_series.py.
+    for key, expected in (("scenes_used", selected_count), ("scenes_excluded", 0)):
+        if key in mask and (type(mask[key]) is not int or mask[key] != expected):
+            return False
+    if mask.get("exclusions", []) != []:
+        return False
+    if "field_pixels" not in mask and "common_valid_pixels" not in mask:
+        return True
+    total = mask.get("field_pixels")
+    shared = mask.get("common_valid_pixels")
+    return (
+        type(total) is int
+        and type(shared) is int
+        and 0 < shared <= total
+        and _finite_mean(mask, "common_coverage_ratio") == round(shared / total, 6)
+    )
+
+
 async def latest_index_points(
     field_id: str,
     *,
@@ -779,6 +799,13 @@ async def _latest_index_points_unbounded(
     # All selected images were readable in the first pass. A missing/refused image now
     # is an unavailable read, not a new (older or shorter) latest set.
     if len(masked) != len(selected):
+        return None
+    if (
+        isinstance(cm, dict)
+        and cm.get("status") == "ok"
+        and all(p.get("common_mask_mean") is not None for p in masked.values())
+        and not _consistent_mask_counts(cm, len(selected))
+    ):
         return None
     return [masked[d] for d in selected]
 
@@ -1191,6 +1218,55 @@ class NoApprovedImageYet(ValueError):
     """Raster read the images it could and approves none so far, without proof that none will come."""
 
 
+def _approved_scope(answer, field_id, tenant_id):
+    # Older envelopes omit tenant_id; never accept an explicit contradiction,
+    # including when the response would withdraw a previously recorded value.
+    if (
+        not isinstance(answer, dict)
+        or not tenant_id
+        or not tenant_id.strip()
+        or not field_id
+        or not field_id.strip()
+        or answer.get("field_id") != field_id
+        or answer.get("index") != "ndvi"
+        or answer.get("tenant_id", tenant_id) != tenant_id
+    ):
+        raise ValueError("raster answered for something else")
+    if answer.get("points") and answer.get("absence_confirmed", False) is not False:
+        raise ValueError("approved observations contradict absence status")
+
+
+def _approved_observation(point, field_id, tenant_id):
+    if (
+        not isinstance(point, dict)
+        or point.get("quality_gate_passed") is not True
+        or point.get("tenant_id", tenant_id) != tenant_id
+        or point.get("field_id", field_id) != field_id
+        or point.get("index", "ndvi") != "ndvi"
+    ):
+        raise ValueError("raster showed an image without approving it")
+    revision = point.get("geometry_revision")
+    if revision is not None and (type(revision) is not int or revision < 0):
+        raise ValueError("invalid boundary revision")
+    mean = _finite_mean(point)
+    if mean is None or not -1 <= mean <= 1:
+        raise ValueError("raster approved an image without an NDVI figure")
+    raw = point.get("datetime")
+    if not isinstance(raw, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?(?:Z|[+-][0-9]{2}:?[0-5][0-9])?)?",
+        raw,
+    ):
+        raise ValueError("invalid observation day")
+    try:
+        instant = datetime.fromisoformat(raw)
+        day = instant.astimezone(UTC).date() if instant.tzinfo else instant.date()
+    except OverflowError as exc:
+        raise ValueError("invalid observation day") from exc
+    if day > datetime.now(UTC).date():
+        raise ValueError("raster answered about another day")
+    return mean, day
+
+
 async def newest_approved_ndvi(
     field_id: str, *, tenant_id: str, since: date_type, before: date_type | None = None
 ) -> tuple[float, date_type, int | None] | None:
@@ -1203,19 +1279,16 @@ async def newest_approved_ndvi(
     answer = await raster_get_json(
         f"/v1/fields/{field_id}/timeseries", tenant_id=tenant_id, params=params, timeout_s=20.0
     )
+    _approved_scope(answer, field_id, tenant_id)
     points = answer.get("points")
-    if answer.get("field_id") != field_id or answer.get("index") != "ndvi":
-        raise ValueError("raster answered for something else")
     if points == [] and answer.get("absence_confirmed") is True:
         return None
     if points == [] and answer.get("absence_confirmed") is False:
         raise NoApprovedImageYet("raster approves no image of these days so far")
     if not (isinstance(points, list) and len(points) == 1 and isinstance(points[0], dict)):
         raise ValueError("raster did not answer about approved images")
-    mean, day = _finite_mean(points[0]), date_type.fromisoformat(str(points[0].get("datetime")))
-    if points[0].get("quality_gate_passed") is not True or mean is None:
-        raise ValueError("raster showed an image without approving it")
-    if day < since or day >= (before or date_type.today() + timedelta(days=2)):
+    mean, day = _approved_observation(points[0], field_id, tenant_id)
+    if day < since or (before is not None and day >= before):
         raise ValueError("raster answered about another day")
     return mean, day, points[0].get("geometry_revision")
 
@@ -1228,6 +1301,8 @@ async def approved_ndvi_points(
     approves none. An outage, or none approved so far, raises.
 
     A point raster does not approve by name is an answer to another question, so it is refused."""
+    if type(count) is not int or count < 1:
+        raise ValueError("expected a positive approved observation count")
     params = {"index": "ndvi", "validated_ndvi": "true", "latest": count}
     async with asyncio.timeout(timeout_s):  # of the whole answer: httpx counts each read anew
         answer = await raster_get_json(
@@ -1236,18 +1311,13 @@ async def approved_ndvi_points(
             params=params,
             timeout_s=timeout_s,
         )
+    _approved_scope(answer, field_id, tenant_id)
     points = answer.get("points")
-    if (answer.get("field_id"), answer.get("index")) != (field_id, "ndvi"):
-        raise ValueError("raster answered for something else")
     if not isinstance(points, list) or (not points and answer.get("absence_confirmed") is not True):
         raise ValueError("raster did not answer about approved images")
     approved = []
     for point in points:
-        if not isinstance(point, dict) or point.get("quality_gate_passed") is not True:
-            raise ValueError("raster showed an image without approving it")
-        mean, day = _finite_mean(point), date_type.fromisoformat(str(point.get("datetime"))[:10])
-        if mean is None or not -1.0 <= mean <= 1.0:
-            raise ValueError("raster approved an image without an NDVI figure")
+        mean, day = _approved_observation(point, field_id, tenant_id)
         approved.append(point | {"mean": mean, "datetime": day.isoformat()})
     return sorted(approved, key=lambda p: p["datetime"], reverse=True)[:count]
 

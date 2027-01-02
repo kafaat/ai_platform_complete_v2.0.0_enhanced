@@ -39,6 +39,7 @@ FACT_RECEIPT_KEYS = frozenset(
 MAX_BYTES = 32_768
 MAX_ADVICE_EVIDENCE_IDS = 30
 MAX_CLAIMS = 24
+MAX_FACTS = 128
 MAX_CANDIDATES = 3
 PRODUCTS = frozenset({"soil", "water", "weather", "spectral"})
 HEALTHY = frozenset({"validated", "verified"})
@@ -78,6 +79,29 @@ SKIP = frozenset(
         "availability",
     }
 )
+# Values outside these owner paths may be forecasts, configuration or metadata.
+# Soil profiles are handled separately by verified_soil_layers and the typed reader.
+_CURRENT_WEATHER = frozenset({"temperature_c", "humidity_pct", "wind_speed_ms", "precipitation_mm"})
+
+
+def _publishable_reading(path: str, key: str, value: float) -> bool:
+    if path == "/spectral/indices":
+        if key == "msi":
+            return value >= 0
+        return key in {"ndvi", "ndmi", "ndre"} and -1 <= value <= 1
+    if path == "/water":
+        return key == "depletion_mm" and value >= 0
+    if path == "/weather":
+        return key == "rain_mm" and value >= 0
+    if path == "/weather/air":
+        return key == "temperature_c"
+    if path in {"/weather/products/current", "/weather/measurements"} and key in _CURRENT_WEATHER:
+        if key == "humidity_pct":
+            return 0 <= value <= 100
+        return key == "temperature_c" or value >= 0
+    return False
+
+
 # ADR-0069: what the image owner says when NDMI and MSI cannot confirm water stress together. It
 # withholds that conclusion alone. An index stands on its own quality and acquisition date.
 WATER_STRESS_ONLY = frozenset(
@@ -96,12 +120,27 @@ def withholding_limits(product_name: str, product: Mapping[str, Any]) -> Any:
     return [item for item in limits if not (isinstance(item, str) and item in WATER_STRESS_ONLY)]
 
 
-def water_stress_unconfirmed(image: Mapping[str, Any]) -> bool:
-    """The image owner says that its indices do not confirm water stress."""
-    limits = image.get("limitations")
-    return isinstance(limits, list) and any(
-        isinstance(item, str) and item in WATER_STRESS_ONLY for item in limits
-    )
+def water_stress_unconfirmed(image: Mapping[str, Any], index: str | None = None) -> bool:
+    """Group limits apply to all indices; per-index limits follow that reading."""
+
+    def limited(node: Any) -> bool:
+        if not isinstance(node, Mapping):
+            return False
+        for scope in (node, node.get("quality")):
+            limits = scope.get("limitations") if isinstance(scope, Mapping) else None
+            if isinstance(limits, list) and any(
+                isinstance(item, str) and item in WATER_STRESS_ONLY for item in limits
+            ):
+                return True
+        return False
+
+    records = image.get("index_provenance")
+    if limited(image) or limited(image.get("indices")) or limited(records):
+        return True
+    if not isinstance(records, Mapping):
+        return False
+    names = (index,) if index else ("ndvi", "ndmi", "ndre", "msi")
+    return any(limited(records.get(name)) for name in names)
 
 
 LABELS = {
@@ -210,17 +249,47 @@ def parse_model_output(text: str) -> dict:
 
 
 def _measurement_withheld(record: Mapping[str, Any], product_name: str, field_id: str) -> bool:
-    # Nested observations inherit the parent gate but can add a stricter veto.
+    # The optional quality envelope may veto a reading but never override its parent.
+    if _record_veto(record, product_name, field_id):
+        return True
+    quality = record.get("quality")
+    # Canonical weather publishes a scalar quality status, unlike spectral records.
+    if product_name == "weather" and isinstance(quality, str):
+        return quality not in HEALTHY
+    return quality is not None and (
+        not isinstance(quality, Mapping)
+        or "quality" in quality
+        or _record_veto(quality, product_name, field_id)
+    )
+
+
+def _record_veto(record: Mapping[str, Any], product_name: str, field_id: str) -> bool:
+    # Refuse impossible support without imposing the machine-export threshold on display.
+    if product_name == "spectral":
+        for key in ("valid_pixel_ratio", "coverage_ratio"):
+            if record.get(key) is not None and (
+                not _number(record[key]) or not 0 < record[key] <= 1
+            ):
+                return True
     quality = record.get("quality_status", "verified")
     return bool(
         not isinstance(quality, str)
+        or record.get("accepted", True) is not True
+        or record.get("quality_gate_passed", True) is not True
+        or record.get("degraded", False) is not False
+        or record.get("synthetic", False) is not False
+        or record.get("input_basis") == "synthetic"
+        or not isinstance(record.get("conflicts", []), list)
+        or not isinstance(record.get("limitations", []), list)
+        or record.get("verification_required", False) is not False
+        or record.get("evidence_class", "measured") != "measured"
         or quality not in HEALTHY
         or record.get("field_id", field_id) != field_id
         or record.get("operational_eligible", True) is not True
         or record.get("real_data", True) is not True
-        or record.get("estimated")
-        or record.get("stale")
-        or record.get("conflict")
+        or record.get("estimated", False) is not False
+        or record.get("stale", False) is not False
+        or record.get("conflict", False) is not False
         or record.get("conflicts")
         or withholding_limits(product_name, record)
     )
@@ -302,13 +371,18 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
             indices = product.get("indices")
             records = product.get("index_provenance", {})
             if isinstance(indices, dict) and isinstance(records, dict):
+                if any(
+                    _measurement_withheld(group, product_name, field_id)
+                    for group in (indices, records)
+                ):
+                    continue
                 for name in ("msi", "ndmi", "ndre", "ndvi"):
-                    if len(catalog) >= 128:
+                    if len(catalog) >= MAX_FACTS:
                         break
                     value = indices.get(name)
                     if not _number(value):
                         continue
-                    if not (value >= 0 if name == "msi" else -1 <= value <= 1):
+                    if not _publishable_reading("/spectral/indices", name, value):
                         continue
                     record = records.get(name, {})
                     if (
@@ -323,13 +397,16 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                     catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
             continue
 
+        if product_name == "soil":
+            continue
+
         def walk(
             node: dict, path: str, depth: int = 0, actual=actual, product_name=product_name
         ) -> None:
-            if depth > 5 or len(catalog) >= 128:
+            if depth > 5 or len(catalog) >= MAX_FACTS:
                 return
             for key in sorted(key for key in node if isinstance(key, str)):
-                if len(catalog) >= 128:
+                if len(catalog) >= MAX_FACTS:
                     return
                 value = node[key]
                 if (
@@ -340,10 +417,18 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
                 ):
                     continue
                 pointer = path + "/" + key
-                if _number(value):
+                if _number(value) and _publishable_reading(path, key, value):
                     catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
-                elif isinstance(value, dict) and not _measurement_withheld(
-                    value, product_name, field_id
+                elif (
+                    pointer
+                    in {
+                        "/weather/air",
+                        "/weather/products",
+                        "/weather/products/current",
+                        "/weather/measurements",
+                    }
+                    and isinstance(value, dict)
+                    and not _measurement_withheld(value, product_name, field_id)
                 ):
                     walk(value, pointer, depth + 1)
 
@@ -359,9 +444,14 @@ def publishable_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str,
     """
     facts = fact_catalog(state, field_id=field_id)
     image = state.get("spectral")
-    if isinstance(image, Mapping) and water_stress_unconfirmed(image):
-        return {path: fact for path, fact in facts.items() if not path.startswith("/spectral/")}
-    return facts
+    if not isinstance(image, Mapping):
+        return facts
+    return {
+        path: fact
+        for path, fact in facts.items()
+        if not path.startswith("/spectral/")
+        or not water_stress_unconfirmed(image, path.rsplit("/", 1)[-1])
+    }
 
 
 def evidence_fingerprint(state: dict, *, field_id: str) -> str:
@@ -516,10 +606,22 @@ def confirmed_fact_answer(text: str, selection: dict, validation: dict) -> str |
     if not isinstance(available, list):
         return None
     catalog = {}
+    product_digests = {}
     for fact in available:
         if not isinstance(fact, dict) or not isinstance(fact.get("path"), str):
             return None
         if fact["path"] in catalog or not _number(fact.get("value")):
+            return None
+        # A path is rendered verbatim, so enforce the owner vocabulary again at publication.
+        path, _, key = fact["path"].rpartition("/")
+        if not _publishable_reading(path, key, fact["value"]):
+            return None
+        # Multiple atomic claims for one product must describe a single owner snapshot.
+        product = path.split("/")[1]
+        stamp = fact.get("product_digest")
+        if not isinstance(stamp, str) or not HEX.fullmatch(stamp):
+            return None
+        if product_digests.setdefault(product, stamp) != stamp:
             return None
         catalog[fact["path"]] = fact
     facts = []

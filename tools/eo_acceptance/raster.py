@@ -37,6 +37,8 @@ def checked_error(actual, reference):
 
     if actual.shape != reference.shape or not actual.size:
         raise AssertionError("empty or unmatched NDVI")
+    if np.ma.is_masked(actual) or np.ma.is_masked(reference):
+        raise AssertionError("masked NDVI comparison")
     error = float(np.max(np.abs(actual - reference)))
     if not np.isfinite(error) or error > 1e-6:
         raise AssertionError("invalid NDVI or error above 1e-6")
@@ -307,6 +309,10 @@ class WindowControl:
     mean: float
 
 
+def _valid_id(value):
+    return type(value) is str and bool(value) and value == value.strip() and value.isprintable()
+
+
 def score_batch(
     windows: Iterable[tuple[tuple[str, str], bytes]],
     controls: Mapping[tuple[str, str], WindowControl],
@@ -324,8 +330,7 @@ def score_batch(
         if (
             not isinstance(key, tuple)
             or len(key) != 2
-            or not isinstance(key[0], str)
-            or not key[0].strip()
+            or not _valid_id(key[0])
             or not isinstance(key[1], str)
             or date.fromisoformat(key[1]).isoformat() != key[1]
             or key not in pending
@@ -355,7 +360,7 @@ def freeze_submission(
     """Create a single write-once snapshot. Keep its returned digest separately."""
     import os
 
-    if not all(type(v) is str and v.strip() and v == v.strip() for v in (tenant, revision)):
+    if not all(_valid_id(v) for v in (tenant, revision)):
         raise ValueError("invalid_scope")
     rows = []
     seen = set()
@@ -363,7 +368,7 @@ def freeze_submission(
         if (
             not isinstance(key, tuple)
             or len(key) != 2
-            or not all(type(t) is str and t.strip() and t == t.strip() for t in key)
+            or not all(_valid_id(t) for t in key)
             or date.fromisoformat(key[1]).isoformat() != key[1]
             or key in seen
         ):
@@ -396,7 +401,7 @@ def evaluate_submission(
     if hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError("submission_digest_mismatch")
     owner, version, rows = json.loads(raw)
-    if (owner, version) != (tenant, revision):
+    if not all(map(_valid_id, (tenant, revision))) or (owner, version) != (tenant, revision):
         raise ValueError("scope_mismatch")
     result = score_batch(((tuple(key), receipt.encode()) for key, receipt in rows), controls)
     return {**result, "submission_sha256": expected_sha256}

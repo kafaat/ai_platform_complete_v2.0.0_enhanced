@@ -179,6 +179,12 @@ def test_real_coffee_and_governorate_filters_survive():
         "لم ترو منذ أسبوعين",
         "لم ترو منذ",
         "لم ترو منذ ٢ يوم في الشهر الماضي",
+        "وريني حقول البن بإب اللي تسقى كل ٣ أيام",
+        "الحقول التي لم ترو كل ٥ أيام",
+        "حقول القمح التي يتم ريها منذ ٤ أيام",
+        "حقول الذرة التي تروى ٣ أيام",
+        "تنبيهات البن بالشمال الشرقي لإب",
+        "انخفض NDVI جنوب غرب ذي السفال",
         "حقول البن ما انخفض فيها NDVI",
     ],
 )
@@ -218,6 +224,12 @@ def test_local_wording_preserves_all_filters(query, intent, expected):
     result = parse_nl_intent(query)
     assert result["intent"] == intent
     assert result["slots"].items() >= expected.items()
+
+
+def test_all_fields_is_not_a_recurring_irrigation_schedule():
+    result = parse_nl_intent("اعرض كل حقول البن بإب التي تأخر ريها ٣ أيام")
+    assert result["intent"] == "irrigation_gap"
+    assert result["slots"] == {"days": 3, "days_is_default": False, "crop": "بن", "region": "إب"}
 
 
 @pytest.mark.parametrize("phrase", ["الأمطار الغزيرة", "الامطار الغزيرة", "المطر الغزير"])

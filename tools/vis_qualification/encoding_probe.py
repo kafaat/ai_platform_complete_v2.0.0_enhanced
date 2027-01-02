@@ -10,7 +10,7 @@ import hashlib
 
 import numpy as np
 
-from .field_eval import Encoding, Site, check_holdout, compare_encodings
+from .field_eval import Encoding, Site, check_holdout, compare_encodings, feature_matrix
 
 
 def _topk(x, weights, k):
@@ -55,7 +55,7 @@ def fit_and_score(
         raise ValueError("seed must be an unsigned 32-bit integer")
     check_holdout(train, test, buffer_m)
     sites = train + test
-    x = np.asarray(features, dtype=np.float64)
+    x = feature_matrix(features)
     if (
         x.ndim != 2
         or x.shape[0] != len(sites)

@@ -55,7 +55,7 @@ from . import (
     tool_governance,
     tool_loop,
 )
-from .approval_receipts import HeldApprovals, _receipt_refusal
+from .approval_receipts import HeldApprovals, _receipt_refusal, owner_receipt_id
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -1758,6 +1758,41 @@ def _generation_is_grounded(annotations: dict[str, Any]) -> bool:
     return False
 
 
+def _public_receipt(event, scoped):
+    """Only typed receipt metadata is public; owner payloads may contain free text."""
+    public = {
+        key: event[key]
+        for key in ("ok", "persisted", "deduplicated")
+        if type(event.get(key)) is bool
+    }
+    code = event.get("http_status")
+    if type(code) is int and 100 <= code <= 599:
+        public["http_status"] = code
+    if event.get("status") in ("recorded", "not_persisted", "unconfirmed", "failed", "skipped"):
+        public["status"] = event["status"]
+    if event.get("reason") in (
+        "invalid_owner_receipt",
+        "SAHOOL_AGENT_TOKEN not configured",
+        "PLATFORM_TENANT_ASSERTION_KEY not configured",
+        "ReadTimeout",
+        "WriteTimeout",
+        "ReadError",
+        "WriteError",
+        "RemoteProtocolError",
+        "TimeoutError",
+        "ConnectError",
+        "ConnectTimeout",
+    ):
+        public["reason"] = event["reason"]
+    if scoped:
+        for key in ("tenant_id", "entity_id", "event_type"):
+            if isinstance(event.get(key), str):
+                public[key] = event[key]
+        if (receipt := owner_receipt_id(event)) is not None:
+            public["receipt_id"] = str(receipt)
+    return public
+
+
 def _finalize_publication(
     audit_event,
     model_output,
@@ -1771,25 +1806,22 @@ def _finalize_publication(
 ):
     validation = audit_event.get("advisory_validation")
     if validation is not None or model_output is not None:
-        # The public audit event must not carry other model text beside the receipt.
-        public_keys = {
-            "ok",
-            "persisted",
-            "reason",
-            "event_type",
-            "entity_id",
-            "tenant_id",
-            "receipt_id",
-            "deduplicated",
-            "advisory_validation",
-            "soil_sampling_plans",
-            "status",
-            "http_status",
-        }
-        audit_event = {k: v for k, v in audit_event.items() if k in public_keys}
+        scoped = all(
+            audit_event.get(key, expected) == expected
+            for key, expected in (
+                ("tenant_id", tenant_id),
+                ("entity_id", field_id),
+                ("event_type", "ai.suggestion.generated"),
+            )
+        )
+        audit_event = _public_receipt(audit_event, scoped)
+    else:
+        return answer_ar, mode, generation_status, audit_event
+    accepted = False
     if isinstance(model_output, str) and isinstance(validation, dict):
         if (
             audit_event.get("persisted") is True
+            and scoped
             and reading_receipt is True
             and validation.get("status") == "verified"
             and validation.get("schema_version") == ADVISORY_SCHEMA
@@ -1805,7 +1837,9 @@ def _finalize_publication(
             answer_ar = confirmed
             mode = "validated_field_facts"
             generation_status = "validated_structured_facts"
-    if validation is not None and generation_status != "validated_structured_facts":
+            accepted = True
+            audit_event["advisory_validation"] = validation
+    if validation is not None and not accepted:
         # The receipt is public too: withheld claims must not leak through metadata.
         validation = {"status": "blocked", "reason": "advisory_receipt_not_accepted"}
         audit_event = {**audit_event, "advisory_validation": validation}
@@ -2916,17 +2950,10 @@ async def build_evidence_response(
             answer_ar += safe_end(req.question)
     # Withhold schedules until the owner confirms the scoped receipt.
     if engine_proposals.get("proposals"):
-        from uuid import UUID
-
         from shared.ai.engine_proposal_review import review_envelope
 
-        try:
-            receipt_id = UUID(str(audit_event.get("receipt_id")))
-        except ValueError:
-            receipt_id = None
         if not (
-            receipt_id
-            and receipt_id.int != 0
+            owner_receipt_id(audit_event) is not None
             and audit_event.get("persisted") is True
             and audit_event.get("status") == "recorded"
             and audit_event.get("entity_id") == req.field_id

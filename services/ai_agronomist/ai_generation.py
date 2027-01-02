@@ -23,9 +23,11 @@ import json
 import logging
 import os
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from time import perf_counter_ns
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -391,6 +393,11 @@ class GenResult:
     tool_rounds: int = 0
     stop_reason: str | None = None
     incomplete: bool = False
+    # Native batches only: queue + execution wall time, never provider latency.
+    # Handled slots include denials/skips. A bound is not a provider invoice.
+    tool_calls_handled: int = 0
+    tool_elapsed_ns: int = 0
+    tool_cost_bound_microusd: int | None = None
 
 
 def resolve_generation(requested_model: str | None = None) -> GenConfig | None:
@@ -1117,20 +1124,22 @@ def _stop_reason_is_incomplete(reason: str | None) -> bool:
     }
 
 
-def _native_tool_budget() -> int:
+def _native_tool_budget() -> tuple[int, int | None]:
     """Optional per-generation bound using an operator's upper estimate per tool.
 
-    Integer micro-USD, not token billing. Never increase the existing run limit.
+    Snapshot the admitted count and unit micro-USD together, not token billing.
+    Never increase the existing run limit.
     Incomplete or malformed configuration disables native tool execution.
     """
     limit = os.getenv("AI_TOOL_RUN_LIMIT_MICROUSD")
     unit = os.getenv("AI_TOOL_CALL_MAX_MICROUSD")
     if limit is None and unit is None:
-        return tool_loop.DEFAULT_RUN_TOOL_BUDGET
+        return tool_loop.DEFAULT_RUN_TOOL_BUDGET, None
     if not all(re.fullmatch(r"[0-9]{1,18}", v or "") for v in (limit, unit)) or not int(unit or 0):
         logger.warning("invalid_native_tool_cost_settings")
-        return 0
-    return min(tool_loop.DEFAULT_RUN_TOOL_BUDGET, int(limit or 0) // int(unit or 1))
+        return 0, None
+    price = int(unit or 0)
+    return min(tool_loop.DEFAULT_RUN_TOOL_BUDGET, int(limit or 0) // price), price
 
 
 async def generate(
@@ -1169,6 +1178,12 @@ async def generate(
                 timeout = default_timeout
         except ValueError:
             timeout = default_timeout
+    # NaN defeats both deadline comparisons and min(deadline, request_deadline).
+    for bound in (timeout, request_deadline):
+        if bound is not None and (
+            type(bound) not in (int, float) or not 0 < bound <= sys.float_info.max
+        ):
+            return None
     prepared = prepare_context_for_provider(cfg, context_text, policy)
     if prepared is None:
         logger.info(
@@ -1191,7 +1206,8 @@ async def generate(
     # V58.2c — run-level abuse protection shared across every tool round of this generation.
     dedupe_seen: set[str] = set()
     run_spent = 0
-    run_budget = _native_tool_budget()
+    run_budget, unit_price = _native_tool_budget()
+    tool_elapsed_ns = 0
     max_rounds = max(0, min(int(max_tool_rounds or 0), 5)) if run_budget else 0
     tools = _provider_tools(cfg, allowed_capabilities, allowed_tools) if max_rounds > 0 else []
     payload = _build_payload(cfg, question, context_text, max_tokens, tools=tools)
@@ -1262,9 +1278,17 @@ async def generate(
 
                 # Assign absent IDs once, before execution. The ledger and both wire
                 # formats must refer to the same call, including a truncated batch.
-                call_ids: set[str] = set()
-                for ordinal, call in enumerate(provider_calls):
-                    call_id = str(call.get("id") or f"req-{ordinal}")
+                # Reserve explicit IDs first, including those later in this batch.
+                reserved = {str(c["id"]) for c in provider_calls if c.get("id")}
+                call_ids = {r["tool_call_id"] for r in tool_results}
+                ordinal = len(tool_results)
+                for call in provider_calls:
+                    if call.get("id"):
+                        call_id = str(call["id"])
+                    else:
+                        while f"req-{ordinal}" in reserved or f"req-{ordinal}" in call_ids:
+                            ordinal += 1
+                        call_id = f"req-{ordinal}"
                     if call_id in call_ids:
                         raise DuplicateProviderKey("duplicate tool call id")
                     call["id"] = call_id
@@ -1273,6 +1297,7 @@ async def generate(
                 # Off the event loop: read tools can be CPU-bound (zoning k-means).
                 if loop.time() >= deadline:
                     raise TimeoutError
+                started = perf_counter_ns()
                 loop_out = await tool_loop.run_tool_calls_in_thread(
                     provider_calls,
                     deadline=deadline,
@@ -1291,6 +1316,7 @@ async def generate(
                     stop_on_pending=True,
                     allowed_tools=allowed_tools,
                 )
+                tool_elapsed_ns += perf_counter_ns() - started
                 batch_results = list(loop_out.get("tool_calls") or [])
                 tool_results.extend(batch_results)
                 pending_approvals.extend(list(loop_out.get("pending_approvals") or []))
@@ -1372,6 +1398,9 @@ async def generate(
         pending_approvals=pending_approvals,
         tool_calls_truncated=truncated,
         tool_rounds=rounds,
+        tool_calls_handled=run_spent,
+        tool_elapsed_ns=tool_elapsed_ns,
+        tool_cost_bound_microusd=run_spent * unit_price if unit_price is not None else None,
         stop_reason=stop_reason,
         incomplete=incomplete,
     )

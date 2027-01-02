@@ -506,3 +506,80 @@ async def test_a_point_raster_only_shows_is_no_observation_for_any_reader(monkey
     assert await rsc.get_field_timeseries("F-1", tenant_id="t1") == points[:1]
     (newest,) = await rsc.latest_index_points("F-1", tenant_id="t1")
     assert (newest["datetime"], newest["mean"]) == ("2026-07-01", 0.6)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("single", [True, False])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "control",
+        "future",
+        "wrong_owner",
+        "wrong_field",
+        "scope",
+        "bad_date",
+        "overflow",
+        "foreign_absence",
+        "boolean_revision",
+        "conflicting_absence",
+        "malformed_absence",
+    ],
+)
+async def test_approved_read_scope_and_day(monkeypatch, single, fault):
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date()
+    point = {
+        "datetime": today.isoformat(),
+        "quality_gate_passed": True,
+        "mean": 0.0,
+        "geometry_revision": 1,
+    }
+    reply = {"field_id": "f", "tenant_id": "t", "index": "ndvi", "points": [point]}
+    if fault == "future":
+        point["datetime"] = (today + timedelta(days=1)).isoformat()
+    elif fault == "wrong_owner":
+        point["tenant_id"] = "other"
+    elif fault == "wrong_field":
+        point["field_id"] = "other"
+    elif fault == "scope":
+        reply["tenant_id"] = "other"
+    elif fault == "overflow":
+        point["mean"] = 1.01
+    elif fault == "bad_date":
+        point["datetime"] += "junk"
+    elif fault == "foreign_absence":
+        reply.update(points=[], absence_confirmed=True, tenant_id="other")
+    elif fault == "conflicting_absence":
+        reply["absence_confirmed"] = True
+    elif fault == "malformed_absence":
+        reply["absence_confirmed"] = 0
+    elif fault == "boolean_revision":
+        point["geometry_revision"] = True
+
+    async def get(*args, **kw):
+        return reply
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    read = (
+        rsc.newest_approved_ndvi("f", tenant_id="t", since=today)
+        if single
+        else rsc.approved_ndvi_points("f", tenant_id="t", count=2)
+    )
+    if fault == "control":
+        assert await read == ((0.0, today, 1) if single else [point])
+    else:
+        with pytest.raises(ValueError):
+            await read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [True, 0, -1, 1.5])
+async def test_invalid_approved_count(monkeypatch, count):
+    async def forbidden(*args, **kwargs):
+        pytest.fail("invalid count reached raster transport")
+
+    monkeypatch.setattr(rsc, "raster_get_json", forbidden)
+    with pytest.raises(ValueError):
+        await rsc.approved_ndvi_points("f", tenant_id="t", count=count)

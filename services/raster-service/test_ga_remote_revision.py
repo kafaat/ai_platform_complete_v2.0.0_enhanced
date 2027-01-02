@@ -66,8 +66,9 @@ def test_remote_revision(monkeypatch, changed):
 @pytest.mark.parametrize(
     "replacement", ["between_opens", "precondition_failed", "ignored_if_match"]
 )
-def test_remote_revision_over_http(monkeypatch, replacement):
-    """Real GDAL, multiple loopback ranges; only the S3 SDK mapping is substituted."""
+@pytest.mark.parametrize("sdk", [False, True])
+def test_remote_revision_over_http(monkeypatch, replacement, sdk):
+    """Real GDAL, multiple loopback ranges; test both the stub and the actual S3 client."""
     from http.client import HTTPConnection
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from threading import Thread
@@ -135,6 +136,19 @@ def test_remote_revision_over_http(monkeypatch, replacement):
 
     monkeypatch.setattr(object_store, "_read_client", LoopbackClient)
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        if sdk:
+            pytest.importorskip("boto3")
+            client = object_store._image_client(
+                f"http://127.0.0.1:{server.server_port}",
+                "us-east-1",
+                "loopback",
+                "fixture",
+                True,
+                3,
+                5,
+                0,
+            )
+            monkeypatch.setattr(object_store, "_read_client", lambda: client)
         server.tag = '"one"'
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
@@ -160,3 +174,6 @@ def test_remote_revision_over_http(monkeypatch, replacement):
         finally:
             server.shutdown()
             thread.join(timeout=5)
+            if sdk:
+                client.close()
+                object_store._image_client.cache_clear()

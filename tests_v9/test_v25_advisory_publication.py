@@ -46,6 +46,8 @@ def owner(monkeypatch):
         "not_persisted",
         "receipt_mismatch",
         "no_receipt_id",
+        "nil_receipt",
+        "numeric_receipt",
         "foreign_receipt",
     ],
 )
@@ -89,8 +91,18 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
             "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
             "entity_id": FIELD if case != "foreign_receipt" else "other-field",
         }
+        result.update(
+            reason="unverified-prose",
+            soil_sampling_plans=[{"claims": ["unverified-prose"]}],
+            deduplicated={"answer_ar": "unverified-prose"},
+            http_status="unverified-prose",
+        )
         if case == "no_receipt_id":
             result.pop("receipt_id")
+        if case == "nil_receipt":
+            result["receipt_id"] = "00000000-0000-0000-0000-000000000000"
+        if case == "numeric_receipt":
+            result["receipt_id"] = 12345678123456781234567812345678
         if "model_output" in kwargs:
             result["advisory_validation"] = await module._preview_advice_facts(
                 object(), SimpleNamespace(**kwargs)
@@ -109,6 +121,10 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
     )
     assert "sahool.structured_advisory.v1" in generate.call_args.args[1]
     assert receipts
+    if "model_output" in receipts[0]:
+        assert "unverified-prose" not in json.dumps(result["audit_event"])
+        if case == "valid":
+            assert result["audit_event"]["receipt_id"] == "beef5325-5f2d-4632-8538-09214dd05db2"
     # AI-GENERATION-ATTRIBUTED-TO-SUPPRESSED-OUTPUT-01: المحاولةُ تُقاس دائماً؛ والنسبةُ
     # (ما ترسمه الواجهةُ «المزوّد · النموذج») للجواب الظاهر وحده.
     assert (result["generation_attempted_model"], result["generation_attempted_provider"]) == (
@@ -132,7 +148,14 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
         assert result["mode"] == "evidence_only"
         assert text not in result["answer_ar"]
         assert result["generation_status"] != "validated_structured_facts"
-        if case in {"not_persisted", "receipt_mismatch", "no_receipt_id", "foreign_receipt"}:
+        if case in {
+            "not_persisted",
+            "receipt_mismatch",
+            "no_receipt_id",
+            "foreign_receipt",
+            "nil_receipt",
+            "numeric_receipt",
+        }:
             for receipt in (
                 result["advisory_validation"],
                 result["audit_event"]["advisory_validation"],

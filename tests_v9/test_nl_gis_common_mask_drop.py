@@ -15,6 +15,7 @@ then 0.567). raster-service owns the fix (``common_mask=true`` on ``/timeseries`
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -249,7 +250,100 @@ async def test_common_mask_second_read_must_preserve_the_selected_images(monkeyp
     assert await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True) is None
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"common_valid_pixels": 1},
+        {"common_valid_pixels": 0},
+        {"common_valid_pixels": True},
+        {"field_pixels": 0},
+        {"field_pixels": 1},
+        {"field_pixels": 3.0},
+        {"common_coverage_ratio": 0.9},
+        {"scenes_used": 1},
+        {"scenes_excluded": 1},
+        {"exclusions": [{"datetime": "2026-10-31"}]},
+    ],
+)
+async def test_ok_mask_counts_must_support_the_reported_drop(monkeypatch, change):
+    mask = {
+        **_mask(ratio=0.666667),
+        "common_valid_pixels": 2,
+        "field_pixels": 3,
+        "scenes_used": 2,
+        "scenes_excluded": 0,
+        "exclusions": [],
+        **change,
+    }
+    points = [
+        {"datetime": day, "scene_id": day, "mean": 0.5, "common_mask_mean": mean}
+        for day, mean in (("2026-11-10", 0.3), ("2026-10-31", 0.6))
+    ]
+    body = {"points": points, "common_mask": mask}
+    monkeypatch.setattr(rsc, "raster_get_json", _fake_raster(body, []))
+    pair = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    if change:
+        assert pair is None
+    else:
+        assert pair and _nl()._common_mask_pair(*pair) == (0.3, 0.6, 0.666667)
+
+
 # ── NL-GIS drop on the common mask ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("basis", ["saved_field_geometry", "scene_valid_union", None])
+async def test_raster_pixel_intersection_to_ndvi_drop(monkeypatch, basis):
+    """Both raw means are 0.5; only the shared pixels reveal the 25% drop."""
+    import numpy as np
+
+    spec = importlib.util.spec_from_file_location(
+        "raster_time_series", ROOT / "services" / "raster-service" / "time_series.py"
+    )
+    raster = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(raster)
+    scenes = [
+        {"datetime": "2026-10-31", "scene_id": "A", "values": [[0.6, 0.6, 0.3, np.nan]]},
+        {"datetime": "2026-11-10", "scene_id": "B", "values": [[0.45, 0.45, np.nan, 0.6]]},
+    ]
+    points = [
+        {"datetime": s["datetime"], "scene_id": s["scene_id"], "mean": 0.5, "geometry_revision": 4}
+        for s in scenes
+    ]
+    aligned = {
+        "scenes": scenes,
+        "field_mask": np.ones((1, 4), dtype=bool),
+        "field_mask_basis": basis or "saved_field_geometry",
+        "geometry_revision": 4,
+    }
+    masked = [dict(p) for p in points]
+    analysis = raster.apply_common_mask({"trend": {"index": "ndvi"}}, masked, aligned)
+    assert analysis["common_mask"]["status"] == "ok"
+    if basis is None:
+        # Simulate an older wire response omitting the provenance key entirely.
+        del analysis["common_mask"]["field_mask_basis"]
+
+    async def read(path, *, params, **kwargs):
+        if params.get("common_mask") == "true":
+            return {"points": masked, **analysis}
+        return await _fake_raster({"points": points}, [])(path, params=params)
+
+    monkeypatch.setattr(rsc, "raster_get_json", read)
+    out = await _nl()._raster_ndvi_drop(
+        {"fields": [{"field_id": "F-1"}]}, {"threshold_pct": 20}, "t"
+    )
+    coverage = out["coverage"]
+    if basis == "saved_field_geometry":
+        assert coverage["complete"] is True
+        (item,) = out["items"]
+        assert (item["ndvi_prev"], item["ndvi_latest"], item["drop_pct"]) == (0.6, 0.45, 25.0)
+        assert item["common_coverage_ratio"] == 0.5
+    else:
+        assert out["items"] == []
+        assert coverage["complete"] is False
+        assert coverage["comparison_unavailable_fields"] == [
+            {"field_id": "F-1", "reason": "owner_field_mask_unverified"}
+        ]
 
 
 async def _run(nl, monkeypatch, series, threshold=15):
@@ -605,3 +699,88 @@ async def test_common_mask_rechecks_scene_and_boundary(monkeypatch, change, expe
         assert pair and len(pair) == 2
     else:
         assert pair is None
+
+
+@pytest.mark.parametrize(
+    "configured,n,expected",
+    [
+        ("100", 100, 100),
+        ("100", 101, 100),
+        ("101", 101, 50),
+        ("0", 60, 50),
+        ("true", 60, 50),
+        ("", 60, 50),
+    ],
+)
+async def test_ndvi_budget_bound_to_selection(monkeypatch, configured, n, expected):
+    import asyncio
+
+    nl = _nl()
+    monkeypatch.setenv("NL_GIS_NDVI_SCAN_FIELDS", configured)
+
+    class Db:
+        async def fetch(self, sql, *params):
+            assert params == ("بن", "إب")
+            assert sql.endswith(f"LIMIT {expected + 1}")
+            return [{"field_id": str(i)} for i in range(min(n, expected + 1))]
+
+    peak = active = 0
+    called = []
+
+    async def read(fid, **kwargs):
+        nonlocal peak, active
+        assert kwargs["tenant_id"] == "tenant" and kwargs["common_mask"]
+        called.append(fid)
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return _pair(0.4, 0.4, 0.25, 0.5, _mask())
+
+    monkeypatch.setattr(nl, "latest_index_points", read)
+    slots = {"crop": "بن", "region": "إب", "threshold_pct": 20}
+    selected = await nl._dispatch_ndvi_drop(Db(), slots)
+    monkeypatch.setenv("NL_GIS_NDVI_SCAN_FIELDS", "50" if expected == 100 else "100")
+    result = await nl._raster_ndvi_drop(selected, slots, "tenant")
+    assert set(called) == {str(i) for i in range(expected)}
+    assert len(called) == len(result["items"]) == expected and peak <= 8
+    coverage = result["coverage"]
+    assert coverage["complete"] is (n == expected)
+    assert coverage["fields_truncated"] is (n > expected)
+    if n > expected:
+        assert str(expected) in nl._partial_note_ar(coverage, expected)
+
+
+@pytest.mark.parametrize("limit", [50, 100])
+async def test_cancel_scan_drains_active_and_queued_reads(monkeypatch, limit):
+    import asyncio
+
+    nl = _nl()
+    saturated = asyncio.Event()
+    release = asyncio.Event()
+    started, finished = [], []
+
+    async def read(fid, **kwargs):
+        started.append(fid)
+        if len(started) == 8:
+            saturated.set()
+        try:
+            await release.wait()
+        finally:
+            finished.append(fid)
+
+    monkeypatch.setattr(nl, "latest_index_points", read)
+    selection = {"fields": [{"field_id": i} for i in range(limit)], "scan_limit": limit}
+    before = asyncio.all_tasks()
+    scan = asyncio.create_task(nl._raster_ndvi_drop(selection, {}, "tenant"))
+    try:
+        await asyncio.wait_for(saturated.wait(), 2)
+        scan.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await scan
+        assert len(started) == 8
+        assert sorted(finished) == sorted(started)
+        assert not (asyncio.all_tasks() - before)
+    finally:
+        release.set()
+        await asyncio.gather(*[scan, *(asyncio.all_tasks() - before)], return_exceptions=True)

@@ -211,7 +211,12 @@ def evaluate_machine_readiness(
     warnings: list[str] = []
 
     for key in ("source", "scene_id"):
-        if not isinstance(evidence.get(key), str) or not evidence[key].strip():
+        identifier = evidence.get(key)
+        if (
+            not isinstance(identifier, str)
+            or not identifier.strip()
+            or not identifier.isprintable()
+        ):
             blocking.append(f"missing_{key}")
     if evidence.get("index") != "ndvi":
         blocking.append("invalid_ndvi_index")

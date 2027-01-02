@@ -200,14 +200,19 @@ def parse_nl_intent(text: str) -> dict:
             "supported": True,
         }
 
-    # ٢) فجوة ريّ — كلمات الريّ + (لم/منذ + رقم أيّام).
+    # ٢) «منذ» وحدها تصف مدةً ولا تثبت انقطاع الري.
     if irrigation:
         rest, gap = _consume(rest, _GAP_TERMS)
+        if not gap.difference({"منذ"}):
+            return _decline("حدّد انقطاع الري أو تأخّره.")
         match = _DAYS.search(rest)
         days = int(match[1]) if match else None
         if match:
+            # «كل ٣ أيام» تكرار، بخلاف «كل الحقول».
+            if re.search(r"(?<!\w)كل\s*$", rest[: match.start()]):
+                return _decline("حدّد مدة انقطاع الري، لا تكرار الجدول.")
             rest = rest[: match.start()] + " " + rest[match.end() :]
-        if (not gap or "منذ" in gap) and days is None:
+        if "منذ" in gap and days is None:
             return _decline("حدّد مدة انقطاع الري بالأيام.")
         if days == 0 or _unknown(rest, "مؤخرا يتم عن"):
             return _decline("حدّد عدد أيام صحيحاً موجباً دون قيود أخرى غير مدعومة.")

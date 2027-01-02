@@ -30,23 +30,28 @@ def _configure(monkeypatch, limit, unit):
 
 
 @pytest.mark.parametrize(
-    "limit,unit,expected",
+    "limit,unit,expected,provider_ids",
     [
-        ("0", "5", 0),
-        ("4", "5", 0),
-        ("12", "5", 2),
-        ("bad", "5", 0),
-        ("10", "0", 0),
-        ("10", None, 0),
-        (None, None, 3),
+        ("0", "5", 0, True),
+        ("4", "5", 0, True),
+        ("12", "5", 2, True),
+        ("12", "5", 2, False),
+        ("bad", "5", 0, True),
+        ("10", "0", 0, True),
+        ("10", None, 0, True),
+        (None, None, 3, True),
     ],
 )
-def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
+def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected, provider_ids):
     _configure(monkeypatch, limit, unit)
+    ticks = iter(range(0, 1000, 11))
+    monkeypatch.setattr(gen, "perf_counter_ns", lambda: next(ticks))
     reads = []
     requests = []
 
     def fetch(name, args):
+        # Configuration may reload while the first tool runs; never reprice a run.
+        monkeypatch.setenv("AI_TOOL_CALL_MAX_MICROUSD", "123")
         reads.append(args["field_id"])
         return {"field_id": args["field_id"], "weather_history": {"available": True}}
 
@@ -59,7 +64,7 @@ def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
                 "content": None,
                 "tool_calls": [
                     {
-                        "id": str(n),
+                        "id": str(n) if provider_ids else None,
                         "type": "function",
                         "function": {
                             "name": "get_weather_history",
@@ -82,7 +87,7 @@ def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
     monkeypatch.setattr(
         gen.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw)
     )
-    asyncio.run(
+    result = asyncio.run(
         gen.generate(
             "سؤال",
             "سياق",
@@ -97,6 +102,16 @@ def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
     assert reads == [f"f{i + 1}" for i in range(expected)]
     if expected == 0:
         assert not requests[0].get("tools")
+    else:
+        assert result.tool_elapsed_ns == 11 * expected
+        assert result.tool_cost_bound_microusd == (expected * 5 if unit else None)
+        assert result.tool_calls_handled == expected
+        ids = [r["tool_call_id"] for r in result.tool_calls]
+        assert ids == [str(i + 1) if provider_ids else f"req-{i}" for i in range(expected)]
+        replies = [
+            m["tool_call_id"] for req in requests for m in req["messages"] if m["role"] == "tool"
+        ]
+        assert replies == ids
 
 
 @pytest.mark.parametrize(
@@ -105,6 +120,7 @@ def test_tool_cap_across_rounds(monkeypatch, limit, unit, expected):
         (False, "given"),
         (True, "given"),
         (False, "missing"),
+        (False, "mixed"),
         (False, "duplicate"),
         (False, "fallback"),
     ],
@@ -130,7 +146,11 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
                 "content": None,
                 "tool_calls": [
                     {
-                        "id": {"missing": None, "duplicate": "same"}.get(id_mode, str(i)),
+                        "id": {
+                            "missing": None,
+                            "duplicate": "same",
+                            "mixed": None if i == 0 else f"req-{i - 1}",
+                        }.get(id_mode, str(i)),
                         "type": "function",
                         "function": {
                             "name": "get_weather_history",
@@ -185,8 +205,13 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
         return
     assert reads == ["f0", "f1"]
     assert result and result.tool_calls_truncated
+    assert result.tool_calls_handled == 2 and result.tool_cost_bound_microusd == 10
+    assert result.tool_elapsed_ns > 0
+    assert "tool_cost_bound_microusd" not in json.dumps(requests)
     ids = [r["tool_call_id"] for r in result.tool_calls]
-    assert ids == (["req-0", "req-1"] if id_mode == "missing" else ["0", "1"])
+    assert ids == {"missing": ["req-0", "req-1"], "mixed": ["req-3", "req-0"]}.get(
+        id_mode, ["0", "1"]
+    )
     assert len(requests) == 2 and not requests[1].get("tools")
     if late_reply:
         assert result.incomplete and result.stop_reason == "deadline_exceeded"
@@ -197,6 +222,65 @@ def test_parallel_batch_pairs_only_admitted_calls_and_keeps_receipts(
     calls = next(m["tool_calls"] for m in messages if m["role"] == "assistant")
     replies = [m["tool_call_id"] for m in messages if m["role"] == "tool"]
     assert [c["id"] for c in calls] == replies == ids
+
+
+@pytest.mark.parametrize("drift", ["pin", "name", "missing", "reused_id"])
+async def test_second_round_identity_failure_retains_only_first_receipt(monkeypatch, drift):
+    _configure(monkeypatch, "12", "5")
+    sent, reads, pins = [], [], []
+
+    async def check(cfg):
+        pins.append(cfg.model)
+        return "digest_mismatch" if drift == "pin" and len(pins) == 2 else None
+
+    def handler(req):
+        sent.append(json.loads(req.content))
+        n = len(sent)
+        call = {
+            "id": "1" if drift == "reused_id" else str(n),
+            "type": "function",
+            "function": {
+                "name": "get_weather_history",
+                "arguments": json.dumps({"field_id": f"f{n}", "days": 30}),
+            },
+        }
+        reply = {
+            "model": sent[-1]["model"],
+            "choices": [
+                {"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [call]}}
+            ],
+        }
+        if n > 1 and drift != "reused_id":
+            if drift == "missing":
+                del reply["model"]
+            else:
+                reply["model"] = "wrong-model"
+        return httpx.Response(200, json=reply)
+
+    def fetch(name, args):
+        reads.append(args["field_id"])
+        return {"field_id": args["field_id"]}
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(gen, "_ollama_pin_failure", check)
+    monkeypatch.setattr(
+        gen.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw)
+    )
+    result = await gen.generate(
+        "سؤال",
+        "سياق",
+        allowed_capabilities=["can_read_field_data", "can_read_historical_imagery"],
+        tenant_id="t",
+        tool_fetcher=fetch,
+        max_tool_rounds=3,
+        allowed_tools={"get_weather_history"},
+    )
+    assert len(pins) == 2 and len(sent) == (1 if drift == "pin" else 2)
+    assert reads == ["f1"]
+    assert result and result.incomplete and result.stop_reason == "provider_error"
+    assert not result.text and len(result.tool_calls) == 1
+    assert result.tool_calls_handled == 1 and result.tool_cost_bound_microusd == 5
+    assert result.tool_elapsed_ns > 0
 
 
 async def test_pin_probe_expiring_cannot_start_a_provider_request(monkeypatch):
@@ -246,3 +330,18 @@ async def test_pin_refusal_preserves_reason_without_provider_post(monkeypatch, c
     assert await gen.generate("سؤال", "سياق") is None
     assert not sent
     assert "digest_mismatch" in caplog.text
+
+
+@pytest.mark.parametrize("key", ["timeout", "request_deadline"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), True, 10**400])
+async def test_invalid_budget_stops_before_transport(monkeypatch, key, value):
+    _configure(monkeypatch, "12", "5")
+    entered = []
+
+    def client(**kw):
+        entered.append(kw)
+        raise AssertionError("invalid budgets must not enter the provider")
+
+    monkeypatch.setattr(gen.httpx, "AsyncClient", client)
+    assert await gen.generate("سؤال", "سياق", **{key: value}) is None
+    assert not entered

@@ -53,15 +53,28 @@ _RETRYABLE = frozenset(
 Saver = Callable[[dict[str, Any]], None]
 
 
+def owner_receipt_id(event: dict[str, Any]) -> UUID | None:
+    """Only nonzero UUIDs supplied as text can identify a stored owner event."""
+    raw = event.get("receipt_id")
+    if not isinstance(raw, str) or len(raw) not in (32, 36, 38, 45):
+        return None
+    try:
+        receipt = UUID(raw)
+    except ValueError:
+        return None
+    # UUID() alone also accepts signs, separators and non-ASCII digits.
+    if raw.lower() not in (receipt.hex, str(receipt), "{" + str(receipt) + "}", receipt.urn):
+        return None
+    return receipt if receipt.int else None
+
+
 def _receipt_refusal(event: dict[str, Any], field_id: str | None) -> str | None:
     """Why this advice event cannot carry an approval, or None when it can."""
     if event.get("status") == "unconfirmed":
         return RECEIPT_UNCONFIRMED
     if event.get("status") != "recorded":
         return RECEIPT_NOT_PERSISTED
-    try:
-        UUID(str(event.get("receipt_id")))
-    except ValueError:
+    if owner_receipt_id(event) is None:
         return RECEIPT_NOT_PERSISTED  # an owner that returns no receipt id cannot verify one
     if not field_id:
         return RECEIPT_FIELD_REQUIRED

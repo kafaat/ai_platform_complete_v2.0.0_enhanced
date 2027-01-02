@@ -44,6 +44,7 @@ _TRUTHY = {"1", "true", "yes", "on"}
 _MAX_ROWS = 200  # سقف نتائج صارم (حماية القاعدة + معاينة لا تفريغ كامل)
 # ndvi_drop يقرأ raster لكلّ حقل: سقف حقول المسح وتزامن النداءات (حماية raster-service).
 _NDVI_SCAN_FIELDS = 50
+_NDVI_EXTENDED_SCAN = 100
 _RASTER_CONCURRENCY = 8
 # مهلة المسح كلّه وقراءة الحقل الواحد (ث): raster معلَّق لا يتجاوز مهلة البوّابة (60ث فأكثر)؛
 # حقل لم يُقرأ قبل انقضاء المهلة يُعدّ «تعذّرت قراءته» لا «بلا انخفاض».
@@ -105,15 +106,25 @@ async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
     بلا مستأجِر ولا كاتب حيّ. المرحلة الثانية ``_raster_ndvi_drop`` تقرأ أحدث قراءتين من
     raster-service بعد إغلاق اتّصال القاعدة.
     """
+    # Operator only. Pin the budget across selection and raster work; the
+    # extra row detects truncation and must never trigger a raster read.
+    limit = (
+        _NDVI_EXTENDED_SCAN if os.getenv("NL_GIS_NDVI_SCAN_FIELDS") == "100" else _NDVI_SCAN_FIELDS
+    )
     args: list = []
     extra, args = _crop_region_clauses(slots, args, 1)
     sql = (
         "SELECT f.field_id, f.name, f.crop, f.gov FROM fields f "
         f"WHERE 1 = 1{extra} "
-        f"ORDER BY f.field_id LIMIT {_NDVI_SCAN_FIELDS + 1}"
+        f"ORDER BY f.field_id LIMIT {limit + 1}"
     )
     rows = await conn.fetch(sql, *args)
-    return {"api_called": _NDVI_SOURCE, "items": [], "fields": [dict(r) for r in rows]}
+    return {
+        "api_called": _NDVI_SOURCE,
+        "items": [],
+        "scan_limit": limit,
+        "fields": [dict(r) for r in rows],
+    }
 
 
 def _finite(value) -> float | None:
@@ -194,8 +205,13 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     """
     threshold = float(slots.get("threshold_pct") or 0)
     candidates = result["fields"]
-    truncated = len(candidates) > _NDVI_SCAN_FIELDS
-    candidates = candidates[:_NDVI_SCAN_FIELDS]
+    limit = (
+        _NDVI_EXTENDED_SCAN
+        if result.get("scan_limit") == _NDVI_EXTENDED_SCAN
+        else _NDVI_SCAN_FIELDS
+    )
+    truncated = len(candidates) > limit
+    candidates = candidates[:limit]
     gate = asyncio.Semaphore(_RASTER_CONCURRENCY)
 
     async def read(field: dict):
@@ -212,7 +228,14 @@ async def _raster_ndvi_drop(result: dict, slots: dict, tenant_id: str) -> dict:
     tasks = [asyncio.ensure_future(read(f)) for f in candidates]
     readings: list = [None] * len(tasks)
     if tasks:
-        _done, pending = await asyncio.wait(tasks, timeout=_NDVI_SCAN_DEADLINE_S)
+        try:
+            _done, pending = await asyncio.wait(tasks, timeout=_NDVI_SCAN_DEADLINE_S)
+        except asyncio.CancelledError:
+            # asyncio.wait leaves both active and queued reads running on caller cancellation.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
         for task in pending:
             task.cancel()
         if pending:
@@ -386,7 +409,9 @@ def _partial_note_ar(coverage: dict, count: int) -> str:
             f" (لا قناع مشترك صالح بين التاريخين — {reasons})"
         )
     if coverage.get("fields_truncated"):
-        parts.append(f"فُحص أوّل {_NDVI_SCAN_FIELDS} حقلاً فقط (ضيّق الطلب بمحصول أو منطقة)")
+        parts.append(
+            f"فُحص أوّل {coverage.get('fields_scanned', _NDVI_SCAN_FIELDS)} حقلاً فقط (ضيّق الطلب بمحصول أو منطقة)"
+        )
     head = "نتيجة ناقصة: " + "؛ ".join(parts) + "."
     if count == 0:
         return head + " لا يعني ذلك أنّ أيّ حقل لم ينخفض — الحقول غير المقيسة مجهولة."

@@ -32,6 +32,9 @@ pytestmark = pytest.mark.unit
         "scope",
         "digest",
         "catalog",
+        "catalog_prose",
+        "catalog_neighbor",
+        "catalog_index_range",
     ],
 )
 async def test_final_publication(case):
@@ -70,6 +73,21 @@ async def test_final_publication(case):
     )
     if case == "catalog":
         selection["available_claims"].append(None)
+    if case.startswith("catalog_"):
+        # A matching receipt cannot make arbitrary paths or invalid readings publishable.
+        path, value = {
+            "catalog_prose": ("/weather/rain_mm\nيجب الري اليوم.", 0),
+            "catalog_neighbor": ("/spectral/neighbors/ndvi", 0.4),
+            "catalog_index_range": ("/spectral/indices/ndvi", 1.5),
+        }[case]
+        forged = dict(doc["claims"][0], path=path, value=value)
+        selection["available_claims"] = [forged]
+        text = json.dumps({**doc, "claims": [forged]})
+        receipt.update(
+            claims=[forged],
+            model_output_digest=digest(text),
+            answer_ar=f"القيمة المعلنة من مالك البيانات {path}: {value}",
+        )
     answer, mode, status, event = runtime._finalize_publication(
         {"persisted": True, "advisory_validation": receipt, "answer_ar": "unsupported"},
         text,
@@ -260,6 +278,9 @@ def test_explicit_product_availability_required(flag):
         {"conflict": True},
         {"real_data": False},
         {"estimated": True},
+        {"estimated": 0},
+        {"stale": None},
+        {"conflict": []},
         {"quality_status": "invalid"},
         {"operational_eligible": False},
     ],
@@ -350,3 +371,222 @@ def test_weather_station_location_is_not_a_reading():
         "/weather/rain_mm",
         "/weather/air/temperature_c",
     }
+
+
+@pytest.mark.parametrize("scope", ["layer", "reading", "alternative"])
+@pytest.mark.parametrize(
+    "veto",
+    [
+        {"field_id": "another-field"},
+        {"quality_status": "invalid"},
+        {"estimated": True},
+        {"stale": True},
+        {"operational_eligible": False},
+        {"accepted": False},
+        {"verification_required": True},
+    ],
+)
+def test_soil_inventory_honors_nested_owner_vetoes(scope, veto):
+    from datetime import UTC, datetime
+
+    from services.ai_agronomist.field_measurements import measurements_ar
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    sample = {
+        "unit": "dS/m",
+        "confidence": 0.9,
+        "observed_at": "2026-09-15T12:00:00Z",
+        "value": 3.25,
+        "selected_source": "laboratory",
+        "verification_required": False,
+        "evidence_class": "measured",
+    }
+    alternative = {**sample, "source_type": "laboratory", "accepted": True, "value": 9.75}
+    reading = {**sample, "alternatives": [alternative]}
+    layer = {"depth_from_cm": 0, "depth_to_cm": 30, "properties": {"ec": reading}}
+    other = {"depth_from_cm": 30, "depth_to_cm": 60, "properties": {"ec": {**sample, "value": 5.5}}}
+    snapshot = state()
+    snapshot["soil"] = {
+        "schema_version": "soil-profile.v1",
+        "quality_status": "verified",
+        "layers": [layer, other],
+    }
+    snapshot["availability"]["soil"] = True
+
+    def inventory():
+        return measurements_ar(
+            rehash(snapshot),
+            field_id=FIELD,
+            permitted={"soil"},
+            now=datetime(2026, 9, 16, tzinfo=UTC),
+        )
+
+    assert "9.75 dS/m" in inventory()
+    {"layer": layer, "reading": reading, "alternative": alternative}[scope].update(veto)
+    answer = inventory()
+    assert "9.75 dS/m" not in answer
+    assert ("3.25 dS/m" in answer) == (scope == "alternative")
+    assert "5.5 dS/m" in answer
+
+
+@pytest.mark.parametrize("scope", ["layer", "reading", "wrong_schema"])
+def test_directed_soil_answer_requires_a_verified_profile_and_reading(scope):
+    from datetime import UTC, datetime
+
+    from services.ai_agronomist.field_answer import field_answer
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    reading = {
+        "unit": "degC",
+        "observed_at": "2026-09-15T23:30:00Z",
+        "value": 21.75,
+        "selected_source": "sensor",
+        "verification_required": False,
+        "evidence_class": "measured",
+    }
+    layer = {"depth_from_cm": 0, "depth_to_cm": 30, "properties": {"soil_temperature": reading}}
+    snapshot = state()
+    snapshot["ai_context_pack"] = {"field_id": FIELD, "tenant_id": TENANT}
+    snapshot["soil"] = {
+        "schema_version": "soil-profile.v1",
+        "quality_status": "verified",
+        "layers": [layer],
+        "model_inputs": {"field_capacity": 0.4},
+    }
+    snapshot["availability"]["soil"] = True
+
+    def answer():
+        return field_answer(
+            "كم حرارة التربة؟",
+            "soil_temperature_verification_required",
+            state=rehash(snapshot),
+            field_id=FIELD,
+            tenant_id=TENANT,
+            day=None,
+            scene_indices=(),
+            evidence_ids=(),
+            harvest=None,
+            now=datetime(2026, 9, 16, tzinfo=UTC),
+        )
+
+    assert "21.75" in answer().text
+    if scope == "wrong_schema":
+        snapshot["soil"]["schema_version"] = "unknown"
+    else:
+        (layer if scope == "layer" else reading)["accepted"] = False
+    held = answer()
+    assert "21.75" not in held.text and not held.sources
+
+
+@pytest.mark.parametrize("scope", ["index", "indices", "product", "quality"])
+@pytest.mark.parametrize(
+    "veto",
+    [
+        {"synthetic": True},
+        {"degraded": True},
+        {"quality_gate_passed": False},
+        {"quality_gate_passed": 1},
+        {"input_basis": "synthetic"},
+        {"evidence_class": "classification"},
+        {"evidence_class": "explanation"},
+        {"conflicts": False},
+        {"limitations": {}},
+        {"valid_pixel_ratio": 0.0},
+        {"coverage_ratio": True},
+        {"coverage_ratio": 1.01},
+        {"limitations": ["ndmi_msi_temporal_compatibility_not_verified"]},
+    ],
+)
+async def test_mixed_claims_cannot_reintroduce_withheld_index(scope, veto):
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    record = {"value": 0.5}
+    image = {
+        "quality_status": "verified",
+        "indices": {"ndvi": 0.5, "ndmi": 0.1},
+        "index_provenance": {"ndvi": record},
+    }
+    snapshot["spectral"] = image
+    snapshot["availability"]["spectral"] = True
+    targets = {"index": record, "indices": image["indices"], "product": image, "quality": {}}
+    if scope == "quality":
+        record["quality"] = targets["quality"]
+    targets[scope].update(veto)
+    rehash(snapshot)
+    selected = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=snapshot, candidates=[]
+    )
+    paths = {f["path"] for f in selected["available_claims"]}
+    assert "/weather/rain_mm" in paths
+    assert ("/spectral/indices/ndmi" in paths) == (scope in {"index", "quality"})
+    assert "/spectral/indices/ndvi" not in paths
+    doc = document(snapshot)
+    doc["claims"].append(
+        {"path": "/spectral/indices/ndvi", "value": 0.5, "product_digest": digest(image)}
+    )
+    with pytest.raises(AdvisoryRejected, match="unsupported_claim"):
+        await preview_advisory(
+            json.dumps(doc), tenant_id=TENANT, field_id=FIELD, state=snapshot, candidates=[]
+        )
+
+
+async def test_one_product_cannot_mix_snapshot_digests_even_if_receipt_echoes_both():
+    from shared.ai.structured_advisory import confirmed_fact_answer
+
+    snapshot = state()
+    selection = model_selection_context(
+        tenant_id=TENANT, field_id=FIELD, state=snapshot, candidates=[]
+    )
+    doc = dict(document(snapshot), claims=selection["available_claims"])
+    text = json.dumps(doc)
+    receipt = await preview_advisory(
+        text, tenant_id=TENANT, field_id=FIELD, state=snapshot, candidates=[]
+    )
+    receipt.update(status="verified", model_output_digest=digest(text))
+    assert confirmed_fact_answer(text, selection, receipt) == receipt["answer_ar"]
+    assert len(doc["claims"]) == 2
+    doc["claims"][1]["product_digest"] = "0" * 64
+    text = json.dumps(doc)
+    receipt.update(claims=doc["claims"], model_output_digest=digest(text))
+    assert confirmed_fact_answer(text, selection, receipt) is None
+
+
+@pytest.mark.parametrize(
+    "quality", ["failed", [{"accepted": False}], {"quality": {"accepted": False}}]
+)
+async def test_invalid_nested_quality(quality):
+    await test_mixed_claims_cannot_reintroduce_withheld_index("index", {"quality": quality})
+
+
+@pytest.mark.parametrize(
+    "receipt_id",
+    [
+        "00000000-0000-0000-0000-000000000000",
+        12345678123456781234567812345678,
+        "0" * 30 + "_1",
+        "+" + "1" * 31,
+        "٠" * 31 + "١",
+        "0000-0000000000000000000000000001",
+        "7d0de7ed-6608-45fe-a954-d56705d4ca44",
+    ],
+)
+def test_receipt_identity(receipt_id):
+    event = {"status": "recorded", "persisted": True, "receipt_id": receipt_id}
+    valid = receipt_id == "7d0de7ed-6608-45fe-a954-d56705d4ca44"
+    assert (runtime._receipt_refusal(event, FIELD) is None) is valid
+    assert ("receipt_id" in runtime._public_receipt(event, True)) is valid
+
+
+@pytest.mark.parametrize("form", ["hex", "upper", "braced", "urn"])
+def test_owner_receipt_normalizes_standard_forms(form):
+    uid = "7d0de7ed-6608-45fe-a954-d56705d4ca44"
+    values = {
+        "hex": uid.replace("-", ""),
+        "upper": uid.upper(),
+        "braced": "{" + uid + "}",
+        "urn": "urn:uuid:" + uid,
+    }
+    event = {"status": "recorded", "persisted": True, "receipt_id": values[form]}
+    assert runtime._receipt_refusal(event, FIELD) is None
+    assert runtime._public_receipt(event, True)["receipt_id"] == uid

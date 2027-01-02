@@ -212,15 +212,40 @@ def _unresolved(product, conflict, now):
     )
 
 
-def _soil_answer(product, topic, gap, now):
+def _display_ec_layers(layers, field_id):
+    """For ordinary comparisons only, after critical review of the untouched profile."""
+    for layer in layers:
+        properties = layer["properties"]
+        ec = properties.get("ec")
+        if not isinstance(ec, dict) or not isinstance(ec.get("alternatives"), list):
+            yield layer
+            continue
+        # Retain rejected rows as such: deleting them could re-enable the legacy
+        # selected-only fallback when every laboratory record was withheld.
+        alternatives = [
+            {**row, "accepted": False}
+            if isinstance(row, dict) and readings._soil_withheld(row, field_id)
+            else row
+            for row in ec["alternatives"]
+        ]
+        yield {**layer, "properties": {**properties, "ec": {**ec, "alternatives": alternatives}}}
+
+
+def _soil_answer(product, topic, gap, now, field_id):
     if any(
         c.get("property") == topic and _unresolved(product, c, now)
         for c in product.get("conflicts") or ()
     ):
         return _missing(topic, gap, "conflict")
     if topic == "ec":
-        candidate = salinity_by_depth(_lab_ec_readings(product["layers"], now), now.date())
+        display = list(_display_ec_layers(product["layers"], field_id))
+        candidate = salinity_by_depth(_lab_ec_readings(display, now), now.date())
         status = candidate["status"]
+        if status == "unverified" and candidate.get("surface"):
+            return FieldAnswer(
+                "توجد قراءة سطحية أعلى لم يُحسم قبولها. راجع نتيجة المختبر قبل اعتماد الملوحة.",
+                gap,
+            )
         if status != "complete":
             return _missing(
                 topic, gap, {"old": "stale", "conflicting": "conflict"}.get(status, "missing")
@@ -247,6 +272,8 @@ def _soil_answer(product, topic, gap, now):
         item = layer["properties"].get(topic)
         if not item or (item.get("uncertainty") or {}).get("depth_declared") is False:
             continue
+        if readings._soil_withheld(layer, field_id):
+            return _missing(topic, gap)
         if topic == "ec":
             if (
                 depth != (surface["depth_from_cm"], surface["depth_to_cm"])
@@ -267,7 +294,7 @@ def _soil_answer(product, topic, gap, now):
         try:
             if datetime.fromisoformat(item["observed_at"]) > now:
                 continue
-            rows[depth] = readings._soil_reading(topic, item, depth, (), now)
+            rows[depth] = readings._soil_reading(topic, item, depth, (), now, field_id=field_id)
         except readings._Stale:
             stale = True
         except (readings._Held, *readings._MISSHAPEN):
@@ -297,14 +324,14 @@ def _valid_index(product, ix, now):
         and record.get("value", value) == value
         and record.get("real_data") is not False
         and record.get("estimated") is not True
-        and not _status(record)
+        and not _status(record, "spectral")
     )
 
 
 def _weather_answer(product, facts, topic, gap, now):
     current = product["products"]["current"]
     fact = facts.get(f"/weather/products/current/{topic}")
-    stamp = current.get("valid_time") or current.get("observed_at")
+    stamp = readings._weather_stamp(current)
     at = readings._instant(stamp)
     if not at or not fact or _status(current):
         return _missing(topic, gap, _status(current) or "missing")
@@ -580,19 +607,23 @@ def field_answer(
         permitted = {
             key
             for key, product in products.items()
-            if not _status(product, key) and any(p.startswith(f"/{key}/") for p in facts)
+            if key != "soil"
+            and not _status(product, key)
+            and any(p.startswith(f"/{key}/") for p in facts)
         }
         if "soil" in products and verified_soil_layers(state, field_id=field_id):
             permitted.add("soil")
         if day or topic == "inventory":
             # Dated requests already carry only the validated indices for that scene.
+            permitted_indices = None
             if not day and "spectral" in permitted:
                 image = products["spectral"]
-                if any(
-                    not _valid_index(image, ix, now)
+                permitted_indices = {
+                    ix
                     for ix in readings._INDICES
-                    if f"/spectral/indices/{ix}" in facts
-                ):
+                    if f"/spectral/indices/{ix}" in facts and _valid_index(image, ix, now)
+                }
+                if not permitted_indices:
                     permitted.discard("spectral")
             if "soil" in permitted and any(
                 _unresolved(products["soil"], c, now)
@@ -619,21 +650,18 @@ def field_answer(
                         "measurement_missing",
                     )
                 return None
-            answer = readings.measurements_ar(
+            answer, displayed = readings.render_measurements(
                 state,
                 field_id=field_id,
                 permitted=permitted,
+                permitted_indices=permitted_indices,
                 day=day,
                 scene_indices=scene_indices,
                 now=now,
             )
-            if day and not any(
-                readings.index_day(products.get("spectral", {}), ix) == day
-                and f"/spectral/indices/{ix}" in facts
-                for ix in scene_indices
-            ):
-                permitted.clear()
-            return FieldAnswer(answer.strip(), None, tuple(sorted(permitted)))
+            return FieldAnswer(
+                answer.strip(), None if displayed else "measurement_missing", displayed
+            )
         name = (
             "soil"
             if topic in readings._SOIL
@@ -645,7 +673,7 @@ def field_answer(
         if name not in permitted:
             return _missing(topic, gap)
         if name == "soil":
-            return _soil_answer(product, topic, gap, now)
+            return _soil_answer(product, topic, gap, now, field_id)
         if name == "weather":
             if not _same_scope(product["products"]["current"], field_id, tenant_id, season):
                 return _missing(topic, gap)
@@ -656,7 +684,11 @@ def field_answer(
         if not _valid_index(product, topic, now):
             return _missing(topic, gap, "conflict")
         at = readings.index_day(product, topic)
-        stress = " ولا يكفي لتأكيد إجهاد مائي أو نفيه" if water_stress_unconfirmed(product) else ""
+        stress = (
+            " ولا يكفي لتأكيد إجهاد مائي أو نفيه"
+            if water_stress_unconfirmed(product, topic)
+            else ""
+        )
         return FieldAnswer(
             f"متوسط الحقل {topic.upper()} {readings._number(fact['value'])} دون وحدة"
             f" بحسب صورة الحقل بتاريخ {at}{readings.scene_warning(at, now)}. لا يثبت المؤشر وحده سبب التغيّر{stress}.",

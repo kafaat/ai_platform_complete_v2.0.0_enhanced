@@ -161,3 +161,26 @@ def test_separate_evaluator_binds_scope_and_frozen_bytes(tmp_path):
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ValueError, match="digest"):
         raster.evaluate_submission(path, pin, controls, **scope)
+
+
+@pytest.mark.parametrize("side", [0, 1])
+def test_hidden_ndvi_error(side):
+    import numpy as np
+
+    pair = [np.array([0.0, 1.0]), np.array([0.0, 0.0])]
+    pair[side] = np.ma.array(pair[side], mask=[False, True])
+    with pytest.raises(AssertionError):
+        raster.checked_error(*pair)
+
+
+@pytest.mark.parametrize("component", ["tenant", "revision", "field"])
+def test_invisible_window_scope(tmp_path, component):
+    receipt = raster.freeze_window(frozen(tmp_path))
+    scope = dict(tenant="a", revision="v1")
+    field = "A"
+    if component == "field":
+        field += "\u200b"
+    else:
+        scope[component] += "\u200b"
+    with pytest.raises(ValueError):
+        raster.freeze_submission(tmp_path / "snapshot", [((field, "2026-11-01"), receipt)], **scope)
