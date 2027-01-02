@@ -135,3 +135,27 @@ def test_ledger_rounds_costs_and_amounts_after_aggregation():
     assert ledger["total_cost"] == 0.04
     assert ledger["quantities"][0]["quantity"] == 0.004
     assert ledger["cost_per_ton"] == 0.02 and ledger["state"] == "complete"
+
+
+def test_overflow_in_aggregate_never_publishes_a_complete_or_non_json_ledger():
+    import json
+
+    huge = InputApplication("planting", quantity=1e308, unit="kg", cost=1e308)
+    for rows in ([huge, huge], [huge, _fert(1e308)]):
+        ledger = build_input_ledger(rows, field_id="f", area_ha=1, harvest_quantity_t=1)
+        assert ledger["state"] == "partial" and ledger["total_cost"] is None
+        assert ledger["cost_per_ha"] is None and ledger["cost_per_ton"] is None
+        assert ledger["gaps_ar"]
+        json.dumps(ledger, allow_nan=False)
+    ledger = build_input_ledger([huge, huge, _seed(2)], field_id="f", harvest_quantity_t=1)
+    assert ledger["by_input_type"]["seed"]["cost"] is None
+    assert ledger["quantities"][0]["quantity"] is None
+
+
+def test_quantity_overflow_is_local_to_the_group_and_does_not_erase_valid_costs():
+    huge = InputApplication("planting", quantity=1e308, unit="kg", cost=2)
+    rows = [huge, huge, InputApplication("planting", quantity=2, unit="L", cost=3)]
+    ledger = build_input_ledger(rows, field_id="f", area_ha=1, harvest_quantity_t=1)
+    assert ledger["state"] == "partial"
+    assert ledger["total_cost"] == 7
+    assert {r["unit"]: r["quantity"] for r in ledger["quantities"]} == {"L": 2, "kg": None}

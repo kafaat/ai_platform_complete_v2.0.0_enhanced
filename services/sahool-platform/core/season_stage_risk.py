@@ -80,7 +80,17 @@ def stage_weather_risks(
     يُعيد: ``stage``، ``risks`` [{code, severity, reason_ar, factor}]، ``overall_severity``،
     ``requires_action``، ``evidence_used``/``evidence_missing``، ``confidence``.
     """
-    signals = {k: v for k, v in (signals or {}).items() if _valid_signal(k, v)}
+    raw = signals or {}
+    signals = {k: v for k, v in raw.items() if _valid_signal(k, v)}
+    # Validate every supplied observation bound before dropping auxiliary keys.
+    # A missing historical bound is different from a malformed or contradictory one.
+    if "frost_hours" in signals:
+        for key in ("frost_evaluable_hours", "hours_present", "hours_evaluated"):
+            if key in raw and (
+                not _valid_signal("frost_hours", raw[key]) or signals["frost_hours"] > raw[key]
+            ):
+                del signals["frost_hours"]
+                break
     risks: list[dict] = []
     used = [k for k in signals if signals.get(k) is not None]
 
@@ -165,6 +175,8 @@ def stage_weather_risks(
         )
     heat_and_water = stressed and any(r["factor"] == "tmax" for r in risks)
     missing = [k for k in relevant if not _has(signals, k)]
+    if stage in ("initial", "mid") and "frost_hours" in raw and frost_hours is None:
+        missing.append("frost_hours")
     overall = max((r["severity"] for r in risks), key=lambda s: _SEV_ORDER[s], default="none")
     # الثقة سقفها MEDIUM (الطقس متوقّع)؛ تنزل LOW إن نقصت إشارات المرحلة المهمّة.
     confidence = "low" if missing else "medium"
@@ -327,18 +339,21 @@ def critical_window_collisions(
                 }
             )
 
-    if not measured_days:
+    incomplete = measured_days < last - max(1, first) + 1
+    if not measured_days or incomplete:
+        missing.append("tmax_missing_inside_window")
+    if not events and (not measured_days or incomplete):
         return {
             **base,
             "status": "insufficient_context",
             "confidence": "low",
-            "evidence_missing": [*missing, "tmax_missing_inside_window"],
-            "note_ar": "لا توجد حرارة قصوى صالحة داخل النافذة لتقييم الخطر.",
+            "evidence_missing": missing,
+            "note_ar": "بيانات الحرارة القصوى داخل النافذة غير مكتملة لتقييم الخطر.",
         }
 
     overall = max((e["severity"] for e in events), key=lambda s: _SEV_ORDER[s], default="none")
     # الثقة موروثة: تصادمٌ على نافذةٍ تقويميّة لا يصير أوثقَ من نافذته.
-    confidence = window.get("confidence") or "low"
+    confidence = "low" if incomplete else window.get("confidence") or "low"
     return {
         **base,
         "status": "collisions" if events else "clear",

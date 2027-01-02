@@ -153,19 +153,28 @@ def is_fertilizer_command(command: dict[str, Any]) -> bool:
     )
 
 
+# Shared by the controller adapter and the raw planning/verification paths.
+CONTROLLER_STOP_FLAGS = {
+    "offline": "actuator_telemetry_offline",
+    "manual_override": "manual_override_active",
+    "emergency_stop": "emergency_stop_active",
+    "e_stop": "emergency_stop_active",
+    "estop": "emergency_stop_active",
+    "power_loss": "power_loss",
+    "dry_run": "dry_run",
+    "overpressure": "overpressure",
+    "simulated": "simulated_telemetry",
+}
+CONTROLLER_STOP_STATES = {**CONTROLLER_STOP_FLAGS, "fault": "actuator_fault"}
+
+
 def _telemetry_stops(telemetry: dict[str, Any]) -> list[str]:
     """Any asserted or malformed stop signal prevents a positive decision."""
-    flags = {
-        "offline": "actuator_telemetry_offline",
-        "manual_override": "manual_override_active",
-        "emergency_stop": "emergency_stop_active",
-        "e_stop": "emergency_stop_active",
-        "estop": "emergency_stop_active",
-        "power_loss": "power_loss",
-        "dry_run": "dry_run",
-        "overpressure": "overpressure",
-    }
-    reasons = [reason for name, reason in flags.items() if telemetry.get(name, False) is not False]
+    reasons = [
+        reason
+        for name, reason in CONTROLLER_STOP_FLAGS.items()
+        if telemetry.get(name, False) is not False
+    ]
     # The controller adapter also reports normalized state and alarms.
     if telemetry.get("connection_status", "online") not in ("online", "connected"):
         reasons.append("actuator_telemetry_offline")
@@ -177,10 +186,8 @@ def _telemetry_stops(telemetry: dict[str, Any]) -> list[str]:
         reasons.append("invalid_operating_state")
     else:
         state = state.strip().lower()
-        if state in flags:
-            reasons.append(flags[state])
-        elif state == "fault":
-            reasons.append("actuator_fault")
+        if state in CONTROLLER_STOP_STATES:
+            reasons.append(CONTROLLER_STOP_STATES[state])
     return reasons
 
 
@@ -389,8 +396,6 @@ def verify_execution_effect(
     unverified: list[str] = []
     stops = _telemetry_stops(telemetry)
     fault = telemetry.get("fault")
-    if telemetry.get("simulated"):
-        stops.append("simulated_telemetry")
     if stops and fault is None:
         fault = stops[0]
     if fault is not None or not completed:
@@ -845,8 +850,7 @@ def run_command_verification_loop(
     distribution_evidence: dict[str, Any] | None = None
     for frame in telemetry_frames:
         faults.extend(_telemetry_stops(frame))
-        if frame.get("simulated"):
-            faults.append("simulated_telemetry")
+        if frame.get("simulated", False) is not False:
             continue
         acked.update(frame.get("acknowledged_command_ids", []) or [])
         if _has_distribution_evidence(frame.get("distribution_evidence")):

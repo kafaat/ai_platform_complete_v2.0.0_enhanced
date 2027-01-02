@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from shared.autonomous_farm_os_phase9 import CONTROLLER_STOP_FLAGS, CONTROLLER_STOP_STATES
+
 SCHEMA_VERSION = "controller_edge_adapter.v1"
 PRODUCT_VERSION = "controller-edge-adapter/1.0.0"
 SUPPORTED_PROTOCOLS = {
@@ -188,15 +190,18 @@ def normalize_controller_telemetry(
         raise ValueError("TELEMETRY_TIMESTAMP_REPLAY_OR_OUT_OF_ORDER")
     if not source_message_id:
         raise ValueError("SOURCE_MESSAGE_ID_REQUIRED")
-    codes = payload.get("alarm_codes")
-    if codes is None:
-        codes = []
+    state = payload.get("operating_state", "unknown")
+    if not isinstance(state, str) or not state.strip():
+        raise ValueError("OPERATING_STATE_INVALID")
+    codes = payload.get("alarm_codes", ())
     if not isinstance(codes, (tuple, list)) or any(
         not isinstance(code, str) or not code.strip() for code in codes
     ):
         raise ValueError("ALARM_CODES_INVALID")
     alarms = set(codes)
-    for flag in ("emergency_stop", "manual_override", "overpressure", "power_loss", "dry_run"):
+    if payload.get("fault") is not None:
+        alarms.add("FAULT")
+    for flag in CONTROLLER_STOP_FLAGS:
         if flag in payload:
             if not isinstance(payload[flag], bool):
                 raise ValueError(f"{flag.upper()}_INVALID")
@@ -204,7 +209,7 @@ def normalize_controller_telemetry(
                 alarms.add(flag.upper())
     normalized_payload = {
         "connection_status": str(payload.get("connection_status") or "unknown"),
-        "operating_state": str(payload.get("operating_state") or "unknown"),
+        "operating_state": state,
         "position_percent": _finite(payload.get("position_percent")),
         "speed_percent": _finite(payload.get("speed_percent")),
         "pressure_bar": _finite(payload.get("pressure_bar")),
@@ -272,16 +277,7 @@ def build_controller_capability_snapshot(
     for name in REQUIRED_READ_CAPABILITIES:
         if not handshake.capabilities.get(name):
             blockers.append(f"CONTROLLER_CAPABILITY_{name.upper()}_REQUIRED")
-    if telemetry.operating_state.strip().lower() in {
-        "emergency_stop",
-        "e_stop",
-        "estop",
-        "manual_override",
-        "fault",
-        "overpressure",
-        "power_loss",
-        "dry_run",
-    }:
+    if telemetry.operating_state.strip().lower() in CONTROLLER_STOP_STATES:
         blockers.append("CONTROLLER_LOCAL_INTERLOCK")
     if telemetry.alarm_codes:
         blockers.append("CONTROLLER_ACTIVE_ALARM")

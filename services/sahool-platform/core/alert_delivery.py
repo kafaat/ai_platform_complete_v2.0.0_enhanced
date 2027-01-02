@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +28,6 @@ _RANK = {"critical": 3, "warning": 2, "info": 1}
 def _filter_by_severity(alerts: list[dict], min_severity: str) -> list[dict]:
     floor = _RANK.get(min_severity, 2)
     return [a for a in alerts if _RANK.get(a.get("severity"), 1) >= floor]
-
-
-def _alert_key(field_id: Any, alert: dict) -> str:
-    return f"{field_id}:{alert.get('code')}:{alert.get('severity')}"
 
 
 # ─── احترام تفضيلات المستخدم (channel selection) ────────────────────

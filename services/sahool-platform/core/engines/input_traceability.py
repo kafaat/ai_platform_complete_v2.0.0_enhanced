@@ -165,8 +165,15 @@ def build_input_ledger(
             n_with_cost += 1
             total_cost += cost
     for grp in by_type.values():
-        grp["cost"] = round(grp["cost"], 2)
+        grp["cost"] = round(grp["cost"], 2) if math.isfinite(grp["cost"]) else None
     quantities = _aggregate_quantities(applications)
+    # Finite rows can overflow when summed. Preserve other groups, without
+    # publishing infinity or losing earlier contributions by restarting at zero.
+    overflow = not math.isfinite(total_cost)
+    for group in quantities:
+        if group["quantity"] is not None and not math.isfinite(group["quantity"]):
+            group["quantity"] = None
+            overflow = True
     # ترتيب النَسَب من البذرة للحصاد.
     ordered = dict(sorted(by_type.items(), key=lambda kv: _INPUT_ORDER.get(kv[0], 9)))
 
@@ -186,12 +193,14 @@ def build_input_ledger(
     cost_per_ha = _cost_ratio(total_cost, area_ha) if n_with_cost else None
     cost_per_ton = _cost_ratio(total_cost, mass) if n_with_cost else None
     has_seed = "seed" in by_type
-    if has_seed and has_harvest and n_with_cost == n_total:
+    if has_seed and has_harvest and n_with_cost == n_total and not overflow:
         state = TraceabilityState.COMPLETE
     else:
         state = TraceabilityState.PARTIAL
 
     gaps: list[str] = []
+    if overflow:
+        gaps.append("تجاوز مجموع الكلفة أو الكمية النطاق العددي المتاح")
     if not has_seed:
         gaps.append("لا عمليّة بذر مسجّلة — النَسَب يبدأ ناقصاً")
     if not has_harvest:
@@ -211,7 +220,7 @@ def build_input_ledger(
         "season_id": season_id,
         "state": state.value,
         "by_input_type": ordered,
-        "total_cost": round(total_cost, 2),
+        "total_cost": round(total_cost, 2) if math.isfinite(total_cost) else None,
         "cost_coverage": cost_coverage,
         "cost_per_ha": cost_per_ha,
         "cost_per_ton": cost_per_ton,

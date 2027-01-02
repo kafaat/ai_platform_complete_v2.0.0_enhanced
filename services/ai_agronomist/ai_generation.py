@@ -1203,8 +1203,11 @@ async def generate(
             stop_reason = _extract_stop_reason(cfg, data)
 
             while True:
-                if cfg.provider in {"local", "vllm"} and "model" in data:
-                    served = data["model"]
+                provider_calls = _extract_provider_tool_calls(cfg, data)
+                # Older text-only responses can omit the model. A tool request
+                # must identify its model on every round before reaching the tool loop.
+                if cfg.provider in {"local", "vllm"} and (provider_calls or "model" in data):
+                    served = data.get("model")
                     implicit_latest = (
                         cfg.provider == "local"
                         and ":" not in cfg.model
@@ -1212,7 +1215,6 @@ async def generate(
                     )
                     if served != cfg.model and not implicit_latest:
                         raise ValueError("provider_model_mismatch")
-                provider_calls = _extract_provider_tool_calls(cfg, data)
                 if (
                     not provider_calls
                     or tool_fetcher is None

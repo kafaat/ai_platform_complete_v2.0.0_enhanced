@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
@@ -76,10 +77,18 @@ async def supplier_quality(conn, tenant: str, supplier: UUID) -> dict | None:
     }
 
 
+@dataclass
+class _DistributionCell:
+    fields: set[str] = field(default_factory=set)
+    seasons: set[str] = field(default_factory=set)
+    operations: int = 0
+    quantity: Decimal = Decimal(0)
+
+
 def distribution_cells(entries, regions: dict, *, as_of: date | None = None) -> dict:
     """Group completed, retained deductions by region, month and unit without unit conversion."""
     as_of = as_of or datetime.now(UTC).date()
-    cells = defaultdict(lambda: [set(), set(), 0, Decimal(0)])
+    cells = defaultdict(_DistributionCell)
     incomplete = False
     for entry in entries:
         field = entry["field_id"]
@@ -107,25 +116,25 @@ def distribution_cells(entries, regions: dict, *, as_of: date | None = None) -> 
             incomplete = True
             continue
         cell = cells[region, operation_date.isoformat()[:7], unit]
-        cell[0].add(field)
+        cell.fields.add(field)
         if entry["season_id"]:
-            cell[1].add(entry["season_id"])
+            cell.seasons.add(entry["season_id"])
         else:
             incomplete = True
-        cell[2] += 1
-        cell[3] += quantity
+        cell.operations += 1
+        cell.quantity += quantity
     visible = [
         {
             "region": region,
             "month": month,
             "unit": unit,
-            "fields": len(fields),
-            "seasons": len(seasons),
-            "operations": count,
-            "quantity": str(total),
+            "fields": len(cell.fields),
+            "seasons": len(cell.seasons),
+            "operations": cell.operations,
+            "quantity": str(cell.quantity),
         }
-        for (region, month, unit), (fields, seasons, count, total) in sorted(cells.items())
-        if len(fields) >= _MIN_FIELDS
+        for (region, month, unit), cell in sorted(cells.items())
+        if len(cell.fields) >= _MIN_FIELDS
     ]
     return {"cells": visible, "suppressed": len(visible) < len(cells), "incomplete": incomplete}
 

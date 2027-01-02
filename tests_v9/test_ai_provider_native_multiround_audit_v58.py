@@ -196,6 +196,7 @@ async def test_two_successful_provider_calls_cannot_each_use_the_full_budget(mon
         async def post(self, endpoint, headers=None, json=None):
             nonlocal now
             response = await super().post(endpoint, headers=headers, json=json)
+            response.json()["model"] = json["model"]
             if len(self.calls) == 2:
                 response = _Resp({"choices": [{"message": {"content": "جواب بعد قراءة الحقل."}}]})
 

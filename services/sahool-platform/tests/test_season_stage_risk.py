@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 from core.crop_cards.loader import load_crop_card
 from core.season_stage_risk import critical_window_collisions, stage_weather_risks
 
@@ -212,6 +213,16 @@ class TestCriticalWindowCollisions:
         assert out["status"] == "insufficient_context"
         assert "tmax_missing_inside_window" in out["evidence_missing"]
 
+    @pytest.mark.parametrize("hot_days", [(), (12,)])
+    def test_one_unmeasured_day_prevents_clearance_but_keeps_detected_heat(self, hot_days):
+        days = self._forecast(hot_days=hot_days)
+        days[10]["tmax_c"] = None
+        out = critical_window_collisions("maize", self._window(), days, today=self.TODAY)
+        assert out["status"] == ("collisions" if hot_days else "insufficient_context")
+        assert out["confidence"] == "low"
+        assert out["requires_action"] is bool(hot_days)
+        assert "tmax_missing_inside_window" in out["evidence_missing"]
+
 
 def test_mid_stage_reports_concurrent_stresses_without_duplicate_warning():
     result = stage_weather_risks("mid", "wheat", {"tmax_c": 35, "water_stress_factor": 0.5})
@@ -226,6 +237,32 @@ def test_frost_duration_requires_direct_evidence():
     assert "flowering_frost" in _codes(frost)
     cold = stage_weather_risks("initial", "wheat", {"tmin_c": -3})
     assert cold["frost_hours"] is None
+
+
+@pytest.mark.parametrize("budget", ["hours_present", "hours_evaluated", "frost_evaluable_hours"])
+@pytest.mark.parametrize("hours", [24, None, False, -1, float("inf"), "50"])
+def test_frost_duration_cannot_exceed_observations_or_hide_a_minimum(budget, hours):
+    signals = {
+        "frost_hours": 50,
+        budget: hours,
+        "tmin_c": -3,
+        "tmax_c": 22,
+        "wind_kmh": 4,
+        "water_stress_factor": 1,
+    }
+    mid = stage_weather_risks("mid", "wheat", signals)
+    assert "flowering_frost" not in _codes(mid)
+    assert mid["frost_hours"] is None and "frost_hours" not in mid["evidence_used"]
+    assert "frost_hours" in mid["evidence_missing"] and mid["confidence"] == "low"
+    assert "establishment_frost" in _codes(stage_weather_risks("initial", "wheat", signals))
+
+
+@pytest.mark.parametrize("hours", [0, 6, 24])
+def test_frost_duration_within_sample_is_retained(hours):
+    data = {"frost_hours": hours, "hours_present": 24, "frost_evaluable_hours": 24}
+    mid = stage_weather_risks("mid", "wheat", data)
+    assert mid["frost_hours"] == hours
+    assert ("flowering_frost" in _codes(mid)) is (hours > 0)
 
 
 def test_invalid_signals_do_not_raise_confidence():

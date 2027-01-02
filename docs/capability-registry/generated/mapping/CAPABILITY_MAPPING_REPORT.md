@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **52**
-- Files scanned: **9131**
-- Ambiguous artifacts queued: **361**
-- Unmapped artifacts queued: **4337**
+- Files scanned: **9134**
+- Ambiguous artifacts queued: **362**
+- Unmapped artifacts queued: **4339**
 
 ## Capability coverage
 
@@ -69,7 +69,7 @@
 | PA-003 | precision | 4 | 4 | 14 | 1 | 0 | 0 | 5 | 5 |
 | PA-004 | precision | 1 | 0 | 42 | 2 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| SAT-001 | satellite | 51 | 100 | 21 | 44 | 6 | 0 | 77 | 6 |
+| SAT-001 | satellite | 51 | 100 | 21 | 44 | 6 | 0 | 78 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
 | SAT-003 | satellite | 69 | 50 | 7 | 100 | 45 | 5 | 100 | 7 |
 | SAT-004 | satellite | 10 | 4 | 5 | 10 | 3 | 0 | 12 | 6 |
@@ -88,7 +88,7 @@
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
 | SOIL-001 | soil | 11 | 16 | 14 | 21 | 0 | 0 | 5 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 25 | 5 | 1 | 12 | 7 |
-| SOIL-003 | soil | 4 | 3 | 15 | 0 | 2 | 1 | 3 | 6 |
+| SOIL-003 | soil | 4 | 3 | 15 | 0 | 3 | 1 | 3 | 6 |
 | SOIL-004 | soil | 3 | 6 | 7 | 1 | 0 | 0 | 0 | 4 |
 | SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 5 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |

@@ -973,7 +973,8 @@ tables:
   market_products:
     owner: mcp_servers
     writers: [mcp_servers]
-    readers: []
+    # #2314 inventory identity lookup and owner-only import validation, scoped by tenant.
+    readers: [sahool-platform]
     source: "migrations/v229_market_mcp_schema.sql"
   market_sales_listings:
     owner: sahool-platform
@@ -984,7 +985,8 @@ tables:
   market_suppliers:
     owner: mcp_servers
     writers: [mcp_servers]
-    readers: []
+    # #2314 owner-only lot quality summary for one supplier in the current tenant.
+    readers: [sahool-platform]
     source: "migrations/v229_market_mcp_schema.sql"
   marketplace_apps:
     owner: erp-bridge

@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 52,
-    "files_scanned": 9131,
+    "files_scanned": 9134,
     "files_by_kind": {
       "backend": 1412,
       "database": 472,
       "governance": 92,
       "mobile": 442,
       "other": 2517,
-      "tests": 3378,
-      "web": 818
+      "tests": 3380,
+      "web": 819
     },
-    "unmapped_artifacts": 4337,
-    "ambiguous_artifacts": 361,
+    "unmapped_artifacts": 4339,
+    "ambiguous_artifacts": 362,
     "files_by_reading": {
-      "python_functional": 5037,
-      "raw": 4094
+      "python_functional": 5039,
+      "raw": 4095
     },
-    "test_dependency_files": 2653,
-    "test_dependency_edges": 9927,
-    "test_dependency_bounded_files": 1469,
+    "test_dependency_files": 2655,
+    "test_dependency_edges": 9931,
+    "test_dependency_bounded_files": 1471,
     "test_dependency_unresolved_relations": 50
   },
   "capabilities": [
@@ -5129,7 +5129,7 @@
           "score": 20
         },
         {
-          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1669",
+          "value": "fields.area_ha @ services/sahool-platform/core/farm_operations_ledger.py:1668",
           "score": 18
         },
         {
@@ -9651,11 +9651,11 @@
           "score": 12
         },
         {
-          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/core/season_stage_risk.py:201",
+          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/core/season_stage_risk.py:213",
           "score": 11
         },
         {
-          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/tests/test_season_stage_risk.py:136",
+          "value": "crop_card.thermal.flowering_safe_max_c @ services/sahool-platform/tests/test_season_stage_risk.py:137",
           "score": 11
         },
         {
@@ -24905,6 +24905,14 @@
           ]
         },
         {
+          "path": "services/raster-service/test_catalog_integrity_geo.py",
+          "score": 11,
+          "signals": [
+            "content:cdse",
+            "content:stac"
+          ]
+        },
+        {
           "path": "services/raster-service/test_indicator_provenance_transport.py",
           "score": 11,
           "signals": [
@@ -25893,7 +25901,7 @@
         "events": 44,
         "web": 6,
         "mobile": 0,
-        "tests": 77,
+        "tests": 78,
         "governance": 0,
         "other_evidence": 100
       },
@@ -37763,6 +37771,14 @@
           ]
         },
         {
+          "path": "frontend/src/sections/InventoryPage.tsx",
+          "score": 12,
+          "signals": [
+            "content:lab result",
+            "content:laboratory"
+          ]
+        },
+        {
           "path": "frontend/src/components/maphub/VraPrescriptionPanel.tsx",
           "score": 9,
           "signals": [
@@ -37829,7 +37845,7 @@
         "routes": 3,
         "database": 15,
         "events": 0,
-        "web": 2,
+        "web": 3,
         "mobile": 1,
         "tests": 3,
         "governance": 0,
@@ -43820,6 +43836,10 @@
     },
     {
       "path": "frontend/src/services/api/indicatorObservations.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/services/api/inventoryReview.ts",
       "kind": "web"
     },
     {
@@ -52971,6 +52991,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/weather-service/tests/test_weather_frame_timing.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/weather-service/tests/test_weather_readyz_and_cache_backend.py",
       "kind": "tests"
     },
@@ -60099,6 +60123,28 @@
           "signals": [
             "content:NDVI",
             "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "frontend/src/sections/InventoryPage.tsx",
+      "kind": "web",
+      "candidates": [
+        {
+          "capability_id": "FM-007",
+          "score": 14,
+          "signals": [
+            "path:inventory",
+            "content:inventory"
+          ]
+        },
+        {
+          "capability_id": "SOIL-003",
+          "score": 12,
+          "signals": [
+            "content:lab result",
+            "content:laboratory"
           ]
         }
       ]
@@ -71236,6 +71282,24 @@
           "source": "services/raster-service/raster_topographic_qa.py",
           "kind": "import",
           "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_catalog_integrity_geo.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/cdse_client.py",
+          "kind": "import",
+          "line": 3
+        },
+        {
+          "source": "services/raster-service/stac_search.py",
+          "kind": "import",
+          "line": 158
         }
       ],
       "unresolved": []
@@ -88148,12 +88212,12 @@
         {
           "source": "services/sahool-platform/core/crop_cards/loader.py",
           "kind": "import",
-          "line": 7
+          "line": 8
         },
         {
           "source": "services/sahool-platform/core/season_stage_risk.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
@@ -95067,6 +95131,19 @@
           "source": "services/weather-service/vpd.py",
           "kind": "import",
           "line": 22
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/weather-service/tests/test_weather_frame_timing.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/weather_frame_timing.py",
+          "kind": "import",
+          "line": 5
         }
       ],
       "unresolved": []
@@ -106523,6 +106600,11 @@
           "source": "services/sahool-platform/api/controller_edge_adapter.py",
           "kind": "import",
           "line": 5
+        },
+        {
+          "source": "shared/autonomous_farm_os_phase9.py",
+          "kind": "import",
+          "line": 275
         }
       ],
       "unresolved": []
@@ -109260,7 +109342,7 @@
         {
           "source": "shared/security/service_tenant_assertion.py",
           "kind": "import",
-          "line": 227
+          "line": 247
         }
       ],
       "unresolved": []

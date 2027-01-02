@@ -381,6 +381,7 @@ async def test_lab_link_accepts_only_an_eligible_sample_of_the_same_field(ledger
             ("lab-live-ok", "sampled", _FIELD, _A),
             ("lab-live-requested", "requested", _FIELD, _A),
             ("lab-live-other-field", "sampled", "field-other", _A),
+            ("lab-live-other-tenant", "sampled", _FIELD, _B),
         ):
             await admin.execute(
                 "INSERT INTO lab_samples (sample_id, tenant_id, field_id, kind, latitude, "
@@ -395,13 +396,21 @@ async def test_lab_link_accepts_only_an_eligible_sample_of_the_same_field(ledger
         await admin.close()
     url = _ev("lab-link-events")
     async with await _client(app) as c:
-        for sample in ("lab-live-requested", "lab-live-other-field", "lab-live-missing"):
+        for sample in (
+            "lab-live-requested",
+            "lab-live-other-field",
+            "lab-live-other-tenant",
+            "lab-live-missing",
+        ):
             res = await c.post(
                 url,
                 json={"event_id": str(uuid.uuid4()), "action": "link", "sample_id": sample},
                 headers=_json(),
             )
             assert res.status_code == 422, (sample, res.text)
+        history = await c.get(url, headers=_json())
+        assert history.status_code == 200, history.text
+        assert history.json()["events"] == []
         link = {"event_id": str(uuid.uuid4()), "action": "link", "sample_id": "lab-live-ok"}
         res = await c.post(url, json=link, headers=_json())
         assert res.status_code == 200, res.text
@@ -515,6 +524,26 @@ async def test_treatment_plan_review_is_two_person_and_never_a_spray_permit(ledg
         assert res.json()["current"]["state"] == "reviewed_for_manual_consideration"
         ctx = (await c.get(_path(_PIN_LEDGER) + "/context", headers=_json())).json()
         assert ctx["treatment_review"]["all_signers_credential_current"] is True
+        assert ctx["automatic_pesticide_action_authorized"] is False
+
+        # A signed plan must lose currency when its source assessment is retracted.
+        human_url = _ev("human-review-events")
+        retract = {
+            "event_id": str(uuid.uuid4()),
+            "action": "retract",
+            "previous_event_id": source,
+            "reason": "follow-up assessment ruled out the suspected disease",
+        }
+        res = await c.post(human_url, json=retract, headers=_json())
+        assert res.status_code == 200, res.text
+        assert res.json()["current"]["state"] == "retracted"
+        replay = await c.post(human_url, json=retract, headers=_json())
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["idempotent"] is True
+        history = (await c.get(human_url, headers=_json())).json()
+        assert [event["event_id"] for event in history["events"]] == [source, retract["event_id"]]
+        ctx = (await c.get(_path(_PIN_LEDGER) + "/context", headers=_json())).json()
+        assert ctx["treatment_review"]["state"] == "historical_source_assessment_not_current"
         assert ctx["automatic_pesticide_action_authorized"] is False
 
 

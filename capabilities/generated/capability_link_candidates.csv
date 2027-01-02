@@ -2807,6 +2807,7 @@ SAT-009,test,services/raster-service/test_c1_native_sampling.py,3,applied
 SAT-009,test,services/raster-service/test_c7_latest_cache_provenance.py,3,applied
 SAT-009,test,services/raster-service/test_cache_qualification.py,3,applied
 SAT-009,test,services/raster-service/test_cast_shadow_direction.py,3,applied
+SAT-009,test,services/raster-service/test_catalog_integrity_geo.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_backfill_recovery_pg.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_catalog_recovery.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_cause_evidence.py,3,applied
