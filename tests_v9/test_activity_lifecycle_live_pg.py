@@ -1280,3 +1280,45 @@ def test_without_v319_activities_are_still_listed_and_created(monkeypatch):
         _run(monkeypatch, case, dsn=f"{APP_DSN}?search_path={schema},public")
     finally:
         asyncio.run(admin(f"DROP SCHEMA {schema} CASCADE"))
+
+
+@pytest.mark.parametrize("amounts", [{}, {"actual_quantity": 40}])
+@pytest.mark.parametrize(
+    "reason", ["inventory_batch_on_hold", "inventory_lab_document_unavailable"]
+)
+def test_redating_existing_consumption_rechecks_batch_release(monkeypatch, amounts, reason):
+    """Moving a debit must respect a later hold, even if we give some stock back."""
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        await live.admin.execute(
+            "UPDATE inventory_batches SET received_at=$2::text::date WHERE batch_id=$1",
+            live.batch,
+            _day(5),
+        )
+        planned = await api.plan()
+        await api.command(planned, "complete", 1, performed_on=_day(2))
+        before = await live.rows()
+        assert await live.stock() == 50
+        if reason == "inventory_batch_on_hold":
+            await live.admin.execute(
+                """UPDATE inventory_batches SET on_hold=true,hold_revision=1,
+                     hold_reason='review',hold_actor='qa',hold_changed_at=now() WHERE batch_id=$1""",
+                live.batch,
+            )
+        else:
+            # A legacy pass whose referenced document is no longer available.
+            await live.admin.execute(
+                """UPDATE inventory_batches SET lab_reports=
+                   '[{"evidence":{"doc_id":"missing","result":"pass","version":1}}]'::jsonb
+                   WHERE batch_id=$1""",
+                live.batch,
+            )
+        with pytest.raises(HTTPException) as refused:
+            await api.command(planned, "correct", 2, reason="date", performed_on=_day(1), **amounts)
+        assert refused.value.status_code == 409
+        assert refused.value.detail == {"reason": reason, "batch_id": live.batch}
+        assert await live.stock() == 50
+        assert await live.rows() == before
+
+    _run(monkeypatch, case)

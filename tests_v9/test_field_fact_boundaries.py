@@ -150,3 +150,26 @@ async def test_missing_table_is_local_but_permissions_propagate():
     assert limits == ["probe_unavailable"]
     with pytest.raises(PermissionError):
         await sources.optional_source(db, "probe", limits, AsyncMock(side_effect=PermissionError))
+
+
+def test_moisture_depth_is_bound_to_the_field_facts_identity():
+    inputs = SimpleNamespace(scope=SCOPE)
+    observed = SimpleNamespace(evidence=[("S1", "soil:probe")], context_only=[])
+
+    def project(bottom):
+        band = dict(depth_from_cm=0, depth_to_cm=bottom, value=22, root_overlap_cm=min(bottom, 25))
+        sample = dict(
+            status="available",
+            values={"value": 22},
+            source="auto",
+            observed_at=NOW.isoformat(),
+            depth_profile={"root_depth_cm": 25, "bands": [band]},
+        )
+        return sources.field_facts(
+            inputs, observed, {"S1": sample}, soil={}, water={}, sprays=[], stage=None
+        )
+
+    shallow, deep = project(10), project(40)
+    assert shallow["observed"]["S1"]["values"] == deep["observed"]["S1"]["values"]
+    assert deep["observed"]["S1"]["depth_profile"]["bands"][0]["root_overlap_cm"] == 25
+    assert shallow["facts_id"] == project(10)["facts_id"] != deep["facts_id"]

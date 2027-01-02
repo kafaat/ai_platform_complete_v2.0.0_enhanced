@@ -1138,3 +1138,10 @@ def test_damage_uses_scout_extent_not_box_or_model_score(
     assert report["treatment_authorized"] is False
     detection = {"class_name": "test", "confidence": 0.8, "crop_scope": "in_scope"}
     assert module.assess_damage([detection], 25, ambiguous=False)["severity"] is None
+
+
+def test_damage_rejects_invalid_percentages_before_classification(monkeypatch, tmp_path):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    for pct in (-0.01, 100.01, float("nan"), float("inf"), True, "20"):
+        with pytest.raises(ValueError, match="invalid damage percentage"):
+            module.assess_damage([], pct, ambiguous=False)

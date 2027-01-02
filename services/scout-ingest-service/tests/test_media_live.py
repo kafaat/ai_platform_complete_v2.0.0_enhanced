@@ -1115,15 +1115,19 @@ async def test_grant_table_rules_hold_in_sql_under_nobypassrls(live):
         await none.close()
 
 
-async def test_incident_recording_scope_and_replay(live, monkeypatch):
+def _incident_audio():
     import wave
 
-    app, s3, _ = live
     stream = io.BytesIO()
     with wave.open(stream, "wb") as w:
         w.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
         w.writeframes(bytes(1600))
-    data = stream.getvalue()
+    return stream.getvalue()
+
+
+async def test_incident_recording_scope_and_replay(live, monkeypatch):
+    app, s3, _ = live
+    data = _incident_audio()
     path = _path().removesuffix("/photo") + "/recordings"
     hdr = _hdr(user="expert", ctype="audio/wav", data=data)
     async with await _client(app) as c:
@@ -1153,3 +1157,66 @@ async def test_incident_recording_scope_and_replay(live, monkeypatch):
         assert (await c.get(link, headers=_hdr(user="expert_b"))).status_code == 403
         s3.fail_head = True
         assert (await c.get(link, headers=hdr)).status_code == 503
+
+
+async def test_recording_requires_verified_storage_before_commit_and_during_replay(
+    live, monkeypatch
+):
+    import media_api
+
+    app, s3, _ = live
+    monkeypatch.setenv("SCOUT_INCIDENT_MEDIA_ENABLED", "1")
+    store = media_api.blob_store
+    payload = _incident_audio()
+    path = _path().removesuffix("/photo") + "/recordings"
+    hdr = _hdr(user="expert", ctype="audio/wav", data=payload)
+
+    def unavailable(*args, **kwargs):
+        raise OSError("private storage failure")
+
+    async with await _client(app) as client:
+
+        async def upload():
+            return await client.post(path, content=payload, headers=hdr)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(s3, "put_object", unavailable)
+            response = await upload()
+            assert response.status_code == 503
+            assert response.json() == {"detail": "recording_storage_unavailable"}
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "upload_bytes", lambda *args: "s3://other/wrong-key")
+            response = await upload()
+            assert response.status_code == 503
+            assert response.json()["detail"] == "recording_object_unverified"
+        assert not s3.objects
+
+        s3.fail_head = True
+        assert (await upload()).status_code == 503
+        s3.fail_head = False
+        saved = await upload()
+        assert saved.status_code == 200
+        assert saved.json()["idempotent"] is False  # Failed reservations were rolled back.
+        evidence = saved.json()["evidence_id"]
+        link = path + "/" + evidence
+        wrong_pin = await client.get(link.replace(_PIN, _PIN_RACE), headers=hdr)
+        assert wrong_pin.status_code == 404
+        assert wrong_pin.json()["detail"] == "incident_recording_not_found"
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "presigned_get_url", lambda *args: "http://example.invalid/clip")
+            result = await client.get(link, headers=hdr)
+            assert result.status_code == 503
+            assert result.json() == {"detail": "recording_presign_unavailable"}
+            patch.setattr(store, "presigned_get_url", unavailable)
+            result = await client.get(link, headers=hdr)
+            assert result.status_code == 503
+            assert result.json() == {"detail": "recording_storage_unavailable"}
+
+        s3.fail_head = True
+        assert (await upload()).status_code == 503
+        s3.fail_head = False
+        replay = await upload()
+        assert replay.json()["idempotent"] is True
+        assert replay.json()["evidence_id"] == evidence
+        assert len(s3.objects) == 1

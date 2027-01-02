@@ -385,3 +385,101 @@ def test_gateway_compose_and_env_wiring():
     assert re.search(r"^SCOUT_MEDIA_SERVICE_TOKEN=$", env, re.M)
     assert "Pillow" in read("services/scout-ingest-service/requirements.txt")
     assert "media_router" in read("services/scout-ingest-service/main.py")
+
+
+def _pcm(channels, rate):
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as audio:
+        audio.setparams((channels, 2, rate, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(16 * channels))
+    return buf.getvalue()
+
+
+def _mp4_box(kind, payload):
+    return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+
+def test_incident_video_requires_a_video_track_and_nonempty_media():
+    from incident_recording import supported_recording
+
+    # Container preflight only. No decoder or real incident footage is involved.
+    box = _mp4_box
+    header = box(b"ftyp", b"isom" + bytes(4))
+    samples = box(b"mdat", b"frame")
+    timing = box(b"mdhd", bytes(24))
+    info = box(b"minf", box(b"vmhd", bytes(12)))
+    handler = box(b"hdlr", bytes(8) + b"vide")
+
+    def movie(children):
+        return box(b"moov", box(b"mvhd", bytes(16)) + box(b"trak", box(b"mdia", children)))
+
+    video = movie(timing + info + handler)
+    clip = header + samples + video
+    assert supported_recording(clip, "video/mp4")
+    assert not supported_recording(clip, "audio/wav")
+    for bad in (
+        samples + video,
+        header + video,
+        header + box(b"mdat", b"") + video,
+        clip.replace(b"isom", b"text"),
+        clip.replace(b"vide", b"soun"),
+        header + samples + movie(timing + handler),
+        header + samples + movie(info + handler),
+        clip[:-1],
+        header + samples + box(b"moov", b"\x00" * 8),
+        header + box(b"free", b"") * 2046 + samples + video,
+    ):
+        assert not supported_recording(bad, "video/mp4")
+
+
+@pytest.mark.parametrize(
+    "channels,rate,valid",
+    [(1, 8000, True), (2, 96000, True), (1, 7999, False), (2, 96001, False), (3, 8000, False)],
+)
+def test_incident_audio_needs_supported_pcm_frames(channels, rate, valid):
+    from incident_recording import supported_recording
+
+    data = _pcm(channels, rate)
+    assert supported_recording(data, "audio/wav") is valid
+    assert not supported_recording(data, "video/mp4")
+    assert not supported_recording(data[:-1], "audio/wav")
+    # A plausible outer length cannot excuse an incomplete inner frame.
+    short = data[:-2]
+    short = short[:4] + (len(short) - 8).to_bytes(4, "little") + short[8:]
+    assert not supported_recording(short, "audio/wav")
+
+
+@pytest.mark.parametrize("method", ["POST", "GET"])
+def test_recording_database_failures_do_not_leak_details_or_write_objects(
+    media, monkeypatch, method
+):
+    from unittest.mock import AsyncMock, MagicMock
+
+    client, uploads, mod = media
+    monkeypatch.setenv("SCOUT_INCIDENT_MEDIA_ENABLED", "1")
+    monkeypatch.setattr(mod, "require_media_field_scope", AsyncMock())
+    monkeypatch.setattr(mod, "_read_row", AsyncMock())
+    connection = MagicMock()
+    connection.close = AsyncMock()
+    query = AsyncMock(side_effect=RuntimeError("private database error"))
+    if method == "POST":
+        connection.fetchval = query
+    else:
+        connection.fetchrow = query
+    monkeypatch.setattr(mod, "_tenant_connection", AsyncMock(return_value=connection))
+    url = path().removesuffix("/photo") + "/recordings"
+    hdr = headers(role="expert")
+    if method == "POST":
+        data = _pcm(1, 8000)
+        hdr["Content-Type"] = "audio/wav"
+        hdr["X-Content-SHA256"] = hashlib.sha256(data).hexdigest()
+        response = client.post(url, content=data, headers=hdr)
+    else:
+        response = client.get(url + "/00000000-0000-4000-8000-000000000001", headers=hdr)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "scout_media_database_unavailable"}
+    query.assert_awaited_once()
+    connection.close.assert_awaited_once()
+    assert not uploads

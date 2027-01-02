@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from api import weather_alerts
 from api.alert_delivery import AlertInput, NotificationPrefs, select_channels
-from api.alert_exposure import field_assessment
+from api.alert_exposure import field_assessment, field_exposure, forecast_peak
 from api.alert_rules import (
     AlertThresholds,
     FieldAlertContext,
@@ -21,7 +21,8 @@ from api.alert_rules import (
 from api.operations_summary import shape_operations_summary
 from api.soil_telemetry import pick_latest_soil_moisture
 from api.weather_alerts import point_freshness, weather_alert_rows_to_persist
-from core.alert_delivery import _filter_by_severity
+from core.alert_delivery import _filter_by_severity, select_channels_for_user
+from core.alert_engine import summarize_alerts
 
 pytestmark = pytest.mark.unit
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
@@ -88,11 +89,42 @@ def test_unconfirmed_exposure_is_unknown_for_both_hazards(change):
         assert not {"drought_risk", "flood_risk"}.intersection(grades(ctx))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lat,lon", [(None, 44.0), (15.0, None)])
+async def test_weather_requires_both_field_coordinates(lat, lon):
+    from fastapi import HTTPException
+
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"lat": lat, "lon": lon, "season_id": None, "crop": "wheat"}
+    with pytest.raises(HTTPException) as error:
+        await field_exposure(conn, "tenant", "field")
+    assert error.value.status_code == 422
+
+
+def test_a_repeated_forecast_day_cannot_replace_the_missing_next_day():
+    today = NOW.date()
+    days = [
+        SimpleNamespace(date=(today + timedelta(days=i)).isoformat(), precipitation_mm=10 * i)
+        for i in range(3)
+    ]
+    assert forecast_peak(days, 30, today) == 20
+    assert forecast_peak([days[0], days[1], days[1]], 20, today) is None
+
+
 def test_grades_are_consistent_from_review_to_delivery_and_summary():
     levels = ["info", "watch", "warning", "critical"]
     rows = [{"type": "frost", "severity": level} for level in levels]
+    channels = [SimpleNamespace(name="log"), SimpleNamespace(name="email")]
     active = []
     for i, level in enumerate(levels):
+        summary = summarize_alerts(rows[: i + 1])
+        assert summary["top_priority"] == rows[i]
+        assert summary["by_severity"]["watch"] == int(i >= 1)
+        assert summary["has_critical"] == (level == "critical")
+        selected = select_channels_for_user(
+            {"min_severity": "watch", "email_enabled": True}, level, channels
+        )
+        assert selected == (channels if i else channels[:1])
         told = ("frost_risk", level, "frost")
         assert previous_severity(told, active) == (levels[i - 1] if i else None)
         assert not says_nothing_new(told, active)

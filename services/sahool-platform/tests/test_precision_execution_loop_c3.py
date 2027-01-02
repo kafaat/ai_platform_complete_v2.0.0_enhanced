@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
 from api.machinery_export import generate_export_package
-from core.machinery_as_applied import verify_machinery_as_applied
+from core.machinery_as_applied import PassCoverage, verify_machinery_as_applied
 from core.yield_map_processing import process_yield_records
 
 
@@ -215,7 +216,9 @@ def test_prescription_boundary_canonicalizes_vra_aliases_for_machine_export():
     assert req.zones[0].source_lineage["yield_processing_digest"] == "d" * 64
 
 
-def _check_receipt(rows, *, expected=10, tolerance=5, at="2025-01-01T00:00:00Z"):
+def _check_receipt(
+    rows, *, expected=10, tolerance=5, at="2025-01-01T00:00:00Z", expected_task_id=None, **evidence
+):
     return verify_machinery_as_applied(
         artifact_id="a",
         expected_package_sha256="p",
@@ -229,7 +232,9 @@ def _check_receipt(rows, *, expected=10, tolerance=5, at="2025-01-01T00:00:00Z")
             package_sha256="p",
             prescription_digest="d",
             applied_zones=rows,
+            **evidence,
         ),
+        expected_task_id=expected_task_id,
         allowed_rate_variance_pct=tolerance,
     )
 
@@ -243,8 +248,6 @@ def test_duplicate_unplanned_and_malformed_zones_cannot_verify():
 
 
 def test_invalid_rates_or_naive_timestamp_cannot_verify():
-    import pytest
-
     row = dict(zone_id="A", actual_rate=10, unit="kg/ha")
     for rate in [-1, True, float("nan"), float("inf")]:
         assert not _check_receipt([dict(row, actual_rate=rate)]).outcome_eligible
@@ -263,3 +266,37 @@ def test_zero_rate_exclusion_zone_has_no_defined_percent_error():
     assert truth.verification_state == "verified_failure"
     assert truth.to_dict()["zone_variances"][0]["variance_pct"] is None
     json.dumps(truth.to_dict(), allow_nan=False)
+
+
+def test_machine_cannot_supply_its_own_coverage_or_an_impossible_projection():
+    zone = dict(zone_id="A", actual_rate=10, unit="kg/ha")
+    with pytest.raises(ValueError, match="computed from passes"):
+        _check_receipt([zone], pass_coverage={"uncovered_m2": 0})
+    with pytest.raises(ValueError, match="invalid field coverage"):
+        PassCoverage(100, 101, 0, "a" * 64)
+    with pytest.raises(ValueError, match="invalid projected geometry digest"):
+        PassCoverage(100, 0, 0, "z" * 64)
+
+
+def test_receipt_cannot_drop_task_evidence_or_rewrite_the_timeline():
+    zone = dict(zone_id="A", actual_rate=10, unit="kg/ha")
+    start = dict(task_id="task", state="started", observed_at="2024-12-31T23:59:00Z")
+    end = dict(start, state="completed", observed_at="2025-01-01T00:00:00Z")
+
+    def verify(**evidence):
+        return _check_receipt([zone], expected_task_id="task", **evidence)
+
+    assert verify(task_events=[start, end]).outcome_eligible
+    with pytest.raises(ValueError, match="missing task history"):
+        verify()
+    with pytest.raises(ValueError, match="timeline and expected identity"):
+        verify(task_events=[])
+    with pytest.raises(ValueError, match="invalid task event"):
+        verify(task_events=[start, dict(end, override=True)])
+    with pytest.raises(ValueError, match="task timestamp missing"):
+        verify(task_events=[start, dict(end, observed_at="")])
+    for bad_time in (start["observed_at"], "2025-01-01T00:00:01Z", "2025-01-01T00:00:00"):
+        with pytest.raises(ValueError, match="invalid task event time"):
+            verify(task_events=[start, dict(end, observed_at=bad_time)])
+    with pytest.raises(ValueError, match="inconsistent task summary"):
+        verify(task_events=[start, end], task_state="interrupted")

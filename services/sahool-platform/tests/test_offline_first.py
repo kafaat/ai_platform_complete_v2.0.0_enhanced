@@ -353,6 +353,14 @@ class TestNoNetworkInTests:
             assert bad not in src, f"offline_first يستورد {bad}!"
 
 
+def test_malformed_legacy_device_ids_cannot_supersede_observations():
+    first, second = _make_obs_op(), _make_obs_op()
+    first.payload["device_id"] = second.payload["device_id"] = " "
+    assert detect_superseded([first, second]) == []
+    first.payload["device_id"] = second.payload["device_id"] = "probe-1"
+    assert detect_superseded([first, second]) == [(first.op_id, second.op_id)]
+
+
 def test_observation_replay_is_scoped_to_device_and_tenant():
     from api.offline_sync_contracts import normalize_offline_operation
 

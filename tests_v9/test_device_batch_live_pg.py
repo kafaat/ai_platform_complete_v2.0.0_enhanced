@@ -68,6 +68,11 @@ async def test_registered_outlet_and_atomic_batch_via_http(monkeypatch):
         gate = {**level, "sensor_type": "gate_position", "value": 100, "unit": "%"}
         for row in [
             {**level, "outlet_id": "east"},
+            {**level, "depth_from_cm": 0, "depth_to_cm": 10},
+            {**level, "sensor_type": "temperature", "unit": "°C"},
+            {"recorded_at": now.isoformat(), "sensor_type": "temperature", "value": 22.12345},
+            {**gate, "recorded_at": "0001-01-01T00:00:00+12:00"},
+            {**gate, "recorded_at": "9999-12-31T23:59:59-10:00"},
             {**level, "unit": "m"},
             {**level, "value": 65.001},
             {**level, "value": -1},
@@ -113,6 +118,8 @@ async def test_registered_outlet_and_atomic_batch_via_http(monkeypatch):
             )
             assert invalid.status_code == 422, invalid.text
         assert not await db.fetchval("SELECT count(*) FROM device_telemetry")
+        misplaced = {**level, "sensor_type": "temperature", "unit": "°C"}
+        assert (await client.post(path, json=misplaced)).status_code == 422
         packet = {"readings": [level, gate, gate]}
         first = await client.post(path, json=packet)
         assert first.status_code == 201, first.text
@@ -215,6 +222,56 @@ async def test_old_heartbeat_and_replay_across_single_and_batch(monkeypatch):
         with pytest.raises(HTTPException) as denied:
             await devices.ingest_telemetry(device, batch, user)
         assert denied.value.status_code == 403
+
+
+async def test_unbound_device_does_not_claim_tree_or_outlet_context(monkeypatch):
+    async with station(monkeypatch) as (client, _, user, _):
+        device = await register(user)
+        assert "binding" not in (await client.get("/api/v1/devices")).json()[0]
+        path = f"/api/v1/devices/{device}/telemetry"
+        response = await client.post(path, json={"sensor_type": "temperature", "value": 22})
+        assert response.status_code == 201, response.text
+        (row,) = (await client.get(path)).json()
+        assert row["sensor_type"] == "temperature" and "sensor_context" not in row
+
+
+async def test_limit_applies_to_unique_soil_samples_before_any_writes(monkeypatch):
+    async with station(monkeypatch) as (client, db, _, field):
+        path = await install(client, field, tree_id="tree-a")
+        end = datetime.now(UTC) - timedelta(minutes=1)
+        readings = [
+            dict(
+                sensor_type="soil_temperature",
+                value=20,
+                unit="°C",
+                recorded_at=(end - timedelta(minutes=i)).isoformat(),
+            )
+            for i in range(17)
+        ]
+        response = await client.post(path, json={"readings": readings})
+        assert response.status_code == 422 and "16" in response.json()["detail"]
+        assert not await db.fetchval("SELECT count(*) FROM device_telemetry")
+
+
+async def test_batch_needs_unambiguous_owner_receipts(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    async with caller(monkeypatch) as (db, user):
+        device = await register(user)
+        sample = dict(
+            sensor_type="temperature", value=20, recorded_at=datetime.now(UTC).isoformat()
+        )
+        request = devices.TelemetryBatch(readings=[sample, sample])
+        for proof in (
+            {"inserted": True},
+            {"inserted": 2},
+            {"inserted": 0, "received": {"other": 1}},
+        ):
+            monkeypatch.setattr(devices, "device_command", AsyncMock(return_value=proof))
+            with pytest.raises(HTTPException, match="device_receipt_missing") as error:
+                await devices.ingest_telemetry(device, request, user)
+            assert error.value.status_code == 503
+        assert not await db.fetchval("SELECT last_seen_at FROM iot_devices")
 
 
 async def test_device_batch_routine_is_private(monkeypatch):

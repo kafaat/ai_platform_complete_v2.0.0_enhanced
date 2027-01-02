@@ -25,6 +25,8 @@ async def test_hazards_and_reviewed_notifications_under_rls(monkeypatch):
 
     from api import platform_runtime
     from api import weather_service_client as wc
+    from api.alert_exposure import field_exposure
+    from api.field_context import _field_season_context
     from api.routers import fields, weather
     from core.canonical_schemas import UserRole, UserSchema
 
@@ -111,10 +113,34 @@ async def test_hazards_and_reviewed_notifications_under_rls(monkeypatch):
                 field,
                 tenant,
             )
+        async with platform_runtime.tenant_connection(user) as conn:
+            with pytest.raises(weather.HTTPException) as missing:
+                await field_exposure(conn, str(uuid.uuid4()), field)
+            assert missing.value.status_code == 404
+            lat, lon, crop, _, _ = await _field_season_context(conn, field)
+            assert (lat, lon, crop) == (15.005, 44.005, "wheat")
         result = await evaluate()
         assert result.assessment["scope"]["point_covered"] is False
         assert result.assessment["missing_inputs"]["drought_risk"] == ["point_outside_field"]
         assert "drought_risk" in result.not_evaluated
+        await admin.execute(
+            "UPDATE fields SET geometry=$2::jsonb WHERE field_id=$1", field, geometry()
+        )
+
+        async def change_field_during_forecast(*args, **kwargs):
+            await admin.execute(
+                "UPDATE fields SET geometry=$2::jsonb WHERE field_id=$1", field, geometry(hole=True)
+            )
+            return await forecast(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(wc, "forecast_readings", change_field_during_forecast)
+            with pytest.raises(weather.HTTPException) as conflict:
+                await evaluate()
+            assert conflict.value.status_code == 409
+        assert not await admin.fetchval(
+            "SELECT 1 FROM alerts WHERE tenant_id=$1::uuid AND alert_type='drought_risk'", tenant
+        )
         await admin.execute(
             "UPDATE fields SET geometry=$2::jsonb WHERE field_id=$1", field, geometry()
         )
