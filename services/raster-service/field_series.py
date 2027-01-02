@@ -83,6 +83,23 @@ async def is_absent(field_id, index, window, since, before) -> bool:
         raise HTTPException(503, "raster_lookup_failed") from e
 
 
+def _matches_grid_day(real: dict, day: str) -> bool:
+    """A foreign grid proves neither a value nor the absence of one on this day."""
+    dates = [real.get("date")]
+    product = real.get("indicator_product")
+    if isinstance(product, dict):
+        dates.append(product.get("date"))
+        provenance = product.get("provenance")
+        if isinstance(provenance, dict):
+            for key in ("acquisition_datetime", "capture_datetime"):
+                if provenance.get(key) is not None:
+                    dates.append(provenance[key])
+    try:
+        return all(utc_day(raw) == day for raw in dates)
+    except (OverflowError, ValueError):
+        return False
+
+
 async def read_points(field_id, index, days, grid, latest, read, validated, discovered):
     """The points of ``days``, how many days were read and refused as a current NDVI, and which
     images could not be read.
@@ -109,6 +126,10 @@ async def read_points(field_id, index, days, grid, latest, read, validated, disc
         if not validated:
             newest = max(newest, day)
             return raster_field_runtime._timeseries_point(real, day)
+        # Only a complete discovered lookup can authorize a withdrawal. Do not
+        # count the wrong day's grid as a rejected observation of the requested day.
+        if discovered and not _matches_grid_day(real, day):
+            return refuse(day, None)
         point = validated_ndvi_point(real, field_id, day)
         rejected += point is None
         newest = max(newest, day) if point else newest
