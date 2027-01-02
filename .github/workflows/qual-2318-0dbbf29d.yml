@@ -1,0 +1,75 @@
+name: Isolated 2318 GA52 inventory verification
+on:
+  push:
+    branches: ['codex/qual-2318-0dbbf29d']
+    paths: ['.github/workflows/qual-2318-0dbbf29d.yml']
+permissions: {}
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 0dbbf29df2cf26d823be64bd0ed1a1765b9531db
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Regenerate and validate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "0dbbf29df2cf26d823be64bd0ed1a1765b9531db"
+          python -m pip install PyYAML==6.0.2
+          python -m pip install pytest==9.1.1 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+          python scripts/ci/generate_service_inventory.py --write-registry
+          python scripts/ci/api_versioning_policy_guard.py --write
+          for guard in route_conflict_guard router_reachability_guard execution_dependency_audit runtime_contract_generator runtime_verification_harness compose_runtime_target_resolver path3_runtime_readiness_closure runtime_evidence_ingestion runtime_certification_gate; do
+            python scripts/ci/$guard.py --generate
+          done
+          python scripts/ci/capability_linker.py --apply
+          python scripts/ci/capability_runtime_evidence.py --apply
+          python scripts/ci/capability_registry_guard.py --generate
+          python scripts/ci/capability_traceability_report.py
+          python scripts/ci/capability_registry_v1.py --generate
+          python scripts/ci/capability_shadow_reconciliation.py --generate
+          for engine in capability_mapping_engine capability_evidence_maturity_engine capability_parity_investment_engine capability_management_engine; do
+            python scripts/ci/$engine.py --generate
+          done
+          python scripts/ci/pr_capability_impact_gate.py --generate-index
+          python scripts/ci/static_governance_closure.py --generate
+          python scripts/ci/integration_runtime_governance_closure.py --generate
+          python scripts/ci/generate_service_inventory.py --check
+          python scripts/ci/execution_dependency_audit.py --check
+          python -m pytest -q -c /dev/null --noconftest tests/architecture/test_router_size_ratchet.py
+          git diff --stat
+          for engine in capability_linker capability_projection_sync capability_registry_guard capability_traceability_report capability_runtime_evidence capability_shadow_reconciliation capability_registry_v1 capability_mapping_engine capability_evidence_maturity_engine capability_parity_investment_engine capability_management_engine static_governance_closure integration_runtime_governance_closure runtime_verification_harness; do
+            python scripts/ci/$engine.py --check
+          done
+          python scripts/ci/pr_capability_impact_gate.py --check-index
+          python scripts/release/build_release_bundle.py
+          python scripts/release/validate_release_package.py --root .
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          paths = subprocess.check_output(['git','diff','--name-only']).decode().splitlines()
+          assert paths and all(p in ['capabilities/registry/capabilities.json','api_versioning_inventory.generated.json','api_versioning_inventory.csv','docs/architecture/generated/platform_route_ownership_inventory.json','docs/architecture/generated/platform_route_budget_inventory.json','docs/architecture/generated/platform_route_governance_attestation.json','release/PLATFORM_ROUTE_GOVERNANCE_BINDING.json','route_inventory.csv','route_inventory.generated.json','governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256','SERVICE_REGISTRY.md','service_inventory.csv','service_inventory.generated.json','release/FILE_CHECKSUMS.sha256','release/SAHOOL_RELEASE_MANIFEST_20260626.json','release/SBOM_MINIMAL.json'] or ('/generated/' in p and p.endswith(('.json','.md','.csv','.sha256','.dot')) and not any(b in p.lower() for b in ('baseline','waiver','exception'))) for p in paths), paths
+          for p in paths:
+              print('GENERATED_BLOB',subprocess.check_output(['git','hash-object',p],text=True).strip(),p)
+          Path('../generated-paths').write_text('\n'.join(paths)+'\n')
+          PY
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: transfer
+          ref: ${{ github.sha }}
+      - name: Preserve generated objects only on the isolated branch
+        working-directory: transfer
+        run: |
+          set -euo pipefail
+          while read -r p; do cp "../source/$p" "$p"; git add -- "$p"; done < ../generated-paths
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Generate isolated 2318 inventory and release checksums'
+          git push origin HEAD:refs/heads/codex/qual-2318-0dbbf29d
