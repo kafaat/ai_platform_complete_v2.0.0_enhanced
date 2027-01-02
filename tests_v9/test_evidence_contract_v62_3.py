@@ -297,6 +297,13 @@ def test_future_scene_blocks_machine_export_on_utc_day(acquired, now, age):
         ("source", "  "),
         ("acquisition_date", None),
         ("acquisition_date", "2026-02-30"),
+        ("acquisition_date", "2026-01-03T00:00:00+00:75"),
+        ("acquisition_date", "2026-01-01T10:00:00-02:00:75"),
+        ("acquisition_date", "2026-01-01X11:00:00"),
+        ("index", None),
+        ("index", ""),
+        ("index", False),
+        ("index", []),
         ("index", "ndmi"),
     ],
 )

@@ -614,9 +614,12 @@ async def _latest_index_points_unbounded(
         # A day may have distinct captures for different indices. The general
         # catalogue winner need not be the scene for the requested product.
         scoped = row.get("scene_by_index", {})
-        if not isinstance(scoped, dict) or not isinstance(scoped.get(index, {}), dict):
+        if not isinstance(scoped, dict):
             return None
-        capture = scoped.get(index, {}).get("scene_id")
+        product = scoped.get(index, {})
+        if not isinstance(product, dict) or not matches(product):
+            return None
+        capture = product.get("scene_id")
         if capture is not None:
             if not isinstance(capture, str) or not capture.strip():
                 return None
@@ -768,7 +771,9 @@ async def _latest_index_points_unbounded(
             revision = cm["geometry_revision"]
             if type(revision) is not int or boundary_revision not in (None, revision):
                 return None
-        if scene.get("status") == "excluded" and point.get("common_mask_mean") is not None:
+        # Legacy masks can omit per-scene metadata. An explicit status must
+        # confirm that the producer actually used this scene for the mean.
+        if common is not None and "status" in scene and scene["status"] != "used":
             return None
         masked[day] = {**point, "datetime": day, "mean": mean, "common_mask": mask_summary}
     # All selected images were readable in the first pass. A missing/refused image now

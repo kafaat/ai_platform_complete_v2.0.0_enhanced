@@ -454,6 +454,10 @@ async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
         "scene_swap",
         "catalogue_swap",
         "catalogue_bad_index",
+        "capture_tenant_id",
+        "capture_field_id",
+        "capture_index",
+        "invalid_mask_status",
         "catalogue_blank_id",
         "blank_version",
         "foreign_scene",
@@ -491,7 +495,9 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
                         },
                         "ndmi": {"scene_id": "different-product"},
                     }
-            if issue == "catalogue_bad_index":
+            if issue.startswith("capture_"):
+                entries[0]["scene_by_index"]["ndvi"][issue.removeprefix("capture_")] = "other"
+            elif issue == "catalogue_bad_index":
                 entries[0]["scene_by_index"]["ndvi"] = []
             elif issue == "catalogue_blank_id":
                 entries[0]["scene_by_index"]["ndvi"]["scene_id"] = "  "
@@ -538,6 +544,8 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
             scenes[0]["tenant_id"] = "other"
         elif issue == "incomplete_mask":
             scenes.pop()
+        elif issue == "invalid_mask_status":
+            scenes[0]["status"] = "invalid"
         elif issue == "excluded_with_mean":
             scenes[0]["status"] = "excluded"
         elif issue == "mask_duplicate":
@@ -548,7 +556,7 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
 
     monkeypatch.setattr(rsc, "raster_get_json", read)
     got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
-    if issue in {"catalogue_bad_index", "catalogue_blank_id"}:
+    if issue.startswith("capture_") or issue in {"catalogue_bad_index", "catalogue_blank_id"}:
         assert len(calls) == 1 and calls[0].endswith("/available-dates")
     if issue == "valid":
         assert [point["datetime"] for point in got] == days

@@ -22,6 +22,7 @@ exist and fail-closed first.
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
@@ -133,7 +134,7 @@ def build_ndvi_grid_evidence(
         "tenant_id": str(tenant_id) if tenant_id is not None else None,
         "source": source.strip() if isinstance(source, str) and source.strip() else None,
         "acquisition_date": _iso_date(acquisition_date),
-        "index": str(index or "ndvi").strip().lower(),
+        "index": index.strip().lower() if isinstance(index, str) else None,
         "grid": _normalize_grid(grid),
         "quality": {
             "cloud_cover": _ratio(cloud_cover),
@@ -160,8 +161,18 @@ def _scene_day(value: Any) -> date | None:
     if isinstance(value, date):
         return value
     if isinstance(value, str):
+        # fromisoformat normalizes malformed offsets such as +00:75, which can
+        # shift a future acquisition onto the current UTC day.
+        stamp = value.strip()
+        if not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+            r"(?:[Tt ][0-9]{2}(?::?[0-9]{2}){0,2}(?:[.,][0-9]+)?"
+            r"(?:Z|[+-][0-9]{2}(?::?[0-5][0-9]){0,2})?)?",
+            stamp,
+        ):
+            return None
         try:
-            return _utc_day(datetime.fromisoformat(value.strip()))
+            return _utc_day(datetime.fromisoformat(stamp))
         except (ValueError, OverflowError):
             return None
     return None
