@@ -588,3 +588,49 @@ async def test_invalid_approved_count(monkeypatch, count):
     monkeypatch.setattr(rsc, "raster_get_json", forbidden)
     with pytest.raises(ValueError):
         await rsc.approved_ndvi_points("f", tenant_id="t", count=count)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("single", [True, False])
+@pytest.mark.parametrize(
+    "flags,valid",
+    [
+        ({}, True),
+        (
+            {
+                "available": False,
+                "real_data": False,
+                "imagery_outside_window": True,
+                "window": {"truncated": False},
+                "unreadable_dates": [],
+            },
+            True,
+        ),
+        ({"available": True}, False),
+        ({"real_data": True}, False),
+        ({"available": 0}, False),
+        ({"real_data": None}, False),
+        ({"unreadable_dates": ["2026-01-01"]}, False),
+        ({"unreadable_dates": None}, False),
+        ({"window": {"truncated": True}}, False),
+        ({"window": {"truncated": 0}}, False),
+        ({"window": None}, False),
+    ],
+)
+async def test_approved_empty_requires_consistent_absence(monkeypatch, single, flags, valid):
+    from datetime import date
+
+    async def get(*args, **kwargs):
+        return {"field_id": "f", "index": "ndvi", "points": [], "absence_confirmed": True, **flags}
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    read = (
+        rsc.newest_approved_ndvi("f", tenant_id="t", since=date(2025, 1, 1))
+        if single
+        else rsc.approved_ndvi_points("f", tenant_id="t", count=2)
+    )
+    if valid:
+        assert await read == (None if single else [])
+    else:
+        with pytest.raises(ValueError):
+            await read

@@ -134,3 +134,49 @@ async def test_query_asgi_common_mask(monkeypatch, scenario):
             await admin.execute("DELETE FROM nl_gis_audit WHERE tenant_id=ANY($1::uuid[])", tenants)
             await admin.execute("DELETE FROM fields WHERE tenant_id=ANY($1::uuid[])", tenants)
             await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "configured,n,expected",
+    [
+        ("100", 100, 100),
+        ("100", 101, 100),
+        ("101", 101, 50),
+        ("0", 60, 50),
+        ("true", 60, 50),
+        ("", 60, 50),
+    ],
+)
+async def test_ndvi_sql_budget(monkeypatch, configured, n, expected):
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        if os.getenv("FRESHNESS_CERTIFICATION_REQUIRED"):
+            pytest.fail("NL-GIS certification requires the restricted DSN")
+        pytest.skip("requires isolated PostgreSQL")
+    import api.main  # noqa: F401
+    import asyncpg
+    from api.routers import nl_gis as nl
+
+    monkeypatch.setenv("NL_GIS_NDVI_SCAN_FIELDS", configured)
+    conn = await asyncpg.connect(url)
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                "CREATE TEMP TABLE fields(field_id text, name text, crop text, gov text) ON COMMIT DROP"
+            )
+            await conn.execute(
+                "INSERT INTO pg_temp.fields SELECT lpad(i::text,3,'0'), 'field', 'بن', 'إب' "
+                "FROM generate_series(1,$1::int) i",
+                n,
+            )
+            await conn.execute(
+                "INSERT INTO pg_temp.fields VALUES ('000','a','قمح','إب'), ('001a','b','بن','عدن')"
+            )
+            selected = await nl._dispatch_ndvi_drop(conn, {"crop": "بن", "region": "إب"})
+            assert selected["scan_limit"] == expected
+            assert [r["field_id"] for r in selected["fields"]] == [
+                f"{i:03d}" for i in range(1, min(n, expected + 1) + 1)
+            ]
+    finally:
+        await conn.close()

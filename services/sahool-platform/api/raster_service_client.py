@@ -1245,6 +1245,18 @@ def _approved_scope(answer, field_id, tenant_id):
     ):
         raise ValueError("raster answered for something else")
     _check_observation_status(answer)
+    # A confirmed empty response can withdraw a stored measurement. Older
+    # producers omit flags, but contradictory or incomplete reads prove nothing.
+    if answer.get("points") == [] and answer.get("absence_confirmed") is True:
+        window = answer.get("window", {})
+        if (
+            answer.get("available", False) is not False
+            or answer.get("real_data", False) is not False
+            or answer.get("unreadable_dates", []) != []
+            or not isinstance(window, dict)
+            or window.get("truncated", False) is not False
+        ):
+            raise ValueError("inconsistent raster absence")
 
 
 def _approved_observation(point, field_id, tenant_id):
