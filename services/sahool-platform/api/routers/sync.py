@@ -293,6 +293,7 @@ async def sync(
             user_id=user.user_id,
             kind=kind,
             payload=normalized["payload"],
+            client_device_id=normalized.get("device_id"),
         )
         # Preserve stable mobile operation ID when supplied. This closes the cross-request
         # idempotency gap for offline retries after weak connectivity; legacy clients that

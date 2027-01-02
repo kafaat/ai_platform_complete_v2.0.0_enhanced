@@ -106,3 +106,21 @@ def test_sync_never_grants_what_the_role_lacks():
         for kind, perm in sync_router.SYNC_KIND_PERMISSIONS.items():
             if perm is not None:
                 assert sync_router.sync_op_allowed(user, kind) == has_permission(user, perm)
+
+
+@pytest.mark.parametrize("probe", [None, "probe-1"])
+async def test_sync_client_identity_is_distinct_from_the_observation_device(queue, probe):
+    base = {"field_id": "fld_1", "observable_id": "S3", "measured_at": "2026-11-20T12:00:00Z"}
+    if probe:
+        base.update(source="sensor", device_id=probe)
+    operations = [
+        {"device_id": client, "payload": {**base, "value": value}}
+        for client, value in (("a", 12), ("b", 15), ("a", 13))
+    ]
+    await sync_router.sync(
+        api_main.SyncBatchRequest(operations=operations), user=_user(UserRole.WORKER), since=None
+    )
+    assert [op.payload for op in queue.peek_pending(_TENANT)] == [
+        {**base, "value": 15},
+        {**base, "value": 13},
+    ]

@@ -226,6 +226,58 @@ def build_geo_training_dataset(
     }
 
 
+def build_image_training_index(
+    samples: list[TrainingSample], *, image_digests: dict[str, str], current_grant, **options
+) -> dict[str, Any]:
+    """Build a reference-only offline index using the owner's current consent lookup.
+
+    Rebuild before use. A previous index cannot authorize access to image bytes.
+    """
+    dataset = build_geo_training_dataset(samples, **options)
+    manifest = dataset["manifest"]
+    rows = dataset["train"] + dataset["test"]
+    if (
+        not callable(current_grant)
+        or not isinstance(image_digests, dict)
+        or set(image_digests) != {row["sample_id"] for row in rows}
+    ):
+        raise ValueError("image scope mismatch")
+    images = {}
+    used = set()
+    for row in rows:
+        key = row["sample_id"]
+        digest = image_digests[key]
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)
+            or digest in used
+        ):
+            raise ValueError("invalid or duplicate image digest")
+        used.add(digest)
+        scope = dict(
+            tenant_id=manifest["tenant_id"],
+            field_id=row["field_id"],
+            season_id=row["season_id"],
+            sample_id=key,
+            photo_sha256=digest,
+            purpose="image_training",
+        )
+        grant = current_grant(**scope)
+        if (
+            not isinstance(grant, dict)
+            or grant.get("action") != "grant"
+            or not _identifier(grant.get("event_id"))
+            or any(grant.get(k) != v for k, v in scope.items())
+        ):
+            raise ValueError("current image training consent required")
+        images[key] = {"sha256": digest, "consent_event_id": grant["event_id"]}
+    del manifest["dataset_sha256"]
+    manifest.update(schema_version="geo_training.image_index.v1", images=images)
+    manifest["dataset_sha256"] = _digest(manifest)
+    return dataset
+
+
 def main() -> None:
     """Read an offline dataset request from stdin and write canonical JSON to stdout."""
     try:

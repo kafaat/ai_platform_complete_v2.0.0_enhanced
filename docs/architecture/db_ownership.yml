@@ -79,6 +79,11 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "migrations/v126_agent_tool_audit.sql"
+  alert_investigations:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v355_alert_investigations.sql"
   alerts:
     owner: sahool-platform
     writers: [sahool-platform]

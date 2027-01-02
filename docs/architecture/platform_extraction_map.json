@@ -566,7 +566,7 @@
       "function": "crop_risk_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/crop-risk",
-      "line": 181,
+      "line": 183,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/crop-risk::crop_risk_endpoint"
@@ -576,7 +576,7 @@
       "function": "crop_rotation_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/crop-rotation",
-      "line": 216,
+      "line": 218,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/crop-rotation::crop_rotation_endpoint"
@@ -586,7 +586,7 @@
       "function": "decision_playbook_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/decision-playbook",
-      "line": 241,
+      "line": 243,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/decision-playbook::decision_playbook_endpoint"
@@ -596,7 +596,7 @@
       "function": "plant_soil_feedback_trend_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback/trend",
-      "line": 202,
+      "line": 204,
       "target_owner": "soil-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/plant-soil-feedback/trend::plant_soil_feedback_trend_endpoint"
@@ -606,7 +606,7 @@
       "function": "plant_soil_feedback_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/plant-soil-feedback",
-      "line": 194,
+      "line": 196,
       "target_owner": "soil-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/plant-soil-feedback::plant_soil_feedback_endpoint"
@@ -616,7 +616,7 @@
       "function": "season_comparison_endpoint",
       "method": "POST",
       "path": "/api/v1/agro/season-comparison",
-      "line": 233,
+      "line": 235,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/agro/season-comparison::season_comparison_endpoint"
@@ -626,7 +626,7 @@
       "function": "work_order_from_recommendation_endpoint",
       "method": "POST",
       "path": "/api/v1/work-orders/from-recommendation",
-      "line": 379,
+      "line": 381,
       "target_owner": "agriai-engine",
       "owner_type": "decision-compute",
       "route_key": "api/routers/agro_intelligence.py::POST /api/v1/work-orders/from-recommendation::work_order_from_recommendation_endpoint"
@@ -716,7 +716,7 @@
       "function": "list_alerts",
       "method": "GET",
       "path": "/api/v1/alerts",
-      "line": 53,
+      "line": 65,
       "target_owner": "weather-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/alerts.py::GET /api/v1/alerts::list_alerts"
@@ -726,7 +726,7 @@
       "function": "acknowledge_alert",
       "method": "PATCH",
       "path": "/api/v1/alerts/{alert_id}/acknowledge",
-      "line": 210,
+      "line": 242,
       "target_owner": "weather-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/alerts.py::PATCH /api/v1/alerts/{alert_id}/acknowledge::acknowledge_alert"
@@ -736,7 +736,7 @@
       "function": "create_alert",
       "method": "POST",
       "path": "/api/v1/alerts",
-      "line": 100,
+      "line": 132,
       "target_owner": "weather-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/alerts.py::POST /api/v1/alerts::create_alert"
@@ -2023,7 +2023,7 @@
       "function": "device_twin_endpoint",
       "method": "GET",
       "path": "/api/v1/devices/twin",
-      "line": 75,
+      "line": 118,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/device_twin.py::GET /api/v1/devices/twin::device_twin_endpoint"
@@ -2033,7 +2033,7 @@
       "function": "devices_fleet_health",
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
-      "line": 416,
+      "line": 454,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices/fleet-health::devices_fleet_health"
@@ -2043,7 +2043,7 @@
       "function": "list_telemetry",
       "method": "GET",
       "path": "/api/v1/devices/{device_id}/telemetry",
-      "line": 353,
+      "line": 391,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices/{device_id}/telemetry::list_telemetry"
@@ -2053,7 +2053,7 @@
       "function": "list_devices",
       "method": "GET",
       "path": "/api/v1/devices",
-      "line": 189,
+      "line": 191,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::GET /api/v1/devices::list_devices"
@@ -2063,7 +2063,7 @@
       "function": "ingest_telemetry",
       "method": "POST",
       "path": "/api/v1/devices/{device_id}/telemetry",
-      "line": 223,
+      "line": 225,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/devices.py::POST /api/v1/devices/{device_id}/telemetry::ingest_telemetry"
@@ -2073,7 +2073,7 @@
       "function": "register_device",
       "method": "POST",
       "path": "/api/v1/devices",
-      "line": 55,
+      "line": 57,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/devices.py::POST /api/v1/devices::register_device"
@@ -3843,7 +3843,7 @@
       "function": "list_expiring_batches",
       "method": "GET",
       "path": "/api/v1/inventory/expiring",
-      "line": 235,
+      "line": 297,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/inventory.py::GET /api/v1/inventory/expiring::list_expiring_batches"
@@ -3853,7 +3853,7 @@
       "function": "list_inventory_items",
       "method": "GET",
       "path": "/api/v1/inventory/items",
-      "line": 129,
+      "line": 155,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/inventory.py::GET /api/v1/inventory/items::list_inventory_items"
@@ -3863,7 +3863,7 @@
       "function": "add_inventory_batch",
       "method": "POST",
       "path": "/api/v1/inventory/items/{item_id}/batches",
-      "line": 150,
+      "line": 212,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/inventory.py::POST /api/v1/inventory/items/{item_id}/batches::add_inventory_batch"
@@ -3873,7 +3873,7 @@
       "function": "create_inventory_item",
       "method": "POST",
       "path": "/api/v1/inventory/items",
-      "line": 75,
+      "line": 82,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/inventory.py::POST /api/v1/inventory/items::create_inventory_item"
@@ -5295,7 +5295,7 @@
       "function": "list_sharing_keys",
       "method": "GET",
       "path": "/api/v1/sharing/keys",
-      "line": 59,
+      "line": 61,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/sharing.py::GET /api/v1/sharing/keys::list_sharing_keys"
@@ -5315,7 +5315,7 @@
       "function": "revoke_sharing_key",
       "method": "POST",
       "path": "/api/v1/sharing/keys/{key_id}/revoke",
-      "line": 71,
+      "line": 73,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/sharing.py::POST /api/v1/sharing/keys/{key_id}/revoke::revoke_sharing_key"

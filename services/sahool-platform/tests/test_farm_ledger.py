@@ -189,3 +189,38 @@ class TestFarmLedger:
         # بدون فلترة — يحتسبه
         summary2 = summarize_season(entries, "T1", "F1", "2025-W", field_id=None)
         assert summary2.total_expenses == 320000 + 999999
+
+
+def test_grant_replay_is_idempotent_only_inside_the_selected_scope():
+    from dataclasses import replace
+
+    grant = LedgerEntry("g1", "T", "F", "A", "S", LedgerKind.SUBSIDY, 100)
+    second = replace(grant, entry_id="g2")
+    entries = [replace(grant, tenant_id="other", amount=15), grant, second, replace(grant)]
+    summary = summarize_season(entries, "T", "F", "S")
+    assert summary.entry_count == 2
+    assert summary.total_income == summary.net_profit == 200
+    assert summary.income_breakdown == {LedgerKind.SUBSIDY.value: 200}
+
+
+def test_conflicting_replay_does_not_silently_change_the_balance():
+    from dataclasses import replace
+
+    import pytest
+
+    charge = LedgerEntry("e1", "T", "F", "A", "S", LedgerKind.SEED, 100)
+    for conflict in (replace(charge, amount=1), replace(charge, kind=LedgerKind.SUBSIDY)):
+        for entries in ([charge, conflict], [conflict, charge]):
+            with pytest.raises(ValueError, match="conflicting_ledger_entry"):
+                summarize_season(entries, "T", "F", "S")
+    summary = summarize_season([charge, replace(charge)], "T", "F", "S")
+    assert summary.total_expenses == 100 and summary.entry_count == 1
+
+
+def test_blank_ledger_identity_is_not_an_implicit_replay_key():
+    import pytest
+
+    with pytest.raises(ValueError, match="missing_ledger_entry_id"):
+        summarize_season(
+            [LedgerEntry(" ", "T", "F", None, "S", LedgerKind.SUBSIDY, 20)], "T", "F", "S"
+        )

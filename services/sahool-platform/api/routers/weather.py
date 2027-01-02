@@ -2471,13 +2471,12 @@ async def weather_alerts_notify(
     req: WeatherAlertsNotifyRequest,
     user=Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
-    """يحوّل تنبيهات الطقس المشتقّة إلى إشعارات حقيقيّة لحقلٍ مُعيَّن.
+    """يُرشّح تنبيهات الحقل حسب الشدّة ويمنع تكرار التنبيهات النشطة.
 
-    يشتقّ التنبيهات (derive_weather_alerts)، يُرشّحها حسب ``min_severity``، ثمّ — ضمن
-    اتّصال المستأجِر (RLS، outbox) — يُدرِج كلّ تنبيه جديد في جدول ``alerts`` ويُصدِر
-    ``ALERT_CREATED`` فيلتقطه وكيل الإشعارات للبثّ الحيّ — نفس مسار routers/alerts.py
-    والتوليد التلقائيّ في main.py. منع تكرار لكلّ نوع (لا تنبيه نشط مكرّر). ``dry_run``
-    يُعيد ما سيُنشأ بلا كتابة. مُصادَق (يكتب بيانات مستأجِر).
+    تُعيد المعاينة البصمة دون كتابة. إذا أرسل المراجع البصمة نتحقق من ثبات العيّنة
+    وخطّة الطقس والتنبيهات قبل الكتابة. تبقى صلاحيات المستأجر والحقل مستقلة.
+    يرافق حدث ALERT_CREATED بصمة المعاينة عند وجود مراجعة متطابقة.
+    تسجيل التنبيه في قاعدة البيانات لا يثبت وصول الإشعار إلى المستلم.
     """
     _, model = _validate_time_model("now", req.model)
     plan = await weather_operation_plan(
@@ -2486,16 +2485,15 @@ async def weather_alerts_notify(
     sample, _state, _age, _err = await _get_weather_sample_cached(
         req.lat, req.lon, "now", model, "alerts-notify"
     )
-    derived = derive_weather_alerts(sample, plan, weather_frame_stale(_state, _err))
+    stale = weather_frame_stale(_state, _err)
+    derived = derive_weather_alerts(sample, plan, stale)
     rows = weather_alert_rows_to_persist(derived, req.min_severity)
 
-    # The digest detects stale reviews. Tenant authorization is always checked separately.
+    review = {}
     if req.dry_run or req.expected_preview_digest is not None:
+        params = req.model_dump(exclude={"dry_run", "expected_preview_digest"})
         digest = weather_review_digest(
-            user.tenant_id,
-            user.user_id,
-            req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
-            rows,
+            user.tenant_id, user.user_id, params, rows, sample=sample, plan=plan, stale=stale
         )
         if req.dry_run:
             _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
@@ -2508,6 +2506,7 @@ async def weather_alerts_notify(
             }
         if digest != req.expected_preview_digest:
             raise HTTPException(status_code=409, detail="تغيّرت معاينة تنبيهات الطقس. راجعها مجدداً.")
+        review["preview_digest"] = digest
 
     from api.farm_scope import refuse_ungranted_field
     from api.platform_runtime import (
@@ -2552,6 +2551,7 @@ async def weather_alerts_notify(
                         "alert_type": row["alert_type"],
                         "field_id": req.field_id,
                         "source": "weather_alerts",
+                        **review,
                     },
                 )
                 active.append(told)

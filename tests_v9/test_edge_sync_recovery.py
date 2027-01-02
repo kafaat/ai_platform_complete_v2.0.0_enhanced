@@ -271,3 +271,62 @@ async def test_a_tenant_envelope_without_an_assertion_key_stays_queued(tmp_path,
     assert await svc.sync_result("pest_detection", data, tenant_id=_TENANT_B) is False
     assert not route.called, "never sent under the bearer's tenant instead"
     assert svc.queue_size() == 1, "kept for a retry once the key is configured"
+
+
+@pytest.mark.asyncio
+async def test_one_sender_and_cancelled_delivery_reuses_key(sync, monkeypatch):
+    import asyncio
+
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    keys = []
+
+    async def send(client, item):
+        keys.append(item["idempotency_key"])
+        started.set()
+        await gate.wait()
+
+    monkeypatch.setattr(sync, "_send", send)
+    task = asyncio.create_task(sync.sync_result("pest_detection", observation()))
+    await asyncio.wait_for(started.wait(), 5)
+    try:
+        assert await asyncio.wait_for(sync.process_queue(), 5) == 0
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    gate.set()
+    assert await sync.process_queue() == 1
+    assert keys == [keys[0]] * 2 and sync.queue_size() == 0
+
+
+@pytest.mark.asyncio
+async def test_complete_envelope_needs_no_rewrite_and_blank_tenant_cannot_fall_back(
+    sync, monkeypatch
+):
+    first = sync.queue_result("pest_detection", observation())
+    first.write_text(
+        json.dumps(dict(json.loads(first.read_text(encoding="utf-8")), tenant_id="")),
+        encoding="utf-8",
+    )
+    other = sync.queue_result("pest_detection", observation())
+
+    def full(*args):
+        raise OSError("disk full")
+
+    async def send(client, item):
+        sync._headers(item)
+
+    monkeypatch.setattr(sync, "_persist", full)
+    monkeypatch.setattr(sync, "_send", send)
+    assert await sync.process_queue() == 1
+    assert first.exists() and not other.exists()
+
+
+@pytest.mark.parametrize(
+    "damage", [{"value": float("nan")}, {"timestamp": 1}, {"timestamp": ""}, {"occurred_at": None}]
+)
+def test_invalid_observation_cannot_poison_durable_queue(sync, damage):
+    with pytest.raises(ValueError):
+        sync.queue_result("pest_detection", observation() | damage)
+    assert not list(Path(sync.sync_dir).iterdir())

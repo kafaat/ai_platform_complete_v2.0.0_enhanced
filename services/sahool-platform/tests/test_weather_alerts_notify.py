@@ -155,3 +155,97 @@ async def test_stale_weather_review_refused_before_writing(monkeypatch, change):
     with pytest.raises(weather.HTTPException) as exc:
         await weather.weather_alerts_notify(request, user)
     assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ["humidity", "observed", "provider", "model_version", "frame", "stale"]
+)
+async def test_weather_review_binds_evidence_even_when_text_is_identical(monkeypatch, change):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api.routers import weather
+
+    user = SimpleNamespace(tenant_id="tenant", user_id="actor")
+    sample = {"relative_humidity_2m_pct": 45, "temperature_2m_c": 42, "time": "2027-01-01T12:00"}
+    frame = {"cache_state": "refreshed", "cache_age_s": 0, "hour_offset": 0}
+    plan = {
+        "source": "owner",
+        "model_version": "v1",
+        "operations": [{"operation": "spraying", "frames": [frame]}],
+    }
+    monkeypatch.setattr(weather, "weather_operation_plan", AsyncMock(return_value=plan))
+    read = AsyncMock(return_value=(sample, "refreshed", 0, None))
+    monkeypatch.setattr(weather, "_get_weather_sample_cached", read)
+    req = weather.WeatherAlertsNotifyRequest(field_id="A", lat=15, lon=44, dry_run=True)
+    preview = await weather.weather_alerts_notify(req, user)
+    assert preview["would_notify"]
+    frame.update(cache_age_s=10, cache_state="fresh")
+    read.return_value = sample, "fresh", 10, None
+    assert await weather.weather_alerts_notify(req, user) == preview
+    if change == "humidity":
+        sample["relative_humidity_2m_pct"] += 1
+    elif change == "observed":
+        sample["time"] = "2027-01-01T13:00"
+    elif change == "provider":
+        plan["source"] = "other"
+    elif change == "model_version":
+        plan["model_version"] = "v2"
+    elif change == "frame":
+        frame["hour_offset"] = 1
+    else:
+        read.return_value = sample, "stale_fallback", 10, "timeout"
+    updated = await weather.weather_alerts_notify(req, user)
+    assert updated["would_notify"] == preview["would_notify"]
+    assert updated["preview_digest"] != preview["preview_digest"]
+    req.expected_preview_digest = preview["preview_digest"]
+    req.dry_run = False
+    with pytest.raises(weather.HTTPException) as exc:
+        await weather.weather_alerts_notify(req, user)
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reviewed", [True, False])
+async def test_notification_event_carries_only_verified_review_digest(monkeypatch, reviewed):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from api import farm_scope, platform_runtime
+    from api.routers import weather
+
+    conn = AsyncMock()
+
+    @asynccontextmanager
+    async def transaction(user):
+        yield conn
+
+    user = SimpleNamespace(tenant_id="tenant", user_id="actor")
+    sample = {"temperature_2m_c": 42}
+    monkeypatch.setattr(weather, "weather_operation_plan", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        weather, "_get_weather_sample_cached", AsyncMock(return_value=(sample, "fresh", 0, None))
+    )
+    monkeypatch.setattr(platform_runtime, "tenant_connection", transaction)
+    monkeypatch.setattr(platform_runtime, "_active_alerts", AsyncMock(return_value=[]))
+    monkeypatch.setattr(platform_runtime, "_assert_field_in_tenant", AsyncMock())
+    monkeypatch.setattr(farm_scope, "refuse_ungranted_field", AsyncMock())
+    emit = AsyncMock(return_value=True)
+    monkeypatch.setattr(platform_runtime, "_emit_domain_event", emit)
+    req = weather.WeatherAlertsNotifyRequest(
+        field_id="A", lat=15, lon=44, dry_run=True, min_severity="critical"
+    )
+    digest = (await weather.weather_alerts_notify(req, user))["preview_digest"]
+    conn.execute.assert_not_awaited()
+    req.dry_run = False
+    if reviewed:
+        req.expected_preview_digest = digest
+    result = await weather.weather_alerts_notify(req, user)
+    assert result["notified"] == 1
+    emit.assert_awaited_once()
+    args = emit.await_args.args
+    assert args[2:5] == ("ALERT_CREATED", "alert", result["alerts"][0]["alert_id"])
+    assert args[5].get("preview_digest") == (digest if reviewed else None)
+    assert "sample" not in args[5] and "plan" not in args[5]

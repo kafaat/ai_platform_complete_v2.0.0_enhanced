@@ -187,6 +187,77 @@ class TestSupersession:
         assert apply_supersession(q, "t") == 1
         assert [op.op_id for op in q.peek_pending("t")] == [other.op_id, newer.op_id]
 
+    def test_observations_only_replace_readings_from_the_same_device(self):
+        queue = OfflineQueue()
+        sample = {"field_id": "f", "observable_id": "S3", "measured_at": "2026-11-20T12:00:00Z"}
+
+        def record(value, **source):
+            return record_operation_offline(
+                queue,
+                tenant_id="t",
+                user_id="u",
+                kind=OperationKind.OBSERVATION_CREATE,
+                payload={**sample, "value": value, **source},
+            )
+
+        first = record(20, device_id="probe-a")
+        second = record(40, device_id="probe-b")
+        manual = record(21)
+        corrected = record(22, device_id="probe-a")
+
+        assert detect_superseded(queue.peek_pending("t")) == [(first.op_id, corrected.op_id)]
+        assert apply_supersession(queue, "t") == 1
+        assert queue.peek_pending("t") == [second, manual, corrected]
+
+    @pytest.mark.parametrize("device", [None, "", "  ", [], {}, True])
+    def test_unusable_device_id_cannot_discard_a_queued_observation(self, device):
+        queue = OfflineQueue()
+        sample = {"field_id": "f", "observable_id": "S3", "measured_at": "2026-11-20T12:00:00Z"}
+        for payload in (sample, {**sample, "device_id": device}, {**sample, "device_id": device}):
+            record_operation_offline(
+                queue,
+                tenant_id="t",
+                user_id="u",
+                kind=OperationKind.OBSERVATION_CREATE,
+                payload=payload,
+            )
+        assert apply_supersession(queue, "t") == 0
+        assert len(queue.peek_pending("t")) == 3
+
+    @pytest.mark.parametrize("stamp", [None, "", "invalid", "2026-02-30T18:00:00Z", [], {}, True])
+    def test_device_cannot_replace_samples_without_a_known_time(self, stamp):
+        q = OfflineQueue()
+        base = {"field_id": "f", "observable_id": "S3", "device_id": "probe"}
+        for reading in (base, {**base, "measured_at": stamp}, {**base, "measured_at": stamp}):
+            record_operation_offline(
+                q,
+                tenant_id="t",
+                user_id="u",
+                kind=OperationKind.OBSERVATION_CREATE,
+                payload=reading,
+            )
+        assert apply_supersession(q, "t") == 0
+        assert len(q.peek_pending("t")) == 3
+
+    def test_mixed_observations_preserve_tenant_boundaries(self):
+        q = OfflineQueue()
+        pending = [
+            record_operation_offline(
+                q,
+                tenant_id=tenant,
+                user_id="u",
+                kind=OperationKind.OBSERVATION_CREATE,
+                payload={
+                    "field_id": "f",
+                    "observable_id": "S3",
+                    "device_id": "probe",
+                    "measured_at": "2026-11-20T12:00:00Z",
+                },
+            )
+            for tenant in ("one", "two", "one")
+        ]
+        assert detect_superseded(pending) == [(pending[0].op_id, pending[2].op_id)]
+
     def test_no_supersession_across_tenants(self):
         # CRITICAL: نفس activity_id في tnt مختلفَين → لا supersession
         q = OfflineQueue()
@@ -351,3 +422,21 @@ class TestNoNetworkInTests:
         ]
         for bad in forbidden:
             assert bad not in src, f"offline_first يستورد {bad}!"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"measured_at": "2026-05-29T00:00:01"},
+        {"source": "lab"},
+        {"source": "sensor"},
+        {"source": []},
+    ],
+)
+def test_unrelated_or_unattributed_observations_survive(patch):
+    first, second = _make_obs_op(), _make_obs_op()
+    second.payload.update(patch)
+    assert detect_superseded([first, second]) == []
+    if patch.get("source") == "sensor":
+        first.payload.update(patch)
+        assert detect_superseded([first, second]) == []

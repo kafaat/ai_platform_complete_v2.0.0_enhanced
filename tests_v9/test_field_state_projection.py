@@ -76,10 +76,6 @@ class _FakeConn:
             return self.last_image_date
         if "soil_lab_tests" in sql:
             return self.soil
-        if "weather_automation_cache" in sql and "quality_status" in sql:
-            return self.weather_quality
-        if "weather_automation_cache" in sql:
-            return self.weather
         if "FROM fields" in sql:
             return self.tenant_id
         return None
@@ -87,6 +83,12 @@ class _FakeConn:
     async def fetchrow(self, sql, *args):
         if "FROM field_state" in sql:
             return self.prev
+        if "weather_automation_cache" in sql and self.weather is not None:
+            return {
+                "quality": self.weather_quality,
+                "fetch_age": self.weather,
+                "observation_age": self.weather,
+            }
         if "last_ndvi_mean" in sql and self.last_image_date:
             return {"last_ndvi_mean": 0.5, "last_ndvi_date": self.last_image_date}
         return None
@@ -276,3 +278,30 @@ async def test_recompute_uses_dual_forecast_when_enabled(
     assert water["et0_mm"] == 7.5
     assert water["etc_mm"] == water["etc_dual_mm"]
     assert any("NDVI" in text for text in water["dual_assumptions"]) is from_ndvi
+
+
+@pytest.mark.asyncio
+async def test_fetch_age_alone_cannot_authorize_automatic_execution(core_on_path, monkeypatch):
+    from datetime import date
+
+    from api import field_state_projection as projection
+
+    conn = _FakeConn(last_image_date=date.today(), weather=1.0, weather_quality="validated")
+    fresh = await projection.gather_field_freshness(conn, "fld_1")
+    fresh.update(
+        weather_age_basis="fetch_only",
+        weather_observation_age_hours=None,
+        weather_fetch_age_hours=1.0,
+    )
+
+    async def cached(*args):
+        return fresh
+
+    monkeypatch.setattr(projection, "gather_field_freshness", cached)
+    state = (await projection.recompute_field_state(conn, "fld_1"))["state"]
+    assert state["execution_mode"] == "human_review"
+    assert state["validity"] == "degraded"
+    assert state["inputs"]["weather_age_hours"] == 1.0
+    assert state["inputs"]["weather_age_basis"] == "fetch_only"
+    assert state["inputs"]["weather_observation_age_hours"] is None
+    assert any("وقت الرصد" in reason for reason in state["reasons_ar"])
