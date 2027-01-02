@@ -24,10 +24,12 @@ sahool_core.sensor_intake
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 from statistics import mean, pstdev
@@ -48,7 +50,11 @@ _CONCENTRATION_UNITS = {
     "dissolved_oxygen": "mg/L",
 }
 _CONCENTRATION_ALIASES = {"pm2.5": "pm2_5", "do_mg_l": "dissolved_oxygen"}
+_LEVEL_UNITS = {"m": 1, "cm": 100, "mm": 1000}
 _SENSOR_RANGES = {
+    # A level is measured relative to a local datum and can be negative.
+    "channel_level": (-(2**53 - 1), 2**53 - 1, "m"),
+    "gate_position": (0.0, 100.0, "%"),
     **{key: (0.0, 2**53 - 1, unit) for key, unit in _CONCENTRATION_UNITS.items()},
     "soil_moisture": (0.0, 100.0, "%"),  # نسبة مئوية
     "soil_temperature": (-10.0, 70.0, "°C"),
@@ -81,6 +87,8 @@ _FUTURE_SKEW = timedelta(minutes=5)
 
 # ربط نوع المستشعر بـobservable_id في الجدول
 _OBSERVABLE_MAP = {
+    "channel_level": "channel_level_m",
+    "gate_position": "gate_position_pct",
     "soil_moisture": "soil_moisture_vol",
     "soil_temperature": "soil_temp_c",
     "air_temperature": "air_temp_c",
@@ -106,6 +114,20 @@ class IntakeResult:
     warnings_ar: list[str] = field(default_factory=list)
 
 
+def concentration_type(sensor_type: str) -> str | None:
+    """Use one channel name across raw device receipts and manual intake."""
+    if not isinstance(sensor_type, str):
+        return None
+    key = sensor_type.strip().lower()
+    key = _CONCENTRATION_ALIASES.get(key, key)
+    return key if key in _CONCENTRATION_UNITS else None
+
+
+def hydraulic_type(sensor_type: str) -> str | None:
+    name = sensor_type.strip().lower() if isinstance(sensor_type, str) else None
+    return name if name in ("channel_level", "gate_position") else None
+
+
 def ingest_reading(
     *,
     tenant_id: str,
@@ -117,6 +139,7 @@ def ingest_reading(
     timestamp_iso: str | None = None,
     lon: float | None = None,
     lat: float | None = None,
+    depth_cm: float | None = None,
 ) -> IntakeResult:
     """يستقبل قراءة من مستشعر ويُرجعها كـobservation موثوق أو يرفضها بسبب.
 
@@ -133,10 +156,13 @@ def ingest_reading(
     # ٢. نوع المستشعر معروف؟
     if not isinstance(sensor_type, str):
         return IntakeResult(accepted=False, rejection_reason_ar="نوع المستشعر غير صالح")
-    key = sensor_type.strip().lower()
-    key = _CONCENTRATION_ALIASES.get(key, key)
-    if key in _CONCENTRATION_UNITS:
-        sensor_type = key
+    sensor_type = concentration_type(sensor_type) or hydraulic_type(sensor_type) or sensor_type
+    try:
+        valid_number = type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        valid_number = False
+    if not valid_number or (unit is not None and not isinstance(unit, str)):
+        return IntakeResult(accepted=False, rejection_reason_ar="قيمة أو وحدة غير صالحة")
     if sensor_type not in _SENSOR_RANGES:
         return IntakeResult(
             accepted=False, rejection_reason_ar=f"نوع المستشعر '{sensor_type}' غير مدعوم"
@@ -145,13 +171,30 @@ def ingest_reading(
     # ٣. الوحدة: المتوقّعة، أو ما يُحوَّل إليها، وإلّا فالرقم ليس هذا القياس
     lo, hi, expected_unit = _SENSOR_RANGES[sensor_type]
     warnings: list[str] = []
+    if depth_cm is not None:
+        try:
+            if sensor_type != "soil_moisture":
+                raise ValueError("unsupported_depth")
+            depth_cm = _normalize_component(_POINT_DEPTH, depth_cm)
+        except ValueError:
+            return IntakeResult(accepted=False, rejection_reason_ar="عمق مجس رطوبة التربة غير صالح")
+    if sensor_type == "channel_level":
+        divisor = _LEVEL_UNITS.get((unit or "").strip())
+        if divisor is None:
+            return IntakeResult(
+                accepted=False, rejection_reason_ar="يلزم منسوب بوحدة m أو cm أو mm"
+            )
+        level = Decimal(str(value)) / divisor
+        if level.as_tuple().exponent < -4 and level != level.quantize(Decimal("0.0001")):
+            return IntakeResult(accepted=False, rejection_reason_ar="دقة المنسوب خارج سعة التخزين")
+        value, unit = float(level), expected_unit
+    if sensor_type == "gate_position" and not (unit or "").strip():
+        return IntakeResult(accepted=False, rejection_reason_ar="يلزم تحديد نسبة فتح البوابة")
     if sensor_type in _CONCENTRATION_UNITS:
-        if type(value) not in (int, float) or not lo <= value <= hi:
+        if not lo <= value <= hi:
             return IntakeResult(
                 accepted=False, rejection_reason_ar="تركيز غير صالح أو خارج نطاق التخزين"
             )
-        if unit is not None and not isinstance(unit, str):
-            return IntakeResult(accepted=False, rejection_reason_ar="وحدة التركيز غير صالحة")
         # Preserve SI prefix case (Mg != mg). Use the same implicit canonical
         # unit as the existing intake only when the field was omitted.
         if unit is None:
@@ -215,6 +258,7 @@ def ingest_reading(
         "method": f"sensor:{sensor_type}",
         "device_id": device_id,
         "measured_at": timestamp_iso or None,
+        "depth_cm": depth_cm,
         "received_at": None if timestamp_iso else now.isoformat(),
         "confidence": "medium",  # الحسّاس قرينة قويّة، سقف medium
         "lon": lon,
@@ -225,6 +269,29 @@ def ingest_reading(
     return IntakeResult(accepted=True, observation=observation, warnings_ar=warnings)
 
 
+def _measured_only(row: dict, observation: dict) -> bool:
+    # A gateway may omit provenance for legacy hardware. Never overwrite a
+    # conflicting declaration with the sensor defaults produced by ingest_reading.
+    return (
+        row.get("source", "sensor") == "sensor"
+        and row.get("method", observation["method"]) == observation["method"]
+        and all(
+            row.get(flag, False) is False
+            for flag in ("imputed", "estimated", "is_imputed", "is_estimated")
+        )
+        and row.get("imputation_method") is None
+    )
+
+
+def _constant_streams(samples: dict) -> int:
+    # Advisory only. Compare distinct measured instants in each physical stream,
+    # regardless of delivery order. Ignore duplicate packets and missing clocks.
+    return sum(
+        len(times) >= 48 and None not in times.values() and len(set(times.values())) == 1
+        for times in samples.values()
+    )
+
+
 def ingest_batch(readings: list[dict]) -> dict:
     """يستقبل دفعة قراءات (نمط JSON من الجهاز/البوّابة).
 
@@ -233,8 +300,12 @@ def ingest_batch(readings: list[dict]) -> dict:
     accepted_obs: list[dict] = []
     rejections: list[dict] = []
     all_warnings: list[str] = []
+    samples: dict[tuple, dict[datetime, float | None]] = {}
 
     for i, r in enumerate(readings):
+        if not isinstance(r, dict):
+            rejections.append({"index": i, "reason": "صيغة قراءة غير صالحة"})
+            continue
         try:
             result = ingest_reading(
                 tenant_id=r["tenant_id"],
@@ -246,17 +317,46 @@ def ingest_batch(readings: list[dict]) -> dict:
                 timestamp_iso=r.get("timestamp") or r.get("ts"),
                 lon=r.get("lon"),
                 lat=r.get("lat"),
+                depth_cm=r.get("depth_cm"),
             )
         except KeyError as e:
             rejections.append({"index": i, "reason": f"حقل ناقص: {e}"})
             continue
 
         if result.accepted:
-            accepted_obs.append(result.observation)
+            obs = result.observation
+            if not _measured_only(r, obs):
+                rejections.append(
+                    {"index": i, "reason": "مصدر القراءة لا يثبت قياساً مباشراً من الحساس"}
+                )
+                continue
+            accepted_obs.append(obs)
             all_warnings.extend(result.warnings_ar)
+            if "measured_at" in obs:
+                stream = (
+                    obs["tenant_id"],
+                    obs["field_id"],
+                    obs.get("device_id"),
+                    obs["observable_id"],
+                    r.get("channel_id", ""),
+                    obs.get("depth_cm"),
+                )
+                if all(isinstance(v, str) and v.strip() for v in stream[:4]) and isinstance(
+                    stream[4], str
+                ):
+                    instant = datetime.fromisoformat(str(obs["measured_at"]).replace("Z", "+00:00"))
+                    readings_at = samples.setdefault(stream, {})
+                    value = obs["value"]
+                    if readings_at.setdefault(instant, value) != value:
+                        readings_at[instant] = None
         else:
             rejections.append({"index": i, "reason": result.rejection_reason_ar})
 
+    flat = _constant_streams(samples)
+    if flat:
+        all_warnings.append(
+            f"ثبات القيمة في {flat} من قنوات القياس عبر 48 توقيتاً أو أكثر في الدفعة، راجع الحساس"
+        )
     return {
         "accepted_count": len(accepted_obs),
         "rejected_count": len(rejections),
@@ -346,6 +446,10 @@ def _choice(key, label, choices):
     }
 
 
+# Optional point metadata never supplies the extent of a layer or the crop root depth.
+_POINT_DEPTH = _number(
+    maximum=999999.99, positive=True, key="depth_cm", label="عمق المجس", unit="cm"
+)
 _PRICE = [
     _number(positive=True, label="السعر", unit="currency"),
     _choice("currency", "العملة", {"YER": "ريال يمني", "USD": "دولار أمريكي", "SAR": "ريال سعودي"}),
@@ -503,7 +607,7 @@ _GUIDANCE = {
     "C4": "انقل مجموع الطاقة اليومية، وتجنّب إدخال شدة الإشعاع اللحظية بوحدة واط/م².",
     "C5": "أدخل مجموع الهطول المقاس خلال اليوم.",
     "C7": "يحسب الفرق بين العظمى والصغرى من قراءة حرارة يومية واحدة.",
-    "S1": "انقل نسبة الماء الحجمية فقط، مع توثيق عمق القياس في مرجع القراءة.",
+    "S1": "انقل نسبة الماء الحجمية، وأرفق عمق المجس بالسنتيمتر إن كان موثّقاً.",
     "S2": "وثّق عمق القياس في مرجع القراءة.",
     "S5": "انقل النسبة من تقرير التحليل الأيوني للمختبر.",
     "S6": "انقل العناصر الثلاثة للعينة نفسها بالكيلوغرام لكل هكتار. تجنّب إدخال تراكيز ملغم/كغ.",
@@ -567,6 +671,7 @@ def _specs() -> dict[str, dict]:
                 {"label_ar": row["name_ar"], "unit": row["unit"], **c} for c in _COMPONENTS[code]
             ],
         }
+    result["S1"]["optional_components"] = [_POINT_DEPTH]
     for row in _catalog_source()["workspace_only"]:
         code = row["id"]
         sensor = row["sensor"]
@@ -628,7 +733,10 @@ def normalize_values(code: str, values: dict, *, allow_derived: bool = False) ->
         raise ValueError("unsupported_measurement")
     if code in DERIVED_CODES and allow_derived is not True:
         raise ValueError("derived_read_only")
-    parts = _specs()[code]["components"]
+    spec = _specs()[code]
+    parts = spec["components"]
+    if isinstance(values, dict) and "optional_components" in spec:
+        parts = parts + [p for p in spec["optional_components"] if p["key"] in values]
     keys = {c["key"] for c in parts}
     if code == "G2" and isinstance(values, dict) and "moisture_pct" in values:
         keys.add("moisture_pct")

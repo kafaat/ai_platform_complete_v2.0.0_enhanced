@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import logging as _log
+import math
+from datetime import UTC, datetime
 
 from shared.agronomy.crop_salinity import EC_METHOD_UNKNOWN_AR, LEACHING_CHECKS_AR, below_ece_limit
 
@@ -43,11 +45,41 @@ def crop_ec_threshold(
     return crop_map.get((stage or "").strip().lower(), crop_map["_default"])
 
 
+def _measurement(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and value >= 0
+    except OverflowError:
+        return False
+
+
+def _valid_solution_sample(action: dict, context: dict) -> bool:
+    """A monitored sample binds both readings to the same timestamp and farm policy."""
+    ph = action.get("fertigation_ph")
+    measured = action.get("fertigation_measured_at")
+    max_age = context.get("fertigation_max_age_seconds")
+    if not (_measurement(action.get("fertigation_ec_ds_m")) and _measurement(ph) and ph <= 14):
+        return False
+    if not (isinstance(measured, str) and _measurement(max_age) and max_age > 0):
+        return False
+    try:
+        observed = datetime.fromisoformat(measured.replace("Z", "+00:00"))
+        return (
+            observed.tzinfo is not None
+            and 0 <= (datetime.now(UTC) - observed).total_seconds() <= max_age
+        )
+    except (ValueError, OverflowError):
+        return False
+
+
 def check_fertigation_ec(
     crop: str | None, stage: str | None, ec_result: float, soil_texture: str | None = None
 ) -> tuple[str, float]:
     """تصنيف EC المحلول مقابل عتبة المحصول ⇒ (PASS | WARN | REJECT, العتبة)."""
     ec_max = crop_ec_threshold(crop, stage, soil_texture)
+    if not _measurement(ec_result):
+        return "REJECT", ec_max
     if ec_result <= ec_max:
         return "PASS", ec_max
     if ec_result <= ec_max * FERTIGATION_EC_WARN_MARGIN:
@@ -196,6 +228,26 @@ class EnvironmentalSafetyTier:
             # حرق الجذور: EC المحلول النهائيّ مقابل عتبة **حسّاسيّة الصنف/المرحلة** (لا عتبة
             # ثابتة) ⇒ PASS/WARN/REJECT. فحص شرطيّ — فقط حين يُمرَّر fertigation_ec_ds_m.
             fert_ec = action_data.get("fertigation_ec_ds_m")
+            # Keep standalone EC estimates distinct from measured solution samples.
+            monitored = (
+                "fertigation_ph" in action_data
+                or "fertigation_measured_at" in action_data
+                or action_data.get("fertigation", False) is not False
+                or (
+                    "fertigation_max_age_seconds" in farm_context
+                    and "fertigation_ec_ds_m" in action_data
+                )
+            )
+            if monitored and not _valid_solution_sample(action_data, farm_context):
+                passed = False
+                findings.append(
+                    {
+                        "severity": "HIGH",
+                        "rule": "fertigation_sample_invalid",
+                        "message": "A current paired EC/pH reading and farm freshness policy are required",
+                        "message_ar": "يلزم قياس متزامن وحديث للملوحة والحموضة وحدّ لصلاحية القياس",
+                    }
+                )
             if fert_ec is not None:
                 stage = action_data.get("growth_stage") or farm_context.get("growth_stage")
                 soil_texture = farm_context.get("soil_texture")

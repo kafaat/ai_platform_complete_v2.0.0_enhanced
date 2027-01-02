@@ -38,3 +38,58 @@ async def lock_input_supplier(conn, tenant, supplier_id):
         tenant,
         supplier_id,
     )
+
+
+async def lock_matching_input_product(conn, tenant, product_id, category, name):
+    """Bind the import to the active market record until its tenant transaction ends."""
+    return await conn.fetchval(
+        """SELECT 1 FROM market_products
+                       WHERE tenant_id=$1::uuid AND product_id=$2::uuid AND active
+                         AND category=$3 AND btrim($4::text) <> ''
+                         AND lower(btrim($4::text)) IN
+                           (lower(btrim(product_name)), lower(btrim(product_name_ar)))
+                       FOR SHARE""",
+        tenant,
+        product_id,
+        category,
+        name,
+    )
+
+
+async def input_supplier_exists(conn, tenant, supplier_id):
+    """Read within the caller's repeatable read snapshot, without a row lock."""
+    return await conn.fetchval(
+        """SELECT EXISTS (SELECT 1 FROM market_suppliers
+                          WHERE tenant_id=$1::uuid AND supplier_id=$2::uuid)""",
+        tenant,
+        supplier_id,
+    )
+
+
+async def commercial_identity(conn, tenant: str, term: str) -> dict:
+    """Resolve SKU, market UUID, Odoo number or either label. Never pick the first alias."""
+    rows = await conn.fetch(
+        """SELECT product_id, odoo_product_id, sku, category, active
+             FROM market_products
+            WHERE tenant_id=$1::uuid AND (
+                product_id::text=lower($2) OR odoo_product_id::text=$2 OR
+                lower(btrim(sku))=lower($2) OR lower(btrim(product_name))=lower($2)
+                OR lower(btrim(product_name_ar))=lower($2))
+            ORDER BY product_id LIMIT 2""",
+        tenant,
+        term,
+    )
+    if not rows:
+        return {"status": "unknown"}
+    if len(rows) != 1:
+        return {"status": "ambiguous"}
+    row = rows[0]
+    if not row["active"]:
+        return {"status": "inactive"}
+    return {
+        "status": "matched",
+        "product_id": str(row["product_id"]),
+        "odoo_product_id": row["odoo_product_id"],
+        "category": row["category"],
+        "sku": row["sku"],
+    }

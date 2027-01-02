@@ -183,6 +183,7 @@ async def sync(
     forbidden_status: dict[str, str] = {}
     queue_full_status: dict[str, str] = {}
     replayed_status: dict[str, str] = {}
+    submitted = []
     taken_status: dict[str, str] = {}
     advice_status: dict[str, str] = {}
     too_large_status: dict[str, str] = {}
@@ -266,6 +267,12 @@ async def sync(
                     # إعادة إرسال idempotent لعمليّة ما تزال معلّقة: لا نكرّر الإدراج ولا نُعلّمها
                     # queue_full بل نتركها تأخذ نتيجتها الفعليّة من دفعة التصريف.
                     op_ids.append(existing.op_id)
+                    submitted.append(existing)
+                    continue
+                if existing.status == SyncStatus.SUPERSEDED:
+                    # Retrying a replaced observation must never erase its correction.
+                    op_ids.append(existing.op_id)
+                    replayed_status[existing.op_id] = "superseded"
                     continue
                 if existing.status == SyncStatus.SYNCED:
                     op_ids.append(existing.op_id)
@@ -293,6 +300,7 @@ async def sync(
             user_id=user.user_id,
             kind=kind,
             payload=normalized["payload"],
+            client_device_id=normalized.get("device_id"),
         )
         # Preserve stable mobile operation ID when supplied. This closes the cross-request
         # idempotency gap for offline retries after weak connectivity; legacy clients that
@@ -300,6 +308,7 @@ async def sync(
         if normalized.get("op_id"):
             op.op_id = normalized["op_id"]
         op_ids.append(op.op_id)
+        submitted.append(op)
         if op.status == SyncStatus.FAILED:
             queue_full_status[op.op_id] = "queue_full"
 
@@ -326,6 +335,7 @@ async def sync(
     # حالة لكلّ عمليّة (op_id → applied/conflict/synced/queued/forbidden/queue_full) لتعرفها الواجهة وتحسم
     # تعارض field.update (409) محلّياً بدل تخمين عامّ من العدّادات الكلّيّة.
     op_status: dict[str, str] = {
+        **{op.op_id: "superseded" for op in submitted if op.status == SyncStatus.SUPERSEDED},
         **forbidden_status,
         **queue_full_status,
         **replayed_status,
@@ -475,6 +485,9 @@ async def sync(
             replayed_failed = sum(1 for v in replayed_status.values() if v == "failed")
             replayed_synced = sum(1 for v in replayed_status.values() if v == "synced")
             parts = []
+            replaced = sum(v == "superseded" for v in replayed_status.values())
+            if replaced:
+                parts.append(f"{replaced} حلّت محلّها عمليّات أحدث")
             if replayed_synced:
                 parts.append(f"{replayed_synced} مُزامَنة")
             if conflicted:

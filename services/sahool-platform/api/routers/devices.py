@@ -17,9 +17,11 @@ import json
 import logging
 import math
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
+from core.sensor_intake import concentration_type, hydraulic_type, ingest_reading
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.command_store import CommandStore
@@ -241,6 +243,44 @@ async def ingest_telemetry(
             raise HTTPException(status_code=404, detail=_NO_DEVICE)
         from api.soil_evidence_bridge import conflict_key, idempotency_key
 
+        # Automatic readings use the device owner, never a manual source.
+        # Normalize before generating the key AND the digest to make alias retries stable.
+        hydraulic = hydraulic_type(req.sensor_type)
+        channel = hydraulic or concentration_type(req.sensor_type)
+        # The channel identifies the outlet on this device. Its association and
+        # the calibration are declared by the sender and confer no control rights.
+        if hydraulic and (
+            not req.channel_id
+            or not (req.calibration_id or "").strip()
+            or req.depth_from_cm is not None
+        ):
+            raise HTTPException(422, "يلزم معرّف المخرج في channel_id ومرجع المعايرة دون عمق تربة")
+        if channel:
+            if not device["field_id"] or not req.unit or not declared:
+                raise HTTPException(422, "يلزم حقل مسجّل ووحدة ووقت قياس")
+            reading = ingest_reading(
+                tenant_id=str(user.tenant_id),
+                field_id=device["field_id"],
+                device_id=device_id,
+                sensor_type=channel,
+                value=req.value,
+                unit=req.unit,
+                timestamp_iso=req.recorded_at,
+            )
+            if not reading.accepted:
+                raise HTTPException(422, reading.rejection_reason_ar)
+            # Do not silently round an instrument reading to NUMERIC(16,4).
+            value = reading.observation["value"] or 0.0
+            if abs(value) >= 10**12 or Decimal(str(value)).normalize().as_tuple().exponent < -4:
+                raise HTTPException(422, "دقة أو مقدار القياس خارج سعة التخزين")
+            req = req.model_copy(
+                update={
+                    "sensor_type": channel,
+                    "unit": reading.observation["unit"],
+                    "value": value,
+                }
+            )
+
         key = idempotency_key(
             device_id=device_id,
             property_name=req.sensor_type,
@@ -287,6 +327,16 @@ async def ingest_telemetry(
     # دلاليّاً**: القراءةُ سُجِّلت في جدولٍ لا يقرؤه قرار، فيبقى الدافعُ واثقاً بأنّها
     # تُستعمَل. الرفضُ كان سيُعلِمه فوراً؛ فالقبولُ يجب أن يُعلِمه بحدوده.
     body = {"device_id": device_id, "message_ar": "سُجّلت القراءة"}
+    if channel:
+        body["hydraulic" if hydraulic else "concentration"] = {
+            "observable_id": reading.observation["observable_id"],
+            "unit": req.unit,
+            "source": "device_telemetry",
+            "calibration": "declared_unverified" if req.calibration_id else "missing",
+            "decision_eligible": False,
+        }
+    if hydraulic:
+        body["hydraulic"]["outlet_ref"] = req.channel_id
     if duplicate:
         body["duplicate"] = True
     if conflict:

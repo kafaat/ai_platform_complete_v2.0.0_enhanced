@@ -200,6 +200,7 @@ def build_irrigation_commissioning_certification(
     limitations: list[str] = []
 
     by_type: dict[str, CommissioningEvidence] = {}
+    ambiguous: set[str] = set()
     for item in evidence:
         if (
             item.tenant_id != tenant_id
@@ -212,6 +213,16 @@ def build_irrigation_commissioning_certification(
         previous = by_type.get(item.evidence_type)
         if previous is None or _utc(item.observed_at) > _utc(previous.observed_at):
             by_type[item.evidence_type] = item
+            ambiguous.discard(item.evidence_type)
+        elif _utc(item.observed_at) == _utc(previous.observed_at) and _digest(
+            item.to_dict()
+        ) != _digest(previous.to_dict()):
+            ambiguous.add(item.evidence_type)
+
+    # A tie among the latest records cannot be resolved by input ordering.
+    for kind in sorted(ambiguous):
+        blockers.append(f"{kind.upper()}_EVIDENCE_AMBIGUOUS")
+        del by_type[kind]
 
     for evidence_type in sorted(REQUIRED_EVIDENCE_TYPES):
         item = by_type.get(evidence_type)
@@ -226,8 +237,16 @@ def build_irrigation_commissioning_certification(
         elif age_days > maximum_evidence_age_days:
             blockers.append(f"{evidence_type.upper()}_EVIDENCE_STALE")
 
-    normalized_checks = {str(k): bool(v) for k, v in sorted((safety_checks or {}).items())}
-    for check in sorted(REQUIRED_SAFETY_CHECKS):
+    normalized_checks = {str(k): v is True for k, v in sorted((safety_checks or {}).items())}
+    interlock = by_type.get("safety_interlock_test")
+    reported = interlock.values if interlock else {}
+    if "all_passed" in reported and reported["all_passed"] is not True:
+        blockers.append("SAFETY_INTERLOCK_TEST_FAILED")
+    for check in sorted(REQUIRED_SAFETY_CHECKS | {"power_loss_safe_state"}):
+        if check in reported and reported[check] is not True:
+            blockers.append(f"SAFETY_CHECK_{check.upper()}_FAILED")
+        if check not in REQUIRED_SAFETY_CHECKS and check not in normalized_checks:
+            continue
         if not normalized_checks.get(check):
             blockers.append(f"SAFETY_CHECK_{check.upper()}_REQUIRED")
 
@@ -381,6 +400,9 @@ def apply_commissioning_executability_gate(
         else dict(capability_graph or {})
     )
     blockers = list(graph.get("blocking_reasons") or [])
+    # Do not let a truthy string or integer claim eligibility.
+    if not isinstance(certification.operational_eligible, bool):
+        blockers.append("COMMISSIONING_CERTIFICATION_NOT_OPERATIONAL")
     graph_digest = graph.get("capability_digest")
     identities = {
         "tenant_id": graph.get("tenant_id"),
@@ -397,7 +419,7 @@ def apply_commissioning_executability_gate(
             blockers.append(f"COMMISSIONING_GRAPH_{name.upper()}_MISMATCH")
     if graph_digest != certification.irrigation_capability_digest:
         blockers.append("COMMISSIONING_CAPABILITY_DIGEST_MISMATCH")
-    if graph.get("status") != "verified" or not graph.get("operational_eligible"):
+    if graph.get("status") != "verified" or graph.get("operational_eligible") is not True:
         blockers.append("IRRIGATION_CAPABILITY_GRAPH_NOT_OPERATIONAL")
     elif "irrigation_execution" not in certification.certification_scope:
         # Recommendation-only certification never grants execution.

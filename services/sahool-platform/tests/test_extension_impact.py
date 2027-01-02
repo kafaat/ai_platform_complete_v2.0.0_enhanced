@@ -524,3 +524,73 @@ def test_attestation_binding_never_selects_only_favorable_pairs(attested, index,
 def test_stale_consent_suppresses_sensitivity(attested):
     attested[0]["exposure_current"] = False
     assert _cohort(attested)["comparison"]["sensitivity"] == {}
+
+
+def test_reported_inputs_compare_per_hectare_without_a_savings_claim(study):
+    for key, hours, kg in (
+        ("baseline", 20, 2),
+        ("current", 24, 0),
+        ("control_baseline", 44, 5),
+        ("control", 19, 2),
+    ):
+        study[key].update(
+            labor_hours=hours,
+            labor_ref=f"log-{key}",
+            pesticide_active_ingredient_kg=kg,
+            pesticide_ref=f"spray-{key}",
+        )
+    result = _evaluate(study)
+    assert result["current"]["labor_hours_ha"] == 12
+    assert result["current"]["pesticide_active_ingredient_kg_ha"] == 0
+    assert result["difference_in_differences"]["labor_hours_ha"] == -5
+    assert result["difference_in_differences"]["pesticide_active_ingredient_kg_ha"] == -1.5
+    assert result["status"] == "complete"
+    assert result["evidence_status"] == "reported"
+    assert result["causal_claim"] is result["promotion_signal"] is False
+
+
+def test_missing_report_keeps_legacy_shape_and_cannot_imply_zero_use(study):
+    original = ImpactStudy.model_validate(study).model_dump(mode="json")
+    assert "labor_hours" not in original["baseline"]
+    assert "pesticide_ref" not in original["current"]
+    assert "labor_hours_ha" not in _evaluate(study)["current"]
+    study["current"].update(labor_hours=0, labor_ref="work-register")
+    result = _evaluate(study)
+    assert result["current"]["labor_hours_ha"] == 0
+    assert result["difference_in_differences"]["labor_hours_ha"] is None
+    assert result["status"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"labor_hours": 24},
+        {"pesticide_ref": "missing-amount"},
+        {"labor_hours": -1, "labor_ref": "ref"},
+        {"pesticide_active_ingredient_kg": True, "pesticide_ref": "ref"},
+        {"pesticide_active_ingredient_kg": float("nan"), "pesticide_ref": "ref"},
+        {"labor_hours": 1, "labor_ref": "record-other-2024"},
+        {"pesticide_active_ingredient_kg": 0, "pesticide_ref": "power-treated-2024"},
+    ],
+)
+def test_reported_work_and_pesticide_evidence_cannot_be_invented_or_recycled(study, changes):
+    study["current"].update(changes)
+    with pytest.raises(ValueError):
+        _evaluate(study)
+
+
+def test_cohort_cannot_hide_a_partial_metric_when_the_first_pair_has_no_report(cohort):
+    cohort[-1]["events"][-2]["result"]["difference_in_differences"]["labor_hours_ha"] = 2
+    result = _cohort(cohort)["comparison"]
+    assert result["status"] == "partial"
+    assert result["metrics"]["labor_hours_ha"] is None
+    assert result["metrics"]["withdrawal_m3_ha"]["B_minus_A"] == 0
+
+
+@pytest.mark.parametrize(
+    "amount,reference",
+    [("labor_hours", "labor_ref"), ("pesticide_active_ingredient_kg", "pesticide_ref")],
+)
+def test_attestation_is_not_also_evidence_for_labor_or_spray(attested, amount, reference):
+    attested[-1]["events"][-2]["current"].update({amount: 0, reference: "ATTEST-0"})
+    assert _cohort(attested)["comparison"]["sensitivity"] == {}

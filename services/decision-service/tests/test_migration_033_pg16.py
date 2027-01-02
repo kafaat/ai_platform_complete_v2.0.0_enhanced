@@ -1101,7 +1101,24 @@ async def test_learning_update_review_is_stored_upserted_and_read_back(database)
         True,
     )
     stored = await row()
-    assert stored["review_status"] == "approved" and '"agro-1"' in stored["review"]
+    assert stored["review_status"] == "approved"
+    assert json.loads(stored["review"]) == _APPROVED["agronomic_review"]
+    assert await events() == 2
+
+    # Each write uses a fresh restricted login. An identical retry must recover
+    # the exact verdict without another event. In the service schema the id is
+    # global, so another tenant cannot replay the verdict even with the same data.
+    replay = await write(**_APPROVED)
+    assert replay["replayed"] and replay["write"] == "unchanged"
+    assert replay["review_status"] == "approved" and replay["agronomically_approved"] is True
+    with pytest.raises(persistence.LearningUpdateConflict):
+        await persistence.persist_learning_update(
+            tenant_id=OTHER,
+            payload=_learning_payload(**_APPROVED),
+            update_id="ci-review",
+            traceability_status="traceable",
+        )
+    assert await row() == stored
     assert await events() == 2
 
     rejected = await write(**_REJECTED)

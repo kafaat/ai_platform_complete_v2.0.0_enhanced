@@ -807,7 +807,9 @@
 \i migrations/v353_inventory_batch_hold.sql
 \echo '═══ 331. v354_inventory_assurance.sql ═══'
 \i migrations/v354_inventory_assurance.sql
-\echo '═══ 332. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 332. v355_alert_investigations.sql ═══'
+\i migrations/v355_alert_investigations.sql
+\echo '═══ 333. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 333. v206_rls_final_hardening.sql ═══'
+\echo '═══ 334. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

@@ -106,3 +106,48 @@ def test_sync_never_grants_what_the_role_lacks():
         for kind, perm in sync_router.SYNC_KIND_PERMISSIONS.items():
             if perm is not None:
                 assert sync_router.sync_op_allowed(user, kind) == has_permission(user, perm)
+
+
+@pytest.mark.parametrize("probe", [None, "probe-1"])
+async def test_sync_client_identity_is_distinct_from_the_observation_device(queue, probe):
+    base = {"field_id": "fld_1", "observable_id": "S3", "measured_at": "2026-11-20T12:00:00Z"}
+    if probe:
+        base.update(source="sensor", device_id=probe)
+    operations = [
+        {"device_id": client, "payload": {**base, "value": value}}
+        for client, value in (("a", 12), ("b", 15), ("a", 13))
+    ]
+    await sync_router.sync(
+        api_main.SyncBatchRequest(operations=operations), user=_user(UserRole.WORKER), since=None
+    )
+    assert [op.payload for op in queue.peek_pending(_TENANT)] == [
+        {**base, "value": 15},
+        {**base, "value": 13},
+    ]
+
+
+@pytest.mark.parametrize("separate", [True, False])
+async def test_retry_of_a_superseded_id_never_displaces_the_correction(queue, separate):
+    base = {"field_id": "fld_1", "observable_id": "S3", "measured_at": "2026-11-20T12:00:00Z"}
+    old = {"op_id": _OP_OBS, "device_id": "a", "payload": {**base, "value": 7}}
+    new = {"op_id": _OP_FIELD, "device_id": "a", "payload": {**base, "value": 8}}
+
+    async def send(*ops):
+        return await sync_router.sync(
+            api_main.SyncBatchRequest(operations=list(ops)), user=_user(UserRole.WORKER), since=None
+        )
+
+    if separate:
+        await send(old)
+        await send(new)
+    else:
+        first = await send(old, new)
+        assert first["op_status"][_OP_OBS] == "superseded"
+    result = await send(old)
+    assert _queued_ids(queue) == {_OP_FIELD}
+    assert result["op_status"][_OP_OBS] == "superseded"
+    assert result["superseded"] == 0
+    assert len(queue.operations(_TENANT)) == 2
+    changed = await send({**old, "payload": {**base, "value": 9}})
+    assert changed["op_status"][_OP_OBS] == "op_id_taken"
+    assert _queued_ids(queue) == {_OP_FIELD}

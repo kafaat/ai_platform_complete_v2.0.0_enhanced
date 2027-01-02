@@ -218,40 +218,33 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
     other_extract = ece_evidence["newer_other_extract"]
     prior_ece = ece_evidence["prior_ece"]
     soil_ec = ece["value"] if ece else None
-    # R-DX02: weather age counts from the older of the fetch and the reading's own observation
-    # instant (``data_json.observed_at_epoch``, written by ``WeatherAutomation.refresh_all``).
-    # Counting from ``fetched_at`` alone let a re-fetch of an old reading read as fresh.
-    # LEAST skips NULL, so a row without a usable epoch keeps the fetch age; the nested CASE
-    # keeps a malformed value from ever raising (the type is checked before the cast).
-    # v309: the cell's cache is shared between the tenants registered in it, so a fetch made
-    # before this field's own registration (one another tenant's row caused) does not count.
-    weather_age_hours = await conn.fetchval(
-        "SELECT EXTRACT(EPOCH FROM (NOW() - LEAST(c.fetched_at, "
-        "CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN "
-        "CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000 "
-        "THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END))) / 3600.0 "
-        "FROM weather_automation_cache c "
-        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
-        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-        "ORDER BY c.fetched_at DESC LIMIT 1",
+    # Read age, quality and observation provenance from the same eligible cache row.
+    # A shared cell's fetch before this field's registration belongs to a different scope.
+    from api.freshness_store import WEATHER_OBSERVED_AT_SQL
+
+    weather = await conn.fetchrow(
+        f"""SELECT extract(epoch FROM (now() - c.fetched_at)) / 3600 AS fetch_age,
+                   extract(epoch FROM (now() - ({WEATHER_OBSERVED_AT_SQL}))) / 3600 AS observation_age,
+                   c.data_json->>'quality_status' AS quality
+              FROM weather_automation_cache c
+              JOIN weather_automation_locations l ON l.location_key = c.location_key
+             WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL
+               AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)
+             ORDER BY c.fetched_at DESC, c.location_key LIMIT 1""",
         field_id,
     )
-    # The weather owner's quality declaration on the same row (absent on rows written before
-    # it was carried). Only a declared string counts.
-    weather_quality = await conn.fetchval(
-        "SELECT c.data_json->>'quality_status' "
-        "FROM weather_automation_cache c "
-        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
-        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-        "ORDER BY c.fetched_at DESC LIMIT 1",
-        field_id,
-    )
+    fetch_age = float(weather["fetch_age"]) if weather else None
+    measured = weather["observation_age"] if weather else None
+    observed_age = float(measured) if measured is not None else None
+    weather_quality = weather["quality"] if weather else None
+    basis = "observation" if observed_age is not None else "fetch_only"
     return {
         "last_image_date": last_image_date,
         "latest_soil_sampled_on": soil_sampled_on,
-        "weather_age_hours": float(weather_age_hours) if weather_age_hours is not None else None,
+        "weather_age_hours": observed_age if observed_age is not None else fetch_age,
+        "weather_age_basis": basis if weather else None,
+        "weather_observation_age_hours": observed_age,
+        "weather_fetch_age_hours": fetch_age,
         "weather_quality_status": weather_quality if isinstance(weather_quality, str) else None,
         "ndvi_mean": float(ndvi_mean) if ndvi_mean is not None else None,
         "ndvi_date": ndvi_date,
@@ -326,14 +319,21 @@ def _escalate_weather_quality_not_validated(state: dict, fresh: dict) -> None:
     reading fed the field state as if validated. Escalation only, never a downgrade.
     """
     quality = fresh.get("weather_quality_status")
-    if quality not in _WEATHER_QUALITY_NOT_VALIDATED or state.get("execution_mode") != "auto":
+    fetch_only = fresh.get("weather_age_basis") == "fetch_only"
+    if state.get("execution_mode") != "auto" or (
+        not fetch_only and quality not in _WEATHER_QUALITY_NOT_VALIDATED
+    ):
         return
     state["execution_mode"] = "human_review"
     if state.get("validity") == "valid":
         state["validity"] = "degraded"
-    state.setdefault("reasons_ar", []).append(
-        f"جودة الطقس المُعلَنة من مالكه «{quality}» لا «validated» — تتطلّب مراجعة بشريّة."
-    )
+    reasons = state.setdefault("reasons_ar", [])
+    if fetch_only:
+        reasons.append("وقت الرصد غير موثوق. عمر جلب الطقس وحده يتطلّب مراجعة بشريّة.")
+    if quality in _WEATHER_QUALITY_NOT_VALIDATED:
+        reasons.append(
+            f"جودة الطقس المُعلَنة من مالكه «{quality}» لا «validated» — تتطلّب مراجعة بشريّة."
+        )
 
 
 def _critical_ece_not_in_class(fresh: dict) -> dict | None:
@@ -870,6 +870,11 @@ async def recompute_field_state(
         today=evaluation_date,
     )
     state = resolve_field_state(field_id, **inputs).to_dict()
+    inputs.update(
+        weather_age_basis=fresh.get("weather_age_basis"),
+        weather_observation_age_hours=fresh.get("weather_observation_age_hours"),
+        weather_fetch_age_hours=fresh.get("weather_fetch_age_hours"),
+    )
     state["inputs"] = inputs  # شفافيّة التدقيق: المصادر التي دخلت القرار
     # Stage D: قيمة NDVI الحقيقيّة (صورة معتمَدة عبر raster: قمر أو درون) —
     # معلوماتيّة لا تُغيّر صلاحيّة القرار (تغيير عتبات أغرونوميّة يحتاج تحقّقاً

@@ -26,7 +26,11 @@
 
 from __future__ import annotations
 
+import math
+from collections import defaultdict
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 
 # تصنيف نوع المدخل من نوع العمليّة (activities.activity_type).
@@ -63,6 +67,22 @@ class InputApplication:
         return ACTIVITY_TO_INPUT.get(self.activity_type, "other")
 
 
+def _amount(raw) -> float | None:
+    if type(raw) not in (float, int):
+        return None
+    try:
+        return float(raw) if raw >= 0 and math.isfinite(raw) else None
+    except OverflowError:
+        return None
+
+
+def _cost_ratio(total, denominator):
+    if not denominator or not math.isfinite(denominator):
+        return None
+    ratio = total / denominator
+    return round(ratio, 2) if math.isfinite(ratio) else None
+
+
 def _aggregate_quantities(applications: list[InputApplication]) -> list[dict]:
     """الكمّيّة الفعليّة المطبَّقة مجمّعةً per (نوع المدخل، المنتج، الوحدة).
 
@@ -85,11 +105,14 @@ def _aggregate_quantities(applications: list[InputApplication]) -> list[dict]:
             },
         )
         grp["n_applications"] += 1
-        qty = app.quantity
-        if qty is None or isinstance(qty, bool) or qty < 0:
+        qty = _amount(app.quantity)
+        if qty is None:
             grp["n_without_quantity"] += 1
             continue
-        grp["quantity"] = round((grp["quantity"] or 0.0) + float(qty), 3)
+        grp["quantity"] = (grp["quantity"] or 0.0) + qty
+    for grp in groups.values():
+        if grp["quantity"] is not None:
+            grp["quantity"] = round(grp["quantity"], 3)
     return sorted(
         groups.values(),
         key=lambda g: (
@@ -138,31 +161,35 @@ def build_input_ledger(
         grp["count"] += 1
         if app.product_name and app.product_name not in grp["products"]:
             grp["products"].append(app.product_name)
-        if app.cost is not None:  # كلفة معروفة فقط — لا تأليف للغائب.
-            grp["cost"] = round(grp["cost"] + app.cost, 2)
+        cost = _amount(app.cost)
+        if cost is not None:  # كلفة معروفة فقط — لا تأليف للغائب.
+            grp["cost"] += cost
             grp["n_with_cost"] += 1
             n_with_cost += 1
-            total_cost = round(total_cost + app.cost, 2)
+            total_cost += cost
+    for grp in by_type.values():
+        grp["cost"] = round(grp["cost"], 2)
     quantities = _aggregate_quantities(applications)
     # ترتيب النَسَب من البذرة للحصاد.
     ordered = dict(sorted(by_type.items(), key=lambda kv: _INPUT_ORDER.get(kv[0], 9)))
 
     n_total = len(applications)
-    cost_coverage = round(n_with_cost / n_total, 3) if n_total else 0.0
+    # A rounded fraction must never promote a partial ledger to complete.
+    cost_coverage = n_with_cost / n_total
+    area_ha = _amount(area_ha)
+    harvest_yield_t_ha = _amount(harvest_yield_t_ha)
+    if harvest_quantity_t is not None:
+        # Invalid or zero weighed mass cannot fall back to a whole-field estimate.
+        mass = _amount(harvest_quantity_t)
+        has_harvest = bool(mass)
+    else:
+        has_harvest = bool(harvest_yield_t_ha)
+        mass = area_ha * harvest_yield_t_ha if area_ha and has_harvest else None
 
-    # الاقتصاد — متاح فقط بشروطه الصادقة.
-    cost_per_ha = round(total_cost / area_ha, 2) if area_ha and area_ha > 0 else None
-    cost_per_ton = None
-    if harvest_quantity_t is not None and harvest_quantity_t > 0:
-        # A partial harvest is measured by weighed mass, not field area × yield/harvested area.
-        cost_per_ton = round(total_cost / harvest_quantity_t, 2)
-    elif area_ha and area_ha > 0 and harvest_yield_t_ha and harvest_yield_t_ha > 0:
-        # كلفة/طنّ من القيم الخام (لا من cost_per_ha المقرّب) — تفادي تراكم التقريب.
-        cost_per_ton = round(total_cost / (area_ha * harvest_yield_t_ha), 2)
-
+    cost_per_ha = _cost_ratio(total_cost, area_ha) if n_with_cost else None
+    cost_per_ton = _cost_ratio(total_cost, mass) if n_with_cost else None
     has_seed = "seed" in by_type
-    has_harvest = harvest_yield_t_ha is not None and harvest_yield_t_ha > 0
-    if has_seed and has_harvest and cost_coverage >= 1.0:
+    if has_seed and has_harvest and n_with_cost == n_total:
         state = TraceabilityState.COMPLETE
     else:
         state = TraceabilityState.PARTIAL
@@ -179,7 +206,7 @@ def build_input_ledger(
     if cost_coverage < 1.0:
         gaps.append(
             f"كلفة {n_with_cost}/{n_total} مدخل فقط معروفة "
-            f"(تغطية {cost_coverage:.0%}) — الإجمالي جزئيّ"
+            f"(تغطية {math.floor(cost_coverage * 100)}%) — الإجمالي جزئيّ"
         )
 
     return {
@@ -187,7 +214,7 @@ def build_input_ledger(
         "season_id": season_id,
         "state": state.value,
         "by_input_type": ordered,
-        "total_cost": total_cost,
+        "total_cost": round(total_cost, 2),
         "cost_coverage": cost_coverage,
         "cost_per_ha": cost_per_ha,
         "cost_per_ton": cost_per_ton,
@@ -198,7 +225,66 @@ def build_input_ledger(
         "gaps_ar": gaps,
         "honesty_note_ar": (
             "نَسَب المدخلات من البذرة للحصاد per حقل/موسم. الكلفة الغائبة تُستثنى "
-            "من الإجمالي (تُعلَن لا تُؤلَّف). كلفة/طنّ تتطلّب حصاداً فعليّاً ومساحة. "
+            "من الإجمالي (تُعلَن لا تُؤلَّف). كلفة/طنّ تتطلّب وزن الحصاد أو المساحة وإنتاجيّة الحصاد. "
             "المخزون والشراء يبقيان في ERPNext — هذا يجمع النَسَب الزراعي، لا يستبدله."
         ),
     }
+
+
+# A regional cell must represent at least three distinct fields. Neither the
+# raw field list nor a subtotal for the suppressed cells leaves this module.
+_MIN_FIELDS = 3
+
+
+def distribution_cells(entries, regions: dict, *, as_of: date | None = None) -> dict:
+    """Group completed, retained deductions by region, month and unit without unit conversion."""
+    as_of = as_of or datetime.now(UTC).date()
+    cells = defaultdict(lambda: [set(), set(), 0, Decimal(0)])
+    incomplete = False
+    for entry in entries:
+        field = entry["field_id"]
+        region = (regions.get(field) or "").strip()
+        unit = (entry["deducted_unit"] or "").strip()
+        try:
+            quantity = Decimal(str(entry["deducted"]))
+            operation_date = date.fromisoformat(entry["operation_date"])
+        except (InvalidOperation, TypeError, ValueError):
+            incomplete = True
+            continue
+        if (
+            entry["status"] != "completed"
+            # Match ACTUAL_OPERATION_SQL even when a next-day entry was
+            # accepted by the ledger to tolerate a client's time zone.
+            or operation_date > as_of
+            or not field
+            or not region
+            or not unit
+            or not quantity.is_finite()
+            or quantity <= 0
+            or quantity >= 10**11
+            or quantity.as_tuple().exponent < -3
+        ):
+            incomplete = True
+            continue
+        cell = cells[region, operation_date.isoformat()[:7], unit]
+        cell[0].add(field)
+        if entry["season_id"]:
+            cell[1].add(entry["season_id"])
+        else:
+            incomplete = True
+        cell[2] += 1
+        cell[3] += quantity
+    visible = [
+        {
+            "region": region,
+            "month": month,
+            "unit": unit,
+            "fields": len(fields),
+            "seasons": len(seasons),
+            "operations": count,
+            "quantity": str(total),
+        }
+        for (region, month, unit), (fields, seasons, count, total) in sorted(cells.items())
+        if len(fields) >= _MIN_FIELDS
+    ]
+    return {"cells": visible, "suppressed": len(visible) < len(cells), "incomplete": incomplete}

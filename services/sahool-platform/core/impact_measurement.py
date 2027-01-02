@@ -182,6 +182,13 @@ class ImpactObservation(BaseModel):
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     grid_kg_co2e_per_kwh: _Count | None = None
     factor_ref: _Key | None = None
+    # Omit absent fields from old event digests. Zero is a reported amount.
+    labor_hours: _Count | None = Field(default=None, exclude_if=lambda value: value is None)
+    labor_ref: _Key | None = Field(default=None, exclude_if=lambda value: value is None)
+    pesticide_active_ingredient_kg: _Count | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    pesticide_ref: _Key | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_sources(self) -> Self:
@@ -190,13 +197,16 @@ class ImpactObservation(BaseModel):
             for value in (self.crop_id, self.soil_class, self.irrigation_method)
         ):
             raise ValueError("known_matching_attributes_required")
-        if self.yield_kg is self.metered_m3 is self.energy_kwh is None and (
-            self.revenue is None or self.total_cost is None
-        ):
+        if (
+            self.yield_kg is self.metered_m3 is self.energy_kwh is None
+            and self.labor_hours is self.pesticide_active_ingredient_kg is None
+        ) and (self.revenue is None or self.total_cost is None):
             raise ValueError("observation_without_measures")
         if (self.revenue is not None or self.total_cost is not None) and not self.currency:
             raise ValueError("report_currency_required")
         for value, reference in (
+            (self.labor_hours, self.labor_ref),
+            (self.pesticide_active_ingredient_kg, self.pesticide_ref),
             (self.metered_m3, self.meter_ref),
             (self.energy_kwh, self.energy_ref),
             (self.grid_kg_co2e_per_kwh, self.factor_ref),
@@ -275,7 +285,17 @@ def validate_period_references(*rows: ImpactObservation) -> None:
     seen: set[str] = set()
     factors: dict[str, float] = {}
     for row in rows:
-        references = {_identity(v) for v in (row.evidence_id, row.meter_ref, row.energy_ref) if v}
+        references = {
+            _identity(v)
+            for v in (
+                row.evidence_id,
+                row.meter_ref,
+                row.energy_ref,
+                row.labor_ref,
+                row.pesticide_ref,
+            )
+            if v
+        }
         if seen & references:
             raise ValueError("reused_observation")
         seen.update(references)
@@ -362,6 +382,12 @@ def evaluate_impact(
     rows = (study.baseline, study.current, study.control_baseline, study.control)
     currency = resolve_report_currency([row.currency for row in rows], None)
     baseline, current, previous, control = map(_metrics, rows)
+    # Compare the same endpoints in all four reports. Omitted endpoints must
+    # stay absent when replaying an older study, not turn into a partial result.
+    for measure in ("labor_hours", "pesticide_active_ingredient_kg"):
+        if any(getattr(row, measure) is not None for row in rows):
+            for row, metrics in zip(rows, (baseline, current, previous, control), strict=True):
+                metrics[f"{measure}_ha"] = _ratio(getattr(row, measure), row.area_ha)
     change = _delta(current, baseline)
     control_change = _delta(control, previous)
     difference = _delta(change, control_change)
@@ -532,7 +558,14 @@ def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     used = {
         _identity(ref)
         for report in reports
-        for ref in (report.evidence_id, report.meter_ref, report.energy_ref, report.factor_ref)
+        for ref in (
+            report.evidence_id,
+            report.meter_ref,
+            report.energy_ref,
+            report.factor_ref,
+            report.labor_ref,
+            report.pesticide_ref,
+        )
         if ref
     }
     used.update(
@@ -549,7 +582,8 @@ def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     # Each pair contributes once, with equal weight. Missing measurements
     # suppress that endpoint across both arms, not just the affected field.
     metrics = {}
-    for key in arms["B"][0]:
+    # Optional endpoints may first appear on either arm or a later pair.
+    for key in dict.fromkeys(key for pairs in arms.values() for pair in pairs for key in pair):
         if any(pair.get(key) is None for pairs in arms.values() for pair in pairs):
             metrics[key] = None
             if attested:

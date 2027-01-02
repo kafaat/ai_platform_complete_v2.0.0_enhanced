@@ -617,6 +617,8 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
             "b-legacy": json.dumps({"location": "legacy"}),
             "c-malformed": json.dumps({"observed_at_epoch": "2026-13-45T99:00:00+00:00"}),
             "d-out-of-range": '{"observed_at_epoch": 1e400}',
+            "e-future": json.dumps({"observed_at_epoch": now.timestamp() + 3600}),
+            "f-boolean": json.dumps({"observed_at_epoch": True}),
         }
         for lat, (suffix, payload) in enumerate(payloads.items(), start=1):
             await conn.execute(
@@ -640,15 +642,21 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
         old = await gather_field_freshness(conn, prefix + "a-old")
         assert old["weather_age_hours"] == pytest.approx(696, abs=1e-6)
         assert old["weather_quality_status"] == "degraded"
-        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+        assert old["weather_age_basis"] == "observation"
+        assert old["weather_observation_age_hours"] == pytest.approx(696)
+        assert old["weather_fetch_age_hours"] == pytest.approx(0)
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range", "e-future", "f-boolean"):
             fresh = await gather_field_freshness(conn, prefix + suffix)
             assert fresh["weather_age_hours"] == pytest.approx(0, abs=1e-6)
             assert fresh["weather_quality_status"] is None
+            assert fresh["weather_age_basis"] == "fetch_only"
+            assert fresh["weather_observation_age_hours"] is None
+            assert fresh["weather_fetch_age_hours"] == pytest.approx(0)
 
         page = await read_freshness_page(conn, str(tenant), None)
         weather_at = {row[0]: row[3] for row in page}
         assert weather_at[prefix + "a-old"] == pytest.approx(observed)
-        for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
+        for suffix in ("b-legacy", "c-malformed", "d-out-of-range", "e-future", "f-boolean"):
             assert weather_at[prefix + suffix] == pytest.approx(now.timestamp())
     finally:
         await transaction.rollback()

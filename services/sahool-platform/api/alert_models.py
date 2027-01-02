@@ -15,7 +15,11 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
 
 # ─── التنبيهات الزراعيّة (Alerts) — نمط activities (v36) ──────────
 _ALERT_TYPES = {
@@ -72,3 +76,23 @@ class AlertEvaluateResponse(BaseModel):
     skipped_existing: int
     # أنواعٌ لم تُفحَص لغياب بياناتها (مثل vegetation_stress بلا صورة معتمَدة حديثة).
     not_evaluated: list[str] = Field(default_factory=list)
+
+
+class CaseEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    event_id: UUID
+    expected_revision: int = Field(strict=True, ge=0, le=3)
+    action: Literal["open", "confirm", "dismiss", "appeal", "uphold", "reverse"]
+    note: str = Field(min_length=1, max_length=1200)
+    doc_id: str = Field(min_length=1, max_length=50)
+    doc_version: int = Field(strict=True, ge=1, le=2147483647)
+
+
+class CaseRecord(CaseEntry):
+    actor_id: str
+    recorded_at: datetime
+    reference_current: bool
+
+
+class InvestigatedAlert(AlertSummary):
+    investigation: list[CaseRecord]

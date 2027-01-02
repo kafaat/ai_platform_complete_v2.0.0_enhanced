@@ -117,6 +117,7 @@ class PendingOperation:
     last_error: str | None = None
     synced_at: str | None = None
     conflict_with: str | None = None  # op_id آخر إن تضارب
+    client_device_id: str | None = None  # Sync client, independent of a probe in the payload
 
 
 @dataclass
@@ -267,14 +268,14 @@ def detect_superseded(
     """يكشف العمليات التي حلّت محلّها أخرى.
 
     قاعدة: لو عمليّتان لنفس الشخص من نفس النوع على نفس الكيان (field_id, observable_id)،
-    الأقدم تصبح SUPERSEDED. ما سجّله شخص آخر سجلّ مستقلّ لا تصحيح.
+    تنتمي القراءات إلى الجهاز نفسه، أو تكون كلتاهما يدويتين. ما سجّله شخص آخر سجلّ مستقلّ.
 
     يُرجع [(op_id_old, op_id_new), ...]
     """
     superseded_pairs: list[tuple[str, str]] = []
 
     # نمرّ على activity_complete مثلاً، لنفس activity_id
-    # observation_create لنفس (field_id, observable_id, measured_at)
+    # Keep manual observations independent from readings made by each device.
     by_key: dict[tuple, str] = {}
     for op in queue:
         if op.status != SyncStatus.QUEUED:
@@ -286,13 +287,38 @@ def detect_superseded(
                 continue
             raw_ts = op.payload.get("measured_at")
             ts_key = raw_ts if isinstance(raw_ts, (str, int, float)) else ""
-            key = (op.user_id, op.kind, fid, oid, ts_key)
+            device_id = op.payload.get("device_id")
+            if "device_id" in op.payload and (
+                not isinstance(device_id, str)
+                or not device_id.strip()
+                or parse_operation_timestamp(raw_ts) is None
+            ):
+                # An ambiguous source or time cannot establish that a reading corrects another.
+                continue
+            source = op.payload.get("source", "manual")
+            if not isinstance(source, str) or source not in (
+                "manual",
+                "sensor",
+                "lab",
+                "satellite",
+            ):
+                continue
+            if source == "sensor" and device_id is None:
+                continue
+            client = op.client_device_id
+            if client is not None and (
+                not isinstance(client, str)
+                or not client.strip()
+                or parse_operation_timestamp(raw_ts) is None
+            ):
+                continue
+            key = (op.tenant_id, op.user_id, op.kind, fid, oid, ts_key, source, device_id, client)
         else:
             fid = op.payload.get("field_id")
             eid = op.payload.get("activity_id") or op.payload.get("observable_id")
             if not isinstance(fid, (str, int, float)) or not isinstance(eid, (str, int, float)):
                 continue
-            key = (op.user_id, op.kind, fid, eid)
+            key = (op.tenant_id, op.user_id, op.kind, fid, eid)
         prev = by_key.get(key)
         if prev:
             superseded_pairs.append((prev, op.op_id))
@@ -412,6 +438,7 @@ def record_operation_offline(
     user_id: str,
     kind: OperationKind,
     payload: dict,
+    client_device_id: str | None = None,
 ) -> PendingOperation:
     """يسجّل عملية أثناء الـoffline. النواة المُوصى بها للـclient.
 
@@ -428,6 +455,7 @@ def record_operation_offline(
         user_id=user_id,
         kind=kind,
         payload=payload,
+        client_device_id=client_device_id,
         created_at=datetime.now(UTC).isoformat(),
     )
     if not queue.enqueue(op):

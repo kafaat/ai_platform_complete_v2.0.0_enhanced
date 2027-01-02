@@ -254,9 +254,28 @@ def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warn
     return rows
 
 
-def weather_review_digest(tenant_id, user_id, request: dict, rows: list[dict]) -> str:
-    """Bind the proposed notifications to the reviewer and input. Authorization is separate."""
+def _review_plan(value):
+    """Ignore elapsed cache seconds and the fresh read immediately after a refresh."""
+    if isinstance(value, list):
+        return [_review_plan(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: "fresh" if key == "cache_state" and item == "refreshed" else _review_plan(item)
+        for key, item in value.items()
+        if key != "cache_age_s"
+    }
+
+
+def weather_review_digest(
+    tenant_id, user_id, request: dict, rows: list[dict], *, sample: dict, plan: dict, stale: bool
+) -> str:
+    """Bind the review to the source data, supplied model metadata and proposed notifications."""
     preview = {
+        "schema": "weather-alert-review/v2",
+        "sample": sample,
+        "stale": stale,
+        "plan": _review_plan(plan),
         "tenant": str(tenant_id),
         "actor": str(user_id),
         "request": request,

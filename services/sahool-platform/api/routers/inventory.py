@@ -16,15 +16,22 @@ from datetime import date
 from importlib import import_module
 from itertools import groupby
 from operator import itemgetter
+from typing import Literal
+from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole, UserSchema
-from core.farm_operations_ledger import LAB_STORAGE_DIGEST_SQL, current_lab_release_sql
+from core.engines.input_traceability import distribution_cells
+from core.farm_operations_ledger import (
+    LAB_STORAGE_DIGEST_SQL,
+    current_lab_release_sql,
+    fetch_operation_records,
+)
 from core.inventory_units import stock_in_item_unit
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from api.command_store import CommandStore
-from api.farm_scope import on_visible_field
+from api.farm_scope import on_visible_field, on_visible_operation
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.inventory_models import (
     InventoryBatchHoldRequest,
@@ -82,14 +89,31 @@ async def create_inventory_item(
 
     if isinstance(req, InventorySupplierReview):
         return await _review_supplier(req, idem, user)
-    item_id = "inv_" + _uuid.uuid4().hex[:12]
+    # market_products.product_id is a global UUID primary key. Use a separate
+    # namespace so two concurrent imports cannot create multiple stock items.
+    if req.market_product_id:
+        _require_owner(user)
+        item_id = "inv_market_" + req.market_product_id.hex
+    else:
+        item_id = "inv_" + _uuid.uuid4().hex[:12]
     async with tenant_connection(user) as conn:
 
         async def _work():
-            await conn.execute(
+            if req.market_product_id:
+                bound = await supplier_commands.lock_matching_input_product(
+                    conn,
+                    str(user.tenant_id),
+                    req.market_product_id,
+                    req.category,
+                    req.name,
+                )
+                if not bound:
+                    raise HTTPException(422, "inventory_market_product_mismatch")
+            inserted = await conn.execute(
                 """INSERT INTO inventory_items
                     (item_id, tenant_id, category, name, unit, reorder_level, notes, composition)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)""",
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)
+                   ON CONFLICT (item_id) DO NOTHING""",
                 item_id,
                 str(user.tenant_id),
                 req.category,
@@ -99,6 +123,8 @@ async def create_inventory_item(
                 req.notes,
                 req.composition.model_dump_json() if req.composition else None,
             )
+            if inserted == "INSERT 0 0":
+                raise HTTPException(409, "inventory_item_already_exists")
             await _emit_domain_event(
                 conn,
                 user,
@@ -130,8 +156,44 @@ async def create_inventory_item(
 async def list_inventory_items(
     user: UserSchema = Depends(require_permission(Permission.INVENTORY_VIEW)),
     unit_breakdown: bool = False,
+    review: Literal["identity", "supplier_quality", "distribution"] | None = None,
+    subject_id: str | None = None,
+    response: Response = None,
 ):
-    """Return available stock in the item's unit. Opt in to per-unit quantities for mixed stock."""
+    """Default stock list or owner review. Supply subject_id with an identity alias,
+    supplier UUID for supplier_quality, or exact lot ID for regional distribution.
+    """
+    if review is not None or subject_id is not None:
+        _require_owner(user)
+        term = (subject_id or "").strip()
+        if unit_breakdown or not review or not term or len(term) > 120:
+            raise HTTPException(422, "invalid_inventory_review")
+        if not has_permission(user, Permission.INVENTORY_MANAGE):
+            raise HTTPException(403, "inventory_review_forbidden")
+        if response is not None:
+            response.headers["Cache-Control"] = "private, no-store"
+        async with tenant_connection(user, read_only=True, consistent_snapshot=True) as conn:
+            tenant = str(user.tenant_id)
+            if review == "identity":
+                return await supplier_commands.commercial_identity(conn, tenant, term)
+            if review == "supplier_quality":
+                try:
+                    supplier = UUID(term)
+                except ValueError as exc:
+                    raise HTTPException(422, "invalid_supplier_id") from exc
+                report = await supplier_quality(conn, tenant, supplier)
+            else:
+                from api.routers.farm_operations_ledger import _require_enabled
+
+                _require_enabled()
+                if not has_permission(user, Permission.ACTIVITY_VIEW):
+                    raise HTTPException(403, "inventory_review_forbidden")
+                report = await batch_distribution(
+                    conn, tenant, term, on_visible_operation("farm_operation_ledger")
+                )
+            if report is None:
+                raise HTTPException(404, "inventory_review_not_found")
+            return report
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             f"""SELECT i.item_id, i.category, i.name, i.unit, i.reorder_level, i.composition::text AS composition,
@@ -518,3 +580,80 @@ async def _check_lab(conn, user, row, evidence):
             }
         ]
     )
+
+
+async def supplier_quality(conn, tenant: str, supplier: UUID) -> dict | None:
+    """Latest reported outcome per lot. A recall is not proof of return to a supplier."""
+    if not await supplier_commands.input_supplier_exists(conn, tenant, supplier):
+        return None
+    row = await conn.fetchrow(
+        """SELECT count(b.batch_id) AS lots,
+                  count(*) FILTER (WHERE b.recall_alert_id IS NOT NULL) AS recalled,
+                  count(*) FILTER (WHERE b.lab_reports->-1->'evidence'->>'result'='pass') AS passed,
+                  count(*) FILTER (WHERE b.lab_reports->-1->'evidence'->>'result'='fail') AS failed,
+                  count(*) FILTER (WHERE b.lab_reports->-1->'evidence'->>'result'='inconclusive')
+                      AS inconclusive
+             FROM inventory_batches b
+            WHERE b.tenant_id=$1::uuid AND b.supplier_id=$2::uuid""",
+        tenant,
+        supplier,
+    )
+    tested = row["passed"] + row["failed"]
+    return {
+        **dict(row),
+        "supplier_id": str(supplier),
+        "basis": "latest_report_per_lot",
+        "conclusive_lots": tested,
+        "rejection_rate": row["failed"] / tested if tested else None,
+        "recall_rate": row["recalled"] / row["lots"] if row["lots"] else None,
+        "small_sample": tested < 5,
+        "supplier_return_rate": None,
+        "return_evidence": "unavailable",
+    }
+
+
+async def batch_distribution(conn, tenant: str, batch_id: str, visibility: str) -> dict | None:
+    """Reuse the ledger's retained receipt rule; a partial page cannot establish a distribution."""
+    lot = await conn.fetchrow(
+        """SELECT CURRENT_DATE AS as_of, b.supplier_id, b.received_at, b.recall_alert_id IS NOT NULL AS recalled,
+                  a.alert_id IS NOT NULL AS internal_alert_found
+             FROM inventory_batches b
+             LEFT JOIN alerts a ON a.alert_id=b.recall_alert_id AND a.tenant_id=b.tenant_id
+            WHERE b.tenant_id=$1::uuid AND b.batch_id=$2""",
+        tenant,
+        batch_id,
+    )
+    if not lot:
+        return None
+    page = await fetch_operation_records(
+        conn,
+        tenant_id=tenant,
+        visible_operation_sql=visibility,
+        field_id=None,
+        season_id=None,
+        task_id=None,
+        date_range=(None, None),
+        inventory_batch_id=batch_id,
+        farm_id=None,
+    )
+    review = {
+        **dict(lot),
+        "basis": page["source"],
+        "external_delivery_verified": False,
+        "truncated": page["truncated"],
+    }
+    if page["truncated"]:
+        return {**review, "cells": [], "incomplete": True}
+    entries = page["entries"]
+    fields = list({row["field_id"] for row in entries if row["field_id"]})
+    rows = await conn.fetch(
+        "SELECT field_id, region FROM fields WHERE tenant_id=$1::uuid AND field_id=ANY($2::text[])",
+        tenant,
+        fields,
+    )
+    return {
+        **review,
+        **distribution_cells(
+            entries, {r["field_id"]: r["region"] for r in rows}, as_of=lot["as_of"]
+        ),
+    }

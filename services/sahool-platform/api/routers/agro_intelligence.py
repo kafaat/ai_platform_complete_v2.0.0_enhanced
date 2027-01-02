@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict
+from datetime import UTC, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
@@ -37,12 +38,13 @@ from core.work_order_from_recommendation import (
     classify_recommendation,
     stored_recommendation_authorizes,
 )
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.api_models import WorkOrderLineageRefs
 from api.command_store import CommandStore
 from api.idempotency import WriteInProgress, _idem_key, _idempotent, request_digest
+from api.inventory_models import screen_registration
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _emit_domain_event,
@@ -381,6 +383,7 @@ async def work_order_from_recommendation_endpoint(
     req: WorkOrderFromRecommendationRequest,
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_PLAN)),
     idem: str | None = Depends(_idem_key),
+    request: Request = None,
 ):
     """يحوّل توصية إلى أمر عمل (FOES) ويُثبّته ثمّ يُصدِر WORK_ORDER_CREATED.
 
@@ -395,7 +398,8 @@ async def work_order_from_recommendation_endpoint(
     advice = await _verified_advice(req, user)
     wo, classification = _work_order_draft(req, user)
     if wo is not None and wo["wo_type"] in CHEMICAL_WO_TYPES:
-        wo = await _chemical_lineage_gate(user, req, wo)
+        registry = getattr(request.app.state, "product_registrations", None) if request else None
+        wo = await _chemical_lineage_gate(user, req, wo, registry)
     if wo is not None and advice:
         wo = {**wo, "payload": {**(wo.get("payload") or {}), **advice}}
     work_order_id = None
@@ -619,13 +623,21 @@ def _lineage_ref(req: WorkOrderFromRecommendationRequest, name: str) -> str | No
 async def _stored_recommendation(user: UserSchema, rec_id: str) -> dict | None:
     """أحدث صفّ ``recommendations`` للمستأجِر بهذا المعرّف (RLS + شرط مستأجِر صريح)."""
     async with tenant_connection(user) as conn:
-        row = await conn.fetchrow(
-            """SELECT field_id, crop, delivered, recommendation FROM recommendations
-                WHERE tenant_id = $1::uuid AND rec_id = $2
-                ORDER BY created_at DESC NULLS LAST LIMIT 1""",
-            str(user.tenant_id),
-            rec_id,
-        )
+        return await _read_stored_recommendation(conn, user, rec_id)
+
+
+async def _read_stored_recommendation(conn, user: UserSchema, rec_id: str) -> dict | None:
+    """Read the persisted scope on an already tenant-scoped transaction."""
+    row = await conn.fetchrow(
+        """SELECT field_id, crop, delivered, recommendation,
+              (SELECT f.region FROM fields f WHERE f.tenant_id=recommendations.tenant_id
+                AND f.field_id=recommendations.field_id) AS field_region
+            FROM recommendations
+            WHERE tenant_id = $1::uuid AND rec_id = $2
+            ORDER BY created_at DESC NULLS LAST LIMIT 1""",
+        str(user.tenant_id),
+        rec_id,
+    )
     if row is None:
         return None
     stored = dict(row)
@@ -640,7 +652,7 @@ async def _stored_recommendation(user: UserSchema, rec_id: str) -> dict | None:
 
 
 async def _chemical_lineage_gate(
-    user: UserSchema, req: WorkOrderFromRecommendationRequest, wo: dict
+    user: UserSchema, req: WorkOrderFromRecommendationRequest, wo: dict, registry=None
 ) -> dict:
     """أمر رشّ/تسميد: توصيةٌ مُخزَّنة مُسلَّمة للمستأجِر نفسه وللحقل نفسه + سلسلة التشخيص.
 
@@ -715,6 +727,19 @@ async def _chemical_lineage_gate(
                 "وسريان التسجيل في تاريخ الاستخدام. لا تعتمد هذا الأمر تصريحًا للتنفيذ."
             ),
         }
+        if registry is not None:
+            try:
+                lineage_payload["product_approval"] = screen_registration(
+                    registry,
+                    stored,
+                    str(user.tenant_id),
+                    wo.get("payload") or {},
+                    datetime.now(UTC).date(),
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    422, {"code": "PRODUCT_REGISTRATION_REQUIRED", "reason": str(exc)}
+                ) from exc
     return {**wo, "payload": {**(wo.get("payload") or {}), **lineage_payload}}
 
 

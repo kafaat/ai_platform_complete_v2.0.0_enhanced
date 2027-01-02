@@ -23,6 +23,15 @@ from api.soil_telemetry import pick_latest_soil_moisture
 from shared.field_bootstrap import HANDLER_TIMEOUT_SECONDS
 from shared.historical_weather_contract import HistoricalWeatherIn, HistoricalWeatherPayload
 
+# Only an observation known at fetch time can establish measurement age.
+# Check JSON type before casting, then bound the numeric value before converting to a timestamp.
+WEATHER_OBSERVED_AT_SQL = """
+    CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN
+        CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND
+                  LEAST(32503680000, extract(epoch FROM c.fetched_at), extract(epoch FROM now()))
+             THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END
+"""
+
 PAGE_SIZE = 100
 #: How long one pass may ask the owner of the weather, over all its ranges. The rest of the step's
 #: own limit is for the database: a step that is cut off counts a wait as a failure.
@@ -55,18 +64,15 @@ async def read_freshness_page(
         FROM page p
         LEFT JOIN imagery_automation_fields i ON i.field_id = p.field_id AND i.tenant_id = $1
         LEFT JOIN LATERAL (
-            -- R-DX02: the older of the fetch and the reading's own observation instant.
-            -- Same expression as field_state_projection.gather_field_freshness.
-            SELECT LEAST(c.fetched_at,
-                CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN
-                CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000
-                THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END) AS weather_at
+            -- Preserve the legacy sweep's fetch fallback. Only the field projection can
+            -- qualify an observation for automatic use.
+            SELECT COALESCE({WEATHER_OBSERVED_AT_SQL}, c.fetched_at) AS weather_at
             FROM weather_automation_locations l JOIN weather_automation_cache c USING (location_key)
             WHERE l.field_id = p.field_id AND c.fetched_at IS NOT NULL
               -- v309: the cell's cache is shared; a fetch before this field's registration
               -- exists only because another tenant held the cell, so it does not count.
               AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)
-            ORDER BY c.fetched_at DESC
+            ORDER BY c.fetched_at DESC, c.location_key
             LIMIT 1
         ) w ON true
         ORDER BY p.field_id

@@ -237,3 +237,24 @@ def test_reviewed_transcriptions_share_intake_units_without_decision_authority(c
     assert project(observed_at=NOW - timedelta(days=2))["status"] == "stale"
     for invalid in (-1, True, None, float("inf"), 2**53):
         assert project(values={"value": invalid})["status"] == "invalid"
+
+
+def test_moisture_depth_is_a_point_preserved_in_batches_and_review_replay():
+    spec = next(s for s in m.measurement_catalog() if s["code"] == "S1")
+    assert [(p["key"], p["unit"]) for p in spec["optional_components"]] == [("depth_cm", "cm")]
+    row = dict(tenant_id="t", field_id="f", device_id="d", type="soil_moisture", value=23)
+    rows = [{**row, "depth_cm": depth} for depth in (10, 20, 40)]
+    result = m.ingest_batch([*rows, row])
+    assert [obs.get("depth_cm") for obs in result["observations"]] == [10, 20, 40, None]
+    assert "depth_cm" not in result["observations"][-1]
+    for obs in result["observations"]:
+        payload = {k: obs[k] for k in ("value", "depth_cm") if k in obs}
+        assert m.validate_reading("S1", payload, NOW, NOW, REF) == payload
+    with pytest.raises(ValueError, match="invalid_components"):
+        m.normalize_values("S9", {"value": 45, "depth_cm": 10})
+    with pytest.raises(ValueError):
+        m.normalize_values("S1", {"value": 45, "depth_cm": None})
+    for depth in [True, "20", -10, 0, 1_000_000, float("nan"), float("inf"), 10**500]:
+        with pytest.raises(ValueError):
+            m.normalize_values("S1", {"value": 45, "depth_cm": depth})
+        assert m.ingest_batch([{**row, "depth_cm": depth}, row])["rejected_count"] == 1
