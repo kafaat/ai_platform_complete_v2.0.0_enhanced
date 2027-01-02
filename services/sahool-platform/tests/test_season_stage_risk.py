@@ -273,3 +273,11 @@ def test_invalid_signals_do_not_raise_confidence():
     assert result["evidence_used"] == []
     assert not result["risks"]
     assert stage_weather_risks("bad", "wheat")["confidence"] == "low"
+
+
+def test_out_of_range_integer_is_missing_not_valid_weather_evidence():
+    result = stage_weather_risks("mid", "wheat", {"tmax_c": 10**400, "frost_hours": 10**400})
+    assert result["confidence"] == "low"
+    assert not result["risks"]
+    assert result["frost_hours"] is None
+    assert {"tmax_c", "frost_hours"} <= set(result["evidence_missing"])

@@ -23,6 +23,7 @@ from shared.ai.advice_audit_receipt import FIELD_DIGEST_KEY
 from shared.ai.structured_advisory import (
     MAX_ADVICE_EVIDENCE_IDS,
     AdvisoryRejected,
+    confirmed_fact_answer,
     fact_catalog,
     model_selection_context,
     parse_model_output,
@@ -54,7 +55,7 @@ from . import (
     tool_governance,
     tool_loop,
 )
-from .approval_receipts import HeldApprovals, _receipt_refusal
+from .approval_receipts import HeldApprovals, _receipt_refusal, owner_receipt_id
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -1757,6 +1758,96 @@ def _generation_is_grounded(annotations: dict[str, Any]) -> bool:
     return False
 
 
+def _public_receipt(event, scoped):
+    """Only typed receipt metadata is public; owner payloads may contain free text."""
+    public = {
+        key: event[key]
+        for key in ("ok", "persisted", "deduplicated")
+        if type(event.get(key)) is bool
+    }
+    code = event.get("http_status")
+    if type(code) is int and 100 <= code <= 599:
+        public["http_status"] = code
+    if event.get("status") in ("recorded", "not_persisted", "unconfirmed", "failed", "skipped"):
+        public["status"] = event["status"]
+    if event.get("reason") in (
+        "invalid_owner_receipt",
+        "owner_receipt_scope_mismatch",
+        "SAHOOL_AGENT_TOKEN not configured",
+        "PLATFORM_TENANT_ASSERTION_KEY not configured",
+        "ReadTimeout",
+        "WriteTimeout",
+        "ReadError",
+        "WriteError",
+        "RemoteProtocolError",
+        "TimeoutError",
+        "ConnectError",
+        "ConnectTimeout",
+    ):
+        public["reason"] = event["reason"]
+    if scoped:
+        for key in ("tenant_id", "entity_id", "event_type"):
+            if isinstance(event.get(key), str):
+                public[key] = event[key]
+        if (receipt := owner_receipt_id(event)) is not None:
+            public["receipt_id"] = str(receipt)
+    return public
+
+
+def _finalize_publication(
+    audit_event,
+    model_output,
+    reading_receipt,
+    tenant_id,
+    field_id,
+    answer_ar,
+    mode,
+    generation_status,
+    selection,
+):
+    validation = audit_event.get("advisory_validation")
+    if validation is not None or model_output is not None:
+        scoped = all(
+            audit_event.get(key, expected) == expected
+            for key, expected in (
+                ("tenant_id", tenant_id),
+                ("entity_id", field_id),
+                ("event_type", "ai.suggestion.generated"),
+            )
+        )
+        audit_event = _public_receipt(audit_event, scoped)
+    else:
+        return answer_ar, mode, generation_status, audit_event
+    accepted = False
+    if isinstance(model_output, str) and isinstance(validation, dict):
+        if (
+            audit_event.get("persisted") is True
+            and scoped
+            and reading_receipt is True
+            and validation.get("status") == "verified"
+            and validation.get("schema_version") == ADVISORY_SCHEMA
+            and validation.get("model_output_digest") == advisory_digest(model_output)
+            and validation.get("tenant_id") == tenant_id
+            and validation.get("field_id") == field_id
+            and validation.get("executes_action") is False
+            and validation.get("creates_decision") is False
+            and validation.get("candidate_previews") == []
+            and selection is not None
+            and (confirmed := confirmed_fact_answer(model_output, selection, validation))
+        ):
+            answer_ar = confirmed
+            mode = "validated_field_facts"
+            generation_status = "validated_structured_facts"
+            accepted = True
+            audit_event["advisory_validation"] = validation
+    if validation is not None and not accepted:
+        # The receipt is public too: withheld claims must not leak through metadata.
+        validation = {"status": "blocked", "reason": "advisory_receipt_not_accepted"}
+        audit_event = {**audit_event, "advisory_validation": validation}
+
+    return answer_ar, mode, generation_status, audit_event
+
+
 def _guardrail_result(mode: str, generation_status: str) -> dict[str, Any]:
     """نتيجة حواجز صادقة: لا حاجزَ يُنفَّذ في هذا المسار على أيّ نصّ.
 
@@ -1768,6 +1859,7 @@ def _guardrail_result(mode: str, generation_status: str) -> dict[str, Any]:
             "status": "validated_field_facts",
             "generated_text_checked": False,
             "claim_validation": "numeric_equality_to_current_owner_snapshot",
+            "final_text_validation": "exact_owner_fact_rendering",
             "decision_validation": "not_requested",
             "generation_status": generation_status,
             "executes_action": False,
@@ -2849,6 +2941,8 @@ async def build_evidence_response(
             ]
         else:
             annotations.pop("canonical_field_state", None)
+            if generation_status == "answered_by_measurement":
+                generation_status = "measurement_receipt_unconfirmed"
             answer_ar = (
                 "تعذّر تأكيد حفظ إيصال المشورة، فحجبت قراءات الحقل. أعد المحاولة بعد عودة الخدمة."
             )
@@ -2857,17 +2951,10 @@ async def build_evidence_response(
             answer_ar += safe_end(req.question)
     # Withhold schedules until the owner confirms the scoped receipt.
     if engine_proposals.get("proposals"):
-        from uuid import UUID
-
         from shared.ai.engine_proposal_review import review_envelope
 
-        try:
-            receipt_id = UUID(str(audit_event.get("receipt_id")))
-        except ValueError:
-            receipt_id = None
         if not (
-            receipt_id
-            and receipt_id.int != 0
+            owner_receipt_id(audit_event) is not None
             and audit_event.get("persisted") is True
             and audit_event.get("status") == "recorded"
             and audit_event.get("entity_id") == req.field_id
@@ -2881,31 +2968,18 @@ async def build_evidence_response(
             )
     if field_view and audit_event.get("persisted") is True:
         annotations["field_evidence"] = field_view
+    answer_ar, mode, generation_status, audit_event = _finalize_publication(
+        audit_event,
+        model_output,
+        reading_receipt,
+        tenant_id,
+        req.field_id,
+        answer_ar,
+        mode,
+        generation_status,
+        selection,
+    )
     validation = audit_event.get("advisory_validation")
-    if model_output is not None and isinstance(validation, dict):
-        if (
-            audit_event.get("persisted") is True
-            and reading_receipt
-            and validation.get("status") == "verified"
-            and validation.get("schema_version") == ADVISORY_SCHEMA
-            and validation.get("model_output_digest") == advisory_digest(model_output)
-            and validation.get("tenant_id") == tenant_id
-            and validation.get("field_id") == req.field_id
-            and validation.get("executes_action") is False
-            and validation.get("creates_decision") is False
-            and validation.get("candidate_previews") == []
-            and isinstance(validation.get("claims"), list)
-            and validation["claims"]
-            and isinstance(validation.get("answer_ar"), str)
-            and validation["answer_ar"].strip()
-        ):
-            answer_ar = validation["answer_ar"]
-            mode = "validated_field_facts"
-            generation_status = "validated_structured_facts"
-    if validation is not None and generation_status != "validated_structured_facts":
-        # The receipt is public too: withheld claims must not leak through metadata.
-        validation = {"status": "blocked", "reason": "advisory_receipt_not_accepted"}
-        audit_event = {**audit_event, "advisory_validation": validation}
 
     # شفافيّة الـHarness (V55 المرحلة ٥): لقطة رصد صادقة يراها المستخدم — ماذا يرى
     # الوكيل، قدراته، ومستوى مشاركة البيانات. استدعاءات الأدوات فارغة هنا (حلقة

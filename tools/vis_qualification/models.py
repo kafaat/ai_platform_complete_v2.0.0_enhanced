@@ -53,6 +53,8 @@ def _checkpoint_digest(model: str, root: Path) -> str:
 def _binary(mask, size: tuple[int, int]) -> np.ndarray:
     if hasattr(mask, "detach"):
         mask = mask.detach().cpu().numpy()
+    if np.ma.is_masked(mask):
+        raise ValueError("masked probabilities cannot vote")
     array = np.asarray(mask)
     if array.shape != size or array.dtype.kind not in "buif":
         raise ValueError("mask must match the source image")

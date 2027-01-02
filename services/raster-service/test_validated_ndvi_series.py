@@ -616,3 +616,75 @@ def test_dates_that_name_no_day_are_a_discovery_throughout(series):
     assert whole["reason"] == "NO_VALIDATED_NDVI_ASSET"
     assert get(dates=",").json() == whole
     assert "reason" not in get(dates=day(1)).json(), "a named day may simply have no image"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_empty_echoes_the_store_lookup_without_archived_days(monkeypatch):
+    import db_persist
+
+    looked_up = []
+
+    async def allow(*args, **kwargs):
+        return None
+
+    async def archived(*args, **kwargs):
+        looked_up.append((kwargs["since"], kwargs["before"]))
+        return set()
+
+    async def unpublished(*args, **kwargs):
+        looked_up.append((kwargs["since"], kwargs["before"]))
+        return False
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(field_series, "archived_days", archived)
+    monkeypatch.setattr(db_persist, "has_unpublished_asset", unpublished)
+    for start, end in [("2025-02-01", "2025-02-02"), ("2025-02-02", "2025-02-03")]:
+        result = await fields.field_timeseries(
+            "f",
+            dates="",
+            index="ndvi",
+            grid=32,
+            validated_ndvi=True,
+            latest=1,
+            since=start,
+            before=end,
+        )
+        assert result["points"] == [] and result["absence_confirmed"] is True
+        assert result["window"]["from"] is result["window"]["to"] is None
+        assert result["query_window"] == {"since": start, "before": end}
+        assert looked_up == [(start, end), (start, end)]
+        looked_up.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "conflict", ["grid", "product", "acquisition_datetime", "capture_datetime", "invalid"]
+)
+async def test_foreign_grid_cannot_prove_absence_of_a_discovered_day(conflict):
+    day = "2025-02-02"
+    wrong = "2025-02-02T01:00:00+03:00"  # previous UTC day
+    provenance = {}
+    product = {"date": day, "provenance": provenance, "quality_gate_passed": False}
+    row = {"date": day, "indicator_product": product}
+
+    async def grid(*args, **kwargs):
+        return row
+
+    async def read():
+        return await field_series.read_points("f", "ndvi", [day], 32, 1, grid, True, True)
+
+    # Rejection on the right day is still a legitimate quality decision.
+    row["date"] = "2025-02-03T01:00:00+03:00"
+    assert await read() == ([], 1, {})
+    if conflict == "grid":
+        row["date"] = wrong
+    elif conflict == "product":
+        product["date"] = wrong
+    elif conflict == "invalid":
+        row["date"] = "2025-02-30"
+    else:
+        provenance[conflict] = wrong
+    with pytest.raises(HTTPException) as failed:
+        await read()
+    assert (failed.value.status_code, failed.value.detail) == (503, "raster_image_unreadable")

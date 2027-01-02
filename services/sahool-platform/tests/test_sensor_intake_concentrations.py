@@ -149,3 +149,25 @@ def test_batch_constant_reading_warning_is_scoped_and_not_based_on_duplicate_tim
     ):
         assert not ingest_batch([*rows[:-1], {**rows[-1], **other}])["warnings"]
     assert not ingest_batch(rows[:1] * 100)["warnings"]
+
+
+def test_conflicting_same_timestamp_does_not_create_constant_sensor_evidence():
+    from datetime import UTC, datetime, timedelta
+
+    from core.sensor_intake import concentration_type
+
+    assert concentration_type(None) is None
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    rows = [
+        {
+            **_SCOPE,
+            "type": "soil_moisture",
+            "value": 30,
+            "timestamp": (start + timedelta(minutes=30 * i)).isoformat(),
+        }
+        for i in range(48)
+    ]
+    assert ingest_batch(rows)["warnings"]
+    result = ingest_batch([*rows, {**rows[0], "value": 31}])
+    assert result["accepted_count"] == 49
+    assert not result["warnings"]

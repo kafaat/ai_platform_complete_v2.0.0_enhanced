@@ -14,11 +14,13 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.skipif(bool(ledger._WHY), reason=f"declared skip (not a pass): {ledger._WHY}")
 def test_inventory_owner_evidence_is_scoped_and_receipt_bound(monkeypatch):
-    from fastapi import HTTPException
+    from fastapi import HTTPException, Response
 
     async def case(live, router):
         from api.inventory_models import InventoryItemRequest
         from api.routers import agro_intelligence, inventory
+        from core import input_review
+        from core.authorization import Permission
 
         owner = ledger._user(live.tenant)
         manager = ledger._user(live.tenant, "manager")
@@ -70,6 +72,34 @@ def test_inventory_owner_evidence_is_scoped_and_receipt_bound(monkeypatch):
                 )
                 == 1
             )
+            response = Response()
+            match = await read(user=owner, review="identity", subject_id="A1", response=response)
+            assert match["product_id"] == str(product)
+            assert response.headers["Cache-Control"] == "private, no-store"
+            real_has_permission = inventory.has_permission
+            for denied, review, subject in [
+                (Permission.INVENTORY_MANAGE, "identity", "A1"),
+                (Permission.ACTIVITY_VIEW, "distribution", live.batch_id),
+            ]:
+                with monkeypatch.context() as scoped:
+                    scoped.setattr(
+                        inventory,
+                        "has_permission",
+                        lambda user, permission, denied=denied: (
+                            permission != denied and real_has_permission(user, permission)
+                        ),
+                    )
+                    with pytest.raises(HTTPException) as forbidden:
+                        await read(user=owner, review=review, subject_id=subject)
+                    assert (forbidden.value.status_code, forbidden.value.detail) == (
+                        403,
+                        "inventory_review_forbidden",
+                    )
+            await o.execute("UPDATE market_products SET active=false WHERE product_id=$1", product)
+            assert await read(user=owner, review="identity", subject_id="A1") == {
+                "status": "inactive"
+            }
+            await o.execute("UPDATE market_products SET active=true WHERE product_id=$1", product)
             for alias in ["a1", " Example ", "تجريبي", str(product)]:
                 match = await read(user=owner, review="identity", subject_id=alias)
                 assert match["product_id"] == str(product)
@@ -133,6 +163,17 @@ def test_inventory_owner_evidence_is_scoped_and_receipt_bound(monkeypatch):
             assert cell["region"] == "test district"
             assert cell["fields"] == cell["operations"] == 3 and float(cell["quantity"]) == 3
             assert dist["incomplete"]  # the fixture has no season
+
+            async def truncated_page(conn, **scope):
+                assert scope["tenant_id"] == tenant
+                assert scope["inventory_batch_id"] == live.batch_id
+                return {"source": "retained_receipts", "truncated": True, "entries": []}
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(input_review, "fetch_operation_records", truncated_page)
+                partial = await read(user=owner, review="distribution", subject_id=live.batch_id)
+                assert partial["truncated"] and partial["incomplete"]
+                assert partial["cells"] == [] and not partial["external_delivery_verified"]
             # Recommendations are append-only. Seed in a savepoint on the real
             # scoped connection, read there, and roll back without a DELETE.
             async with agro_intelligence.tenant_connection(owner) as conn:

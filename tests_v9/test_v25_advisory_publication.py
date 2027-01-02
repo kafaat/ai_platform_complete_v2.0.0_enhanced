@@ -46,6 +46,8 @@ def owner(monkeypatch):
         "not_persisted",
         "receipt_mismatch",
         "no_receipt_id",
+        "nil_receipt",
+        "numeric_receipt",
         "foreign_receipt",
     ],
 )
@@ -89,8 +91,18 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
             "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
             "entity_id": FIELD if case != "foreign_receipt" else "other-field",
         }
+        result.update(
+            reason="unverified-prose",
+            soil_sampling_plans=[{"claims": ["unverified-prose"]}],
+            deduplicated={"answer_ar": "unverified-prose"},
+            http_status="unverified-prose",
+        )
         if case == "no_receipt_id":
             result.pop("receipt_id")
+        if case == "nil_receipt":
+            result["receipt_id"] = "00000000-0000-0000-0000-000000000000"
+        if case == "numeric_receipt":
+            result["receipt_id"] = 12345678123456781234567812345678
         if "model_output" in kwargs:
             result["advisory_validation"] = await module._preview_advice_facts(
                 object(), SimpleNamespace(**kwargs)
@@ -109,6 +121,10 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
     )
     assert "sahool.structured_advisory.v1" in generate.call_args.args[1]
     assert receipts
+    if "model_output" in receipts[0]:
+        assert "unverified-prose" not in json.dumps(result["audit_event"])
+        if case == "valid":
+            assert result["audit_event"]["receipt_id"] == "beef5325-5f2d-4632-8538-09214dd05db2"
     # AI-GENERATION-ATTRIBUTED-TO-SUPPRESSED-OUTPUT-01: المحاولةُ تُقاس دائماً؛ والنسبةُ
     # (ما ترسمه الواجهةُ «المزوّد · النموذج») للجواب الظاهر وحده.
     assert (result["generation_attempted_model"], result["generation_attempted_provider"]) == (
@@ -132,7 +148,14 @@ async def test_chat_publication_requires_current_owner_facts_and_persisted_recei
         assert result["mode"] == "evidence_only"
         assert text not in result["answer_ar"]
         assert result["generation_status"] != "validated_structured_facts"
-        if case in {"not_persisted", "receipt_mismatch", "no_receipt_id", "foreign_receipt"}:
+        if case in {
+            "not_persisted",
+            "receipt_mismatch",
+            "no_receipt_id",
+            "foreign_receipt",
+            "nil_receipt",
+            "numeric_receipt",
+        }:
             for receipt in (
                 result["advisory_validation"],
                 result["audit_event"]["advisory_validation"],
@@ -327,7 +350,7 @@ async def scene_state(monkeypatch, day, mean, *, gate=True):
     ).to_dict()
 
 
-async def ask_about_scene(monkeypatch, current, day):
+async def ask_about_scene(monkeypatch, current, day, *, persisted=True):
     """The whole answer with generation allowed, and the model that may have been called."""
     current["ai_context_pack"] = {
         "field_id": FIELD,
@@ -350,7 +373,7 @@ async def ask_about_scene(monkeypatch, current, day):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
     receipt = {
         "status": "recorded",
-        "persisted": True,
+        "persisted": persisted,
         "receipt_id": "beef5325-5f2d-4632-8538-09214dd05db2",
         "entity_id": FIELD,
     }
@@ -540,3 +563,27 @@ def test_owner_accepts_full_evidence_budget_and_rejects_oversize_before_event(mo
 def test_selected_scene_request_requires_a_calendar_day(value):
     with pytest.raises(ValidationError):
         AdvisorQuery(field_id=FIELD, question="q", selected_imagery_date=value)
+
+
+@pytest.mark.parametrize("persisted", [False, True])
+async def test_measurement_receipt_status(monkeypatch, persisted):
+    day = "2026-09-14"
+    current = state()
+    current["spectral"] = {
+        "indices": {"ndvi": 0.73},
+        "quality_status": "validated",
+        "operational_eligible": True,
+        "limitations": ["spectral_water_confirmation_unavailable"],
+        "index_provenance": {"ndvi": {"acquisition_date": day}},
+    }
+    current["availability"]["spectral"] = True
+    rehash(current)
+    result, generated = await ask_about_scene(monkeypatch, current, day, persisted=persisted)
+    generated.assert_not_awaited()
+    limits = result["advisory"]["limitations"]
+    assert ("0.73" in result["answer_ar"]) is persisted
+    assert ("answered_by_measurement_evidence_only" in limits) is persisted
+    assert ("measurement_receipt_unconfirmed" in limits) is not persisted
+    expected = "answered_by_measurement" if persisted else "measurement_receipt_unconfirmed"
+    assert result["generation_status"] == expected
+    assert result["guardrail_result"]["generation_status"] == expected

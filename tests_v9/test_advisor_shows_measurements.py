@@ -360,7 +360,8 @@ def test_the_two_names_free_no_other_product():
 def test_a_confirmed_image_is_told_without_the_sentence(monkeypatch):
     _at_fixture_time(monkeypatch)
     current = owner_state(spectral=_image([]))
-    assert "/spectral/water_stress/independent_evidence_count" in fact_catalog(
+    # A confirmed image still supplies NDVI. Its evidence count is metadata.
+    assert "/spectral/water_stress/independent_evidence_count" not in fact_catalog(
         current, field_id=FIELD
     )
     for question in ("كم NDVI؟", "ما قياسات الحقل؟"):
@@ -433,13 +434,16 @@ def test_weather_without_an_instant_is_withheld(gone):
 
 
 def test_an_aware_observation_time_is_enough():
-    shown = text(weather=weather(valid_time=None, observed_at="2026-12-29T00:27:20.45+00:00"))
+    shown = text(
+        now=datetime(2026, 12, 29, 0, 30, tzinfo=UTC),
+        weather=weather(valid_time=None, observed_at="2026-12-29T00:27:20.45+00:00"),
+    )
     assert "2026-12-29 00:27 UTC" in shown and "24.2" in shown
 
 
 @pytest.mark.parametrize("bad", [None, True, "24.2", float("inf")])
 def test_only_a_finite_number_is_a_reading(bad):
-    shown = text(weather=weather(temperature_c=bad))
+    shown = text(weather=weather(temperature_c=bad, valid_time=LIVE))
     assert "الحرارة 24" not in shown and "الرطوبة النسبية 55 %" in shown
     assert "لا قيمة صالحة من الطقس لـ: الحرارة." in shown
 
@@ -665,7 +669,9 @@ def test_the_same_snapshot_gives_the_same_words_and_is_not_changed():
     ],
 )
 def test_a_number_is_the_owners_to_four_decimals_and_never_a_false_zero(value, words):
-    assert f"في اليوم كله {words} مم" in text(weather=weather(precipitation_mm=value))
+    assert f"في اليوم كله {words} مم" in text(
+        weather=weather(precipitation_mm=value, valid_time=LIVE)
+    )
 
 
 _OWNERS = r"""
@@ -846,3 +852,183 @@ def test_old_scene_warning_follows_only_the_indices_actually_shown():
     history = show(day=old, scene_indices=INDICES)
     assert "NDVI" not in history and "NDRE 0.33" in history and "الصورة قديمة" in history
     assert "الصورة قديمة" not in show(permitted=set())
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_inventory_does_not_publish_future_index(selected):
+    image = spectral(ndvi=0.61, ndre=0.42)
+    future = "2026-12-29"
+    image["index_provenance"]["ndvi"]["acquisition_date"] = future
+    shown = measurements_ar(
+        owner_state(spectral=image),
+        field_id=FIELD,
+        now=NOW,
+        day=future if selected else None,
+        scene_indices=INDICES,
+    )
+    assert "0.61" not in shown
+    if not selected:
+        assert "0.42" in shown
+
+
+@pytest.mark.parametrize("stamp", ["2026-12-29T01:00:01+03:00", "bad"])
+def test_inventory_rejects_future_or_corrupt_primary_weather_instant(stamp):
+    shown = text(weather=weather(valid_time=stamp, observed_at=LIVE), spectral=spectral())
+    assert "24.2" not in shown and "NDVI 0.61" in shown
+
+
+@pytest.mark.parametrize("with_image", [True, False])
+def test_inventory_credits_only_products_actually_displayed(with_image):
+    from services.ai_agronomist.field_answer import field_answer
+
+    rejected = reading(23.45, "vwc_pct", "sensor", LIVE, quality_status="invalid")
+    products = {"soil": soil((0, 30, {"soil_moisture": rejected}))}
+    if with_image:
+        products["spectral"] = spectral()
+    answer = field_answer(
+        "measurements",
+        "measurement_value_unverified",
+        state=owner_state(**products),
+        field_id=FIELD,
+        tenant_id=TENANT,
+        day=None,
+        scene_indices=(),
+        evidence_ids=(),
+        harvest=None,
+        now=NOW,
+    )
+    assert "23.45" not in answer.text
+    assert answer.sources == (("spectral",) if with_image else ())
+    assert answer.gap == (None if with_image else "measurement_missing")
+
+
+@pytest.mark.parametrize(
+    "value,quality,show,critical",
+    [
+        (2.8, "invalid", True, False),
+        (3.8, "invalid", False, False),
+        (3.8, "verified", False, False),
+        (9.75, "invalid", False, True),
+    ],
+)
+def test_directed_ec_filters_rejected_alternatives_after_critical_review(
+    value, quality, show, critical
+):
+    from services.ai_agronomist.field_answer import field_answer
+
+    first = {
+        "source_id": "a",
+        "source_type": "laboratory",
+        "observed_at": LIVE,
+        "value": 3.25,
+        "unit": "dS/m",
+        "accepted": True,
+        "confidence": 0.95,
+    }
+    second = {**first, "source_id": "b", "quality_status": quality, "value": value}
+    ec = reading(3.25, "dS/m", "laboratory", LIVE, alternatives=[first, second])
+    answer = field_answer(
+        "كم ملوحة التربة؟",
+        "surface_sample_verification_required",
+        state=owner_state(soil=soil((0, 30, {"ec": ec}))),
+        field_id=FIELD,
+        tenant_id=TENANT,
+        day=None,
+        scene_indices=(),
+        evidence_ids=(),
+        harvest=None,
+        now=NOW,
+    )
+    assert ("3.25" in answer.text) == show
+    assert ("حرجة" in answer.text) == critical
+    assert str(value) not in answer.text
+    assert ("أعلى لم يُحسم" in answer.text) == (value == 3.8 and quality == "invalid")
+    assert bool(answer.sources) == show
+
+
+@pytest.mark.parametrize(
+    "veto", [{"accepted": False}, {"verification_required": True}, {"evidence_class": "estimated"}]
+)
+def test_owner_veto_survives_chat_publication(monkeypatch, veto):
+    _at_fixture_time(monkeypatch)
+    image = spectral(ndvi=0.61, ndmi=0.32)
+    image["index_provenance"]["ndvi"].update(veto)
+    profile = soil((0, 30, {"soil_moisture": reading(23.45, "vwc_pct", "sensor", LIVE)}))
+    profile.update(veto)
+    body, audit = ask(
+        monkeypatch, owner_state(weather=weather(**veto), spectral=image, soil=profile)
+    )
+    shown = body["answer_ar"]
+    assert "0.32" in shown
+    assert all(x not in shown for x in ("0.61", "24.2", "23.45"))
+    ids = audit.await_args.kwargs["evidence_ids"]
+    assert [s for s in ids if s.startswith("field-reading:")] == ["field-reading:spectral"]
+
+
+@pytest.mark.parametrize("name", ["ec", "bulk_ec", "pore_water_ec"])
+def test_negative_conductivity_not_reported(name):
+    profile = soil((0, 30, {name: reading(-3.23, "dS/m", "sensor", LIVE)}))
+    assert "-3.23" not in text(soil=profile)
+
+
+def test_empty_primary_time_cannot_fallback_in_directed_answer():
+    from services.ai_agronomist.field_answer import field_answer
+
+    answer = field_answer(
+        "temperature",
+        "measurement_value_unverified",
+        state=owner_state(weather=weather(valid_time="", observed_at=LIVE)),
+        field_id=FIELD,
+        tenant_id=TENANT,
+        day=None,
+        scene_indices=(),
+        evidence_ids=(),
+        harvest=None,
+        now=NOW,
+    )
+    assert not answer.sources and "24.2" not in answer.text
+
+
+@pytest.mark.parametrize("container", ["indices", "index_provenance"])
+def test_spectral_group_veto_keeps_independent_weather(monkeypatch, container):
+    _at_fixture_time(monkeypatch)
+    image = spectral()
+    image[container]["accepted"] = False
+    body, audit = ask(monkeypatch, owner_state(weather=weather(), spectral=image))
+    assert "24.2" in body["answer_ar"] and "0.61" not in body["answer_ar"]
+    ids = audit.await_args.kwargs["evidence_ids"]
+    assert [s for s in ids if s.startswith("field-reading:")] == ["field-reading:weather"]
+
+
+@pytest.mark.parametrize("offset", ["+00:75", "+01:00:75"])
+def test_malformed_offset_cannot_create_owner_reading(monkeypatch, offset):
+    _at_fixture_time(monkeypatch)
+    stamp = "2026-12-29T01:15:00" + offset
+    image = spectral(ndvi=0.61, ndmi=0.32)
+    image["index_provenance"]["ndvi"]["acquisition_date"] = stamp
+    profile = soil((0, 30, {"soil_moisture": reading(23.45, "vwc_pct", "sensor", stamp)}))
+    body, audit = ask(
+        monkeypatch, owner_state(weather=weather(valid_time=stamp), soil=profile, spectral=image)
+    )
+    shown = body["answer_ar"]
+    assert "0.32" in shown
+    assert all(x not in shown for x in ("0.61", "24.2", "23.45"))
+    ids = audit.await_args.kwargs["evidence_ids"]
+    assert [s for s in ids if s.startswith("field-reading:")] == ["field-reading:spectral"]
+
+
+@pytest.mark.parametrize("scope", ["indices", "index_provenance", "ndvi"])
+def test_nested_water_limit_follows_the_affected_measurement(monkeypatch, scope):
+    from shared.ai.structured_advisory import publishable_catalog
+
+    _at_fixture_time(monkeypatch)
+    image = spectral(ndvi=0.61, ndmi=0.32)
+    group = image["index_provenance"]["ndvi"] if scope == "ndvi" else image[scope]
+    group["limitations"] = STRESS_ONLY
+    current = owner_state(weather=weather(), spectral=image)
+    catalog = publishable_catalog(current, field_id=FIELD)
+    assert "/weather/products/current/temperature_c" in catalog
+    assert "/spectral/indices/ndvi" not in catalog
+    assert ("/spectral/indices/ndmi" in catalog) == (scope == "ndvi")
+    shown = ask(monkeypatch, current, {"question": "كم NDVI؟"})[0]["answer_ar"]
+    assert "NDVI 0.61" in shown and NO_PROOF in shown

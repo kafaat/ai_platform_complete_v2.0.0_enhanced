@@ -10,7 +10,7 @@ def page(*ids, **extra):
     }
 
 
-def search(monkeypatch, *pages):
+def search(monkeypatch, *pages, diagnostic=False):
     replies = iter(pages)
     client = CdseClient()
     monkeypatch.setattr(client, "token", lambda: "offline")
@@ -25,6 +25,7 @@ def search(monkeypatch, *pages):
         time_from="2026-10-01",
         time_to="2026-10-31",
         max_retries=0,
+        diagnostic_unfiltered=diagnostic,
     )
 
 
@@ -181,3 +182,27 @@ def test_partial_content_is_not_a_complete_catalog_page(monkeypatch, continued):
         search(monkeypatch, *pages)
     assert err.value.reason == "incomplete_pagination"
     assert err.value.upstream_status == 206
+
+
+@pytest.mark.parametrize("status", [202, 204, 205, 207])
+@pytest.mark.parametrize("mode", ["initial", "continued", "diagnostic"])
+def test_only_a_completed_search_can_prove_absence(monkeypatch, status, mode):
+    pages = [page("a", context={"next": 1})] if mode == "continued" else []
+    pages.append(httpx.Response(status, json=page()))
+    with pytest.raises(CdseCatalogError, match="incomplete_pagination") as err:
+        search(monkeypatch, *pages, diagnostic=mode == "diagnostic")
+    assert err.value.upstream_status == status
+
+
+@pytest.mark.parametrize("rel", ["NEXT", "Next", " next ", None, "", 3])
+def test_unresolved_or_malformed_continuation_cannot_certify_a_page(monkeypatch, rel):
+    last = page("b", links=[{"rel": rel, "href": "https://example.invalid/next"}])
+    with pytest.raises(CdseCatalogError) as err:
+        search(monkeypatch, page("a", context={"next": 1}), last)
+    assert err.value.reason in {"incomplete_pagination", "invalid_response"}
+
+
+def test_valid_link_relations_use_the_documented_continuation_token(monkeypatch):
+    first = page("a", links=[{"rel": "Next"}], context={"next": "p2"})
+    last = page("b", links=[{"rel": "self"}, {"rel": "prev"}])
+    assert [item["id"] for item in search(monkeypatch, first, last)] == ["a", "b"]

@@ -81,10 +81,15 @@ def _catalog_page(data: object) -> tuple[list[dict], str | int | None]:
     # Sentinel Hub documents context.next as the continuation token. Never return
     # a partial list or follow a vendor-supplied URL if only a next link is present.
     links = data.get("links", [])
-    if not isinstance(links, list) or any(not isinstance(link, dict) for link in links):
+    if not isinstance(links, list):
         raise CdseCatalogError("invalid_response")
-    if token is None and any(link.get("rel") == "next" for link in links):
-        raise CdseCatalogError("incomplete_pagination")
+    for link in links:
+        rel = link.get("rel") if isinstance(link, dict) else None
+        if not isinstance(rel, str) or not rel or rel != rel.strip():
+            raise CdseCatalogError("invalid_response")
+        # Registered link relations are case-insensitive (RFC 8288 §2.1.1).
+        if token is None and rel.lower() == "next":
+            raise CdseCatalogError("incomplete_pagination")
     return features, token
 
 
@@ -1087,11 +1092,11 @@ class CdseClient:
             seen_ids = set()
             expected = None
             for page_no in range(1, _CATALOG_MAX_PAGES + 1):
-                # A partial HTTP body cannot certify a full page, even when its JSON parses.
-                if response.status_code == 206:
-                    raise CdseCatalogError("incomplete_pagination", response.status_code)
+                # Only a synchronous 200 can prove a complete page, even for an empty search.
                 if not 200 <= response.status_code < 300:
                     raise CdseCatalogError("http_error", response.status_code)
+                if response.status_code != 200:
+                    raise CdseCatalogError("incomplete_pagination", response.status_code)
                 body = response.json()
                 features, token = _catalog_page(body)
                 # Counts are optional. A stated total applies to the unfiltered query,

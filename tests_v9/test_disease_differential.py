@@ -17,3 +17,9 @@ def test_both_assessments_are_required_across_candidate_rankings(symptoms):
     assert "مختبري" in result.next_step_ar and "مهندس" in result.next_step_ar
     assert "الأرجح" not in result.next_step_ar
     assert not any(item["is_calibrated"] for item in result.to_dict()["candidates"])
+
+
+def test_absent_matching_symptoms_requests_observation_not_treatment():
+    result = diagnose("wheat", ["nonexistent_symptom"])
+    assert not result.candidates
+    assert "scouting pin" in result.next_step_ar

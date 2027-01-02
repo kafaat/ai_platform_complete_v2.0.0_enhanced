@@ -99,7 +99,12 @@ def test_investigation_privacy_replay_review_and_appeal(monkeypatch):
                     assert res.status_code == expected, res.text
                     return res.json()
 
+                invalid = await client.get(base, params={"investigation_for": " "})
+                assert invalid.status_code == 422
+                assert invalid.json()["detail"] == "invalid_alert_id"
                 await submit(422, doc_version=2)
+                transition = await submit(409, action="appeal")
+                assert transition["detail"] == "alert_investigation_transition"
                 first = await submit(200)
                 assert first["investigation"][0]["actor_id"] == "reporter"
                 assert await submit(200) == first
@@ -138,6 +143,16 @@ def test_investigation_privacy_replay_review_and_appeal(monkeypatch):
                     "appeal",
                     "reverse",
                 ]
+                async with platform_runtime.tenant_connection(actor) as conn:
+                    assert (
+                        await conn.execute(
+                            "UPDATE alerts SET status='resolved' WHERE alert_id=$1", alert
+                        )
+                        == "UPDATE 1"
+                    )
+                replayed = await submit(200)
+                assert replayed["status"] == "resolved"
+                assert len(replayed["investigation"]) == 4
                 with pytest.raises(asyncpg.PostgresError, match="alert_investigation_immutable"):
                     async with db.transaction():
                         await db.execute(

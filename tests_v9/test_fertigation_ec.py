@@ -153,3 +153,43 @@ def test_farm_freshness_policy_does_not_reclassify_dry_fertilizer(extra, passed)
         EnvironmentalSafetyTier().validate("fertilization", {"N_kg_ha": 50, **extra}, context)
     )
     assert result["passed"] is passed
+
+
+@pytest.mark.parametrize(
+    "measured,age,passed",
+    [
+        (None, 300, False),
+        ("not-a-time", 300, False),
+        ("2026-06-01T00:00:00+00:00", 0, False),
+        ("2026-06-01T00:00:00+00:00", 300, True),
+    ],
+)
+def test_monitored_solution_rejects_missing_or_malformed_timestamp_and_policy(
+    monkeypatch, measured, age, passed
+):
+    from datetime import UTC, datetime
+
+    from tiers import environmental_tier
+
+    now = datetime(2026, 6, 1, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(environmental_tier, "datetime", Clock)
+    result = asyncio.run(
+        environmental_tier.EnvironmentalSafetyTier().validate(
+            "fertilization",
+            {
+                "N_kg_ha": 10,
+                "fertigation_ec_ds_m": 1.1,
+                "fertigation_ph": 6.5,
+                "fertigation_measured_at": measured,
+            },
+            {"crop": "wheat", "season_carbon_kg_co2e": 0, "fertigation_max_age_seconds": age},
+        )
+    )
+    assert result["passed"] is passed
+    assert any(f["rule"] == "fertigation_sample_invalid" for f in result["findings"]) is not passed

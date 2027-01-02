@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 
 from shared.contracts.decision_identity import candidate_decision_id
 from shared.contracts.remote_sensing import DiagnosisDecisionReferralV1, DiagnosisHypothesisV1
@@ -18,6 +19,25 @@ from shared.contracts.remote_sensing.decision_referral_v1 import (
     ValidityContextV1,
 )
 from shared.security.decision_service_auth import decision_service_auth_headers
+
+
+class ReferralAgronomicContext(BaseModel):
+    """References issued by the AC-1 composer. The decision owner checks their contents."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    crop_id: str = Field(min_length=1, pattern=r"^\S(?:.*\S)?$")
+    cultivar_id: str = Field(min_length=1, pattern=r"^\S(?:.*\S)?$")
+    agronomic_context_snapshot_id: str = Field(pattern=r"^agctx_[0-9a-f]{20}$")
+    field_historical_context_snapshot_id: str = Field(pattern=r"^fhist_[0-9a-f]{20}$")
+    feature_manifest_id: str = Field(pattern=r"^fmanif_[0-9a-f]{20}$")
+    feature_manifest_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def referral_context_required() -> bool:
+    """Mirror the decision owner's strict mode before reserving or sending a snapshot."""
+    env = os.getenv("ENVIRONMENT", os.getenv("SAHOOL_ENV", "development")).strip().lower()
+    flag = os.getenv("DECISION_REQUIRE_AGRONOMIC_CONTEXT", "").strip().lower()
+    return env in {"production", "prod"} or flag in {"1", "true", "yes", "on"}
 
 
 def candidate_lineage_id(diagnosis_ref: str, snapshot_hash: str) -> str:
@@ -50,9 +70,17 @@ class DecisionBridge:
         field_state_ref: str,
         soil_context_ref: str | None = None,
         weather_context_ref: str | None = None,
+        agronomic_context: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         if not self.base_url:
             raise RuntimeError("decision_service_not_configured")
+        if agronomic_context is None and referral_context_required():
+            raise RuntimeError("agronomic_context_required")
+        binding = (
+            ReferralAgronomicContext.model_validate(agronomic_context).model_dump()
+            if agronomic_context is not None
+            else None
+        )
         body = diagnosis.model_dump(mode="json")
         canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
         snapshot_hash = hashlib.sha256(canonical).hexdigest()
@@ -74,7 +102,9 @@ class DecisionBridge:
             "season_id": diagnosis.season_id,
             "snapshot_hash": snapshot_hash,
             "acquisition_at": diagnosis.proposed_at.isoformat(),
-            "data_available_at": now.isoformat(),
+            # The producer issued this immutable diagnosis before context composition.
+            # Retrying its transfer cannot move its availability past the manifest cutoff.
+            "data_available_at": (diagnosis.proposed_at if binding else now).isoformat(),
             "quality_gate": snapshot_quality_gate(diagnosis, now=now),
             "feature_manifest": {
                 "contract": "DiagnosisHypothesisV1",
@@ -153,6 +183,10 @@ class DecisionBridge:
                 },
                 "vegetation_snapshot_id": snapshot_id,
             }
+            if binding is not None:
+                decision_payload.update(binding)
+                # The owner's replay digest covers decision_value, not top-level columns.
+                decision_payload["decision_value"]["agronomic_context"] = binding
             # Candidate replay matches the nested decision evidence.
             if not diagnosis.confidence_is_input_quality:
                 decision_payload["confidence"] = float(diagnosis.confidence)

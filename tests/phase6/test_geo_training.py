@@ -177,3 +177,19 @@ def test_image_index_requires_current_scoped_grants_on_each_build(samples):
     digests["train"] = digests["test"]
     with pytest.raises(ValueError, match="duplicate"):
         build()
+
+
+def test_image_index_rejects_incomplete_or_extra_image_scope(samples):
+    from hashlib import sha256
+
+    from shared.feature_store.geo_training import build_image_training_index
+
+    def lookup(**scope):
+        pytest.fail("invalid scope must be rejected before consent lookup")
+
+    digests = {k: sha256(k.encode()).hexdigest() for k in ("train", "test", "extra")}
+    for invalid in ({"train": digests["train"]}, digests):
+        with pytest.raises(ValueError, match="image scope mismatch"):
+            build_image_training_index(
+                samples, image_digests=invalid, current_grant=lookup, buffer_m=530, **OPTIONS
+            )

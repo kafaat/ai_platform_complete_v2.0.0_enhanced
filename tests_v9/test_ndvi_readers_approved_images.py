@@ -115,7 +115,7 @@ def test_figures_of_an_older_boundary_are_left_out(card):
     assert unknown == {"ndvi_unavailable": "no_approved_image"}
 
 
-@pytest.mark.parametrize("ago, current", [(14, 0.6), (15, None), (-1, 0.6), (-2, None)])
+@pytest.mark.parametrize("ago, current", [(0, 0.6), (14, 0.6), (15, None)])
 def test_only_a_recent_image_speaks_for_today(card, ago, current):
     got = card([_point(0.6, ago)])
     assert got.get("ndvi_current") == current
@@ -127,6 +127,8 @@ def test_only_a_recent_image_speaks_for_today(card, ago, current):
     "answer",
     [
         RuntimeError("raster down"),
+        [_point(0.6, -1)],
+        [_point(0.6, -2)],
         # Good in everything but the one thing asked for.
         {"field_id": "other", "index": "ndvi", "points": [_point(0.6, 2)]},
         {"field_id": FIELD, "index": "ndmi", "points": [_point(0.6, 2)]},

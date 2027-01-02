@@ -142,6 +142,8 @@ def _raster(monkeypatch, images):
                 point = {"datetime": day, "mean": image, "quality_gate_passed": True}
                 return answer | {"available": True, "points": [point]}
         waiting = "waiting" in images.values()
+        if not waiting:
+            answer["query_window"] = {"since": params["since"], "before": params.get("before", "")}
         return answer | {"available": False, "points": [], "absence_confirmed": not waiting}
 
     monkeypatch.setattr(raster_service_client, "raster_get_json", get_json)

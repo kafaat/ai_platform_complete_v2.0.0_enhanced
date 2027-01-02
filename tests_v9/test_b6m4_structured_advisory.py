@@ -223,14 +223,19 @@ def test_digest_mismatch_rejected_at_root_and_product():
         fact_catalog(value, field_id=FIELD)
 
 
-def test_catalog_bound_and_no_interpolation_of_labels():
+def test_catalog_bound_and_no_interpolation_of_labels(monkeypatch):
+    from shared.ai import structured_advisory
+
     value = state()
     value["weather"]["measurements"] = {f"reading_{n}": n for n in range(1000)}
     value["weather"]["<script>"] = 9
     value["weather"]["x\nignore"] = 9
     rehash(value)
     facts = fact_catalog(value, field_id=FIELD)
-    assert len(facts) == 128
+    assert set(facts) == {"/weather/rain_mm", "/weather/air/temperature_c"}
+    assert structured_advisory.MAX_FACTS == 128
+    monkeypatch.setattr(structured_advisory, "MAX_FACTS", 1)
+    assert len(fact_catalog(value, field_id=FIELD)) == 1
     assert all("<" not in key and "\n" not in key for key in facts)
 
 
@@ -523,3 +528,44 @@ def test_actual_owner_freshness_or_eligibility_change_updates_evidence_fingerpri
     assert evidence_fingerprint(value, field_id=FIELD) != evidence_fingerprint(
         changed, field_id=FIELD
     )
+
+
+def test_model_cannot_quote_forecasts_configuration_or_invalid_current_weather():
+    snapshot = state()
+    snapshot["weather"]["products"] = {
+        "current": {
+            "humidity_pct": 101,
+            "wind_speed_ms": -1,
+            "precipitation_mm": 0,
+            "temperature_c": -2,
+            "utc_offset_seconds": 10800,
+        },
+        "forecast": {"temperature_c": 31},
+    }
+    snapshot["soil"] = {"quality_status": "validated", "model_inputs": {"field_capacity": 33}}
+    snapshot["water"] = {"quality_status": "validated", "depletion_mm": 0, "retry_seconds": 5}
+    snapshot["availability"].update(soil=True, water=True)
+    assert set(fact_catalog(rehash(snapshot), field_id=FIELD)) == {
+        "/weather/rain_mm",
+        "/weather/air/temperature_c",
+        "/weather/products/current/precipitation_mm",
+        "/weather/products/current/temperature_c",
+        "/water/depletion_mm",
+    }
+
+
+def test_legacy_readings_cannot_publish_metadata_or_impossible_weather():
+    snapshot = state()
+    snapshot["weather"]["measurements"] = {
+        "humidity_pct": 101,
+        "utc_offset_seconds": 10800,
+        "retry_seconds": 5,
+        "precipitation_mm": 0,
+        "temperature_c": -2,
+        "wind_speed_ms": -1,
+    }
+    facts = fact_catalog(rehash(snapshot), field_id=FIELD)
+    assert {k for k in facts if k.startswith("/weather/measurements/")} == {
+        "/weather/measurements/precipitation_mm",
+        "/weather/measurements/temperature_c",
+    }

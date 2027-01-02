@@ -230,3 +230,28 @@ def test_unrepresentable_split_average_never_reports_a_partial_dose():
     )
     assert result.outcome is FertigationDecisionOutcome.BLOCKED
     assert result.dose_now_kg_n == 0
+
+
+def test_split_dose_underflow_does_not_invent_injected_mass():
+    result = fp.decide(
+        _inputs(
+            water_need_net_mm=1,
+            area_ha=1,
+            application_efficiency=1,
+            injection_fraction=0.01,
+            nutrient_need_kg_n=1,
+            max_injection_concentration_mg_l=5e-324,
+        )
+    )
+    assert result.outcome is FertigationDecisionOutcome.BLOCKED
+    assert result.reasons == ["split_dose_invalid"]
+    assert result.dose_now_kg_n == 0
+
+
+def test_invalid_concentration_from_conversion_dependency_blocks_injection(monkeypatch):
+    # Plant a faulty conversion result to prove the caller's independent guard.
+    monkeypatch.setattr(fp, "concentration_mg_l", lambda mass, volume: float("nan"))
+    result = fp.decide(_inputs())
+    assert result.outcome is FertigationDecisionOutcome.BLOCKED
+    assert result.reasons == ["injection_concentration_invalid"]
+    assert result.dose_now_kg_n == 0

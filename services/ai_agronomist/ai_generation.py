@@ -23,9 +23,11 @@ import json
 import logging
 import os
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from time import perf_counter_ns
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -298,6 +300,8 @@ def public_provider_snapshot(requested_model: str | None = None) -> dict[str, An
         "configuration_issue": (
             "local_model_outside_catalog"
             if provider == "local" and explicit and explicit not in _catalog_ids("local")
+            else "vllm_model_outside_catalog"
+            if provider == "vllm" and cfg is None
             else None
         ),
         "generation_enabled": generation_enabled(),
@@ -389,6 +393,11 @@ class GenResult:
     tool_rounds: int = 0
     stop_reason: str | None = None
     incomplete: bool = False
+    # Native batches only: queue + execution wall time, never provider latency.
+    # Handled slots include denials/skips. A bound is not a provider invoice.
+    tool_calls_handled: int = 0
+    tool_elapsed_ns: int = 0
+    tool_cost_bound_microusd: int | None = None
 
 
 def resolve_generation(requested_model: str | None = None) -> GenConfig | None:
@@ -399,11 +408,13 @@ def resolve_generation(requested_model: str | None = None) -> GenConfig | None:
     shared_model = (os.getenv("AI_MODEL") or "").strip()
 
     if provider == "vllm":
-        model = _resolve_model(
-            "vllm",
-            shared_model or (os.getenv("VLLM_MODEL") or DEFAULT_VLLM_MODEL).strip(),
-            requested_model,
-        )
+        server_model = (os.getenv("VLLM_MODEL") or "").strip()
+        allowed = _catalog_ids("vllm")
+        if (server_model or shared_model) and (server_model or shared_model) not in allowed:
+            return None
+        # A stale global name must not displace the server default with catalog[0].
+        default = shared_model if shared_model in allowed else server_model
+        model = _resolve_model("vllm", default or DEFAULT_VLLM_MODEL, requested_model)
         if not model:
             return None
         base = (os.getenv("VLLM_BASE_URL") or DEFAULT_VLLM_BASE_URL).strip()
@@ -1113,6 +1124,24 @@ def _stop_reason_is_incomplete(reason: str | None) -> bool:
     }
 
 
+def _native_tool_budget() -> tuple[int, int | None]:
+    """Optional per-generation bound using an operator's upper estimate per tool.
+
+    Snapshot the admitted count and unit micro-USD together, not token billing.
+    Never increase the existing run limit.
+    Incomplete or malformed configuration disables native tool execution.
+    """
+    limit = os.getenv("AI_TOOL_RUN_LIMIT_MICROUSD")
+    unit = os.getenv("AI_TOOL_CALL_MAX_MICROUSD")
+    if limit is None and unit is None:
+        return tool_loop.DEFAULT_RUN_TOOL_BUDGET, None
+    if not all(re.fullmatch(r"[0-9]{1,18}", v or "") for v in (limit, unit)) or not int(unit or 0):
+        logger.warning("invalid_native_tool_cost_settings")
+        return 0, None
+    price = int(unit or 0)
+    return min(tool_loop.DEFAULT_RUN_TOOL_BUDGET, int(limit or 0) // price), price
+
+
 async def generate(
     question: str,
     context_text: str,
@@ -1149,6 +1178,12 @@ async def generate(
                 timeout = default_timeout
         except ValueError:
             timeout = default_timeout
+    # NaN defeats both deadline comparisons and min(deadline, request_deadline).
+    for bound in (timeout, request_deadline):
+        if bound is not None and (
+            type(bound) not in (int, float) or not 0 < bound <= sys.float_info.max
+        ):
+            return None
     prepared = prepare_context_for_provider(cfg, context_text, policy)
     if prepared is None:
         logger.info(
@@ -1171,8 +1206,9 @@ async def generate(
     # V58.2c — run-level abuse protection shared across every tool round of this generation.
     dedupe_seen: set[str] = set()
     run_spent = 0
-    run_budget = tool_loop.DEFAULT_RUN_TOOL_BUDGET
-    max_rounds = max(0, min(int(max_tool_rounds or 0), 5))
+    run_budget, unit_price = _native_tool_budget()
+    tool_elapsed_ns = 0
+    max_rounds = max(0, min(int(max_tool_rounds or 0), 5)) if run_budget else 0
     tools = _provider_tools(cfg, allowed_capabilities, allowed_tools) if max_rounds > 0 else []
     payload = _build_payload(cfg, question, context_text, max_tokens, tools=tools)
     text = ""
@@ -1186,14 +1222,24 @@ async def generate(
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
 
-            async def post(body: dict[str, Any]) -> httpx.Response:
+            async def send(body: dict[str, Any]) -> httpx.Response:
                 if loop.time() >= deadline:
                     raise TimeoutError
                 async with asyncio.timeout_at(deadline):
                     pin_failure = await _ollama_pin_failure(cfg)
                     if pin_failure is not None:
+                        logger.warning("حُجب التوليد عبر %s: %s", cfg.provider, pin_failure)
                         raise ValueError(pin_failure)
+                    if loop.time() >= deadline:
+                        raise TimeoutError
                     return await client.post(cfg.endpoint, headers=cfg.headers, json=body)
+
+            async def post(body: dict[str, Any]) -> httpx.Response:
+                response = await send(body)
+                # A transport can complete during cancellation or without yielding.
+                if loop.time() >= deadline:
+                    raise TimeoutError
+                return response
 
             resp = await post(payload)
             if resp.status_code >= 400:
@@ -1215,18 +1261,43 @@ async def generate(
                     )
                     if served != cfg.model and not implicit_latest:
                         raise ValueError("provider_model_mismatch")
+                # Pending approval and text-only retries withdraw the tool schemas.
+                # A provider cannot resume execution by returning another call.
+                if provider_calls and not payload.get("tools"):
+                    stop_reason = "provider_error"
+                    break
                 if (
                     not provider_calls
                     or tool_fetcher is None
                     or not tenant_id
+                    or run_spent >= run_budget
                     or rounds >= max_rounds
                 ):
                     text = _extract_text(cfg, data)
                     break
 
+                # Assign absent IDs once, before execution. The ledger and both wire
+                # formats must refer to the same call, including a truncated batch.
+                # Reserve explicit IDs first, including those later in this batch.
+                reserved = {str(c["id"]) for c in provider_calls if c.get("id")}
+                call_ids = {r["tool_call_id"] for r in tool_results}
+                ordinal = len(tool_results)
+                for call in provider_calls:
+                    if call.get("id"):
+                        call_id = str(call["id"])
+                    else:
+                        while f"req-{ordinal}" in reserved or f"req-{ordinal}" in call_ids:
+                            ordinal += 1
+                        call_id = f"req-{ordinal}"
+                    if call_id in call_ids:
+                        raise DuplicateProviderKey("duplicate tool call id")
+                    call["id"] = call_id
+                    call_ids.add(call_id)
+
                 # Off the event loop: read tools can be CPU-bound (zoning k-means).
                 if loop.time() >= deadline:
                     raise TimeoutError
+                started = perf_counter_ns()
                 loop_out = await tool_loop.run_tool_calls_in_thread(
                     provider_calls,
                     deadline=deadline,
@@ -1245,6 +1316,7 @@ async def generate(
                     stop_on_pending=True,
                     allowed_tools=allowed_tools,
                 )
+                tool_elapsed_ns += perf_counter_ns() - started
                 batch_results = list(loop_out.get("tool_calls") or [])
                 tool_results.extend(batch_results)
                 pending_approvals.extend(list(loop_out.get("pending_approvals") or []))
@@ -1264,7 +1336,9 @@ async def generate(
                     question,
                     context_text,
                     max_tokens,
-                    provider_calls=provider_calls,
+                    # The governed loop handles a prefix. Both wire formats require
+                    # a matching result for every call replayed to the provider.
+                    provider_calls=provider_calls[: len(batch_results)],
                     tool_results=batch_results,
                     tools=next_tools,
                     redact_tool_results=redact_tools,
@@ -1275,7 +1349,7 @@ async def generate(
                         "توليد %s بعد الأدوات فشل: HTTP %s", cfg.provider, resp.status_code
                     )
                     # سقوط نصي متوافق مع الحراس القديمة/المزوّدات غير المكتملة.
-                    fallback_payload = _build_payload(
+                    payload = _build_payload(
                         cfg,
                         question,
                         context_text,
@@ -1284,7 +1358,7 @@ async def generate(
                         tool_results=tool_results,
                         redact_tool_results=redact_tools,
                     )
-                    resp = await post(fallback_payload)
+                    resp = await post(payload)
                     if resp.status_code >= 400:
                         stop_reason = "provider_error"
                         break
@@ -1324,6 +1398,9 @@ async def generate(
         pending_approvals=pending_approvals,
         tool_calls_truncated=truncated,
         tool_rounds=rounds,
+        tool_calls_handled=run_spent,
+        tool_elapsed_ns=tool_elapsed_ns,
+        tool_cost_bound_microusd=run_spent * unit_price if unit_price is not None else None,
         stop_reason=stop_reason,
         incomplete=incomplete,
     )

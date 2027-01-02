@@ -395,7 +395,9 @@ async def test_an_answer_ends_the_count_of_requests_without_one(core_on_path, mo
 
     async def raster(*_args, params, **_kwargs):
         asked.append("before" in params)
-        return none if "before" in params else {**none, "points": [newer]}
+        if "before" in params:
+            return none | {"query_window": {"since": params["since"], "before": params["before"]}}
+        return {**none, "points": [newer], "absence_confirmed": False}
 
     monkeypatch.setattr(client, "raster_get_json", raster)
     assert await worker._approved_ndvi(field, stored, unreached) == (True, None)
@@ -438,11 +440,15 @@ async def test_only_proof_of_absence_or_approval_is_an_answer_about_ndvi(core_on
         ndvi | {"since": since.isoformat()},
     )
     answer = {"points": [], "absence_confirmed": True}
+    with pytest.raises(ValueError, match="unproven raster absence"):
+        await ask(before=today)
+    answer["query_window"] = {"since": since.isoformat(), "before": today.isoformat()}
     assert await ask(before=today) is None
     assert asked.pop()[2]["before"] == today.isoformat()
     tomorrow = {**point, "datetime": (today + timedelta(days=1)).isoformat()}
-    answer = {"points": [tomorrow]}  # raster's clock may be a day ahead
-    assert (await ask())[1] == today + timedelta(days=1)
+    answer = {"points": [tomorrow]}
+    with pytest.raises(ValueError, match="another day"):
+        await ask()
     for unproven in (
         {},
         {"points": []},

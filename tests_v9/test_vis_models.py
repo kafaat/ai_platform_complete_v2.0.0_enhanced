@@ -178,3 +178,9 @@ def test_vis_gpu_smoke(tmp_path, record_property):
     assert report["decision"] == "HOLD" and report["field_acceptance"] == "BLOCKED_INPUT"
     for key in ("model", "checkpoint_sha256", "elapsed_ms", "peak_bytes", "device", "mask_sha256"):
         record_property(key, report[key])
+
+
+@pytest.mark.unit
+def test_masked_probabilities_cannot_become_visible_votes():
+    with pytest.raises(ValueError):
+        models._binary(np.ma.array([[0.2, 0.9]], mask=[[False, True]]), (1, 2))

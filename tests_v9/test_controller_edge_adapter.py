@@ -311,3 +311,18 @@ def test_invalid_explicit_stop_evidence_is_rejected(bad):
             received_at=NOW,
             source_message_id="corrupt",
         )
+
+
+def test_unrepresentable_sensor_number_is_not_controller_evidence():
+    h = handshake()
+    result = normalize_controller_telemetry(
+        handshake=h,
+        payload={"flow_lps": 10**400, "pressure_bar": 2.1},
+        sequence_number=1,
+        observed_at=NOW,
+        received_at=NOW,
+        source_message_id="msg-overflow",
+    )
+    assert result.flow_lps is None
+    assert result.pressure_bar == 2.1
+    assert result.to_dict()["flow_lps"] is None

@@ -18,9 +18,28 @@ from typing import Any
 from uuid import UUID
 
 SCHEMA = "sahool.structured_advisory.v1"
+VALIDATION_SCOPE = "numeric_equality_to_owner_snapshot_not_scientific_certification"
+FACT_RECEIPT_KEYS = frozenset(
+    {
+        "schema_version",
+        "field_id",
+        "tenant_id",
+        "state_digest",
+        "evidence_fingerprint",
+        "claims",
+        "candidate_previews",
+        "answer_ar",
+        "executes_action",
+        "creates_decision",
+        "validation_scope",
+        "status",
+        "model_output_digest",
+    }
+)
 MAX_BYTES = 32_768
 MAX_ADVICE_EVIDENCE_IDS = 30
 MAX_CLAIMS = 24
+MAX_FACTS = 128
 MAX_CANDIDATES = 3
 PRODUCTS = frozenset({"soil", "water", "weather", "spectral"})
 HEALTHY = frozenset({"validated", "verified"})
@@ -30,17 +49,59 @@ SEGMENT = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,79}\Z")
 SKIP = frozenset(
     {
         "confidence",
+        "depletion_confidence",
+        "ledger_age_hours",
+        "location",
+        "requested_location",
+        "real_data",
+        "estimated",
+        "stale",
+        "conflict",
         "provenance",
+        "operational_eligible",
+        "quality_status",
+        "schema_version",
         "metadata",
         "quality",
         "limitations",
         "evidence",
         "sources",
         "source",
+        "neighbors",
+        "neighbours",
+        "similarity",
+        "similarity_score",
+        "retrieval",
+        "classification",
+        "explanation",
+        "conflicts",
         "coverage",
         "availability",
     }
 )
+# Values outside these owner paths may be forecasts, configuration or metadata.
+# Soil profiles are handled separately by verified_soil_layers and the typed reader.
+_CURRENT_WEATHER = frozenset({"temperature_c", "humidity_pct", "wind_speed_ms", "precipitation_mm"})
+
+
+def _publishable_reading(path: str, key: str, value: float) -> bool:
+    if path == "/spectral/indices":
+        if key == "msi":
+            return value >= 0
+        return key in {"ndvi", "ndmi", "ndre"} and -1 <= value <= 1
+    if path == "/water":
+        return key == "depletion_mm" and value >= 0
+    if path == "/weather":
+        return key == "rain_mm" and value >= 0
+    if path == "/weather/air":
+        return key == "temperature_c"
+    if path in {"/weather/products/current", "/weather/measurements"} and key in _CURRENT_WEATHER:
+        if key == "humidity_pct":
+            return 0 <= value <= 100
+        return key == "temperature_c" or value >= 0
+    return False
+
+
 # ADR-0069: what the image owner says when NDMI and MSI cannot confirm water stress together. It
 # withholds that conclusion alone. An index stands on its own quality and acquisition date.
 WATER_STRESS_ONLY = frozenset(
@@ -59,12 +120,27 @@ def withholding_limits(product_name: str, product: Mapping[str, Any]) -> Any:
     return [item for item in limits if not (isinstance(item, str) and item in WATER_STRESS_ONLY)]
 
 
-def water_stress_unconfirmed(image: Mapping[str, Any]) -> bool:
-    """The image owner says that its indices do not confirm water stress."""
-    limits = image.get("limitations")
-    return isinstance(limits, list) and any(
-        isinstance(item, str) and item in WATER_STRESS_ONLY for item in limits
-    )
+def water_stress_unconfirmed(image: Mapping[str, Any], index: str | None = None) -> bool:
+    """Group limits apply to all indices; per-index limits follow that reading."""
+
+    def limited(node: Any) -> bool:
+        if not isinstance(node, Mapping):
+            return False
+        for scope in (node, node.get("quality")):
+            limits = scope.get("limitations") if isinstance(scope, Mapping) else None
+            if isinstance(limits, list) and any(
+                isinstance(item, str) and item in WATER_STRESS_ONLY for item in limits
+            ):
+                return True
+        return False
+
+    records = image.get("index_provenance")
+    if limited(image) or limited(image.get("indices")) or limited(records):
+        return True
+    if not isinstance(records, Mapping):
+        return False
+    names = (index,) if index else ("ndvi", "ndmi", "ndre", "msi")
+    return any(limited(records.get(name)) for name in names)
 
 
 LABELS = {
@@ -172,6 +248,72 @@ def parse_model_output(text: str) -> dict:
     return document
 
 
+def _measurement_withheld(record: Mapping[str, Any], product_name: str, field_id: str) -> bool:
+    # The optional quality envelope may veto a reading but never override its parent.
+    if _record_veto(record, product_name, field_id):
+        return True
+    quality = record.get("quality")
+    # Canonical weather publishes a scalar quality status, unlike spectral records.
+    if product_name == "weather" and isinstance(quality, str):
+        return quality not in HEALTHY
+    return quality is not None and (
+        not isinstance(quality, Mapping)
+        or "quality" in quality
+        or _record_veto(quality, product_name, field_id)
+    )
+
+
+def _record_veto(record: Mapping[str, Any], product_name: str, field_id: str) -> bool:
+    # Refuse impossible support without imposing the machine-export threshold on display.
+    if product_name == "spectral":
+        for key in ("valid_pixel_ratio", "coverage_ratio"):
+            if record.get(key) is not None and (
+                not _number(record[key]) or not 0 < record[key] <= 1
+            ):
+                return True
+    quality = record.get("quality_status", "verified")
+    return bool(
+        not isinstance(quality, str)
+        or record.get("accepted", True) is not True
+        or record.get("quality_gate_passed", True) is not True
+        or record.get("degraded", False) is not False
+        or record.get("synthetic", False) is not False
+        or record.get("input_basis") == "synthetic"
+        or not isinstance(record.get("conflicts", []), list)
+        or not isinstance(record.get("limitations", []), list)
+        or record.get("verification_required", False) is not False
+        or record.get("evidence_class", "measured") != "measured"
+        or quality not in HEALTHY
+        or record.get("field_id", field_id) != field_id
+        or record.get("operational_eligible", True) is not True
+        or record.get("real_data", True) is not True
+        or record.get("estimated", False) is not False
+        or record.get("stale", False) is not False
+        or record.get("conflict", False) is not False
+        or record.get("conflicts")
+        or withholding_limits(product_name, record)
+    )
+
+
+def verified_soil_layers(state: Mapping[str, Any], *, field_id: str) -> bool:
+    """For typed display after fact_catalog has verified the enclosing snapshot.
+
+    A profile can flag changes between successive samples. Its dedicated reader
+    checks depth, time and disagreement. Do not make those exceptions for the LLM.
+    """
+    soil = state.get("soil")
+    return (
+        isinstance(soil, dict)
+        and soil.get("schema_version") == "soil-profile.v1"
+        and isinstance(soil.get("layers"), list)
+        and isinstance(soil.get("conflicts", []), list)
+        and state["availability"].get("soil") is True
+        and "quality_status" in soil
+        and not _measurement_withheld({**soil, "conflicts": []}, "soil", field_id)
+        and state["evidence_digests"].get("soil") == digest(soil)
+    )
+
+
 def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
     """Only a fresh owner-loaded snapshot may be passed here, never request JSON.
 
@@ -209,13 +351,13 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
     catalog: dict[str, dict] = {}
     for product_name in sorted(PRODUCTS):
         product = state.get(product_name)
-        if not isinstance(product, dict):
+        availability = state["availability"]
+        if not isinstance(product, dict) or not isinstance(availability, dict):
             continue
         if (
-            not isinstance(product.get("quality_status"), str)
-            or product.get("quality_status") not in HEALTHY
-            or product.get("operational_eligible") is False
-            or withholding_limits(product_name, product)
+            availability.get(product_name) is not True
+            or "quality_status" not in product
+            or _measurement_withheld(product, product_name, field_id)
         ):
             continue
         declared = (state.get("evidence_digests") or {}).get(product_name)
@@ -223,28 +365,71 @@ def fact_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str, dict]:
         if declared != actual:
             raise AdvisoryRejected("canonical_product_digest_mismatch")
 
-        # What the two limits do withhold: the image's own reading of water stress.
-        withheld = "/spectral/water_stress" if product.get("limitations") else None
+        if product_name == "spectral":
+            # Match the typed field answer: only direct owner indices are measurements.
+            # Scene attributes and derived stress assessments are context, even if numeric.
+            indices = product.get("indices")
+            records = product.get("index_provenance", {})
+            if isinstance(indices, dict) and isinstance(records, dict):
+                if any(
+                    _measurement_withheld(group, product_name, field_id)
+                    for group in (indices, records)
+                ):
+                    continue
+                for name in ("msi", "ndmi", "ndre", "ndvi"):
+                    if len(catalog) >= MAX_FACTS:
+                        break
+                    value = indices.get(name)
+                    if not _number(value):
+                        continue
+                    if not _publishable_reading("/spectral/indices", name, value):
+                        continue
+                    record = records.get(name, {})
+                    if (
+                        not isinstance(record, dict)
+                        or _measurement_withheld(record, product_name, field_id)
+                        or record.get("index", name) != name
+                        or not _number(record.get("value", value))
+                        or record.get("value", value) != value
+                    ):
+                        continue
+                    pointer = f"/spectral/indices/{name}"
+                    catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
+            continue
 
-        def walk(node: dict, path: str, depth: int = 0, actual=actual, withheld=withheld) -> None:
-            if depth > 5 or len(catalog) >= 128:
+        if product_name == "soil":
+            continue
+
+        def walk(
+            node: dict, path: str, depth: int = 0, actual=actual, product_name=product_name
+        ) -> None:
+            if depth > 5 or len(catalog) >= MAX_FACTS:
                 return
             for key in sorted(key for key in node if isinstance(key, str)):
-                if len(catalog) >= 128:
+                if len(catalog) >= MAX_FACTS:
                     return
                 value = node[key]
                 if (
                     not isinstance(key, str)
                     or not SEGMENT.fullmatch(key)
-                    or key in SKIP
-                    or key.endswith(("_id", "_digest", "_hash"))
-                    or path + "/" + key == withheld
+                    or key.casefold() in SKIP
+                    or key.casefold().endswith(("_id", "_digest", "_hash", "_provenance"))
                 ):
                     continue
                 pointer = path + "/" + key
-                if _number(value):
+                if _number(value) and _publishable_reading(path, key, value):
                     catalog[pointer] = {"path": pointer, "value": value, "product_digest": actual}
-                elif isinstance(value, dict):
+                elif (
+                    pointer
+                    in {
+                        "/weather/air",
+                        "/weather/products",
+                        "/weather/products/current",
+                        "/weather/measurements",
+                    }
+                    and isinstance(value, dict)
+                    and not _measurement_withheld(value, product_name, field_id)
+                ):
                     walk(value, pointer, depth + 1)
 
         walk(product, "/" + product_name)
@@ -259,9 +444,14 @@ def publishable_catalog(state: Mapping[str, Any], *, field_id: str) -> dict[str,
     """
     facts = fact_catalog(state, field_id=field_id)
     image = state.get("spectral")
-    if isinstance(image, Mapping) and water_stress_unconfirmed(image):
-        return {path: fact for path, fact in facts.items() if not path.startswith("/spectral/")}
-    return facts
+    if not isinstance(image, Mapping):
+        return facts
+    return {
+        path: fact
+        for path, fact in facts.items()
+        if not path.startswith("/spectral/")
+        or not water_stress_unconfirmed(image, path.rsplit("/", 1)[-1])
+    }
 
 
 def evidence_fingerprint(state: dict, *, field_id: str) -> str:
@@ -387,6 +577,66 @@ class OwnerCandidate:
 Evaluator = Callable[[dict], Awaitable[dict]]
 
 
+def render_fact_lines(facts: list[dict]) -> list[str]:
+    """One deterministic statement per owner measurement, with no inferred cause."""
+    return [f"القيمة المعلنة من مالك البيانات {f['path']}: {f['value']}" for f in facts]
+
+
+def confirmed_fact_answer(text: str, selection: dict, validation: dict) -> str | None:
+    """Bind final wording and receipt to the selected subset of the local owner catalog."""
+    try:
+        doc = parse_model_output(text)
+    except AdvisoryRejected:
+        return None
+    if (
+        not isinstance(selection, dict)
+        or not isinstance(validation, dict)
+        or validation.keys() != FACT_RECEIPT_KEYS
+        or validation.get("validation_scope") != VALIDATION_SCOPE
+        or not isinstance(validation.get("state_digest"), str)
+        or not HEX.fullmatch(validation["state_digest"])
+        or doc["candidate_ids"]
+        or doc["field_id"] != selection.get("field_id")
+        or doc["field_id"] != validation.get("field_id")
+        or doc["evidence_fingerprint"] != selection.get("evidence_fingerprint")
+        or validation.get("evidence_fingerprint") != selection["evidence_fingerprint"]
+    ):
+        return None
+    available = selection.get("available_claims")
+    if not isinstance(available, list):
+        return None
+    catalog = {}
+    product_digests = {}
+    for fact in available:
+        if not isinstance(fact, dict) or not isinstance(fact.get("path"), str):
+            return None
+        if fact["path"] in catalog or not _number(fact.get("value")):
+            return None
+        # A path is rendered verbatim, so enforce the owner vocabulary again at publication.
+        path, _, key = fact["path"].rpartition("/")
+        if not _publishable_reading(path, key, fact["value"]):
+            return None
+        # Multiple atomic claims for one product must describe a single owner snapshot.
+        product = path.split("/")[1]
+        stamp = fact.get("product_digest")
+        if not isinstance(stamp, str) or not HEX.fullmatch(stamp):
+            return None
+        if product_digests.setdefault(product, stamp) != stamp:
+            return None
+        catalog[fact["path"]] = fact
+    facts = []
+    for claim in doc["claims"]:
+        fact = catalog.get(claim["path"])
+        if fact != claim:
+            return None
+        facts.append(fact)
+    # bool compares equal to 0/1 in Python; the receipt must carry the owner's JSON types.
+    if validation.get("claims") != facts or digest(validation["claims"]) != digest(facts):
+        return None
+    answer = "\n".join(render_fact_lines(facts))
+    return answer if validation.get("answer_ar") == answer else None
+
+
 async def preview_advisory(
     text: str,
     *,
@@ -460,7 +710,7 @@ async def preview_advisory(
                 except Exception:  # evaluation failure cannot release a candidate
                     record["reason"] = "guardrails_unavailable"
         previews.append(record)
-    lines = [f"القيمة المعلنة من مالك البيانات {f['path']}: {f['value']}" for f in facts]
+    lines = render_fact_lines(facts)
     for record in previews:
         if record["status"] == "review_required":
             lines.append(
@@ -482,7 +732,7 @@ async def preview_advisory(
         "answer_ar": "\n".join(lines),
         "executes_action": False,
         "creates_decision": False,
-        "validation_scope": "numeric_equality_to_owner_snapshot_not_scientific_certification",
+        "validation_scope": VALIDATION_SCOPE,
     }
 
 

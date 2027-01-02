@@ -229,8 +229,13 @@ def resolve_ai_provider(requested_model: str | None = None) -> AIProviderConfig:
         # منهما. و`if token:` أدناه قائمٌ سلفاً، فالفارغ يُسقِط الترويسة بلا عطل:
         # مَن لا يضبط المفتاح لا يُرسِل مصادقة، ومَن يضبطه يُرسِلها.
         token = (os.getenv("VLLM_API_KEY") or "").strip()
-        default_model = shared_model or (os.getenv("VLLM_MODEL") or DEFAULT_VLLM_MODEL).strip()
-        model = _resolve_model("vllm", default_model, requested_model)
+        server_model = (os.getenv("VLLM_MODEL") or "").strip()
+        allowed = {entry["id"] for entry in catalog}
+        explicit = server_model or shared_model
+        default = shared_model if shared_model in allowed else server_model
+        model = _resolve_model("vllm", default or DEFAULT_VLLM_MODEL, requested_model)
+        if explicit and explicit not in allowed:
+            model = ""
         headers = {"content-type": "application/json"}
         if token:
             headers["authorization"] = f"Bearer {token}"
@@ -240,7 +245,7 @@ def resolve_ai_provider(requested_model: str | None = None) -> AIProviderConfig:
             model=model,
             headers=headers,
             available=bool(model and base_url),
-            reason_ar="" if model and base_url else "المزوّد vllm يحتاج VLLM_BASE_URL ونموذجاً.",
+            reason_ar="" if model and base_url else "يلزم عنوان vLLM ونموذج ضمن الكتالوج.",
             wire_format="openai_chat",
             models=catalog,
         )

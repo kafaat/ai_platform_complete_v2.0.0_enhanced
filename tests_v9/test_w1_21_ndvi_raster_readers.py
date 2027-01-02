@@ -113,6 +113,15 @@ def _catalogue_and_series(dates, points, *, calls=None, fail=None):
     return fake_get_json
 
 
+async def test_latest_points_refuse_an_unorderable_processed_date(monkeypatch):
+    dates = [{"date": "2026-10-20", "has_cog": True}, {"date": "not-a-date", "has_cog": True}]
+    calls = []
+    points = [{"datetime": "2026-10-20", "mean": 0.61}]
+    monkeypatch.setattr(rsc, "raster_get_json", _catalogue_and_series(dates, points, calls=calls))
+    assert await rsc.latest_index_points("F-1", tenant_id="t-1") is None
+    assert not any(call[0].endswith("/timeseries") for call in calls)
+
+
 async def test_latest_points_reads_only_the_newest_processed_dates(monkeypatch):
     calls: list = []
     dates = [
@@ -122,7 +131,6 @@ async def test_latest_points_reads_only_the_newest_processed_dates(monkeypatch):
         {"date": "2026-11-01", "has_cog": True},
         {"date": "2026-09-01", "has_cog": True},
         {"date": "2026-08-01", "has_cog": True},
-        {"date": "not-a-date", "has_cog": True},
     ]
     points = [
         {"datetime": "2026-10-20", "mean": 0.61, "scene_id": "S2"},
@@ -300,6 +308,7 @@ def _on_mask(points):
     mask = {
         "status": "ok",
         "reason": None,
+        "field_mask_basis": "saved_field_geometry",
         "common_coverage_ratio": 1.0,
         "min_common_coverage": 0.5,
     }
@@ -497,3 +506,202 @@ async def test_a_point_raster_only_shows_is_no_observation_for_any_reader(monkey
     assert await rsc.get_field_timeseries("F-1", tenant_id="t1") == points[:1]
     (newest,) = await rsc.latest_index_points("F-1", tenant_id="t1")
     assert (newest["datetime"], newest["mean"]) == ("2026-07-01", 0.6)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("single", [True, False])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "control",
+        "future",
+        "wrong_owner",
+        "wrong_field",
+        "scope",
+        "bad_date",
+        "overflow",
+        "foreign_absence",
+        "boolean_revision",
+        "conflicting_absence",
+        "malformed_absence",
+        "available",
+        "real_data",
+        "imagery_outside_window",
+    ],
+)
+async def test_approved_read_scope_and_day(monkeypatch, single, fault):
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date()
+    point = {
+        "datetime": today.isoformat(),
+        "quality_gate_passed": True,
+        "mean": 0.0,
+        "geometry_revision": 1,
+    }
+    reply = {"field_id": "f", "tenant_id": "t", "index": "ndvi", "points": [point]}
+    if fault == "future":
+        point["datetime"] = (today + timedelta(days=1)).isoformat()
+    elif fault == "wrong_owner":
+        point["tenant_id"] = "other"
+    elif fault == "wrong_field":
+        point["field_id"] = "other"
+    elif fault == "scope":
+        reply["tenant_id"] = "other"
+    elif fault == "overflow":
+        point["mean"] = 1.01
+    elif fault == "bad_date":
+        point["datetime"] += "junk"
+    elif fault == "foreign_absence":
+        reply.update(points=[], absence_confirmed=True, tenant_id="other")
+    elif fault == "conflicting_absence":
+        reply["absence_confirmed"] = True
+    elif fault in ("available", "real_data", "imagery_outside_window"):
+        reply[fault] = fault == "imagery_outside_window"
+    elif fault == "malformed_absence":
+        reply["absence_confirmed"] = 0
+    elif fault == "boolean_revision":
+        point["geometry_revision"] = True
+
+    async def get(*args, **kw):
+        return reply
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    read = (
+        rsc.newest_approved_ndvi("f", tenant_id="t", since=today)
+        if single
+        else rsc.approved_ndvi_points("f", tenant_id="t", count=2)
+    )
+    if fault == "control":
+        assert await read == ((0.0, today, 1) if single else [point])
+    else:
+        with pytest.raises(ValueError):
+            await read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [True, 0, -1, 1.5])
+async def test_invalid_approved_count(monkeypatch, count):
+    async def forbidden(*args, **kwargs):
+        pytest.fail("invalid count reached raster transport")
+
+    monkeypatch.setattr(rsc, "raster_get_json", forbidden)
+    with pytest.raises(ValueError):
+        await rsc.approved_ndvi_points("f", tenant_id="t", count=count)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("single", [True, False])
+@pytest.mark.parametrize(
+    "flags,valid",
+    [
+        ({}, True),
+        (
+            {
+                "available": False,
+                "real_data": False,
+                "imagery_outside_window": True,
+                "window": {"truncated": False},
+                "unreadable_dates": [],
+            },
+            True,
+        ),
+        ({"available": True}, False),
+        ({"real_data": True}, False),
+        ({"available": 0}, False),
+        ({"real_data": None}, False),
+        ({"unreadable_dates": ["2026-01-01"]}, False),
+        ({"unreadable_dates": None}, False),
+        ({"window": {"truncated": True}}, False),
+        ({"window": {"truncated": 0}}, False),
+        ({"window": None}, False),
+    ],
+)
+async def test_approved_empty_requires_consistent_absence(monkeypatch, single, flags, valid):
+    from datetime import date
+
+    async def get(*args, **kwargs):
+        return {"field_id": "f", "index": "ndvi", "points": [], "absence_confirmed": True, **flags}
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    read = (
+        rsc.newest_approved_ndvi("f", tenant_id="t", since=date(2025, 1, 1))
+        if single
+        else rsc.approved_ndvi_points("f", tenant_id="t", count=2)
+    )
+    if valid:
+        assert await read == (None if single else [])
+    else:
+        with pytest.raises(ValueError):
+            await read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"query_window": None},
+        {"query_window": {"since": "2025-02-01", "before": "2025-02-03"}},
+        {"query_window": {"since": "2025-02-02", "before": "2025-02-04"}},
+        {"requested_dates": ["2025-02-01"]},
+        {"requested_dates": ["2025-02-03"]},
+        {"requested_dates": ["2025-02-02", "2025-02-03"]},
+        {"requested_dates": ["20250202"]},
+        {"requested_dates": ["2025-02-30"]},
+        {"requested_dates": [False]},
+        {"requested_dates": "2025-02-02"},
+        {"window": {"from": "2025-02-01"}},
+        {"window": {"to": "2025-02-03"}},
+        {"window": {"dates_in_range": 2}},
+        {"window": {"dates_selected": True}},
+        {"window": {"next_before": "2025-02-02"}},
+    ],
+)
+async def test_absence_cannot_withdraw_a_different_day(monkeypatch, change):
+    """The stored day is the sole member of the half-open interval."""
+    answer = {
+        "field_id": "f",
+        "index": "ndvi",
+        "points": [],
+        "absence_confirmed": True,
+        "query_window": {"since": "2025-02-02", "before": "2025-02-03"},
+        "requested_dates": ["2025-02-02"],
+    }
+
+    async def get(*args, **kwargs):
+        return answer
+
+    async def read():
+        return await rsc.newest_approved_ndvi(
+            "f", tenant_id="t", since=date(2025, 2, 2), before=date(2025, 2, 3)
+        )
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    assert await read() is None
+    answer.update(change)
+    with pytest.raises(ValueError):
+        await read()
+
+
+@pytest.mark.asyncio
+async def test_empty_archive_requires_bound_proof_before_withdrawal(monkeypatch):
+    empty = {
+        "field_id": "f",
+        "index": "ndvi",
+        "points": [],
+        "absence_confirmed": True,
+        "requested_dates": [],
+        "window": {"from": None, "to": None, "dates_selected": 0, "dates_in_range": 0},
+    }
+
+    async def get(*args, **kwargs):
+        return empty
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    day, end = date(2025, 2, 2), date(2025, 2, 3)
+    with pytest.raises(ValueError, match="unproven"):
+        await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=end)
+    empty["query_window"] = {"since": day.isoformat(), "before": end.isoformat()}
+    assert await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=end) is None
+    with pytest.raises(ValueError, match="interval"):
+        await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=day)

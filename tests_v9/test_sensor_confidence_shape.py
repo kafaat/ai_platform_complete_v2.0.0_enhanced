@@ -129,3 +129,12 @@ def test_invalid_signals_cannot_improve_device_health(bad):
 def test_impossible_percentages_are_missing_evidence():
     out = score_device_health(dict(age_sec=60, battery_pct=120, signal_quality=101))
     assert out["factors"] == {"freshness": 1.0}
+
+
+def test_device_twin_rejects_naive_freshness_and_invalid_battery():
+    from datetime import UTC, datetime
+
+    from api.routers.device_twin import _age_sec, _num
+
+    assert _age_sec(datetime(2024, 2, 29), datetime(2024, 3, 1, tzinfo=UTC)) is None
+    assert _num({"battery_pct": True, "battery": 10**400}, "battery_pct", "battery") is None

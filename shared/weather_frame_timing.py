@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 
 
 def weather_frame_stale(cache_state, upstream_error) -> bool:
-    return bool(upstream_error) or str(cache_state) in {"stale_fallback", "stale", "unavailable"}
+    # Older summaries omit the cache state. When present, only the two successful
+    # states emitted by _cached_sample confirm a current observation.
+    return bool(upstream_error) or cache_state not in (None, "fresh", "refreshed")
 
 
 def _hour_stamp(value) -> datetime | None:
@@ -38,12 +40,8 @@ def spray_frame_time(frame: dict) -> datetime | None:
     observed = _hour_stamp(frame.get("weather_time", sample.get("time")))
     if observed is None or _hour_stamp(sample.get("time", frame.get("weather_time"))) != observed:
         return None
-    # Cached frames may lack an anchor. Only "now" may retain minutes at offset zero.
-    if (
-        offset == 0
-        and expected_policy == "exact"
-        and (observed.minute or observed.second or observed.microsecond)
-    ):
+    # Cached forecasts may lack an anchor, but exact hours always use the hour boundary.
+    if expected_policy == "exact" and (observed.minute or observed.second or observed.microsecond):
         return None
     if "time_resolution" in sample:
         resolution = sample["time_resolution"]

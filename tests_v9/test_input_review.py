@@ -143,3 +143,18 @@ def test_distribution_protects_small_cells_and_incomplete_receipts(app_mod):
         assert report["incomplete"] and report["cells"][0]["quantity"] == "3"
     report = distribution_cells([*lines, {**line, "deducted_unit": "L"}], regions, as_of=as_of)
     assert report["suppressed"] and len(report["cells"]) == 1
+
+
+@pytest.mark.parametrize("stored_value", [None, [], "unverified"])
+def test_product_registration_refuses_non_object_stored_recommendation(stored_value):
+    from core.product_registration import ProductRegistrations, screen_registration
+
+    today = date(2026, 7, 16)
+    with pytest.raises(ValueError, match="product_scope_missing"):
+        screen_registration(
+            ProductRegistrations(checked_on=today, records=()),
+            {"recommendation": stored_value, "crop": "wheat", "field_region": "Tihama"},
+            TENANT,
+            {"product_id": "client-claim", "execution_authorized": True},
+            today,
+        )
