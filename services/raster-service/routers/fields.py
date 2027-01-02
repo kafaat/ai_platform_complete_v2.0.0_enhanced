@@ -1244,7 +1244,11 @@ async def field_timeseries(
     )
     if not points:
         proved = strict and await field_series.is_absent(field_id, index, window, since, before)
-        return rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
+        answer = rhp.no_series(field_id, out_index, dates_list, window, rejected, proved) | gaps
+        if proved:
+            # A selected window can be empty for many different queries.
+            answer["query_window"] = rhp.asked_days(since, before)
+        return answer
 
     import time_series as ts
 

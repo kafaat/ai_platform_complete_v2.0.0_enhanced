@@ -634,3 +634,74 @@ async def test_approved_empty_requires_consistent_absence(monkeypatch, single, f
     else:
         with pytest.raises(ValueError):
             await read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"query_window": None},
+        {"query_window": {"since": "2025-02-01", "before": "2025-02-03"}},
+        {"query_window": {"since": "2025-02-02", "before": "2025-02-04"}},
+        {"requested_dates": ["2025-02-01"]},
+        {"requested_dates": ["2025-02-03"]},
+        {"requested_dates": ["2025-02-02", "2025-02-03"]},
+        {"requested_dates": ["20250202"]},
+        {"requested_dates": ["2025-02-30"]},
+        {"requested_dates": [False]},
+        {"requested_dates": "2025-02-02"},
+        {"window": {"from": "2025-02-01"}},
+        {"window": {"to": "2025-02-03"}},
+        {"window": {"dates_in_range": 2}},
+        {"window": {"dates_selected": True}},
+        {"window": {"next_before": "2025-02-02"}},
+    ],
+)
+async def test_absence_cannot_withdraw_a_different_day(monkeypatch, change):
+    """The stored day is the sole member of the half-open interval."""
+    answer = {
+        "field_id": "f",
+        "index": "ndvi",
+        "points": [],
+        "absence_confirmed": True,
+        "query_window": {"since": "2025-02-02", "before": "2025-02-03"},
+        "requested_dates": ["2025-02-02"],
+    }
+
+    async def get(*args, **kwargs):
+        return answer
+
+    async def read():
+        return await rsc.newest_approved_ndvi(
+            "f", tenant_id="t", since=date(2025, 2, 2), before=date(2025, 2, 3)
+        )
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    assert await read() is None
+    answer.update(change)
+    with pytest.raises(ValueError):
+        await read()
+
+
+@pytest.mark.asyncio
+async def test_empty_archive_requires_bound_proof_before_withdrawal(monkeypatch):
+    empty = {
+        "field_id": "f",
+        "index": "ndvi",
+        "points": [],
+        "absence_confirmed": True,
+        "requested_dates": [],
+        "window": {"from": None, "to": None, "dates_selected": 0, "dates_in_range": 0},
+    }
+
+    async def get(*args, **kwargs):
+        return empty
+
+    monkeypatch.setattr(rsc, "raster_get_json", get)
+    day, end = date(2025, 2, 2), date(2025, 2, 3)
+    with pytest.raises(ValueError, match="unproven"):
+        await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=end)
+    empty["query_window"] = {"since": day.isoformat(), "before": end.isoformat()}
+    assert await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=end) is None
+    with pytest.raises(ValueError, match="interval"):
+        await rsc.newest_approved_ndvi("f", tenant_id="t", since=day, before=day)

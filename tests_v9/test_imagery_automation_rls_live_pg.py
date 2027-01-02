@@ -507,7 +507,14 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
                 "field_id": field_id,
                 "index": "ndvi",
                 "points": points,
-                **({} if points else {"absence_confirmed": not waits}),
+                **(
+                    {}
+                    if points
+                    else {
+                        "absence_confirmed": not waits,
+                        "query_window": {"since": since, "before": params.get("before", "")},
+                    }
+                ),
             }
         assert path.endswith("/timeseries" if params["index"] == "ndvi" else "/indicator-grid")
         answer = answer or HTTPException(status_code=424)
@@ -586,7 +593,16 @@ async def test_the_daily_scan_stores_the_newest_approved_values_of_raster(monkey
 
         # No answer that leaves the question open takes the value away.
         said = {"field_id": field_id, "index": "ndvi"}
+        # A real absence for the adjacent day, including an empty archive, must
+        # never clear this row. A matching echo cannot excuse foreign dates.
+        stored_day = {"since": ago(9).isoformat(), "before": ago(8).isoformat()}
+        other_day = {"since": ago(8).isoformat(), "before": ago(7).isoformat()}
+        absent = {**said, "points": [], "absence_confirmed": True}
         for unproven in (
+            absent,
+            {**absent, "query_window": other_day, "requested_dates": []},
+            {**absent, "query_window": stored_day, "requested_dates": [ago(8).isoformat()]},
+            {**absent, "query_window": stored_day, "window": {"from": ago(10).isoformat()}},
             HTTPException(503, "raster_lookup_failed"),
             HTTPException(503, "raster_image_unreadable"),
             HTTPException(424),
@@ -965,7 +981,15 @@ async def test_a_withdrawn_image_leaves_the_stored_mean_and_state_before_the_nex
         }
         points = [point] if name in ("held", "aged") else []
         said = {"field_id": fields[name], "index": "ndvi", "points": points}
-        return said if points else said | {"absence_confirmed": True}
+        return (
+            said
+            if points
+            else said
+            | {
+                "absence_confirmed": True,
+                "query_window": {"since": params["since"], "before": params.get("before", "")},
+            }
+        )
 
     async def no_scan(**_query):
         raise AssertionError("the hourly question searches no catalogue")

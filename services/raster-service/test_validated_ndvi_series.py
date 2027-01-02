@@ -616,3 +616,42 @@ def test_dates_that_name_no_day_are_a_discovery_throughout(series):
     assert whole["reason"] == "NO_VALIDATED_NDVI_ASSET"
     assert get(dates=",").json() == whole
     assert "reason" not in get(dates=day(1)).json(), "a named day may simply have no image"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_empty_echoes_the_store_lookup_without_archived_days(monkeypatch):
+    import db_persist
+
+    looked_up = []
+
+    async def allow(*args, **kwargs):
+        return None
+
+    async def archived(*args, **kwargs):
+        looked_up.append((kwargs["since"], kwargs["before"]))
+        return set()
+
+    async def unpublished(*args, **kwargs):
+        looked_up.append((kwargs["since"], kwargs["before"]))
+        return False
+
+    monkeypatch.setattr(fields, "_require_field_tenant", allow)
+    monkeypatch.setattr(db_persist, "DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(field_series, "archived_days", archived)
+    monkeypatch.setattr(db_persist, "has_unpublished_asset", unpublished)
+    for start, end in [("2025-02-01", "2025-02-02"), ("2025-02-02", "2025-02-03")]:
+        result = await fields.field_timeseries(
+            "f",
+            dates="",
+            index="ndvi",
+            grid=32,
+            validated_ndvi=True,
+            latest=1,
+            since=start,
+            before=end,
+        )
+        assert result["points"] == [] and result["absence_confirmed"] is True
+        assert result["window"]["from"] is result["window"]["to"] is None
+        assert result["query_window"] == {"since": start, "before": end}
+        assert looked_up == [(start, end), (start, end)]
+        looked_up.clear()

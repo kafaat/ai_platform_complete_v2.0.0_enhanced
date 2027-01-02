@@ -1230,7 +1230,49 @@ class NoApprovedImageYet(ValueError):
     """Raster read the images it could and approves none so far, without proof that none will come."""
 
 
-def _approved_scope(answer, field_id, tenant_id):
+def _check_absence_days(answer, since, before):
+    """Match the lookup, even when there were no scenes to put in the selected window."""
+    expected = {
+        "since": since.isoformat() if since else "",
+        "before": before.isoformat() if before else "",
+    }
+    # Only the bounded lookup can authorize removal of a stored day. An older
+    # producer that does not echo the lookup cannot establish that fact.
+    if (before is not None or "query_window" in answer) and answer.get("query_window") != expected:
+        raise ValueError("unproven raster absence window")
+
+    window = answer.get("window", {})
+    if window.get("next_before") is not None:
+        raise ValueError("incomplete raster absence")
+    dates = answer.get("requested_dates", [])
+    if not isinstance(dates, list):
+        raise ValueError("invalid requested dates")
+    today = datetime.now(UTC).date()
+    for raw in dates:
+        if not isinstance(raw, str):
+            raise ValueError("invalid requested day")
+        day = date_type.fromisoformat(raw)
+        if (
+            day.isoformat() != raw
+            or day > today
+            or (since and day < since)
+            or (before and day >= before)
+        ):
+            raise ValueError("raster absence for another day")
+    if dates != sorted(set(dates)):
+        raise ValueError("inconsistent selected dates")
+    # 'from' and 'to' are the first and last selected dates (both inclusive),
+    # not the original query. Both are null for an archive outside the window.
+    bounds = {"from": dates[0] if dates else None, "to": dates[-1] if dates else None}
+    if any(key in window and window[key] != value for key, value in bounds.items()):
+        raise ValueError("inconsistent raster absence dates")
+    for key in ("dates_in_range", "dates_selected"):
+        count = window.get(key, len(dates))
+        if type(count) is not int or count != len(dates):
+            raise ValueError("incomplete raster absence dates")
+
+
+def _approved_scope(answer, field_id, tenant_id, *, since=None, before=None):
     # Older envelopes omit tenant_id; never accept an explicit contradiction,
     # including when the response would withdraw a previously recorded value.
     if (
@@ -1257,6 +1299,7 @@ def _approved_scope(answer, field_id, tenant_id):
             or window.get("truncated", False) is not False
         ):
             raise ValueError("inconsistent raster absence")
+        _check_absence_days(answer, since, before)
 
 
 def _approved_observation(point, field_id, tenant_id):
@@ -1297,12 +1340,16 @@ async def newest_approved_ndvi(
     its image and the boundary it was cut on. ``None`` only when raster says it looked at every
     image there, approves none and has none on its way. Any other answer raises: a value must not
     be withdrawn on it."""
+    if type(since) is not date_type or (
+        before is not None and (type(before) is not date_type or before <= since)
+    ):
+        raise ValueError("invalid raster lookup interval")
     params = {"index": "ndvi", "validated_ndvi": "true", "latest": 1, "grid": 32}
     params |= {"since": since.isoformat()} | ({"before": before.isoformat()} if before else {})
     answer = await raster_get_json(
         f"/v1/fields/{field_id}/timeseries", tenant_id=tenant_id, params=params, timeout_s=20.0
     )
-    _approved_scope(answer, field_id, tenant_id)
+    _approved_scope(answer, field_id, tenant_id, since=since, before=before)
     points = answer.get("points")
     if points == [] and answer.get("absence_confirmed") is True:
         return None
