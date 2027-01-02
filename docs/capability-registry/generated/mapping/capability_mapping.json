@@ -32,7 +32,7 @@
       "raw": 4095
     },
     "test_dependency_files": 2662,
-    "test_dependency_edges": 9954,
+    "test_dependency_edges": 9966,
     "test_dependency_bounded_files": 1477,
     "test_dependency_unresolved_relations": 50
   },
@@ -108577,7 +108577,7 @@
         {
           "source": "services/sahool-platform/api/routers/device_twin.py",
           "kind": "import",
-          "line": 170
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/routers/devices.py",
@@ -112580,6 +112580,11 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "services/guardrails-engine/tiers/__init__.py",
+          "kind": "import",
+          "line": 172
+        },
         {
           "source": "services/guardrails-engine/tiers/environmental_tier.py",
           "kind": "import",
@@ -117390,6 +117395,21 @@
           "source": "services/sahool-platform/api/routers/inventory.py",
           "kind": "import",
           "line": 21
+        },
+        {
+          "source": "services/sahool-platform/core/__init__.py",
+          "kind": "import",
+          "line": 22
+        },
+        {
+          "source": "services/sahool-platform/core/authorization.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/sahool-platform/core/input_review.py",
+          "kind": "import",
+          "line": 22
         },
         {
           "source": "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
@@ -132778,6 +132798,11 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/routers/device_twin.py",
+          "kind": "import",
+          "line": 137
+        },
+        {
           "source": "services/sahool-platform/api/sensor_confidence.py",
           "kind": "import",
           "line": 20
@@ -133381,9 +133406,44 @@
           "line": 17
         },
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 68
+        },
+        {
+          "source": "services/sahool-platform/api/api_models.py",
+          "kind": "import",
+          "line": 69
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 68
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 70
+        },
+        {
+          "source": "services/sahool-platform/api/routers/sharing.py",
+          "kind": "import",
+          "line": 70
+        },
+        {
           "source": "services/sahool-platform/api/sharing.py",
           "kind": "import",
           "line": 17
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 72
+        },
+        {
+          "source": "tests_v9/live_connection.py",
+          "kind": "import",
+          "line": 74
         }
       ],
       "unresolved": []
