@@ -460,15 +460,19 @@ async def test_query_asgi_common_mask(monkeypatch, scenario):
 @pytest.mark.parametrize("stage", ["catalogue", "plain", "masked"])
 @pytest.mark.parametrize("issue", ["field", "index", "date", "duplicate", "tenant", "envelope"])
 async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
+    # The healthy fixture must reach both reads. An unrelated missing scene ID
+    # must not let the scope checks pass even when their guard is deleted.
+    inject = False
+
     async def read(path, *, params, **kwargs):
         catalogue = path.endswith("/available-dates")
         current = "catalogue" if catalogue else "masked" if params.get("common_mask") else "plain"
         key = "date" if catalogue else "datetime"
         rows = [
-            {key: day, "has_cog": True, "mean": 0.5, "common_mask_mean": 0.4}
+            {key: day, "scene_id": day, "has_cog": True, "mean": 0.5, "common_mask_mean": 0.4}
             for day in ("2026-11-10", "2026-10-31")
         ]
-        if stage == current:
+        if inject and stage == current:
             if issue == "envelope":
                 return {"tenant_id": "other", "dates" if catalogue else "points": rows}
             if issue == "tenant":
@@ -482,6 +486,9 @@ async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
         return {"field_id": "F-1", "dates" if catalogue else "points": rows, "common_mask": _mask()}
 
     monkeypatch.setattr(rsc, "raster_get_json", read)
+    baseline = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    assert baseline and len(baseline) == 2
+    inject = True
     assert await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True) is None
 
 
@@ -527,6 +534,7 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
                 "scene_id": day,
                 "algorithm_version": "v1",
                 "qa_mask_version": "mask-1",
+                "geometry_revision": 2,
             }
             for day in days
         ]
@@ -549,7 +557,6 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
             scenes[0]["common_mean"] = 0.7
         elif issue == "conflict_revision":
             mask["geometry_revision"] = 3
-            rows[0]["geometry_revision"] = 2
         elif issue == "scene_swap":
             rows[0]["scene_id"] = scenes[0]["scene_id"] = "replacement"
         elif issue == "mask_tenant":
