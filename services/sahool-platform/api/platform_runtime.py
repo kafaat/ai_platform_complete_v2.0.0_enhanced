@@ -49,7 +49,6 @@ from api.evidence_policy import DEFAULT_MAX_NDVI_AGE_DAYS
 from api.farm_scope import load_farm_scope
 from api.field_aggregate_ports import fields as field_commands
 from api.field_context import (
-    _field_weather_context,
     _historical_rain_3d_mm,
     _latest_soil_moisture,
     alert_rain_context,
@@ -692,6 +691,9 @@ _NOTIF_EVENT_TYPES = {
     # أنواع تنبيهات الحقل (v36) — لتطابق التوجيه مع alert_type الفعليّ.
     "low_moisture",
     "heavy_rain",
+    "drought_risk",
+    "flood_risk",
+    "vegetation_stress",
     "disease_risk",
     "heat_stress",
     "frost_risk",
@@ -819,16 +821,59 @@ async def alert_run_context(conn) -> dict:
     The policy is tenant-wide and the NDVI means come from one table, so both are read in
     one statement each for the whole run. RLS scopes both to the caller's tenant.
     """
-    rows = await conn.fetch(f"SELECT field_id, {_CURRENT_NDVI} FROM imagery_automation_fields")
+    rows = await conn.fetch(
+        f"SELECT field_id, last_ndvi_date, {_CURRENT_NDVI} FROM imagery_automation_fields"
+    )
     return {
         "policy": await _read_alert_policy(conn),
         "ndvi": {r["field_id"]: r["ndvi"] for r in rows},
+        "ndvi_dates": {r["field_id"]: r["last_ndvi_date"] for r in rows},
     }
+
+
+async def record_generated_alert(conn, user, field_id, alert, active, trace) -> str | None:
+    """Record an escalation and its evidence under the caller's _active_alerts lock."""
+    from uuid import uuid4
+
+    from api.alert_rules import previous_severity, says_nothing_new
+
+    told = (alert.alert_type, alert.severity, alert.title_ar)
+    if says_nothing_new(told, active):
+        return None
+    alert_id = "alr_" + uuid4().hex[:12]
+    await conn.execute(
+        """INSERT INTO alerts
+            (alert_id, tenant_id, field_id, alert_type, severity, title_ar, message_ar, status)
+           VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, 'active')""",
+        alert_id,
+        str(user.tenant_id),
+        field_id,
+        alert.alert_type,
+        alert.severity,
+        alert.title_ar,
+        alert.message_ar,
+    )
+    await _emit_domain_event(
+        conn,
+        user,
+        "ALERT_CREATED",
+        "alert",
+        alert_id,
+        {
+            **trace,
+            "severity": alert.severity,
+            "alert_type": alert.alert_type,
+            "field_id": field_id,
+            "previous_severity": previous_severity(told, active),
+        },
+    )
+    active.append(told)
+    return alert_id
 
 
 async def _evaluate_field_alerts_persist(
     user: UserSchema, field_id: str, run_context: dict | None = None
-) -> tuple[list[AlertSummary], int, list[str]]:
+) -> tuple[list[AlertSummary], int, list[str], dict]:
     """ينفّذ تقييم تنبيهات حقل واحد ويُدرِج الجديد منها في alerts (v36).
 
     منطق مشترك بين endpoint الحقل المفرد (/fields/{id}/alerts/evaluate) وتشغيل
@@ -837,17 +882,17 @@ async def _evaluate_field_alerts_persist(
     النقيّة (api.alert_rules)، ثمّ يُدرِج النتائج مع تجاوز أيّ نوع تنبيه له تنبيه
     'active' قائم بشدّته أو أشدّ (dedupe): التحذيرُ القائم لا يحجب الحرج.
 
-    يُرجع (created, skipped_existing, not_evaluated). يرفع HTTPException عند تعذّر القاعدة/الطقس
+    يُرجع (created, skipped_existing, not_evaluated, assessment). يرفع HTTPException عند تعذّر القاعدة/الطقس
     أو غياب الحقل (404/422/503) — المُستدعي المفرد يُمرّره؛ تشغيل «كلّ الحقول»
     يلتقطه ليتدهور رشيقاً (يتخطّى الحقل، لا 500).
     """
-    import uuid as _uuid
+    from dataclasses import asdict
 
+    from api.alert_exposure import field_assessment, field_exposure, forecast_peak
     from api.alert_rules import (
         FieldAlertContext,
         alert_types_without_data,
         evaluate_field_alerts,
-        says_nothing_new,
         thresholds_from_policy,
     )
     from api.soil_telemetry import decision_soil_moisture
@@ -862,19 +907,28 @@ async def _evaluate_field_alerts_persist(
     alert_policy = None
     try:
         async with tenant_connection(user) as conn:
-            lat, lon, crop, stage, days_since_sowing = await _field_weather_context(conn, field_id)
+            scope = await field_exposure(conn, user.tenant_id, field_id)
+            lat, lon = scope["point"]["lat"], scope["point"]["lon"]
+            crop, stage, days_since_sowing = (
+                scope["crop"],
+                scope["growth_stage"],
+                scope["days_since_sowing"],
+            )
             # رطوبة تربة حيّة من telemetry الأجهزة (إن وُجدت) — تُغذّي قاعدة low_moisture.
             soil_reading = await _latest_soil_moisture(conn, field_id)
             # NDVI الحاليّ من آخر صورة Sentinel (imagery_automation يكتب last_ndvi_mean) —
             # يُغذّي قاعدة vegetation_stress (هبوط النباتيّ ⇒ تنبيه كشف ميدانيّ).
             if run_context is not None:
                 ndvi_current = run_context["ndvi"].get(field_id)
+                ndvi_date = run_context["ndvi_dates"].get(field_id)
                 alert_policy = run_context["policy"]
             else:
-                ndvi_current = await conn.fetchval(
-                    f"SELECT {_CURRENT_NDVI} FROM imagery_automation_fields WHERE field_id = $1",
+                ndvi = await conn.fetchrow(
+                    f"SELECT last_ndvi_date, {_CURRENT_NDVI} FROM imagery_automation_fields WHERE field_id = $1",
                     field_id,
                 )
+                ndvi_current = ndvi["ndvi"] if ndvi else None
+                ndvi_date = ndvi["last_ndvi_date"] if ndvi else None
                 alert_policy = await _read_alert_policy(conn)
     except HTTPException:
         raise
@@ -891,7 +945,10 @@ async def _evaluate_field_alerts_persist(
         ) from e
 
     # SOIL-MOISTURE-ELIGIBILITY-01: المؤهَّلةُ وحدَها (جودة/عمر/وحدة) تبلغ التوصيةَ والتنبيه.
-    soil_pct, soil_unit_kind = decision_soil_moisture(soil_reading)
+    # Finish provider I/O before checking sensor expiry or opening the write transaction.
+    historical_rain = await _historical_rain_3d_mm(lat, lon, None)
+    assessed_at = datetime.now(UTC)
+    soil_pct, soil_unit_kind = decision_soil_moisture(soil_reading, now=assessed_at)
     today = forecast[0] if forecast else None
     # احتياج الريّ الصافي (FAO-56) — يُستخدم لقاعدة low_moisture حين لا قراءة تربة.
     irrigation_need_mm: float | None = None
@@ -915,7 +972,7 @@ async def _evaluate_field_alerts_persist(
         irrigation_need_mm = advice.get("recommended_mm")
 
     # مطر آخر ٣ أيام تاريخيّاً (disease_risk = رطوبة سابقة)؛ fallback للتوقّع.
-    rain_hist_3d = await _historical_rain_3d_mm(lat, lon, rain_fc_3d)
+    rain_hist_3d = historical_rain if historical_rain is not None else rain_fc_3d
     # خطّ أساس NDVI متوقّع حسب الطور (قرينة محافِظة: النباتيّ يرتفع خلال النموّ ويبلغ
     # ذروته في mid). يُقارَن بـndvi_current؛ هبوط معتبَر ⇒ تنبيه كشف ميدانيّ (لا تشخيص).
     # غياب الطور/NDVI ⇒ None ⇒ القاعدة لا تُطلَق (صدق، لا إنذار كاذب).
@@ -936,10 +993,18 @@ async def _evaluate_field_alerts_persist(
         growth_stage=stage,  # طور خاصّ بالمحصول ⇒ تصعيد الإجهاد عند التزهير (mid)
         ndvi_current=float(ndvi_current) if ndvi_current is not None else None,
         ndvi_baseline=ndvi_baseline,
+        season_id=scope["season_id"],
+        weather_point_covered=scope["point_covered"],
+        historical_rain_mm_3d=historical_rain,
+        forecast_peak_daily_mm=forecast_peak(forecast, rain_fc_3d, assessed_at.date()),
     )
     # نمرّر عتبات المستأجِر (أو الافتراضات حين لا سياسة). thresholds_from_policy(None)
     # == AlertThresholds() ⇒ مسار «لا سياسة» مطابق تماماً للسلوك السابق.
-    generated = evaluate_field_alerts(ctx, thresholds=thresholds_from_policy(alert_policy))
+    thresholds = thresholds_from_policy(alert_policy)
+    generated = evaluate_field_alerts(ctx, thresholds=thresholds)
+    assessment = field_assessment(
+        ctx, scope, current, soil_reading, ndvi_date, thresholds, now=assessed_at
+    )
 
     created: list[AlertSummary] = []
     skipped = 0
@@ -947,51 +1012,25 @@ async def _evaluate_field_alerts_persist(
         async with tenant_connection(user) as conn:
             # التنبيهات النشطة القائمة لهذا الحقل (dedupe على النوع وشدّته).
             active = await _active_alerts(conn, user.tenant_id, field_id)
+            if generated and scope != await field_exposure(
+                conn, user.tenant_id, field_id, lock=True
+            ):
+                raise HTTPException(409, "تغيّر الحقل أو الموسم أثناء تقييم التنبيهات. أعد التقييم.")
             for ga in generated:
-                told = (ga.alert_type, ga.severity, ga.title_ar)
-                if says_nothing_new(told, active):
+                trace = {
+                    "season_id": scope["season_id"],
+                    "geometry_digest": scope["geometry_digest"],
+                    "point_covered": scope["point_covered"],
+                }
+                if ga.alert_type in assessment["missing_inputs"]:
+                    trace["assessment"] = assessment
+                alert_id = await record_generated_alert(conn, user, field_id, ga, active, trace)
+                if alert_id is None:
                     skipped += 1
                     continue
-                alert_id = "alr_" + _uuid.uuid4().hex[:12]
-                await conn.execute(
-                    """INSERT INTO alerts
-                        (alert_id, tenant_id, field_id, alert_type, severity,
-                         title_ar, message_ar, status)
-                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, 'active')""",
-                    alert_id,
-                    str(user.tenant_id),
-                    field_id,
-                    ga.alert_type,
-                    ga.severity,
-                    ga.title_ar,
-                    ga.message_ar,
-                )
-                # حدث ALERT_CREATED للتنبيه المُولَّد آليّاً — مطابقةً للمسار اليدويّ
-                # (routers/alerts.py): بلا هذا كانت التنبيهات التلقائيّة غير مرئيّة في
-                # الإعادة/التدقيق ولا تصل البثّ الحيّ. نفس معاملة الكتابة (outbox).
-                await _emit_domain_event(
-                    conn,
-                    user,
-                    "ALERT_CREATED",
-                    "alert",
-                    alert_id,
-                    {
-                        "severity": ga.severity,
-                        "alert_type": ga.alert_type,
-                        "field_id": field_id,
-                    },
-                )
-                # نمنع تكراراً ضمن نفس التشغيل أيضاً (قاعدة واحدة لكلّ نوع).
-                active.append(told)
                 created.append(
                     AlertSummary(
-                        alert_id=alert_id,
-                        field_id=field_id,
-                        alert_type=ga.alert_type,
-                        severity=ga.severity,
-                        title_ar=ga.title_ar,
-                        message_ar=ga.message_ar,
-                        status="active",
+                        alert_id=alert_id, field_id=field_id, status="active", **asdict(ga)
                     )
                 )
     except HTTPException:
@@ -999,7 +1038,7 @@ async def _evaluate_field_alerts_persist(
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
         raise _db_unavailable("حفظ التنبيهات المُولَّدة", e) from e
 
-    return created, skipped, alert_types_without_data(ctx)
+    return created, skipped, alert_types_without_data(ctx), assessment
 
 
 def _parse_date(value: str | None, field: str) -> date | None:

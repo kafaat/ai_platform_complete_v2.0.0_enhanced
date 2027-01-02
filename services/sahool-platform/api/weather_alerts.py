@@ -7,7 +7,7 @@
 
     {
         "type": "strong_wind",            # رمز ثابت للتصنيف
-        "severity": "warning",            # info | warning | critical
+        "severity": "warning",            # info | watch | warning | critical
         "title_ar": "رياح قويّة",
         "detail_ar": "...",               # شرح موجز بالعربيّة
         "window": "now",                  # اختياريّ: وسم النافذة/الوقت
@@ -25,10 +25,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import UTC, datetime, timedelta
 
+from core.alert_severity import SEVERITY_RANK
 from core.weather_signals import SPRAY_UNSAFE, spray_signals_from_operation_plan
 
-from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs
+from api.weather_automation import WEATHER_TTL_SECONDS, observed_at_utc
+from shared.spray_window import SPRAY_MAX_C, SPRAY_MIN_C, missing_spray_inputs, weather_frame_stale
 
 # عتبات الاشتقاق (محافِظة، متوافقة مع منطق طبقة ذكاء الطقس في SAHOOL).
 STRONG_WIND_SPEED_KMH = 25.0  # سرعة رياح مستدامة تُعدّ قويّة
@@ -236,9 +239,7 @@ def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warn
     جدول ``alerts`` (alert_type/severity/title_ar/message_ar). النوع من الأنواع التي يقبلها
     الجدول، وما لا نوع له هناك ``other`` ويميّزه عنوانه. قابل للاختبار offline.
     """
-    from api.alert_rules import SEVERITY_RANK
-
-    min_rank = SEVERITY_RANK.get(min_severity, 1)
+    min_rank = SEVERITY_RANK.get(min_severity, SEVERITY_RANK["warning"])
     rows: list[dict] = []
     for a in derived:
         if SEVERITY_RANK.get(a.get("severity"), 0) < min_rank:
@@ -254,14 +255,102 @@ def weather_alert_rows_to_persist(derived: list[dict], min_severity: str = "warn
     return rows
 
 
-def weather_review_digest(tenant_id, user_id, request: dict, rows: list[dict]) -> str:
-    """Bind the proposed notifications to the reviewer and input. Authorization is separate."""
-    preview = {
-        "tenant": str(tenant_id),
-        "actor": str(user_id),
-        "request": request,
-        "rows": rows,
+# Bump on changes to rule meanings or the canonical input contract. A provider may
+# select its model dynamically and need not disclose a model build identifier.
+WEATHER_ALERT_RULES_VERSION = "weather-alerts.v2"
+
+
+def point_freshness(
+    sample: dict, state: str | None, age_s: float | None, error: str | None, *, now=None
+) -> dict:
+    """Distinguish a recent cache refresh from a recent reading. Never guess a timezone."""
+    now = now or datetime.now(UTC)
+    source = sample.get("service_sample") or {}
+    observed = observed_at_utc(
+        sample.get("valid_time"),
+        source.get("valid_time"),
+        sample.get("observed_at"),
+        sample.get("timestamp"),
+        sample.get("time"),
+    )
+    age = (now - datetime.fromisoformat(observed)).total_seconds() if observed else None
+    if type(age_s) not in (int, float) or not 0 <= age_s <= now.timestamp():
+        age_s = None
+    known = [n for n in (age_s, age) if n is not None and n >= 0]
+    effective = max(known, default=None)
+    fallback = weather_frame_stale(state, error)
+    expired = effective is not None and effective > WEATHER_TTL_SECONDS
+    return {
+        "observed_at": observed,
+        "observation_age_seconds": age,
+        "fetch_age_seconds": age_s,
+        "estimated_fetched_at": (now - timedelta(seconds=age_s)).isoformat()
+        if age_s is not None
+        else None,
+        "age_seconds": effective,
+        "age_basis": "observation"
+        if age is not None and age == effective
+        else "fetch"
+        if age_s is not None
+        else "unknown",
+        "is_stale": fallback or expired,
+        "cache_state": state,
+        "fallback_reason": (
+            "upstream_error"
+            if error
+            else "stale_cache"
+            if fallback
+            else "observation_time_unknown"
+            if observed is None
+            else None
+        ),
     }
+
+
+def _digest(payload: dict) -> str:
     return hashlib.sha256(
-        json.dumps(preview, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     ).hexdigest()
+
+
+def _decision_inputs(value):
+    """Keep the plan and all its measurements. Ignore only transport churn between requests."""
+    if isinstance(value, list):
+        return [_decision_inputs(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: weather_frame_stale(item, None) if key == "cache_state" else _decision_inputs(item)
+            for key, item in value.items()
+            if key != "cache_age_s"
+        }
+    return value
+
+
+def weather_review_evidence(sample: dict, plan: dict, model: str, freshness: dict) -> dict:
+    """Only hashes and public source identifiers travel in alert.created, never the raw plan."""
+    source = sample.get("service_sample") or {}
+    return {
+        "rules_version": WEATHER_ALERT_RULES_VERSION,
+        "model": source.get("model") or sample.get("model") or model,
+        "model_version": source.get("model_version") or sample.get("model_version"),
+        "observed_at": freshness["observed_at"],
+        "is_stale": freshness["is_stale"],
+        "fallback_reason": freshness["fallback_reason"],
+        "sample_digest": _digest(sample),
+        "plan_digest": _digest(_decision_inputs(plan)),
+    }
+
+
+def weather_review_digest(
+    tenant_id, user_id, request: dict, rows: list[dict], *, evidence: dict
+) -> str:
+    """Bind the reviewer, full decision inputs, policy and proposed writes. Check access separately."""
+    return _digest(
+        {
+            "tenant": str(tenant_id),
+            "actor": str(user_id),
+            "request": request,
+            "rows": rows,
+            "evidence": evidence,
+        }
+    )

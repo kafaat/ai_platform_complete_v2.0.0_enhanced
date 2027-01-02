@@ -2119,9 +2119,9 @@ export const fetchDiseaseRisk = (fieldId: string): Promise<DiseaseRisk> =>
 // ══════════════════════════════════════════════════════════════════
 export type AlertType =
   | 'low_moisture' | 'heavy_rain' | 'disease_risk'
-  | 'heat_stress' | 'frost_risk' | 'other';
+  | 'heat_stress' | 'frost_risk' | 'vegetation_stress' | 'drought_risk' | 'flood_risk' | 'other';
 
-export type AlertSeverity = 'info' | 'warning' | 'critical';
+export type AlertSeverity = 'info' | 'watch' | 'warning' | 'critical';
 export type AlertStatus = 'active' | 'acknowledged' | 'resolved';
 
 export interface AlertRecord {
@@ -2164,6 +2164,13 @@ export interface AlertEvaluateResult {
   skipped_existing:  number;
   /** أنواعٌ لم تُفحَص لغياب بياناتها. غائبة من منصّة أقدم. */
   not_evaluated?:    string[];
+  assessment?: {
+    freshness?: {
+      weather?: { age_seconds?: number | null; is_stale?: boolean };
+      soil?: { age_seconds?: number | null; used?: boolean };
+      ndvi?: { age_days?: number | null; is_stale?: boolean };
+    };
+  };
 }
 
 export const evaluateFieldAlerts = (fieldId: string): Promise<AlertEvaluateResult> =>
@@ -2175,6 +2182,7 @@ export interface AlertsRunFieldSummary {
   field_id:  string;
   created:    number;
   skipped:    number;
+  not_evaluated?: string[];
   error?:     string;
 }
 export interface AlertsRunResult {
@@ -3573,6 +3581,7 @@ export const fetchFleetHealth = (): Promise<FleetHealth> =>
 export interface OpsSeverityCounts {
   critical?: number;
   warning?:  number;
+  watch?:    number;
   info?:     number;
 }
 

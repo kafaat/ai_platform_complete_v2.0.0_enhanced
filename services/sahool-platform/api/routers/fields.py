@@ -3109,15 +3109,11 @@ async def evaluate_field_alerts_endpoint(
     field_id: str,
     user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
-    """يُقيّم ظروف الحقل الحاليّة ويُنشئ تنبيهات مُصنَّفة في جدول alerts (v36).
-
-    يؤكّد أنّ الحقل يخصّ المستأجِر (404)، يبني السياق من الطقس الحيّ (Open-Meteo،
-    نفس مصدر /api/v1/weather) ومحصول/مرحلة الموسم النشط، يُشغّل قواعد التنبيه
-    النقيّة (api.alert_rules)، ثمّ يُدرِج النتائج — مع تجاوز أيّ نوع تنبيه له
-    تنبيه 'active' قائم لهذا الحقل (dedupe). 503 إن تعذّر الطقس/القاعدة.
-    """
-    created, skipped, unknown = await _evaluate_field_alerts_persist(user, field_id)
-    return AlertEvaluateResponse(created=created, skipped_existing=skipped, not_evaluated=unknown)
+    """Evaluate the tenant's field and active season. Include gaps and data ages with new alerts."""
+    created, skipped, unknown, assessment = await _evaluate_field_alerts_persist(user, field_id)
+    return AlertEvaluateResponse(
+        created=created, skipped_existing=skipped, not_evaluated=unknown, assessment=assessment
+    )
 
 
 @router.post("/api/v1/fields/{field_id}/rotations", status_code=201)

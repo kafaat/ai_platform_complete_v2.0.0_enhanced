@@ -22,7 +22,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.command_store import CommandStore
 from api.harvest_models import (
@@ -36,6 +36,8 @@ from api.harvest_models import (
     _row_to_custody_event,
     _row_to_harvest_lot,
     check_lot_write,
+    check_manufacturing_supply,
+    create_branded_listing,
     lot_scope,
     read_harvest_review,
     reconcile_harvest,
@@ -92,7 +94,7 @@ async def _listing_reservation(conn, harvest_lot_id: str, event_type: str, detai
     that is not active on this lot is refused (409), so a sale cannot release another offer's
     reservation. Called under the lot's FOR UPDATE lock, the lock the market server takes too.
     Before v278 no listing names a lot: nothing is reserved, and naming a listing answers 503."""
-    if event_type != "sales":
+    if event_type not in ("sales", "manufacturing"):
         return 0, None
     listing_id = (details or {}).get("listing_id") if isinstance(details, dict) else None
     listing_id = str(listing_id).strip() if listing_id else None
@@ -109,8 +111,10 @@ async def _listing_reservation(conn, harvest_lot_id: str, event_type: str, detai
         return 0, None
     if listing_id is not None:
         if not await conn.fetchval(
-            "SELECT 1 FROM market_sales_listings WHERE listing_id = $1::uuid "
-            "AND harvest_lot_id = $2 AND status = 'active'",
+            "SELECT 1 FROM market_sales_listings sale WHERE listing_id = $1::uuid "
+            "AND harvest_lot_id = $2 AND status = 'active' "
+            "AND (to_jsonb(sale)->>'brand_entitlement_id' IS NULL "
+            "OR CURRENT_DATE BETWEEN available_from AND available_until)",
             listing_id,
             harvest_lot_id,
         ):
@@ -136,18 +140,26 @@ async def _listing_reservation(conn, harvest_lot_id: str, event_type: str, detai
 
 
 class MarketListingCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     tenant_id: str = Field(..., min_length=1, max_length=64)
     batch_id: str | None = Field(default=None, max_length=64)
     harvest_lot_id: str | None = Field(default=None, max_length=50)
+    brand_entitlement_id: _uuid.UUID | None = None
     crop_type: str = Field(..., min_length=1, max_length=100)
-    quantity_kg: float
-    price_per_kg_usd: float
+    quantity_kg: float = Field(strict=True, gt=0, le=9_999_999_999.99, multiple_of=0.01)
+    price_per_kg_usd: float = Field(strict=True, gt=0, le=999_999.9999, multiple_of=0.0001)
     quality_grade: str = Field(default="ungraded", max_length=40)
     certifications: list[str] = Field(default_factory=list)
     available_from: str | None = None
     available_until: str | None = None
     pickup_location: str = Field(default="", max_length=300)
     notes: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def branded_lot(self):
+        if self.brand_entitlement_id and (not self.harvest_lot_id or self.batch_id):
+            raise ValueError("brand_requires_single_harvest_lot")
+        return self
 
 
 _INSERT_LISTING_SQL = (
@@ -190,7 +202,7 @@ async def _quality_refused(conn, harvest_lot_id: str, lot) -> bool:
 async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> None:
     """A listing that names a harvest lot may only offer what the lot still holds (v278).
 
-    Remainder = lot quantity - custody sales recorded - quantity of active listings on the lot.
+    Remainder = lot quantity - sales - manufacturing inputs - active listings.
     The lot row is locked FOR UPDATE, the lock a custody sale takes too, so two listings (or a
     listing and a sale) cannot both pass on the same remainder. RLS on harvest_lots makes another
     tenant's lot invisible: it answers 404 like a missing one. An active listing keeps its
@@ -203,12 +215,12 @@ async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> No
     )
     if lot is None:
         raise HTTPException(404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
-    if lot["status"] == "sold" or await _quality_refused(conn, harvest_lot_id, lot):
-        state = "sold" if lot["status"] == "sold" else "rejected"
+    if lot["status"] in ("sold", "processed") or await _quality_refused(conn, harvest_lot_id, lot):
+        state = lot["status"] if lot["status"] in ("sold", "processed") else "rejected"
         raise HTTPException(409, f"دفعة الحصاد في حالة {state} — لا تُعرَض للبيع")
     sold = await conn.fetchval(
         "SELECT COALESCE(sum(quantity_kg), 0) FROM custody_chain_events "
-        "WHERE harvest_lot_id = $1 AND event_type = 'sales'",
+        "WHERE harvest_lot_id = $1 AND event_type IN ('sales','manufacturing')",
         harvest_lot_id,
     )
     listed = await conn.fetchval(
@@ -265,6 +277,10 @@ async def internal_create_market_listing(
                 if not links_lots:
                     raise HTTPException(503, "ربط عروض البيع بدفعات الحصاد ينتظر تطبيق الهجرة v278")
                 await _reserve_from_harvest_lot(conn, req.harvest_lot_id, qty)
+                if req.brand_entitlement_id:
+                    return await create_branded_listing(
+                        conn, params, req.harvest_lot_id, req.brand_entitlement_id
+                    )
             if links_lots:
                 listing_id = await conn.fetchval(_INSERT_LISTING_SQL, *params, req.harvest_lot_id)
             else:
@@ -488,6 +504,14 @@ async def add_custody_event(
                     raise HTTPException(
                         status_code=404, detail="دفعة الحصاد غير موجودة ضمن هذا المستأجِر"
                     )
+                if req.event_type == "manufacturing":
+                    await check_manufacturing_supply(
+                        conn, user, harvest_lot_id, req.event_details, occurred
+                    )
+                if "scale_ticket" in req.event_details and not await conn.fetchval(
+                    "SELECT to_regclass('uq_harvest_scale_ticket') IS NOT NULL"
+                ):
+                    raise HTTPException(503, "scale_ticket_registry_unavailable")
                 # مفتاح طبيعيّ بلا Idempotency-Key: حدث مطابق في كلّ حقوله موجود ⇒ نُعيده
                 # (إعادة إرسال) قبل أيّ فحص — وإلّا لرفضت فحوص الكتلة/الزمن الإعادة نفسها.
                 ev_id = await conn.fetchval(
@@ -520,7 +544,7 @@ async def add_custody_event(
                     raise HTTPException(status_code=409, detail=refusal)
                 prior = await conn.fetchrow(
                     "SELECT max(occurred_at) AS last_at, COALESCE(sum(quantity_kg) "
-                    "FILTER (WHERE event_type = 'sales'), 0) AS outgoing_kg "
+                    "FILTER (WHERE event_type IN ('sales','manufacturing')), 0) AS outgoing_kg "
                     "FROM custody_chain_events WHERE harvest_lot_id = $1",
                     harvest_lot_id,
                 )
@@ -540,7 +564,7 @@ async def add_custody_event(
                 if invalid is not None:
                     raise HTTPException(status_code=422, detail=invalid)
                 new_status = status_for_event(req.event_type, status, req.event_details)
-                if req.event_type == "sales":
+                if req.event_type in ("sales", "manufacturing"):
                     if not quantity or quantity <= 0:
                         raise HTTPException(422, "positive_sale_quantity_required")
                     # Selling one delivery leaves the unsold balance available for later sale.
@@ -624,6 +648,11 @@ async def add_custody_event(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
+        if getattr(e, "sqlstate", None) == "23505":
+            if e.constraint_name == "uq_harvest_scale_ticket":
+                raise HTTPException(409, "duplicate_scale_ticket") from e
+            if e.constraint_name in {"uq_manufacturing_batch", "uq_manufacturing_output"}:
+                raise HTTPException(409, "duplicate_manufacturing_batch") from e
         if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
             raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("تسجيل حدث الحيازة", e) from e

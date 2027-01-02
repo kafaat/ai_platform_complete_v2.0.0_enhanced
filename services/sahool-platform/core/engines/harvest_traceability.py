@@ -24,13 +24,14 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-# مجموعات القيم المسموحة — تطابق قيود CHECK في v65_harvest_traceability.sql.
+# مجموعات القيم المسموحة — قيود CHECK في v65 وتوسعة التصنيع في v357.
 CUSTODY_EVENT_TYPES: tuple[str, ...] = (
     "harvest",
     "storage",
     "quality_check",
     "transport",
     "sales",
+    "manufacturing",
 )
 HANDLER_ROLES: tuple[str, ...] = (
     "farmer",
@@ -48,6 +49,7 @@ LOT_STATUSES: tuple[str, ...] = (
     "at_market",
     "sold",
     "rejected",
+    "processed",
 )
 
 # انتقال حالة الدفعة المُشتقّ من نوع حدث الحيازة (تطبيقيّ). None ⇒ لا تغيّر الحالة
@@ -58,6 +60,7 @@ _EVENT_TO_STATUS: dict[str, str | None] = {
     "transport": "in_transit",
     "quality_check": None,
     "sales": "sold",
+    "manufacturing": "processed",
 }
 
 
@@ -93,7 +96,7 @@ def status_for_event(
     يبقى دليلاً في السلسلة). فحص ناجح لا يُلغي رفضاً سابقاً، ولا نقلٌ أو تخزين: موضع
     الدفعة يُقرأ من السلسلة، والرفض حكم جودة لا موضع.
     """
-    if current_status == "rejected":
+    if current_status in ("rejected", "processed"):
         return current_status
     if event_type == "quality_check":
         if quality_check_failed(event_details) and current_status != "sold":
@@ -115,6 +118,12 @@ def transition_refusal(
     - بيع دفعة مرفوضة (حالة rejected) أو مُصنَّفة reject عند الإنشاء ⇒ مرفوض.
     - إعادة دفعة مُباعة إلى حالة ما قبل البيع (حصاد/تخزين/نقل) ⇒ مرفوض.
     """
+    if current_status == "processed" and event_type != "quality_check":
+        return "استهلك التصنيع كامل الكمية المتبقية من الدفعة"
+    if event_type == "manufacturing" and (
+        current_status in {"sold", "rejected"} or (quality_grade or "").strip().lower() == "reject"
+    ):
+        return "لا يمكن تصنيع مادة مرفوضة أو مباعة"
     if event_type == "sales":
         if current_status == "rejected":
             return "لا يمكن بيع دفعة مرفوضة في فحص الجودة"
@@ -288,7 +297,7 @@ def verify_event_hash(event: dict[str, Any], harvest_lot_id: str | None = None) 
 
 # الأحداث التي تُخرِج كمّيّة من الدفعة (تُجمَع مقابل كمّيّتها). النقل/التخزين يحرّكان
 # الدفعة نفسها فلا يُستهلكان منها، لكن لا حدث يتعامل مع أكثر من كمّيّة الدفعة.
-OUTGOING_EVENT_TYPES: frozenset[str] = frozenset({"sales"})
+OUTGOING_EVENT_TYPES: frozenset[str] = frozenset({"sales", "manufacturing"})
 # انحراف ساعة مسموح لزمن حدث «في المستقبل» (ساعة جهاز ميدانيّ).
 FUTURE_SKEW = timedelta(minutes=10)
 # harvest_date تاريخ محلّيّ بلا منطقة: لا نحكم بأنّ حدثاً «قبل الحصاد» إلّا إن سبق منتصف
@@ -352,7 +361,7 @@ def custody_event_refusal(
     # An outgoing event without a quantity would skip the remaining-quantity check below, so a
     # lot could be "sold" any number of times and the mass balance never see it.
     if event_type in OUTGOING_EVENT_TYPES and qty is None:
-        return "حدث خارج (بيع) بلا كمّيّة — الكمّيّة مطلوبة لموازنة الدفعة ومنع البيع الزائد"
+        return "حدث خارج بلا كمّيّة — الكمّيّة مطلوبة لموازنة الدفعة ومنع البيع الزائد"
     if qty is not None and lot_qty is not None:
         if qty > lot_qty:
             return "كمّيّة الحدث تتجاوز كمّيّة الدفعة"

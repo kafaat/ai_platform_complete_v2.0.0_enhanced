@@ -144,6 +144,7 @@ class _PrefsFormState extends State<_PrefsForm> {
                 _sevChip(cubit, d.minSeverityOf(p), null, 'كلّ الدرجات', edit),
                 for (final sev in [
                   AlertSeverity.info,
+                  AlertSeverity.watch,
                   AlertSeverity.warning,
                   AlertSeverity.critical,
                 ])

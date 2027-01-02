@@ -656,6 +656,46 @@ def plan_inventory_deduction(inputs: Iterable[Any]) -> list[InventoryDeductionLi
 
 
 LAB_STORAGE_DIGEST_SQL = "encode(sha256(convert_to(storage_ref, 'UTF8')), 'hex')"
+# A legacy reference cannot supersede a known artifact, including revoked proof.
+_METADATA_ONLY = """(NOT (b.lab_reports @? '$[*].evidence.content_sha256') AND NOT EXISTS (
+    SELECT 1 FROM inventory_lab_artifacts a
+    WHERE a.tenant_id=d.tenant_id AND a.doc_id=d.doc_id AND a.version=d.version
+))"""
+
+
+def lab_artifact_sql(*, lock: bool, submitting: bool = False) -> str:
+    """Same tenant, batch, document, bytes and trusted report at every boundary.
+
+    Both calling queries join the document as d and batch as b. The authority
+    stores a generated digest of the bytes. Its assay excludes the digest.
+    """
+    evidence = "$3::jsonb" if submitting else "(b.lab_reports -> -1 -> 'evidence')"
+    return f"""EXISTS (
+        SELECT 1 FROM inventory_lab_artifacts a
+        WHERE a.tenant_id=b.tenant_id AND a.batch_id=b.batch_id AND a.item_id=b.item_id
+          AND a.doc_id=d.doc_id AND a.version=d.version AND a.storage_ref=d.storage_ref
+          AND a.attested_at <= statement_timestamp() AND a.revoked_at IS NULL
+          AND (d.size_bytes IS NULL OR d.size_bytes=octet_length(a.document_bytes))
+          AND a.content_sha256={evidence}->>'content_sha256'
+          AND a.assay=({evidence} - 'content_sha256')
+        {"FOR SHARE" if lock else ""}
+    )"""
+
+
+async def check_lab_artifact(conn, tenant, batch, evidence):
+    """The batch and document are already locked. Never downgrade a bound batch."""
+    result = await conn.fetchval(
+        f"""SELECT CASE WHEN $3::jsonb ? 'content_sha256'
+            THEN {lab_artifact_sql(lock=True, submitting=True)}
+            ELSE {_METADATA_ONLY} END
+            FROM inventory_batches b JOIN documents d ON d.tenant_id=b.tenant_id
+            WHERE b.tenant_id=$1::uuid AND b.batch_id=$2 AND d.doc_id=$3::jsonb->>'doc_id'""",
+        tenant,
+        batch,
+        evidence,
+    )
+    if not result:
+        raise ValueError("inventory_lab_artifact_unavailable")
 
 
 def current_lab_release_sql(*, lock: bool = False) -> str:
@@ -671,6 +711,7 @@ def current_lab_release_sql(*, lock: bool = False) -> str:
           AND b.lab_reports -> -1 -> 'evidence' ->> 'result' = 'pass'
           AND d.storage_ref ~ '[^[:space:]]'
           AND b.lab_reports -> -1 ->> 'storage_digest' = {LAB_STORAGE_DIGEST_SQL}
+          AND ({_METADATA_ONLY} OR {lab_artifact_sql(lock=lock)})
         {"FOR SHARE" if lock else ""}
     ))"""
 

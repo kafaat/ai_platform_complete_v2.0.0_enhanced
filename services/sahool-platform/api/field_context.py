@@ -208,6 +208,11 @@ async def _field_season_context(conn, field_id: str):
         "WHERE field_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1",
         field_id,
     )
+    return _field_season_details(row, season)
+
+
+def _field_season_details(row, season):
+    """Use the same crop card and stage in field weather, recommendations and hazards."""
     crop: str | None = row["crop"]
     stage = None
     sowing_date = None
@@ -291,7 +296,10 @@ async def _historical_rain_3d_mm(
         total, _missing = complete_rain_total(
             [d.precipitation_mm for d in hist], expected_count=_HISTORICAL_RAIN_DAYS
         )
-        if not hist or total is None:
+        # Three entries for two days, an undated sample or a previous window
+        # cannot establish three consecutive closed days of rain or drought.
+        expected = {(today - _td(days=n)).isoformat() for n in range(1, _HISTORICAL_RAIN_DAYS + 1)}
+        if len(hist) != len(expected) or {d.date for d in hist} != expected or total is None:
             return None if forecast_fallback is None else round(forecast_fallback, 1)
         return round(total, 1)
     except Exception as exc:  # noqa: BLE001 — تعذّر التاريخيّ ⇒ fallback للتوقّع
@@ -451,7 +459,7 @@ def most_severe_first(alerts: str) -> str:
     """The ORDER BY of a list of alerts that stops at a limit: the newest first would drop an
     older critical alert behind newer notices."""
     return (
-        f"CASE {alerts}.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,"
+        f"CASE {alerts}.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 WHEN 'watch' THEN 2 ELSE 3 END,"
         f" {alerts}.created_at DESC NULLS LAST, {alerts}.alert_id"
     )
 

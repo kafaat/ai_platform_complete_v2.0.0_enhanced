@@ -24,10 +24,12 @@ season of the same tenant and field). None of these authorises a diagnosis or a 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
+from incident_recording import supported_recording
 from pydantic import BaseModel
 
 from shared.security.scout_photo import (
@@ -747,4 +749,148 @@ async def get_pin_photo_context(
         **parts,
         "decision": {"state": "not_authorized", "decision_id": None},
         "automatic_pesticide_action_authorized": False,
+    }
+
+
+def _recording_ref(tenant: str, pin_id: str, digest: str) -> str:
+    key = media_key(tenant, pin_id, digest)
+    return "scouting-recordings/v1/" + key.split("/", 2)[-1]
+
+
+async def _recording_scope(request: Request, field_id: str, pin_id: str, *, write: bool):
+    if os.getenv("SCOUT_INCIDENT_MEDIA_ENABLED", "0").strip().lower() not in _ENABLED:
+        raise HTTPException(404, "incident_media_disabled")
+    headers = request.headers
+    role = headers.get("x-user-role", "").strip().lower()
+    tenant, actor = authorize(
+        headers.get("x-scout-media-token"),
+        headers.get("x-tenant-id"),
+        headers.get("x-user-id"),
+        role,
+        write=write,
+    )
+    _require_valid_pin(pin_id)
+    if role not in SEASON_LINK_ROLES:
+        raise HTTPException(403, "incident_media_role_denied")
+    await require_media_field_scope(tenant, field_id, actor, "photo.context", role)
+    await require_media_field_scope(
+        tenant, field_id, actor, "photo.upload" if write else "photo.read", role
+    )
+    return tenant, actor
+
+
+@router.post("/internal/scouting-media/fields/{field_id}/pins/{pin_id}/recordings")
+async def post_recording(field_id: str, pin_id: str, request: Request):
+    """Upload without authorizing training, photo substitution or a treatment."""
+    tenant, actor = await _recording_scope(request, field_id, pin_id, write=True)
+    data = await _read_bounded(request)
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if not supported_recording(data, mime):
+        raise HTTPException(415, "invalid_incident_recording")
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != request.headers.get("x-content-sha256"):
+        raise HTTPException(422, "recording_digest_mismatch")
+    # Verify a real, visible parent before writing to shared storage.
+    await _read_row(tenant, field_id, pin_id)
+    key = _recording_ref(tenant, pin_id, digest)
+    conn = await _tenant_connection(tenant)
+    try:
+        async with conn.transaction():
+            created = await conn.fetchval(
+                """INSERT INTO scout_incident_media
+                (tenant_id,field_id,pin_id,content_sha256,mime_type,size_bytes,uploaded_by)
+                VALUES ($1::uuid,$2,$3,$4,$5,$6,$7)
+                ON CONFLICT (tenant_id,content_sha256) DO NOTHING RETURNING evidence_id""",
+                tenant,
+                field_id,
+                pin_id,
+                digest,
+                mime,
+                len(data),
+                actor,
+            )
+            evidence_id = created or await conn.fetchval(
+                """SELECT evidence_id FROM scout_incident_media WHERE tenant_id=$1::uuid
+                   AND field_id=$2 AND pin_id=$3 AND content_sha256=$4 AND mime_type=$5 AND size_bytes=$6""",
+                tenant,
+                field_id,
+                pin_id,
+                digest,
+                mime,
+                len(data),
+            )
+            if evidence_id is None:
+                raise HTTPException(409, "recording_bound_to_another_incident")
+            # Reserve the unique binding before PUT. A conflicting pin cannot
+            # create a second object, even for simultaneous first uploads.
+            ref = f"s3://{blob_store.S3_BUCKET}/{key}"
+            try:
+                async with asyncio.timeout(30):
+                    if created is not None:
+                        stored = await asyncio.to_thread(blob_store.upload_bytes, key, data, mime)
+                        if stored != ref:
+                            raise HTTPException(503, "recording_object_unverified")
+                    if not await asyncio.to_thread(blob_store.object_exists, ref):
+                        raise HTTPException(503, "recording_object_unverified")
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(503, "recording_storage_unavailable") from exc
+            await _recording_scope(request, field_id, pin_id, write=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_error() from exc
+    finally:
+        await conn.close()
+    return {
+        "evidence_id": str(evidence_id),
+        "pin_id": pin_id,
+        "content_sha256": digest,
+        "mime_type": mime,
+        "idempotent": created is None,
+        "review_state": "unreviewed",
+    }
+
+
+@router.get("/internal/scouting-media/fields/{field_id}/pins/{pin_id}/recordings/{evidence_id}")
+async def get_recording(
+    field_id: str, pin_id: str, evidence_id: UUID, request: Request, response: Response
+):
+    tenant, _ = await _recording_scope(request, field_id, pin_id, write=False)
+    conn = await _tenant_connection(tenant)
+    try:
+        row = await conn.fetchrow(
+            """SELECT content_sha256,mime_type,size_bytes FROM scout_incident_media
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND pin_id=$3 AND evidence_id=$4""",
+            tenant,
+            field_id,
+            pin_id,
+            evidence_id,
+        )
+    except Exception as exc:
+        raise _db_error() from exc
+    finally:
+        await conn.close()
+    if not row:
+        raise HTTPException(404, "incident_recording_not_found")
+    key = _recording_ref(tenant, pin_id, row["content_sha256"])
+    ref = f"s3://{blob_store.S3_BUCKET}/{key}"
+    try:
+        if not await asyncio.to_thread(blob_store.object_exists, ref):
+            raise HTTPException(503, "recording_object_unverified")
+        url = await asyncio.to_thread(blob_store.presigned_get_url, ref, PRESIGN_TTL_S)
+        if not url.startswith("https://"):
+            raise HTTPException(503, "recording_presign_unavailable")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "recording_storage_unavailable") from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        **dict(row),
+        "evidence_id": str(evidence_id),
+        "pin_id": pin_id,
+        "url": url,
+        "expires_in_seconds": PRESIGN_TTL_S,
     }

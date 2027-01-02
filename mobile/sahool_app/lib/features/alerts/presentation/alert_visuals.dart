@@ -9,6 +9,7 @@ import '../data/alert_models.dart';
 StatusTone severityTone(AlertSeverity s) => switch (s) {
   AlertSeverity.critical => StatusTone.danger,
   AlertSeverity.warning => StatusTone.warning,
+  AlertSeverity.watch => StatusTone.info,
   AlertSeverity.info => StatusTone.info,
   AlertSeverity.unknown => StatusTone.neutral,
 };
@@ -16,6 +17,7 @@ StatusTone severityTone(AlertSeverity s) => switch (s) {
 IconData severityIcon(AlertSeverity s) => switch (s) {
   AlertSeverity.critical => Icons.report_rounded,
   AlertSeverity.warning => Icons.warning_amber_rounded,
+  AlertSeverity.watch => Icons.visibility_outlined,
   AlertSeverity.info => Icons.info_outline_rounded,
   AlertSeverity.unknown => Icons.notifications_none_rounded,
 };

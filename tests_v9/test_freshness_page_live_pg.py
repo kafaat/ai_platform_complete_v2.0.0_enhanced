@@ -640,10 +640,16 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
         old = await gather_field_freshness(conn, prefix + "a-old")
         assert old["weather_age_hours"] == pytest.approx(696, abs=1e-6)
         assert old["weather_quality_status"] == "degraded"
+        assert old["weather_freshness"]["observation_age_seconds"] == pytest.approx(696 * 3600)
+        assert old["weather_freshness"]["fetch_age_seconds"] == pytest.approx(0)
+        assert old["weather_freshness"]["fallback_reason"] is None
         for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
             fresh = await gather_field_freshness(conn, prefix + suffix)
             assert fresh["weather_age_hours"] == pytest.approx(0, abs=1e-6)
             assert fresh["weather_quality_status"] is None
+            assert fresh["weather_freshness"]["observed_at"] is None
+            assert fresh["weather_freshness"]["fetched_at"] == now.isoformat()
+            assert fresh["weather_freshness"]["fallback_reason"] == "observation_time_unknown"
 
         page = await read_freshness_page(conn, str(tenant), None)
         weather_at = {row[0]: row[3] for row in page}

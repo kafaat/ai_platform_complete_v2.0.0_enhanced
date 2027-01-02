@@ -1515,3 +1515,69 @@ def test_other_phosphorus_scope(request_data):
     _lab_case(request_data)["scope"]["boundary_version"] = "other"
     with pytest.raises(ValueError):
         analyse_equipment(request_data)
+
+
+def test_geometry_and_interrupted_task_are_bound_to_dose(request_data):
+    passes = [_pass("p", 0, 10, 5, 210, y=1002.5), _pass("q", 0, 10, 5, 210, y=1007.5)]
+    before, _ = _compared(request_data, passes)
+    passes[1] = _pass("q", 0, 10, 5, 210, y=1006.5)
+    after, _ = _compared(request_data, passes)
+    assert before["comparison"]["as_applied_digest"] != after["comparison"]["as_applied_digest"]
+    assert before["comparison"]["pass_coverage"]["uncovered_m2"] == 0
+    assert after["comparison"]["pass_coverage"]["uncovered_m2"] == 10
+    assert after["comparison"]["pass_coverage"]["repeated_traversal_m2"] == 10
+    events = [
+        dict(task_id="o", state=s, observed_at=f"2026-01-02T00:00:0{i}Z")
+        for i, s in enumerate(("started", "interrupted", "resumed", "completed"))
+    ]
+    request_data["comparison"]["receipt"]["task_events"] = events
+    completed = analyse_equipment(request_data)["comparison"]
+    assert completed["task"]["state"] == "completed"
+    assert completed["as_applied_digest"] != after["comparison"]["as_applied_digest"]
+    assert not completed["outcome_eligible"]
+    events[2]["task_id"] = "other"
+    with pytest.raises(ValueError, match="task"):
+        analyse_equipment(request_data)
+    events[2]["task_id"] = "o"
+    events.pop(2)
+    with pytest.raises(ValueError, match="task"):
+        analyse_equipment(request_data)
+    events.pop()
+    assert (
+        "machine_task_not_completed" in analyse_equipment(request_data)["comparison"]["limitations"]
+    )
+
+
+def test_interrupted_work_is_never_counted_as_active(request_data):
+    track = _pass("p", 0, 10, 5, 210)
+    _compared(request_data, [track])
+    receipt = request_data["comparison"]["receipt"]
+    receipt["task_events"] = [
+        dict(task_id="o", state=s, observed_at=f"2026-01-02T00:00:0{stamp}Z")
+        for s, stamp in (
+            ("started", "0"),
+            ("interrupted", "0.5"),
+            ("resumed", "0.9"),
+            ("completed", "1"),
+        )
+    ]
+    with pytest.raises(ValueError, match="running task"):
+        analyse_equipment(request_data)
+
+
+def test_separate_depth_and_speed_measurements(request_data):
+    track = _pass("p", 0, 10, 5, 210, 210)
+    _compared(request_data, [track])
+    request_data.update(depth_cm=dict(minimum=3, maximum=5), speed_m_s=dict(minimum=1, maximum=2))
+    track["samples"][0].update(depth_cm=3, speed_m_s=2)
+    result = analyse_equipment(request_data)["comparison"]
+    assert result["operating_quality"]["depth_cm"]["within_limits"] is None
+    assert result["operating_quality"]["speed_m_s"]["missing_intervals"] == 1
+    track["samples"][1].update(depth_cm=5, speed_m_s=2.1)
+    complete = analyse_equipment(request_data)["comparison"]
+    assert complete["as_applied_digest"] != result["as_applied_digest"]
+    assert complete["operating_quality"]["depth_cm"]["within_limits"] is True
+    assert complete["operating_quality"]["speed_m_s"]["within_limits"] is False
+    request_data["speed_m_s"]["maximum"] = 0.3
+    with pytest.raises(ValueError, match="range"):
+        analyse_equipment(request_data)

@@ -133,6 +133,7 @@ class CachedWeather:
             },
             "fetched_at_epoch": round(self.fetched_at, 1),
             "observed_at": self.observed_at,
+            "fallback_reason": "observation_time_unknown" if observation_age is None else None,
             "age_seconds": round(self.age_seconds, 1),
             "fetch_age_seconds": round(self.fetch_age_seconds, 1),
             "observation_age_seconds": (

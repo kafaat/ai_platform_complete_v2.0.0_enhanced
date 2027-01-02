@@ -174,6 +174,12 @@ class ImpactObservation(BaseModel):
     meter_ref: _Key | None = None
     energy_kwh: _Count | None = None  # pumping electricity for this withdrawal only
     energy_ref: _Key | None = None
+    # Whole-period person-hours and active ingredient mass (not formulation volume).
+    # Omit absent additions from pre-upgrade command and evidence digests.
+    labor_hours: _Count | None = Field(default=None, exclude_if=lambda v: v is None)
+    labor_ref: _Key | None = Field(default=None, exclude_if=lambda v: v is None)
+    pesticide_active_kg: _Count | None = Field(default=None, exclude_if=lambda v: v is None)
+    pesticide_ref: _Key | None = Field(default=None, exclude_if=lambda v: v is None)
     # Explicit grid share of the reported pumping electricity; never assume all
     # pumping is grid-supplied (mixed solar/battery/grid farms are possible).
     grid_pumping_kwh: _Count | None = None
@@ -190,15 +196,24 @@ class ImpactObservation(BaseModel):
             for value in (self.crop_id, self.soil_class, self.irrigation_method)
         ):
             raise ValueError("known_matching_attributes_required")
-        if self.yield_kg is self.metered_m3 is self.energy_kwh is None and (
-            self.revenue is None or self.total_cost is None
-        ):
+        if all(
+            value is None
+            for value in (
+                self.yield_kg,
+                self.metered_m3,
+                self.energy_kwh,
+                self.labor_hours,
+                self.pesticide_active_kg,
+            )
+        ) and (self.revenue is None or self.total_cost is None):
             raise ValueError("observation_without_measures")
         if (self.revenue is not None or self.total_cost is not None) and not self.currency:
             raise ValueError("report_currency_required")
         for value, reference in (
             (self.metered_m3, self.meter_ref),
             (self.energy_kwh, self.energy_ref),
+            (self.labor_hours, self.labor_ref),
+            (self.pesticide_active_kg, self.pesticide_ref),
             (self.grid_kg_co2e_per_kwh, self.factor_ref),
         ):
             if (value is None) != (reference is None):
@@ -208,6 +223,15 @@ class ImpactObservation(BaseModel):
         ):
             raise ValueError("grid_pumping_share_exceeds_or_lacks_total")
         return self
+
+    def period_references(self):
+        return (
+            self.evidence_id,
+            self.meter_ref,
+            self.energy_ref,
+            self.labor_ref,
+            self.pesticide_ref,
+        )
 
 
 class ImpactStudy(BaseModel):
@@ -275,7 +299,7 @@ def validate_period_references(*rows: ImpactObservation) -> None:
     seen: set[str] = set()
     factors: dict[str, float] = {}
     for row in rows:
-        references = {_identity(v) for v in (row.evidence_id, row.meter_ref, row.energy_ref) if v}
+        references = {_identity(v) for v in row.period_references() if v}
         if seen & references:
             raise ValueError("reused_observation")
         seen.update(references)
@@ -361,10 +385,24 @@ def evaluate_impact(
     _validate_pairing(study, tenant_id, field_id, season_id, intervention_at, as_of)
     rows = (study.baseline, study.current, study.control_baseline, study.control)
     currency = resolve_report_currency([row.currency for row in rows], None)
-    baseline, current, previous, control = map(_metrics, rows)
+    metrics = list(map(_metrics, rows))
+    # A missing arm suppresses the contrast. Don't retroactively change the
+    # status or contents of earlier studies that never tracked these inputs.
+    resources = {}
+    for name in ("labor_hours", "pesticide_active_kg"):
+        if any(getattr(row, name) is not None for row in rows):
+            key = f"{name}_ha"
+            for row, values in zip(rows, metrics, strict=True):
+                values[key] = _ratio(getattr(row, name), row.area_ha)
+            resources[key] = None
+    baseline, current, previous, control = metrics
     change = _delta(current, baseline)
     control_change = _delta(control, previous)
     difference = _delta(change, control_change)
+    for key in resources:
+        # Positive means less use after accounting for the matched control's
+        # trend. Negative values are increases, never clipped to zero.
+        resources[key] = -difference[key] if difference[key] is not None else None
     return {
         "status": "partial" if None in difference.values() else "complete",
         "evidence_status": "reported",
@@ -376,6 +414,7 @@ def evaluate_impact(
         "change": change,
         "control_change": control_change,
         "difference_in_differences": difference,
+        **({"reported_input_reductions": resources} if resources else {}),
         "yield_change_pct": _yield_change(study.current, study.baseline),
         "control_yield_change_pct": _yield_change(study.control, study.control_baseline),
         "emissions_scope": "estimated_grid_pumping_electricity_only",
@@ -532,7 +571,7 @@ def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     used = {
         _identity(ref)
         for report in reports
-        for ref in (report.evidence_id, report.meter_ref, report.energy_ref, report.factor_ref)
+        for ref in (*report.period_references(), report.factor_ref)
         if ref
     }
     used.update(
@@ -549,7 +588,7 @@ def _compare(assigned: list[tuple[dict, dict]], tenant_id: str) -> dict:
     # Each pair contributes once, with equal weight. Missing measurements
     # suppress that endpoint across both arms, not just the affected field.
     metrics = {}
-    for key in arms["B"][0]:
+    for key in dict.fromkeys(key for pairs in arms.values() for pair in pairs for key in pair):
         if any(pair.get(key) is None for pairs in arms.values() for pair in pairs):
             metrics[key] = None
             if attested:

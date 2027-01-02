@@ -18,6 +18,7 @@
 #include <WiFiClientSecure.h>
 #endif
 #include "mqtt_device_profile.h"
+#include "telemetry_schedule.h"
 // ctr/iat/exp are epoch-millisecond counters (< 2^53): 64-bit integers in the JSON reader.
 #define ARDUINOJSON_USE_LONG_LONG 1
 #include <ArduinoJson.h>
@@ -103,9 +104,14 @@ void setRelay(bool on) {
 PubSubClient  mqttClient(wifiClient);
 DHT           dht(DHT_PIN, DHT_TYPE);
 
-unsigned long lastSensorRead = 0;
+telemetry::Schedule sampleSchedule;
+telemetry::Backlog<String, 32> pendingReadings;
+bool uplinkConfigured = false;
+#if SAHOOL_MQTT_TLS
+telemetry::Failover uplink;
+String alternateSsid, alternatePass;
+#endif
 unsigned long lastMqttReconnect = 0;
-const unsigned long SENSOR_INTERVAL = 30000;   // 30 sec
 const unsigned long MQTT_INTERVAL   = 5000;    // 5 sec
 
 // ── Mesh Callbacks ──────────────────────────────────────────
@@ -132,19 +138,20 @@ void changedConnectionCallback() {
 }
 
 // ── MQTT Functions ────────────────────────────────────────────
-void forwardToMqtt(String &msg) {
-  if (!mqttClient.connected()) return;
+bool forwardToMqtt(String &msg) {
+  if (!mqttClient.connected()) return false;
 #if SAHOOL_MQTT_TLS
   StaticJsonDocument<1024> source;
-  if (deserializeJson(source, msg)) return;
+  if (deserializeJson(source, msg)) return false;
   if (!mqttprofile::local_source(source["tenant_id"], source["field_id"], source["device_id"],
-                                 g_cfg.tenant, g_cfg.field, g_cfg.device)) return;
+                                 g_cfg.tenant, g_cfg.field, g_cfg.device)) return false;
   String topic = String("sahool/") + tenantId() + "/" + fieldId() + "/telemetry/" + devId() + "/mesh";
 #else
   String topic = String("sahool/") + tenantId() + "/" + fieldId() + "/telemetry/mesh";
 #endif
-  mqttClient.publish(topic.c_str(), msg.c_str());
+  if (!mqttClient.publish(topic.c_str(), msg.c_str())) return false;
   Serial.println("MQTT forwarded: " + topic);
+  return true;
 }
 
 boolean mqttReconnect() {
@@ -188,7 +195,14 @@ static void loadConfig() {
   prefs.getString("field", g_cfg.field, sizeof(g_cfg.field));
   g_cfg.has_key = prefs.getBytes("cmdkey", g_cfg.key, sizeof(g_cfg.key)) == sizeof(g_cfg.key);
   g_cfg.last_ctr = prefs.getULong64("last_ctr", 0);
+  // NVS provisioning in minutes. Urgency applies only to camera requests.
+  sampleSchedule.airMin = prefs.getUChar("air_min", 1);
+  sampleSchedule.soilMin = prefs.getUChar("soil_min", 1);
+  sampleSchedule.imageMin = prefs.getUChar("image_min", 30);
+  sampleSchedule.urgent = prefs.getBool("urgent_image", false);
 #if SAHOOL_MQTT_TLS
+  alternateSsid = prefs.getString("alt_ssid", "");
+  alternatePass = prefs.getString("alt_pass", "");
   g_mqttHost = prefs.getString("mqtt_host", "");
   g_mqttPassword = prefs.getString("mqtt_pass", "");
   g_mqttCa = prefs.getString("mqtt_ca", "");
@@ -299,10 +313,31 @@ static void handleSerialLine(String line) {
     return;
   }
 #endif
+  if (line.startsWith("SET_AIR_MIN:") || line.startsWith("SET_SOIL_MIN:") ||
+      line.startsWith("SET_IMAGE_MIN:") || line.startsWith("SET_URGENT_IMAGE:")) {
+    const String name = line.substring(0, line.indexOf(':'));
+    const String value = line.substring(line.indexOf(':') + 1);
+    const long n = value.toInt();
+    const bool urgent = name == "SET_URGENT_IMAGE";
+    const bool image = name == "SET_IMAGE_MIN";
+    if (String(n) != value || (urgent ? (n < 0 || n > 1) : (n < (image ? 30 : 1) || n > 60))) {
+      Serial.println("ERR: invalid cadence"); return;
+    }
+    prefs.begin(NVS_NAMESPACE, false);
+    const size_t written = urgent ? prefs.putBool("urgent_image", n == 1) :
+      prefs.putUChar(image ? "image_min" : (name == "SET_AIR_MIN" ? "air_min" : "soil_min"), n);
+    prefs.end();
+    if (written) loadConfig();
+    Serial.println(written ? "OK cadence stored" : "ERR: NVS write failed");
+    return;
+  }
   bool identityChanged = false;
   if (line.startsWith("SET_TENANT:") || line.startsWith("SET_DEVICE:") ||
       line.startsWith("SET_FIELD:")) {
     int colon = line.indexOf(':');
+    if (!pendingReadings.empty()) {
+      Serial.println("ERR: drain readings before changing identity"); return;
+    }
     String name = line.substring(4, colon);   // TENANT / DEVICE / FIELD
     String value = line.substring(colon + 1);
     value.trim();
@@ -465,10 +500,12 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 }
 
 // ── Sensor Read ──────────────────────────────────────────────
-String readSensors() {
-  float temp = dht.readTemperature();
-  float hum  = dht.readHumidity();
-  int soilRaw = analogRead(SOIL_PIN);
+String readSensors(uint8_t due) {
+  const bool air = due & telemetry::Schedule::AIR;
+  const bool soil = due & telemetry::Schedule::SOIL;
+  float temp = air ? dht.readTemperature() : NAN;
+  float hum  = air ? dht.readHumidity() : NAN;
+  int soilRaw = soil ? analogRead(SOIL_PIN) : 0;
   float soilPct = map(soilRaw, 0, 4095, 0, 100);  // Calibrate!
 
   if (isnan(temp)) temp = -999;
@@ -486,9 +523,11 @@ String readSensors() {
   const bool calibrated = mqttprofile::calibrated_soil(g_soilDry, g_soilWet);
   doc["soil_calibrated"] = calibrated;
   JsonObject units = doc.createNestedObject("units");
-  units["air_temp_c"] = "degC";
-  units["air_humidity_pct"] = "%";
-  units["soil_moisture_pct"] = "%";
+  if (air) {
+    units["air_temp_c"] = "degC";
+    units["air_humidity_pct"] = "%";
+  }
+  if (soil) units["soil_moisture_pct"] = "%";
   if (calibrated) {
     soilPct = 100.0f * (soilRaw - g_soilDry) / (g_soilWet - g_soilDry);
     soilPct = constrain(soilPct, 0.0f, 100.0f);
@@ -496,15 +535,19 @@ String readSensors() {
 #endif
 
   JsonObject data = doc.createNestedObject("data");
-  data["air_temp_c"]   = temp;
-  data["air_humidity_pct"] = hum;
+  if (air) {
+    if (temp != -999) data["air_temp_c"] = temp;
+    if (hum != -999) data["air_humidity_pct"] = hum;
+  }
+  if (soil) {
 #if SAHOOL_MQTT_TLS
   // Uncalibrated ADC counts are diagnostics, not a moisture percentage for rules.
   if (calibrated) data["soil_moisture_pct"] = soilPct;
 #else
   data["soil_moisture_pct"] = soilPct;
 #endif
-  data["soil_raw"]     = soilRaw;
+    data["soil_raw"] = soilRaw;
+  }
   data["relay_state"]  = digitalRead(RELAY_PIN) ? true : false;
   data["mesh_nodes"]   = mesh.getNodeList().size();
   data["is_root"]      = mesh.isRoot();
@@ -544,7 +587,8 @@ void setup() {
 #endif
 
   // If root, also connect to WiFi STA for MQTT
-  if (mesh.isRoot()) {
+  uplinkConfigured = mesh.isRoot();
+  if (uplinkConfigured) {
     WiFi.begin(WIFI_SSID, WIFI_PASS);
     // R-C2: SNTP — الانتهاء (exp) يُفحَص فقط بعد التزامن؛ قبله يحكم العدّاد (ctr) وحده.
     configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
@@ -592,8 +636,17 @@ void loop() {
 
   mesh.update();
 
+  // Only a provisioned gateway may use the backup network. Keep the
+  // same broker, certificate validation, ACLs and device identity.
+#if SAHOOL_MQTT_TLS
+  if (uplinkConfigured && uplink.switchDue(millis(), mqttClient.connected(),
+      alternateSsid.length() > 0 && alternatePass.length() >= 8)) {
+    WiFi.begin(uplink.secondary ? alternateSsid.c_str() : WIFI_SSID,
+               uplink.secondary ? alternatePass.c_str() : WIFI_PASS);
+  }
+#endif
   // Root node: maintain MQTT
-  if (mesh.isRoot()) {
+  if (uplinkConfigured && mesh.isRoot()) {
     if (!mqttClient.connected()) {
       unsigned long now = millis();
       if (now - lastMqttReconnect > MQTT_INTERVAL) {
@@ -607,17 +660,20 @@ void loop() {
     }
   }
 
-  // Sensor read + broadcast
-  unsigned long now = millis();
-  if (now - lastSensorRead > SENSOR_INTERVAL) {
-    lastSensorRead = now;
-    String payload = readSensors();
+  const uint8_t due = sampleSchedule.poll(millis());
+  if (due & telemetry::Schedule::IMAGE) {
+    // The WROOM board has no camera. Signal a companion over serial, never
+    // manufacture an image or report the request as a captured frame.
+    Serial.println("CAPTURE_IMAGE_DUE");
+  }
+  if (due & (telemetry::Schedule::AIR | telemetry::Schedule::SOIL)) {
+    String payload = readSensors(due);
     Serial.println("Sensors: " + payload);
     mesh.sendBroadcast(payload);
-
-    // If root, also send directly to MQTT
-    if (mesh.isRoot() && mqttClient.connected()) {
-      forwardToMqtt(payload);
-    }
+    if (uplinkConfigured && !pendingReadings.push(payload))
+      Serial.println("ERROR telemetry backlog full or storage unavailable");
+  }
+  if (uplinkConfigured && mesh.isRoot() && mqttClient.connected()) {
+    pendingReadings.sendOne(forwardToMqtt);
   }
 }

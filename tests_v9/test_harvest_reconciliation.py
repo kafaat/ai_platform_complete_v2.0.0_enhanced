@@ -152,3 +152,107 @@ def test_manual_revenue_cannot_claim_a_custody_identity(changes):
     assert RevenueRecordIn(**fields).amount == 1750
     with pytest.raises(ValidationError, match="reserved_harvest_revenue_source"):
         RevenueRecordIn(**fields, **changes)
+
+
+def _ticket(**changes):
+    return (
+        dict(
+            scale_id="scale-A",
+            ticket_id="ticket-1",
+            calibrated_at="2026-01-01T00:00:00Z",
+            calibration_valid_until="2027-01-01T00:00:00Z",
+            calibration_ref="cal-01",
+            evidence_ref="receipt",
+            source="manual_transcription",
+            net_kg=4000,
+        )
+        | changes
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"net_kg": 3999},
+        {"ticket_id": " "},
+        {"scale_id": ""},
+        {"calibrated_at": "2026-09-01T00:00:00Z"},
+        {"calibration_valid_until": "2026-06-02T00:00:00Z"},
+        {"calibration_ref": ""},
+        {"source": "authenticated_device"},
+        {"device_verified": True},
+    ],
+)
+def test_scale_ticket_requires_corresponding_mass_and_current_calibration(changes):
+    from api.harvest_models import CustodyEventCreateRequest
+
+    with pytest.raises(ValidationError):
+        CustodyEventCreateRequest(
+            event_type="harvest",
+            occurred_at="2026-06-02T00:00:00Z",
+            quantity_kg=4000,
+            event_details={"scale_ticket": _ticket(**changes)},
+        )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"input_kg": 9},
+        {"output_kg": 7.999},
+        {"waste_kg": -1},
+        {"output_kg": 0, "waste_kg": 10},
+        {"output_kg": True},
+        {"waste_kg": 0},
+        {"output_batch_id": "MILL"},
+        {"listing_id": "any"},
+    ],
+)
+def test_manufacturing_requires_exact_balance_and_distinct_batch(changes):
+    from api.harvest_models import CustodyEventCreateRequest
+
+    details = dict(
+        batch_id="mill",
+        supply_id=TENANT,
+        factory_id="mill1",
+        input_kg=10,
+        output_kg=8,
+        waste_kg=2,
+        product="flour",
+        output_batch_id="flour42",
+        evidence_ref="proof",
+    )
+    with pytest.raises(ValidationError):
+        CustodyEventCreateRequest(
+            event_type="manufacturing",
+            occurred_at="2026-06-02T00:00:00Z",
+            quantity_kg=10,
+            event_details=details | changes,
+        )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"consent": False},
+        {"consent": 1},
+        {"consent": "true"},
+        {"farmer_id": "someone_else"},
+        {"credit_score": 4},
+        {"evidence_ref": ""},
+    ],
+)
+def test_referral_consent_is_strict_and_assignment_is_server_side(changes):
+    from api.farm_ledger_amounts import CommercialCommand
+
+    data = dict(
+        kind="finance_referral",
+        membership_id=TENANT,
+        provider_id="partner",
+        purpose="inputs",
+        consent=True,
+        valid_until="2027-06-02",
+        evidence_ref="c",
+    )
+    with pytest.raises(ValidationError):
+        CommercialCommand(farm_id="farm", commercial=data | changes)

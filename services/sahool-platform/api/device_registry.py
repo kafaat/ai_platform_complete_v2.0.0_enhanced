@@ -197,12 +197,12 @@ async def device_command(conn, tenant, action, device_id, body):
     payload = json.dumps({**body, "tenant_id": tenant, "device_id": device_id}, allow_nan=False)
     try:
         async with platform_caller(conn, tenant):
-            result = await conn.fetchval(
-                "SELECT public.actuator_device_command($1::uuid,$2::text,$3::jsonb)",
-                tenant,
-                action,
-                payload,
+            sql = (
+                "SELECT public.actuator_device_batch($1::uuid,$2::text,$3::jsonb)"
+                if action in ("register_bound", "batch")
+                else "SELECT public.actuator_device_command($1::uuid,$2::text,$3::jsonb)"
             )
+            result = await conn.fetchval(sql, tenant, action, payload)
     except Exception as exc:
         status = {
             "42501": 403,
@@ -211,6 +211,7 @@ async def device_command(conn, tenant, action, device_id, body):
             "22001": 422,
             "22003": 422,
             "23505": 409,
+            "42883": 503,
         }.get(getattr(exc, "sqlstate", None))
         if status is None:
             raise

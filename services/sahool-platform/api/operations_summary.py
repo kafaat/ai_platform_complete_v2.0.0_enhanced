@@ -3,7 +3,7 @@
 دالّة تشكيل واحدة نقيّة (لا قاعدة، لا I/O) تحوّل قواميس العدّ الخام (نواتج
 COUNT/GROUP BY عبر ``tenant_connection``) إلى جسم استجابة جدار مركز العمليّات:
 إجماليّات (حقول، معدّات، أجهزة، قرارات مُدامة) + تصنيف التنبيهات النشطة بالخطورة
-(info/warning/critical) + حالة الريّ (صمّامات/جداول) + آخر نشاط + وسوم صدق.
+(info/watch/warning/critical) + حالة الريّ (صمّامات/جداول) + آخر نشاط + وسوم صدق.
 
 **نمط الصدق**: المصدر الغائب (``None`` خام من استعلام فرعيّ فشل/غاب جدوله) يُشكَّل
 صراحةً 0/None مع ``note_ar`` يوضّح غياب المصدر — لا تلفيق ولا حشو صامت. لا بيانات
@@ -15,7 +15,7 @@ COUNT/GROUP BY عبر ``tenant_connection``) إلى جسم استجابة جدا
 
 from __future__ import annotations
 
-_SEVERITIES = ("info", "warning", "critical")
+from core.alert_severity import SEVERITY_RANK
 
 
 def _as_count(value) -> int | None:
@@ -36,13 +36,13 @@ def _as_count(value) -> int | None:
 def _shape_alerts_by_severity(raw) -> tuple[dict[str, int], int, bool]:
     """قاموس عدّ التنبيهات النشطة الخام {severity: count} → تصنيف مُسوّى + إجماليّ.
 
-    يضمن ظهور المفاتيح الثلاثة (info/warning/critical) دائماً (0 إن غابت). يعيد
+    يضمن ظهور المفاتيح الأربعة (info/watch/warning/critical) دائماً (0 إن غابت). يعيد
     أيضاً علم ``available`` (False إن كان المصدر كلّه ``None`` — جدول غائب/فشل).
     """
-    by_severity = {s: 0 for s in _SEVERITIES}
+    by_severity = {s: 0 for s in SEVERITY_RANK}
     if raw is None:
         return by_severity, 0, False
-    for sev in _SEVERITIES:
+    for sev in SEVERITY_RANK:
         c = _as_count(raw.get(sev))
         by_severity[sev] = c if c is not None else 0
     total = sum(by_severity.values())

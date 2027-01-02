@@ -15,19 +15,22 @@
 
 from __future__ import annotations
 
+from core.alert_severity import SEVERITY_RANK
 from pydantic import BaseModel, Field
 
 # ─── التنبيهات الزراعيّة (Alerts) — نمط activities (v36) ──────────
 _ALERT_TYPES = {
     "low_moisture",
     "heavy_rain",
+    "drought_risk",
+    "flood_risk",
     "disease_risk",
     "heat_stress",
     "frost_risk",
     "vegetation_stress",
     "other",
 }
-_ALERT_SEVERITIES = {"info", "warning", "critical"}
+_ALERT_SEVERITIES = frozenset(SEVERITY_RANK)
 _ALERT_STATUSES = {"active", "acknowledged", "resolved"}
 
 
@@ -72,3 +75,4 @@ class AlertEvaluateResponse(BaseModel):
     skipped_existing: int
     # أنواعٌ لم تُفحَص لغياب بياناتها (مثل vegetation_stress بلا صورة معتمَدة حديثة).
     not_evaluated: list[str] = Field(default_factory=list)
+    assessment: dict = Field(default_factory=dict)

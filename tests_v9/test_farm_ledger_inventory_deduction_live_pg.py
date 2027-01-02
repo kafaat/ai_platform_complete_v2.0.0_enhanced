@@ -1210,6 +1210,138 @@ def test_lab_evidence_tenant_scope_failure_then_pass_requires_explicit_release(m
     _run(monkeypatch, case, flag=True)
 
 
+def test_lab_artifact_matches_exact_assay_and_invalidates_stock_and_field_use(monkeypatch):
+    """Same metadata, different bytes. Exercise the authority table under real RLS."""
+    from hashlib import sha256
+
+    from fastapi import HTTPException
+
+    async def case(live, router):
+        from api.inventory_models import InventoryBatchHoldRequest, InventoryLabEvidence
+        from api.routers.inventory import (
+            add_inventory_batch,
+            list_expiring_batches,
+            list_inventory_items,
+        )
+
+        actor = _user(live.tenant)
+        today = (await live.owner.fetchval("SELECT CURRENT_DATE")).isoformat()
+        doc = str(uuid.uuid4())
+        body = b"QA sample 23: reported assay"
+        evidence = InventoryLabEvidence(
+            doc_id=doc,
+            version=1,
+            laboratory="lab",
+            sample_id="23",
+            sampled_on=today,
+            reported_on=today,
+            result="pass",
+        )
+        report = evidence.model_copy(update={"content_sha256": sha256(body).hexdigest()})
+
+        async def change(action, revision, proof=None):
+            req = InventoryBatchHoldRequest(
+                batch_id=live.batch_id,
+                reason="review",
+                action=action,
+                expected_revision=revision,
+                lab_evidence=proof,
+            )
+            return await add_inventory_batch(live.item_id, req, idem=str(uuid.uuid4()), user=actor)
+
+        async def mutate(sql, *args):
+            await live.owner.execute(
+                f"UPDATE inventory_lab_artifacts SET {sql} WHERE doc_id=$1", doc, *args
+            )
+
+        try:
+            await live.owner.execute(
+                """INSERT INTO documents(doc_id,tenant_id,category,title,storage_ref)
+                   VALUES ($1,$2::uuid,'lab_result','QA','lab-report')""",
+                doc,
+                live.tenant,
+            )
+            with pytest.raises(HTTPException, match="inventory_lab_artifact_unavailable"):
+                await change("record_lab", 0, report)
+            await live.owner.execute(
+                """INSERT INTO inventory_lab_artifacts
+                   (tenant_id,doc_id,version,item_id,batch_id,storage_ref,document_bytes,assay,attested_by)
+                   VALUES($1::uuid,$2,1,$3,$4,'lab-report',$5,$6::jsonb,'document-review')""",
+                live.tenant,
+                doc,
+                live.item_id,
+                live.batch_id,
+                body,
+                evidence.model_dump_json(),
+            )
+            async with router.tenant_connection(_user(live.other_tenant)) as conn:
+                assert not await conn.fetchval(
+                    "SELECT 1 FROM inventory_lab_artifacts WHERE doc_id=$1", doc
+                )
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with router.tenant_connection(actor) as conn:
+                    await conn.execute(
+                        "UPDATE inventory_lab_artifacts SET attested_by='self' WHERE doc_id=$1", doc
+                    )
+            for bad in (
+                evidence,
+                report.model_copy(update={"sample_id": "another"}),
+                report.model_copy(update={"content_sha256": "0" * 64}),
+            ):
+                with pytest.raises(HTTPException, match="inventory_lab_artifact_unavailable"):
+                    await change("record_lab", 0, bad)
+            marked = await change("record_lab", 0, report)
+            assert marked["on_hold"] and marked["lab_evidence_basis"] == "matched_document_bytes"
+            with pytest.raises(asyncpg.PostgresError, match="inventory_lab_binding_required"):
+                await live.owner.execute(
+                    "UPDATE inventory_batches SET lab_reports='[]'::jsonb WHERE batch_id=$1",
+                    live.batch_id,
+                )
+            await mutate("document_bytes=$2", body + b" altered")
+            with pytest.raises(HTTPException, match="inventory_lab_artifact_unavailable"):
+                await change("release", 1)
+            await mutate("document_bytes=$2", body)
+            await change("release", 1)
+            assert (await list_inventory_items(user=actor))[0]["total_quantity"] == 10
+            for mismatch in (
+                "document_bytes='different'::bytea",
+                "storage_ref='other'",
+                "batch_id='other'",
+                "revoked_at=statement_timestamp()",
+            ):
+                await mutate(mismatch)
+                assert (await list_inventory_items(user=actor))[0]["total_quantity"] == 0
+                (detail,) = await list_expiring_batches(days=1, user=actor, batch_id=live.batch_id)
+                assert (
+                    detail["lab_release_invalidated"]
+                    and detail["lab_evidence_basis"] == "document_bytes_required"
+                )
+                with pytest.raises(HTTPException) as blocked:
+                    await router.create_operation_ledger_record(
+                        _request(router, live), user=actor, idem=str(uuid.uuid4())
+                    )
+                assert blocked.value.detail["reason"] == "inventory_lab_document_unavailable"
+                await mutate(
+                    "document_bytes=$2,storage_ref='lab-report',batch_id=$3,revoked_at=NULL",
+                    body,
+                    live.batch_id,
+                )
+            assert (await live.stock(), await live.operations()) == (10, 0)
+            await router.create_operation_ledger_record(
+                _request(router, live), user=actor, idem=str(uuid.uuid4())
+            )
+            assert await live.stock() == 6
+            await live.owner.execute("DELETE FROM inventory_lab_artifacts WHERE doc_id=$1", doc)
+            with pytest.raises(HTTPException, match="inventory_lab_artifact_unavailable"):
+                await change("record_lab", 2, evidence)
+            assert (await list_inventory_items(user=actor))[0]["total_quantity"] == 0
+        finally:
+            await live.owner.execute("DELETE FROM inventory_lab_artifacts WHERE doc_id=$1", doc)
+            await live.owner.execute("DELETE FROM documents WHERE doc_id=$1", doc)
+
+    _run(monkeypatch, case, flag=True)
+
+
 def test_recall_alert_atomicity_replay_visibility_and_debit_refusal(monkeypatch):
     from fastapi import HTTPException
 
@@ -1251,6 +1383,12 @@ def test_recall_alert_atomicity_replay_visibility_and_debit_refusal(monkeypatch)
             await live.owner.execute("DELETE FROM alerts WHERE alert_id=$1", collision)
             recalled = await change("recall", 0, key)
             assert recalled["on_hold"] and recalled["recall_alert_id"] == collision
+            assert recalled["recall_receipt"] == {
+                "in_app_notice": "recorded",
+                "external_delivery_verified": False,
+                "recipient_acknowledgement": None,
+                "quantity_returned": None,
+            }
             assert recalled == await change("recall", 0, key)
             (notice,) = await notices(owner)
             assert notice.alert_id == collision and live.batch_id in notice.message_ar

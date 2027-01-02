@@ -20,14 +20,14 @@ from __future__ import annotations
 import logging
 import os
 
-logger = logging.getLogger(__name__)
+from core.alert_severity import SEVERITY_RANK as _RANK
 
-_RANK = {"critical": 3, "warning": 2, "info": 1}
+logger = logging.getLogger(__name__)
 
 
 def _filter_by_severity(alerts: list[dict], min_severity: str) -> list[dict]:
-    floor = _RANK.get(min_severity, 2)
-    return [a for a in alerts if _RANK.get(a.get("severity"), 1) >= floor]
+    floor = _RANK.get(min_severity, _RANK["warning"])
+    return [a for a in alerts if _RANK.get(a.get("severity"), 0) >= floor]
 
 
 # ─── احترام تفضيلات المستخدم (channel selection) ────────────────────
@@ -65,7 +65,7 @@ def select_channels_for_user(
 
     prefs: قاموس تفضيلات (مفاتيح ``*_enabled`` + ``min_severity``) بشكل
            ``NotificationPreferences``؛ أو ``None`` لتعطيل الاحترام.
-    severity: خطورة التنبيه ("critical"/"warning"/"info").
+    severity: خطورة التنبيه ("critical"/"warning"/"watch"/"info").
     channels: قائمة القنوات المبنيّة (build_default_channels أو مُمرَّرة).
     """
     if not prefs:
@@ -76,7 +76,7 @@ def select_channels_for_user(
     min_sev = prefs.get("min_severity")
     sev_ok = True
     if min_sev:
-        sev_ok = _RANK.get(severity, 1) >= _RANK.get(min_sev, 2)
+        sev_ok = _RANK.get(severity, 0) >= _RANK.get(min_sev, _RANK["warning"])
 
     selected: list = []
     for ch in channels:

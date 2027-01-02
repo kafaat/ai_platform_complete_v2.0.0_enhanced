@@ -678,8 +678,11 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
             and sum(_number(e.get("stock_quantity")) or 0 for e in journal) >= _STOCK_EPSILON
         ):
             batch_id = entry["inventory_batch_id"]
+            from core.farm_operations_ledger import current_lab_release_sql
+
             batch = await conn.fetchrow(
-                """SELECT received_at, expiry_date FROM inventory_batches
+                f"""SELECT received_at, expiry_date, on_hold, {current_lab_release_sql(lock=True)} AS lab_valid
+                   FROM inventory_batches b
                    WHERE batch_id=$1 AND tenant_id=$2::uuid FOR UPDATE""",
                 batch_id,
                 str(user.tenant_id),
@@ -693,6 +696,13 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
                 raise HTTPException(
                     409, {"reason": "inventory_batch_expired", "batch_id": batch_id}
                 )
+            if batch["on_hold"] or not batch["lab_valid"]:
+                reason = (
+                    "inventory_batch_on_hold"
+                    if batch["on_hold"]
+                    else "inventory_lab_document_unavailable"
+                )
+                raise HTTPException(409, {"reason": reason, "batch_id": batch_id})
         changes["input_journal"] = journal
     for key in ("details", "actuals", "input_journal"):
         if key in changes:

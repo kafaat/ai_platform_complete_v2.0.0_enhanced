@@ -475,6 +475,11 @@ tables:
     writers: [field-management-service]
     readers: [sahool-platform]
     source: "migrations/v100_farm_operations_ledger.sql"
+  farm_commercial_records:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: [sahool-platform]
+    source: "migrations/v357_farm_commercial_records.sql"
   farm_digital_twin_snapshots:
     owner: raster-service
     writers: [raster-service]
@@ -858,6 +863,11 @@ tables:
     writers: [raster-service]
     readers: [sahool-platform]
     source: "migrations/v9_automation_persistence.sql"
+  inventory_lab_artifacts:
+    owner: rag-retrieval
+    writers: [rag-retrieval]
+    readers: [sahool-platform]
+    source: "migrations/v360_inventory_lab_artifacts.sql"
   inventory_batches:
     owner: sahool-platform
     writers: [sahool-platform]
@@ -1326,6 +1336,11 @@ tables:
     writers: [scout-ingest-service]
     readers: []
     source: "migrations/v272_scout_photo_retention_governance.sql"
+  scout_incident_media:
+    owner: scout-ingest-service
+    writers: [scout-ingest-service]
+    readers: []
+    source: "migrations/v359_scout_incident_media.sql"
   scout_photo_evidence:
     owner: scout-ingest-service
     writers: [scout-ingest-service]

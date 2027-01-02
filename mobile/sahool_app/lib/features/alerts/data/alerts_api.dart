@@ -4,7 +4,7 @@
 // العقود (services/sahool-platform/api):
 //   GET   /api/v1/alerts?status&severity&limit&offset   routers/alerts.py:50
 //         ⇒ list[AlertSummary] (alert_models.py: alert_id, field_id, alert_type,
-//           severity ∈ info|warning|critical, title_ar, message_ar,
+//           severity ∈ info|watch|warning|critical, title_ar, message_ar,
 //           status ∈ active|acknowledged|resolved, created_at). FIELD_VIEW.
 //   PATCH /api/v1/alerts/{id}/acknowledge                 routers/alerts.py:204
 //         ⇒ AlertSummary. FIELD_EDIT (owner/manager في مصفوفة الأدوار).

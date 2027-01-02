@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -103,6 +103,14 @@ class _Conn:
         return _Tx()
 
     async def fetchrow(self, sql, *a):
+        if "weather_automation_cache" in sql and "quality_status" in sql:
+            now = datetime.now(UTC)
+            return {
+                "as_of": now,
+                "observed_at": now - timedelta(hours=1),
+                "fetched_at": now,
+                "quality_status": None,
+            }
         if "last_ndmi_mean" in sql:  # D2b: المؤشّرات الطيفيّة (v99) + تاريخاهما (WS-D.3b)
             # نفس المشهد ⇒ نفس تاريخ الاكتساب ⇒ متوافقان زمنيّاً (سياسة الدمج).
             return {
@@ -148,8 +156,6 @@ class _Conn:
     async def fetchval(self, sql, *a):
         if "last_image_date FROM imagery_automation_fields" in sql:
             return self._today  # صورة اليوم ⇒ ثقة عالية
-        if "weather_automation_cache" in sql:
-            return 1.0  # طقس حديث (ساعة)
         if "FROM fields" in sql:
             return "t1"
         return None
@@ -455,6 +461,7 @@ async def test_approved_v156_ec_alone_escalates_salinity(core_on_path, monkeypat
         "ec_result_id": "rid-ec",
         "ec_evidence_ref": "soil_lab_results:rid-ec",
         "ec_sampled_on": date.today().isoformat(),
+        "age_days": 0.0,
         "ec_other_extract": None,
         "ec_prior_ece": None,
         "ece_unknown_prior_critical": False,
@@ -526,6 +533,7 @@ async def test_no_lab_analysis_is_unavailable_not_zero(core_on_path, monkeypatch
         "ec_result_id": None,
         "ec_evidence_ref": None,
         "ec_sampled_on": None,
+        "age_days": None,
         "ec_other_extract": None,
         "ec_prior_ece": None,
         "ece_unknown_prior_critical": False,

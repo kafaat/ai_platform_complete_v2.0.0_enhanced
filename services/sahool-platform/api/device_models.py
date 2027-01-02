@@ -4,14 +4,17 @@
 
 مكتفية ذاتيّاً: ``pydantic`` + المكتبة القياسيّة فقط، بلا أيّ اعتماد على رموز
 أخرى من ``api.main``. مستهلِكها الوحيد ``api/routers/devices.py``. النماذج
-منسوخة حرفيّاً للحفاظ على السلوك/مخطّط OpenAPI دون تغيير.
+تقبل القراءة المنفردة والدفعات ذات التوقيت المعلن على المسار نفسه.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SensorReference = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[\w.-]+$")]
 
 
 # ─── أجهزة IoT (سجلّ + صحّة + telemetry) — الطبقة ٤ (v24) ─────────
@@ -20,6 +23,20 @@ class DeviceRequest(BaseModel):
     type: str = Field(pattern="^(soil_moisture|weather_station|water_meter|camera|actuator|other)$")
     field_id: str | None = None
     firmware_version: str | None = None
+    # Field-local labels installed by a device manager. A reading cannot reassign a probe.
+    outlet_id: SensorReference | None = None
+    channel_max_cm: float | None = Field(default=None, strict=True, gt=0, lt=10**12)
+    tree_id: SensorReference | None = None
+
+    @model_validator(mode="after")
+    def _binding(self) -> DeviceRequest:
+        if (self.outlet_id or self.tree_id) and not self.field_id:
+            raise ValueError("outlet and tree probes require a field")
+        if self.outlet_id and self.tree_id:
+            raise ValueError("one device must have one installation")
+        if self.channel_max_cm is not None and not self.outlet_id:
+            raise ValueError("channel_max_cm requires an outlet")
+        return self
 
 
 class TelemetryRequest(BaseModel):
@@ -38,6 +55,18 @@ class TelemetryRequest(BaseModel):
     # معرّفُ رسالةٍ يُولّده الجهاز (اختياريّ): يجعل إعادةَ إرسالِ قراءةٍ **بلا** `recorded_at`
     # مُتطابقةَ المفتاح عند المالك بدل أن يصكّ كلُّ إعادةٍ مفتاحاً من وقت وصولها.
     message_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    outlet_id: SensorReference | None = None
+    tree_id: SensorReference | None = None
+    fruit_id: SensorReference | None = None
+    stage: SensorReference | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _single_or_batch(cls, value):
+        if isinstance(value, dict) and "readings" in value:
+            raise ValueError("use a single reading or a batch, never both")
+        return value
 
     @field_validator("value", "depth_from_cm", "depth_to_cm", mode="before")
     @classmethod
@@ -65,6 +94,17 @@ class TelemetryRequest(BaseModel):
         return self
 
 
+class BatchReading(TelemetryRequest):
+    # Reject nested tenant, device or field overrides. A batch requires stable device clocks.
+    model_config = ConfigDict(extra="forbid")
+    recorded_at: str = Field(min_length=1, max_length=64)
+
+
+class TelemetryBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    readings: list[BatchReading] = Field(min_length=1, max_length=1000)
+
+
 _DEVICE_ONLINE_WINDOW_MIN = 15  # جهاز يُعتبر online إن ظهر خلال هذه المدّة
 
 #: أقصى تقدّمٍ لـ`recorded_at` على ساعة الخادم يُقبَل انحرافَ ساعةِ جهاز. نصفُ تسامح العقد
@@ -82,7 +122,9 @@ class TelemetryTimeRejected(ValueError):
         self.detail = detail
 
 
-def resolve_recorded_at(raw: str | None, now: datetime) -> tuple[datetime, bool, float]:
+def resolve_recorded_at(
+    raw: str | None, now: datetime, *, require_offset: bool = False
+) -> tuple[datetime, bool, float]:
     """وقتُ القراءة الوحيد: ``(recorded, declared, skew_s)`` — يُحسَم **مرّةً** للصفّ والملاحظة.
 
     كان الصفُّ الخامُ يأخذ ``NOW()`` من القاعدة والملاحظةُ المُحوَّلة ``datetime.now`` من
@@ -92,6 +134,8 @@ def resolve_recorded_at(raw: str | None, now: datetime) -> tuple[datetime, bool,
     يُعلَم به ولا يُصحَّح (التصحيحُ بـ``now`` يجعل كلَّ إعادةٍ ملاحظةً مختلفة).
     """
     if not raw:
+        if require_offset:
+            raise TelemetryTimeRejected(422, "يلزم طابع زمني يتضمن المنطقة الزمنية")
         return now, False, 0.0
     # ندعم لاحقة "Z" (Zulu/UTC) الشائعة، ونطبّع الـnaive إلى UTC قبل إدخاله في عمود
     # TIMESTAMPTZ (لئلّا يُرفَض مدخل صحيح أو يُخزَّن توقيت ملتبس).
@@ -101,7 +145,13 @@ def resolve_recorded_at(raw: str | None, now: datetime) -> tuple[datetime, bool,
     except (ValueError, TypeError):
         raise TelemetryTimeRejected(400, "recorded_at غير صالح — استخدم ISO 8601") from None
     if recorded.tzinfo is None:
+        if require_offset:
+            raise TelemetryTimeRejected(422, "يلزم طابع زمني يتضمن المنطقة الزمنية")
         recorded = recorded.replace(tzinfo=UTC)
+    try:
+        recorded.astimezone(UTC)
+    except OverflowError:
+        raise TelemetryTimeRejected(422, "وقت القياس خارج النطاق") from None
     skew_s = (recorded - now).total_seconds()
     if skew_s > DEVICE_CLOCK_SKEW_TOLERANCE_S:
         raise TelemetryTimeRejected(

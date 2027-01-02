@@ -65,7 +65,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 3832 → 3831: the season list asks about the farm once, in its own query.
     # 3831 → 3821 after extracting decision context and read-side guards.
     # 3821 → 3814: move the overview query to field_context alongside measurement selection.
-    "services/sahool-platform/api/routers/fields.py": 3779,
+    "services/sahool-platform/api/routers/fields.py": 3775,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -78,7 +78,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # through api.routers.tasks.
     # 2822 → 2783 (farm scope): the point-in-field check moved to api.weather_advice, beside the
     # other helpers of the two weather save routes.
-    "services/sahool-platform/api/routers/weather.py": 2776,
+    "services/sahool-platform/api/routers/weather.py": 2765,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.

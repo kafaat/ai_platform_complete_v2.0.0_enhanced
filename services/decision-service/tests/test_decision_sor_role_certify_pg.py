@@ -21,7 +21,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 from uuid import uuid4
 
 import pytest
@@ -53,6 +53,13 @@ async def _admin():
 def _probe_url(role: str) -> str:
     p = urlparse(DB)
     db = (p.path or "/").lstrip("/") or "postgres"
+    if not p.hostname:
+        query = parse_qs(p.query)
+        host = query.get("host", [""])[0]
+        if not host.startswith("/"):
+            raise ValueError("expected a Unix socket directory")
+        endpoint = urlencode({"host": host, "port": int(query.get("port", [5432])[0])})
+        return f"postgresql://{role}:{PROBE_PASSWORD}@/{db}?{endpoint}"
     return f"postgresql://{role}:{PROBE_PASSWORD}@{p.hostname}:{p.port or 5432}/{db}"
 
 
@@ -307,3 +314,45 @@ def test_verify_review_refuses_an_rls_bound_role_instead_of_reporting_an_empty_q
             await admin.close()
 
     asyncio.run(_run())
+
+
+def test_only_the_reviewed_refresh_trigger_is_classified_as_a_non_writer(monkeypatch):
+    async def verify():
+        admin = await _admin()
+        try:
+            observed = await csr._definer_evidence(admin, csr.SOR_TABLES)
+            if not await admin.fetchval(
+                "SELECT to_regprocedure('public.queue_season_learning_refresh()') IS NOT NULL"
+            ):
+                # The isolated Decision database does not install v330.
+                assert not observed["reviewed_refresh_triggers"]
+                return
+            assert len(observed["reviewed_refresh_triggers"]) == 1
+            with monkeypatch.context() as patch:
+                patch.setattr(csr, "_REFRESH_SOURCE_SHA256", "0" * 64)
+                unrecognized = await csr._definer_evidence(admin, csr.SOR_TABLES)
+                assert not unrecognized["reviewed_refresh_triggers"]
+                assert any(
+                    r["function"] == "queue_season_learning_refresh"
+                    for r in unrecognized["security_definer_writers"]
+                )
+            for change in (
+                "ALTER FUNCTION public.queue_season_learning_refresh() SET search_path = pg_catalog",
+                "ALTER TABLE public.recommendation_outcomes DISABLE TRIGGER recommendation_outcome_learning_refresh",
+            ):
+                tx = admin.transaction()
+                await tx.start()
+                try:
+                    await admin.execute(change)
+                    altered = await csr._definer_evidence(admin, csr.SOR_TABLES)
+                    assert not altered["reviewed_refresh_triggers"]
+                    assert any(
+                        r["function"] == "queue_season_learning_refresh"
+                        for r in altered["security_definer_writers"]
+                    )
+                finally:
+                    await tx.rollback()
+        finally:
+            await admin.close()
+
+    asyncio.run(verify())

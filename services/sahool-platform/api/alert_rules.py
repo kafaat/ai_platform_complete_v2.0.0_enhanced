@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+from core.alert_severity import SEVERITY_RANK
 from core.thresholds import (
     FROST_CRITICAL_C,
     FROST_RISK_C,
@@ -140,6 +141,12 @@ class FieldAlertContext:
     # خطّ أساس NDVI المتوقَّع/الصحّيّ للمقارنة — يُورّده النواة (أرضيّة متوقّعة
     # لطور النموّ أو قراءة سابقة). None ⇒ لا تقييم (لا نُلفّق مرجعاً غائباً).
     ndvi_baseline: float | None = None
+    # Water hazards require their own evidence. rain_mm_3d may be a forecast
+    # fallback for the disease rule and must never establish an antecedent event.
+    season_id: str | None = None
+    weather_point_covered: bool | None = None
+    historical_rain_mm_3d: float | None = None
+    forecast_peak_daily_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -266,22 +273,24 @@ def _heat_stress(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert |
     )
 
 
-SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+def previous_severity(told: tuple, active: list[tuple]) -> str | None:
+    """Highest active grade of the same matter. Free-form alert titles distinguish 'other'."""
+    kind, _, title = told
+    return max(
+        (
+            level
+            for known, level, named in active
+            if known == kind and (kind != "other" or title == named)
+        ),
+        key=lambda level: SEVERITY_RANK.get(level, -1),
+        default=None,
+    )
 
 
 def says_nothing_new(told: tuple, active: list[tuple]) -> bool:
-    """Whether an active alert of a field already tells this: ``(type, severity, title)``.
-
-    The same matter at the same severity or a worse one. A warning still open does not hold back
-    the critical alert that follows it. ``other`` is many matters: there the title names them.
-    """
-    kind, severity, title = told
-    return any(
-        kind == known
-        and (kind != "other" or title == named)
-        and SEVERITY_RANK.get(severity, 0) <= SEVERITY_RANK.get(level, 0)
-        for known, level, named in active
-    )
+    """Suppress repeats and downgrades. Each increase creates its own auditable alert."""
+    prior = previous_severity(told, active)
+    return prior is not None and SEVERITY_RANK.get(told[1], 0) <= SEVERITY_RANK.get(prior, 0)
 
 
 def _frost_risk(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert | None:
@@ -336,6 +345,88 @@ def _vegetation_stress(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedA
     )
 
 
+# These are local agricultural screening rules. They require multiple lines of
+# evidence and do not diagnose a regional drought or predict inundated hectares.
+HAZARD_RULES_VERSION = "field-water-hazards.v1"
+
+
+def _known_nonnegative(number) -> bool:
+    return type(number) in (float, int) and 0 <= number < math.inf
+
+
+def hazard_gaps(ctx: FieldAlertContext) -> dict[str, list[str]]:
+    """An incomplete window, outside point or unknown season is never an all-clear."""
+    gaps = []
+    if not ctx.season_id:
+        gaps.append("active_season_required")
+    if ctx.weather_point_covered is not True:
+        gaps.append(
+            "point_outside_field"
+            if ctx.weather_point_covered is False
+            else "field_geometry_missing"
+        )
+    if not _known_nonnegative(ctx.historical_rain_mm_3d):
+        gaps.append("historical_rain_incomplete")
+    if not (
+        _known_nonnegative(ctx.forecast_rain_mm)
+        and _known_nonnegative(ctx.forecast_peak_daily_mm)
+        and ctx.forecast_peak_daily_mm <= ctx.forecast_rain_mm
+    ):
+        gaps.append("forecast_rain_incomplete")
+    dry = gaps.copy()
+    if (
+        ctx.soil_moisture_unit_kind != "available_pct"
+        or not _known_nonnegative(ctx.soil_moisture_pct)
+        or ctx.soil_moisture_pct > 100
+    ):
+        dry.append("eligible_soil_moisture_required")
+    return {"drought_risk": dry, "flood_risk": gaps}
+
+
+def _drought_risk(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert | None:
+    """No rain in both windows plus low measured available water. Never use an irrigation proxy."""
+    if hazard_gaps(ctx)["drought_risk"]:
+        return None
+    if (
+        ctx.historical_rain_mm_3d != 0
+        or ctx.forecast_rain_mm != 0
+        or ctx.soil_moisture_pct >= t.LOW_MOISTURE_SOIL_PCT
+    ):
+        return None
+    flowering = ctx.growth_stage == _REPRODUCTIVE_STAGE
+    return GeneratedAlert(
+        alert_type="drought_risk",
+        severity="warning" if flowering else "watch",
+        title_ar="احتمال جفاف زراعيّ",
+        message_ar=(
+            f"الماء المتاح {ctx.soil_moisture_pct:.1f}٪. لا مطر في سجل الأيام الثلاثة الماضية "
+            "أو توقعات الأيام الثلاثة المقبلة عند نقطة الحقل. "
+            + ("المحصول في طور التزهير. " if flowering else "")
+            + "تحقّق من رطوبة الجذور ومصدر المياه ميدانياً."
+        ),
+    )
+
+
+def _flood_risk(ctx: FieldAlertContext, t: AlertThresholds) -> GeneratedAlert | None:
+    """Heavy antecedent rain plus another heavy day. No claim about catchment runoff."""
+    if hazard_gaps(ctx)["flood_risk"]:
+        return None
+    peak = ctx.forecast_peak_daily_mm
+    previous = ctx.historical_rain_mm_3d
+    if min(previous, peak) <= 0 or min(previous, peak) < t.HEAVY_RAIN_MM:
+        return None
+    return GeneratedAlert(
+        alert_type="flood_risk",
+        severity="warning" if peak >= t.HEAVY_RAIN_CRITICAL_MM else "watch",
+        title_ar="احتمال سيول أو غمر محلّي",
+        message_ar=(
+            f"مطر الأيام الثلاثة الماضية {previous:.1f} مم، وأعلى توقع يومي عند نقطة الحقل "
+            f"{peak:.1f} مم. راقب تحذيرات الجهات المختصة وتجنّب مجاري السيول. "
+            "لا تتوفر خريطة لمساحة الغمر."
+        ),
+    )
+
+
 # ترتيب التقييم ثابت — يحدّد ترتيب التنبيهات المُولَّدة (متوقَّع في الاختبارات).
 _RULES = (
     _low_moisture,
@@ -344,6 +435,8 @@ _RULES = (
     _heat_stress,
     _frost_risk,
     _vegetation_stress,
+    _drought_risk,
+    _flood_risk,
 )
 
 
@@ -438,9 +531,10 @@ def alert_types_without_data(ctx: FieldAlertContext) -> list[str]:
 
     Vegetation stress needs an approved image of the last days and the season's stage.
     """
+    missing = []
     if ctx.ndvi_current is None or ctx.ndvi_baseline is None:
-        return ["vegetation_stress"]
-    return []
+        missing.append("vegetation_stress")
+    return missing + [name for name, gaps in hazard_gaps(ctx).items() if gaps]
 
 
 def field_run_summary(
@@ -450,6 +544,7 @@ def field_run_summary(
     skipped: int = 0,
     not_evaluated: list[str] | None = None,
     error: str | None = None,
+    assessment: dict | None = None,
 ) -> dict:
     """يبني سطر ملخّص تقييم تنبيهات حقل واحد ضمن تشغيل «كلّ الحقول».
 
@@ -457,6 +552,8 @@ def field_run_summary(
     وقيم created/skipped=0 (تدهور رشيق: لا يُسقط بقيّة الحقول).
     """
     row: dict = {"field_id": field_id, "created": int(created), "skipped": int(skipped)}
+    if assessment is not None:
+        row["assessment"] = assessment
     if not_evaluated:  # أنواعٌ لم تُفحَص لغياب بياناتها: ليست «ضمن الحدود»
         row["not_evaluated"] = list(not_evaluated)
     if error is not None:

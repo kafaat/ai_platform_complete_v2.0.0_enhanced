@@ -62,6 +62,44 @@ def apply_crop_scope(detections: list[dict], crop: str | None) -> list[dict]:
     return detections
 
 
+def assess_damage(detections: list[dict], damage_pct: float | None, *, ambiguous: bool) -> dict:
+    """Provisional scouting bands, never a diagnosis or a treatment instruction.
+
+    The scout estimates the affected fraction of examined plant tissue.
+    Box occupancy and model confidence are not fractions of damaged tissue.
+    Keep the taxonomy's hazard grade separate from measured damage.
+    """
+    if damage_pct is not None and (
+        type(damage_pct) not in (int, float) or not 0 <= damage_pct <= 100
+    ):
+        raise ValueError("invalid damage percentage")
+    targets = {d.get("class_name") for d in detections if d.get("crop_scope") == "in_scope"}
+    attributable = (
+        not ambiguous
+        and len(targets) == 1
+        and None not in targets
+        and all(
+            d.get("crop_scope") == "in_scope" and 0.8 < d.get("confidence", 0) <= 1
+            for d in detections
+        )
+    )
+    band = None
+    if attributable and damage_pct:
+        band = "low" if damage_pct < 5 else "medium" if damage_pct < 25 else "high"
+    needs_review = band in (None, "high")
+    return {
+        "scale": "scout_visual_pct_v1",
+        "source": "scout_reported" if damage_pct is not None else "not_observed",
+        "damage_pct": damage_pct,
+        "severity": band,
+        "requires_expert_review": needs_review,
+        "next_step": "expert_review"
+        if needs_review
+        else ("repeat_survey" if band == "medium" else "monitor"),
+        "treatment_authorized": False,
+    }
+
+
 def load_label_manifest(path: str | os.PathLike, known_labels) -> tuple[tuple[str, str], ...]:
     """Read and validate a label manifest from disk."""
     try:

@@ -38,7 +38,7 @@ def test_full_counts_yield_totals_and_severity():
     assert out["totals"]["iot_devices"] == 12
     assert out["totals"]["decision_records"] == 7
     assert out["totals"]["active_alerts"] == 6  # 2+3+1
-    assert out["alerts"]["by_severity"] == {"info": 2, "warning": 3, "critical": 1}
+    assert out["alerts"]["by_severity"] == {"info": 2, "watch": 0, "warning": 3, "critical": 1}
     assert out["alerts"]["active_total"] == 6
     assert out["alerts"]["available"] is True
     assert out["irrigation"] == {"valves": 4, "schedules": 2, "available": True}
@@ -70,7 +70,7 @@ def test_missing_sources_produce_zero_none_and_note():
         "active_alerts": 0,
     }
     assert out["alerts"]["available"] is False
-    assert out["alerts"]["by_severity"] == {"info": 0, "warning": 0, "critical": 0}
+    assert out["alerts"]["by_severity"] == {"info": 0, "watch": 0, "warning": 0, "critical": 0}
     assert out["irrigation"]["available"] is False
     assert out["last_activity_at"] is None
     # note_ar صريح يذكر كلّ المصادر الغائبة.
@@ -90,7 +90,7 @@ def test_empty_counts_dict_is_safe():
 def test_partial_severity_fills_missing_keys_with_zero():
     # خطورة جزئيّة (critical فقط) ⇒ بقيّة المفاتيح 0 وليست غائبة.
     out = shape_operations_summary({"alerts_active": {"critical": 4}})
-    assert out["alerts"]["by_severity"] == {"info": 0, "warning": 0, "critical": 4}
+    assert out["alerts"]["by_severity"] == {"info": 0, "watch": 0, "warning": 0, "critical": 4}
     assert out["alerts"]["active_total"] == 4
     assert out["alerts"]["available"] is True
 

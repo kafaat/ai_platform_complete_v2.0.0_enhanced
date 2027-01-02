@@ -342,6 +342,10 @@ BEGIN
   IF to_regclass('public.scouting_pins') IS NOT NULL THEN
     GRANT SELECT ON scouting_pins TO sahool_ingest;
   END IF;
+  IF to_regclass('public.scout_incident_media') IS NOT NULL THEN
+    GRANT SELECT, INSERT ON scout_incident_media TO sahool_ingest;
+    REVOKE UPDATE, DELETE, TRUNCATE ON scout_incident_media FROM sahool_ingest;
+  END IF;
   IF to_regclass('public.scout_photo_evidence') IS NOT NULL THEN
     GRANT SELECT, INSERT ON scout_photo_evidence TO sahool_ingest;
     REVOKE UPDATE, DELETE, TRUNCATE ON scout_photo_evidence FROM sahool_ingest;

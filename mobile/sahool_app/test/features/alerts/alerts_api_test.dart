@@ -18,6 +18,20 @@ AlertsApi apiWith(FakeAdapter a) => AlertsApi(
 
 void main() {
   group('alerts endpoints', () {
+    test('watch sits between warning and info and gaps are visible', () {
+      final watch = AlertSeverity.parse('watch');
+      expect(AlertSeverity.filterable, contains(watch));
+      expect(watch.rank, greaterThan(AlertSeverity.warning.rank));
+      expect(watch.rank, lessThan(AlertSeverity.info.rank));
+      final result = EvaluateResult.fromJson({
+        'created': [],
+        'not_evaluated': ['flood_risk', 'drought_risk'],
+      });
+      expect(result.summaryAr, contains('جفاف'));
+      expect(result.summaryAr, contains('السيول'));
+      expect(result.summaryAr, isNot(contains('ضمن الحدود')));
+    });
+
     test(
       'list sends the filters the server knows and parses AlertSummary',
       () async {

@@ -221,37 +221,48 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
     # R-DX02: weather age counts from the older of the fetch and the reading's own observation
     # instant (``data_json.observed_at_epoch``, written by ``WeatherAutomation.refresh_all``).
     # Counting from ``fetched_at`` alone let a re-fetch of an old reading read as fresh.
-    # LEAST skips NULL, so a row without a usable epoch keeps the fetch age; the nested CASE
-    # keeps a malformed value from ever raising (the type is checked before the cast).
-    # v309: the cell's cache is shared between the tenants registered in it, so a fetch made
-    # before this field's own registration (one another tenant's row caused) does not count.
-    weather_age_hours = await conn.fetchval(
-        "SELECT EXTRACT(EPOCH FROM (NOW() - LEAST(c.fetched_at, "
-        "CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN "
-        "CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000 "
-        "THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END))) / 3600.0 "
-        "FROM weather_automation_cache c "
-        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
-        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-        "ORDER BY c.fetched_at DESC LIMIT 1",
+    # Age, provenance and quality must describe the very same cache version.
+    # The nested CASE keeps an untrusted JSON timestamp away from a failing cast.
+    # The shared cache cannot be used before this field's own registration (v309).
+    weather = await conn.fetchrow(
+        """SELECT now() AS as_of, c.fetched_at,
+                  CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN
+                  CASE WHEN (c.data_json->>'observed_at_epoch')::numeric BETWEEN 0 AND 32503680000
+                  THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END AS observed_at,
+                  c.data_json->>'quality_status' AS quality_status
+             FROM weather_automation_cache c
+             JOIN weather_automation_locations l ON l.location_key = c.location_key
+            WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL
+              AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)
+            ORDER BY c.fetched_at DESC, c.location_key LIMIT 1""",
         field_id,
     )
-    # The weather owner's quality declaration on the same row (absent on rows written before
-    # it was carried). Only a declared string counts.
-    weather_quality = await conn.fetchval(
-        "SELECT c.data_json->>'quality_status' "
-        "FROM weather_automation_cache c "
-        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
-        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-        "ORDER BY c.fetched_at DESC LIMIT 1",
-        field_id,
-    )
+    weather_quality = weather["quality_status"] if weather else None
+    observed = weather["observed_at"] if weather else None
+    fetched = weather["fetched_at"] if weather else None
+    weather_age_hours = None
+    if weather:
+        oldest = min(fetched, observed) if observed else fetched
+        weather_age_hours = (weather["as_of"] - oldest).total_seconds() / 3600
+    weather_freshness = {
+        "observed_at": observed.isoformat() if observed else None,
+        "fetched_at": fetched.isoformat() if fetched else None,
+        "observation_age_seconds": (weather["as_of"] - observed).total_seconds()
+        if observed
+        else None,
+        "fetch_age_seconds": (weather["as_of"] - fetched).total_seconds() if fetched else None,
+        "age_hours": weather_age_hours,
+        "fallback_reason": "cache_missing"
+        if not weather
+        else "observation_time_unknown"
+        if not observed
+        else None,
+    }
     return {
         "last_image_date": last_image_date,
         "latest_soil_sampled_on": soil_sampled_on,
-        "weather_age_hours": float(weather_age_hours) if weather_age_hours is not None else None,
+        "weather_age_hours": weather_age_hours,
+        "weather_freshness": weather_freshness,
         "weather_quality_status": weather_quality if isinstance(weather_quality, str) else None,
         "ndvi_mean": float(ndvi_mean) if ndvi_mean is not None else None,
         "ndvi_date": ndvi_date,
@@ -870,6 +881,7 @@ async def recompute_field_state(
         today=evaluation_date,
     )
     state = resolve_field_state(field_id, **inputs).to_dict()
+    state["weather_freshness"] = fresh.get("weather_freshness")
     state["inputs"] = inputs  # شفافيّة التدقيق: المصادر التي دخلت القرار
     # Stage D: قيمة NDVI الحقيقيّة (صورة معتمَدة عبر raster: قمر أو درون) —
     # معلوماتيّة لا تُغيّر صلاحيّة القرار (تغيير عتبات أغرونوميّة يحتاج تحقّقاً
@@ -878,6 +890,7 @@ async def recompute_field_state(
     state["remote_sensing"] = {
         "available": _ndvi is not None,
         "ndvi_mean": _ndvi,
+        "age_days": inputs["ndvi_age_days"],
         "ndvi_date": fresh["ndvi_date"].isoformat() if fresh.get("ndvi_date") else None,
         "source": "raster-service (satellite or drone)" if _ndvi is not None else None,
     }
@@ -885,6 +898,7 @@ async def recompute_field_state(
     state["soil_lab"] = {
         "available": fresh.get("soil_lab_source") is not None,
         "source": fresh.get("soil_lab_source"),
+        "age_days": inputs["soil_age_days"],
         "ec_dsm": fresh.get("soil_ec"),
         "ec_source": fresh.get("soil_ec_source"),
         "ec_result_id": fresh.get("soil_ec_result_id"),

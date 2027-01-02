@@ -61,3 +61,17 @@ describe('what the evaluation did not look at', () => {
     expect(screen.getByText(/لم يُفحَص إجهاد الغطاء النباتيّ في 3 حقل/)).toBeInTheDocument();
   });
 });
+
+it('shows missing hazard evidence and the ages behind a partial field assessment', () => {
+  answer(mocks.evaluate, {
+    created: [], skipped_existing: 0, not_evaluated: ['drought_risk', 'flood_risk'],
+    assessment: { freshness: { weather: { is_stale: true, age_seconds: 7200 }, soil: { used: false, age_seconds: 21600 } } },
+  });
+  render(<AlertSystemPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'تقييم التنبيهات الآن' }));
+  const note = screen.getByText(/تعذّر تقييم خطر جفاف/);
+  expect(note).toHaveTextContent('خطر السيول والغمر');
+  expect(note).toHaveTextContent('2.0 ساعة');
+  expect(note).toHaveTextContent('6.0 ساعة');
+  expect(note).not.toHaveTextContent('ضمن الحدود');
+});

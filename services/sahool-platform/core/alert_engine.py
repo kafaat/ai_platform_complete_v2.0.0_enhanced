@@ -22,13 +22,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.alert_severity import SEVERITY_RANK
 from core.salinity_policy import critical_ece_ar
 from shared.agronomy.crop_salinity import LEACHING_CHECKS_AR
 
 CRITICAL = "critical"
 WARNING = "warning"
 INFO = "info"
-_SEVERITY_RANK = {CRITICAL: 3, WARNING: 2, INFO: 1}
 
 # عتبات (قابلة للمعايرة)
 _SALINITY_RISK = 0.75
@@ -206,10 +206,10 @@ def evaluate_alerts(
 
 def summarize_alerts(alerts: list[dict]) -> dict:
     """ملخّص: العدد لكلّ خطورة + الأعلى أولويّة + هل يوجد حرج."""
-    by_severity = {CRITICAL: 0, WARNING: 0, INFO: 0}
+    by_severity = dict.fromkeys(SEVERITY_RANK, 0)
     for a in alerts:
         by_severity[a.get("severity", INFO)] = by_severity.get(a.get("severity", INFO), 0) + 1
-    top = max(alerts, key=lambda a: _SEVERITY_RANK.get(a.get("severity"), 0), default=None)
+    top = max(alerts, key=lambda a: SEVERITY_RANK.get(a.get("severity"), -1), default=None)
     return {
         "total": len(alerts),
         "by_severity": by_severity,

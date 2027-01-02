@@ -9,17 +9,20 @@ import { FixedSizeList, type ListChildComponentProps } from 'react-window';
 import { CheckCircle, AlertTriangle, AlertOctagon, Info, Check, X, Zap, Play } from 'lucide-react';
 import { useAlerts, useAcknowledgeAlert, useEvaluateAlerts, useRunAllAlerts } from '../hooks/useApi';
 import { useSelectedField } from '../hooks/useSelectedField';
-import type { AlertRecord } from '../services/api';
+import type { AlertRecord, AlertSeverity } from '../services/api';
 import { useAuthStore } from '../hooks/useAuth';
 import { canMutate } from '../lib/permissions';
 import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 
-type Severity = 'critical' | 'high' | 'medium' | 'low';
+type Severity = AlertSeverity;
 
 // أسماء أنواع التنبيهات (v36) بالعربيّة — للعرض حين لا يُرسَل عنوان.
 const TYPE_LABELS: Record<string, string> = {
   low_moisture: 'رطوبة منخفضة',
   heavy_rain:   'أمطار غزيرة',
+  drought_risk: 'خطر جفاف زراعيّ',
+  flood_risk:   'خطر السيول والغمر',
+  vegetation_stress: 'إجهاد الغطاء النباتيّ',
   disease_risk: 'خطر مرض',
   heat_stress:  'إجهاد حراريّ',
   frost_risk:   'خطر صقيع',
@@ -28,15 +31,15 @@ const TYPE_LABELS: Record<string, string> = {
 
 const SEVERITY_CONFIG: Record<Severity, { label: string; icon: typeof Info; color: string; bg: string; border: string }> = {
   critical: { label: 'حرج',   icon: AlertOctagon,  color: '#dc2626', bg: '#1a0000', border: '#dc262633' },
-  high:     { label: 'عالي',  icon: AlertTriangle, color: '#f97316', bg: '#1a0800', border: '#f9731633' },
-  medium:   { label: 'متوسط', icon: AlertTriangle, color: '#f59e0b', bg: '#1a1000', border: '#f59e0b33' },
-  low:      { label: 'منخفض', icon: Info,          color: '#38bdf8', bg: '#00101a', border: '#38bdf833' },
+  warning:  { label: 'تحذير',  icon: AlertTriangle, color: '#f97316', bg: '#1a0800', border: '#f9731633' },
+  watch:    { label: 'مراقبة', icon: AlertTriangle, color: '#f59e0b', bg: '#1a1000', border: '#f59e0b33' },
+  info:     { label: 'معلومة', icon: Info,          color: '#38bdf8', bg: '#00101a', border: '#38bdf833' },
 };
 
 const SEV_MAP: Record<string, Severity> = {
-  critical: 'critical', high: 'high', warning: 'medium', medium: 'medium', low: 'low', info: 'low',
+  critical: 'critical', high: 'warning', warning: 'warning', medium: 'warning', watch: 'watch', low: 'info', info: 'info',
 };
-const normSev = (s?: string): Severity => SEV_MAP[(s ?? '').toLowerCase()] ?? 'low';
+const normSev = (s?: string): Severity => SEV_MAP[(s ?? '').toLowerCase()] ?? 'info';
 
 // تفتراض القائمة (react-window): قوائم قصيرة تُعرَض كما هي (لا تغيير سلوك للحالة
 // الشائعة)؛ الأطول من العتبة تُفترَض لتفادي إثقال DOM على الأجهزة الضعيفة (سياق
@@ -97,11 +100,23 @@ export function AlertSystemPage() {
       onSuccess: (res) => {
         const c = res.created.length;
         const s = res.skipped_existing;
-        const noImage = res.not_evaluated?.includes('vegetation_stress') ?? false;
+        const gaps = res.not_evaluated ?? [];
         const result = c === 0 && s === 0
-          ? (noImage ? 'لا تنبيهات جديدة ممّا فُحص.' : 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.')
+          ? (gaps.length ? 'لا تنبيهات جديدة ممّا فُحص.' : 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.')
           : `أُنشئ ${c} تنبيه${s > 0 ? ` (مع تجاوز ${s} موجوداً مسبقاً)` : ''}.`;
-        setEvalNote(noImage ? `${result} ${NO_VEGETATION_DATA}` : result);
+        const notes = [result];
+        if (gaps.includes('vegetation_stress')) notes.push(NO_VEGETATION_DATA);
+        const risks = gaps.filter((type) => type === 'drought_risk' || type === 'flood_risk');
+        if (risks.length) notes.push(`تعذّر تقييم ${risks.map((k) => TYPE_LABELS[k]).join(' و')} لنقص البيانات.`);
+        const fresh = res.assessment?.freshness;
+        const hours = (age: number) => (age / 3600).toFixed(1);
+        if (fresh?.weather?.is_stale && fresh.weather.age_seconds != null)
+          notes.push(`بيانات الطقس قديمة، عمرها ${hours(fresh.weather.age_seconds)} ساعة.`);
+        if (fresh?.soil?.used === false && fresh.soil.age_seconds != null)
+          notes.push(`لم تُستخدم قراءة التربة، عمرها ${hours(fresh.soil.age_seconds)} ساعة.`);
+        if (fresh?.ndvi?.is_stale && fresh.ndvi.age_days != null)
+          notes.push(`عمر صورة الغطاء النباتيّ ${fresh.ndvi.age_days} يومًا.`);
+        setEvalNote(notes.join(' '));
         refetch();
       },
       onError: () => {
@@ -122,7 +137,9 @@ export function AlertSystemPage() {
         if (res.skipped_total > 0) parts.push(`تجاوز ${res.skipped_total} موجوداً`);
         if (res.fields_failed > 0) parts.push(`تعذّر ${res.fields_failed} حقل`);
         if (res.fields_not_fully_evaluated) {
-          parts.push(`لم يُفحَص إجهاد الغطاء النباتيّ في ${res.fields_not_fully_evaluated} حقل لغياب بياناته`);
+          const gaps = res.per_field.filter((row) => row.not_evaluated?.length);
+          if (gaps.length) parts.push(`لم تكتمل بيانات التقييم في ${res.fields_not_fully_evaluated} حقل`);
+          else parts.push(`لم يُفحَص إجهاد الغطاء النباتيّ في ${res.fields_not_fully_evaluated} حقل لغياب بياناته`);
         }
         setRunAllNote(parts.join(' · ') + '.');
         refetch();
@@ -169,7 +186,7 @@ export function AlertSystemPage() {
     setDismissedIds(prev => new Set(prev).add(id));
   };
 
-  const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
+  const counts: Record<Severity, number> = { critical: 0, warning: 0, watch: 0, info: 0 };
   alerts.filter(a => !a.acknowledged).forEach(a => { counts[a.severity]++; });
   const activeCount = alerts.filter(a => !a.acknowledged).length;
 

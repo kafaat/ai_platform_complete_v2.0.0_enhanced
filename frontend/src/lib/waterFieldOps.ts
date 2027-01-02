@@ -188,7 +188,7 @@ export interface WaterLabAnalysis {
 /** routers/weather.py — GET /api/v1/weather/alerts (derive_weather_alerts — نقيّ). */
 export interface WeatherAlert {
   type?: string;
-  severity?: string; // info | warning | critical
+  severity?: string; // info | watch | warning | critical
   title_ar?: string;
   detail_ar?: string;
   window?: string;
@@ -473,9 +473,10 @@ export function sensitivityColor(s: string | null | undefined): string {
   return SENSITIVITY_COLORS[s.toLowerCase()] ?? NEUTRAL;
 }
 
-/** شدّات تنبيهات الطقس (derive_weather_alerts): info/warning/critical. */
+/** شدّات تنبيهات الطقس (derive_weather_alerts): info/watch/warning/critical. */
 const ALERT_SEVERITY_COLORS: Record<string, string> = {
   info: '#7dd3fc',
+  watch: '#fde68a',
   warning: '#fdba74',
   critical: '#fca5a5',
 };

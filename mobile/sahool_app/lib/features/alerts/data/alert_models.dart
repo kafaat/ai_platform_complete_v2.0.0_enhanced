@@ -3,11 +3,12 @@
 // مُخترَع: ما لا يرسله الخادم يبقى null ويُعرَض كذلك.
 import 'package:flutter/foundation.dart';
 
-/// درجة الخطورة. الخادم يقبل info|warning|critical فقط؛ أيّ قيمة أخرى (حدث حيّ
+/// درجة الخطورة. الخادم يقبل info|watch|warning|critical فقط؛ أيّ قيمة أخرى (حدث حيّ
 /// من مصدر آخر) تُحفَظ نصّاً في [AlertItem.severityRaw] وتُعرَض «غير مصنّفة».
 enum AlertSeverity {
   critical('critical', 'حرج'),
   warning('warning', 'تحذير'),
+  watch('watch', 'مراقبة'),
   info('info', 'معلومة'),
   unknown('', 'غير مصنّفة');
 
@@ -19,8 +20,9 @@ enum AlertSeverity {
   int get rank => switch (this) {
     AlertSeverity.critical => 0,
     AlertSeverity.warning => 1,
-    AlertSeverity.info => 2,
-    AlertSeverity.unknown => 3,
+    AlertSeverity.watch => 2,
+    AlertSeverity.info => 3,
+    AlertSeverity.unknown => 4,
   };
 
   static AlertSeverity parse(String? raw) {
@@ -31,6 +33,8 @@ enum AlertSeverity {
       case 'warning':
       case 'medium':
         return AlertSeverity.warning;
+      case 'watch':
+        return AlertSeverity.watch;
       case 'info':
       case 'low':
         return AlertSeverity.info;
@@ -39,7 +43,7 @@ enum AlertSeverity {
   }
 
   /// قيم المرشِّح التي يقبلها الخادم (`severity=` في GET /api/v1/alerts).
-  static const filterable = [critical, warning, info];
+  static const filterable = [critical, warning, watch, info];
 }
 
 /// أسماء أنواع التنبيهات بالعربيّة حين لا يرسل الخادم عنواناً (مرآة الويب
@@ -47,6 +51,8 @@ enum AlertSeverity {
 const Map<String, String> kAlertTypeLabelsAr = {
   'low_moisture': 'رطوبة منخفضة',
   'heavy_rain': 'أمطار غزيرة',
+  'drought_risk': 'خطر جفاف زراعيّ',
+  'flood_risk': 'خطر السيول والغمر',
   'disease_risk': 'خطر مرض',
   'heat_stress': 'إجهاد حراريّ',
   'frost_risk': 'خطر صقيع',
@@ -192,12 +198,14 @@ class EvaluateResult {
     required this.created,
     required this.skippedExisting,
     this.vegetationUnknown = false,
+    this.waterRisksUnknown = const [],
   });
   final List<AlertItem> created;
   final int skippedExisting;
 
   /// إجهاد الغطاء النباتيّ لم يُفحَص لغياب بياناته: ليس «ضمن الحدود».
   final bool vegetationUnknown;
+  final List<String> waterRisksUnknown;
 
   factory EvaluateResult.fromJson(Map<String, dynamic> j) {
     final created = j['created'];
@@ -212,6 +220,11 @@ class EvaluateResult {
           .map((e) => AlertItem.fromJson(e.cast<String, dynamic>()))
           .toList(),
       skippedExisting: (j['skipped_existing'] as num?)?.toInt() ?? 0,
+      waterRisksUnknown: [
+        for (final name in ['drought_risk', 'flood_risk'])
+          if ((j['not_evaluated'] as List?)?.contains(name) ?? false)
+            alertTypeLabelAr(name),
+      ],
       vegetationUnknown:
           (j['not_evaluated'] as List?)?.contains('vegetation_stress') ?? false,
     );
@@ -219,12 +232,16 @@ class EvaluateResult {
 
   String get summaryAr {
     final c = created.length;
-    final unknown = vegetationUnknown
+    final vegetation = vegetationUnknown
         ? ' إجهاد الغطاء النباتيّ لم يُفحَص: لا صورة معتمَدة حديثة للحقل، '
               'أو لا موسم نشط بمرحلة معروفة.'
         : '';
+    final water = waterRisksUnknown.isEmpty
+        ? ''
+        : ' تعذّر تقييم ${waterRisksUnknown.join(' و')} لنقص البيانات.';
+    final unknown = '$vegetation$water';
     if (c == 0 && skippedExisting == 0) {
-      return vegetationUnknown
+      return unknown.isNotEmpty
           ? 'لا تنبيهات جديدة ممّا فُحص.$unknown'
           : 'لا تنبيهات جديدة — ظروف الحقل ضمن الحدود الطبيعيّة.';
     }

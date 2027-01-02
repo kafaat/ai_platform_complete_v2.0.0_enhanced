@@ -15,6 +15,8 @@ by this local calculation, and nothing is booked, approved or dispatched.
 
 from __future__ import annotations
 
+import hashlib
+from bisect import bisect_right
 from datetime import UTC, date
 from decimal import Decimal
 from math import fsum, isclose
@@ -22,7 +24,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 from core.isoxml_vrt import _VENDOR_UNITS, MachineProfile, ProductProfile
-from core.machinery_as_applied import verify_machinery_as_applied
+from core.machinery_as_applied import PassCoverage, verify_machinery_as_applied
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 from shapely.geometry import LineString, Point, Polygon, mapping, shape
 from shapely.ops import polygonize, substring, unary_union
@@ -72,6 +74,8 @@ class Sample(Record):
     accuracy_m: Metric
     active: StrictBool
     measured_rate: Metric | None = None
+    depth_cm: Metric | None = None
+    speed_m_s: Metric | None = None
     fuel_l: Metric | None = None
     energy_kwh: Metric | None = None
     fault: Name | None = None
@@ -141,7 +145,14 @@ class Profile(Record):
     operations: list[Name] = Field(min_length=1)
 
 
+class TaskEvent(Record):
+    task_id: Name
+    state: Literal["started", "interrupted", "resumed", "completed", "aborted"]
+    observed_at: AwareDatetime
+
+
 class Receipt(Record):
+    task_events: list[TaskEvent] | None = Field(default=None, min_length=1, max_length=10000)
     scope: Scope
     receipt_id: Name
     device_id: Name
@@ -159,7 +170,20 @@ class Comparison(Record):
     receipt: Receipt
 
 
+class OperatingRange(Record):
+    minimum: Metric
+    maximum: Positive
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.minimum > self.maximum:
+            raise ValueError("inverted operating range")
+        return self
+
+
 class Request(Record):
+    depth_cm: OperatingRange | None = None
+    speed_m_s: OperatingRange | None = None
     required_function: Name | None = None
     comparison: Comparison | None = None
     scope: Scope
@@ -786,8 +810,16 @@ def analyse_equipment(data: dict) -> dict:
             "pass_id": matches[0] if len(matches) == 1 else None,
             "status": "unique" if len(matches) == 1 else "ambiguous" if matches else "uncovered",
         }
+    coverage = PassCoverage(
+        field_m2=field.area,
+        uncovered_m2=field.difference(covered).area,
+        repeated_traversal_m2=max(0.0, sum(poly.area for poly, _ in strips) - covered.area),
+        track_digest=hashlib.sha256(
+            req.model_dump_json(exclude={"comparison", "yield_points"}).encode()
+        ).hexdigest(),
+    )
     return {
-        "comparison": _compare(req, targets),
+        "comparison": _compare(req, targets, coverage),
         "scope": req.scope.model_dump(),
         "preview_only": True,
         "execution_allowed": False,
@@ -800,8 +832,8 @@ def analyse_equipment(data: dict) -> dict:
         "device_identity_verified": False,
         "field_m2": field.area,
         "covered_m2": covered.area,
-        "uncovered_m2": field.difference(covered).area,
-        "repeated_traversal_m2": max(0, sum(poly.area for poly, _ in strips) - covered.area),
+        "uncovered_m2": coverage.uncovered_m2,
+        "repeated_traversal_m2": coverage.repeated_traversal_m2,
         "yield_assignments": assignments,
         "passes": passes,
         "zones": targets,
@@ -870,7 +902,48 @@ def _wheat_scenario(req, target, area_m2):
     }
 
 
-def _compare(req, targets):
+def _operating_quality(req, events):
+    """Only active half-open intervals. Never infer measured depth or speed from dose."""
+    stamps = [event.observed_at for event in events]
+    values = {"depth_cm": [], "speed_m_s": []}
+    for track in req.passes:
+        for first, last in zip(track.samples[:-1], track.samples[1:], strict=True):
+            if not first.active:
+                continue
+            if events:
+                idx = bisect_right(stamps, first.observed_at)
+                if (
+                    not idx
+                    or events[idx - 1].state not in ("started", "resumed")
+                    or (idx < len(stamps) and stamps[idx] < last.observed_at)
+                ):
+                    raise ValueError("active interval outside a running task")
+            for key, samples in values.items():
+                samples.append(getattr(first, key))
+    report = {}
+    for key, samples in values.items():
+        limits = getattr(req, key)
+        measured = [v for v in samples if v is not None]
+        if limits is None and not measured:
+            continue
+        outside = (
+            None
+            if limits is None
+            else sum(not limits.minimum <= v <= limits.maximum for v in measured)
+        )
+        report[key] = {
+            "measured_intervals": len(measured),
+            "missing_intervals": len(samples) - len(measured),
+            "limits": limits.model_dump() if limits else None,
+            "outside_limits": outside,
+            "within_limits": False
+            if outside
+            else (True if measured and len(measured) == len(samples) and limits else None),
+        }
+    return report
+
+
+def _compare(req, targets, coverage):
     """Reuse the rate tolerance contract, never promote a local file to a verified receipt."""
     contract = req.comparison
     if contract is None:
@@ -901,12 +974,15 @@ def _compare(req, targets):
             {"zone_id": z.zone_id, "rate": z.rate, "unit": req.unit} for z in req.targets
         ],
         receipt={
-            **r.model_dump(mode="json"),
+            **r.model_dump(mode="json", exclude_none=True),
             "applied_zones": rows,
             "device_identity_verified": False,
         },
         allowed_rate_variance_pct=contract.tolerance_pct,
+        expected_task_id=req.scope.operation_id if r.task_events else None,
+        pass_coverage=coverage,
     )
+    quality = _operating_quality(req, r.task_events or [])
     allowed = {
         zid: (contract.tolerance_pct / 100 + 1e-6) * z["target_m2"] for zid, z in targets.items()
     }
@@ -927,6 +1003,10 @@ def _compare(req, targets):
     return {
         "artifact_id": contract.artifact_id,
         "receipt_id": r.receipt_id,
+        "as_applied_digest": result.as_applied_digest,
+        "task": result.task,
+        "operating_quality": quality,
+        "pass_coverage": result.to_dict()["pass_coverage"],
         "limitations": [
             *result.limitations,
             *(f"zone_unevenly_treated:{zid}" for zid in sorted(uneven)),

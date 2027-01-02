@@ -378,7 +378,7 @@ export async function reconcileRun(r: Request, runId: string) {
 
 type WeatherAlert = {
   alert_type: string;
-  severity: 'info' | 'warning' | 'critical';
+  severity: keyof typeof alertLevels;
   title_ar: string;
   message_ar: string;
 };
@@ -389,9 +389,11 @@ export type WeatherReview = {
   parameters: AlertParameters;
   rows: WeatherAlert[];
   digest: string;
+  evidence: { model: string; rules_version: string; sample_digest: string; is_stale: boolean };
+  freshness: { observation_age_seconds: number | null; fetch_age_seconds: number | null };
 };
 const isDigest = (text: unknown): text is string => typeof text === 'string' && /^[0-9a-f]{64}$/.test(text);
-const alertLevels = { info: 0, warning: 1, critical: 2 };
+const alertLevels = { info: 0, watch: 1, warning: 2, critical: 3 };
 
 function validAlert(row: WeatherAlert, settings: AlertSettings) {
   return (
@@ -416,7 +418,7 @@ function alertParameters(r: Request, settings: AlertSettings): AlertParameters {
 
 export async function previewWeatherAlerts(r: Request, settings: AlertSettings): Promise<WeatherReview> {
   const parameters = alertParameters(r, settings);
-  type Preview = { dry_run: boolean; created: boolean; would_notify: WeatherAlert[]; preview_digest: string };
+  type Preview = Pick<WeatherReview, 'evidence' | 'freshness'> & { dry_run: boolean; created: boolean; would_notify: WeatherAlert[]; preview_digest: string };
   const data = await request(r, 'register', (config) =>
     kongApi.post<Preview>('/api/v1/weather/alerts/notify', { ...parameters, dry_run: true }, config),
   );
@@ -424,10 +426,23 @@ export async function previewWeatherAlerts(r: Request, settings: AlertSettings):
     data.dry_run === true &&
       data.created === false &&
       isDigest(data.preview_digest) &&
+      isDigest(data.evidence?.sample_digest) &&
+      nonempty(data.evidence.rules_version) &&
+      nonempty(data.evidence.model) &&
+      typeof data.evidence.is_stale === 'boolean' &&
+      (data.freshness?.observation_age_seconds === null || finite(data.freshness?.observation_age_seconds)) &&
+      (data.freshness?.fetch_age_seconds === null || finite(data.freshness?.fetch_age_seconds)) &&
       Array.isArray(data.would_notify) &&
       data.would_notify.every((row) => validAlert(row, settings)),
   );
-  return { login: r.login, parameters, rows: data.would_notify, digest: data.preview_digest };
+  return {
+    login: r.login,
+    parameters,
+    rows: data.would_notify,
+    digest: data.preview_digest,
+    evidence: data.evidence,
+    freshness: data.freshness,
+  };
 }
 
 export async function createWeatherAlerts(r: Request, settings: AlertSettings, review: WeatherReview) {
@@ -445,7 +460,7 @@ export async function createWeatherAlerts(r: Request, settings: AlertSettings, r
   if (!point || point.lat !== parameters.lat || point.lon !== parameters.lon) {
     throw new ToolProblem('تغيّر موقع الحقل. أعد فتح الأدوات وعاين التنبيهات من جديد.');
   }
-  type Receipt = { created: boolean; notified: number; alerts: (WeatherAlert & { alert_id: string })[] };
+  type Receipt = { created: boolean; reviewed: boolean; preview_digest: string; notified: number; alerts: (WeatherAlert & { alert_id: string })[] };
   const data = await request(r, 'register', (config) =>
     kongApi.post<Receipt>(
       '/api/v1/weather/alerts/notify',
@@ -455,6 +470,8 @@ export async function createWeatherAlerts(r: Request, settings: AlertSettings, r
   );
   requireProof(
     data.created === true &&
+      data.reviewed === true &&
+      data.preview_digest === review.digest &&
       Array.isArray(data.alerts) &&
       data.notified === data.alerts.length &&
       data.notified <= review.rows.length &&

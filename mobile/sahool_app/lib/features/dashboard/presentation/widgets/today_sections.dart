@@ -246,6 +246,7 @@ StatusChip severityChip(String? severity) => switch (severity) {
   'high' => const StatusChip(label: 'أولويّة عالية', tone: StatusTone.danger),
   'warning' => const StatusChip(label: 'تحذير', tone: StatusTone.warning),
   'medium' => const StatusChip(label: 'متوسّط', tone: StatusTone.warning),
+  'watch' => const StatusChip(label: 'مراقبة', tone: StatusTone.info),
   'info' || 'low' => const StatusChip(label: 'للعلم', tone: StatusTone.info),
   _ => const StatusChip(label: 'غير مصنّف'),
 };

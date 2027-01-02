@@ -362,10 +362,51 @@ async def _weather(conn, inputs, now):
     }
 
 
+async def _moisture_profile(conn, scope, now, bands):
+    """Relate declared S1 depth bands to this season's latest verified root profile.
+
+    Overlap is descriptive. No aggregation of overlapping bands, implied rooting
+    depth, conversion to available water or operational eligibility is inferred.
+    """
+    profile = await conn.fetchrow(
+        """SELECT root_zone_profile_id, root_depth_m, quality_status, generated_at
+             FROM canonical_root_zone_profiles
+            WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+              AND generated_at <= $4 AND effective_at <= $4
+            ORDER BY generated_at DESC, root_zone_profile_id DESC LIMIT 1""",
+        scope.tenant_id,
+        scope.field_id,
+        scope.season_id,
+        now,
+    )
+    root = (
+        _num(profile["root_depth_m"])
+        if profile and profile["quality_status"] == "verified"
+        else None
+    )
+    depth = round(root * 100, 6) if root and root > 0 and math.isfinite(root * 100) else None
+    for band in bands:
+        top, bottom = band["depth_from_cm"], band["depth_to_cm"]
+        band["root_overlap_cm"] = (
+            round(max(0, min(depth, bottom) - top), 6) if depth is not None else None
+        )
+    return {
+        "root_zone_profile_id": profile["root_zone_profile_id"] if depth else None,
+        "profile_generated_at": profile["generated_at"].isoformat() if depth else None,
+        "root_depth_cm": depth,
+        "unit": "%VWC",
+        "bands": sorted(bands, key=lambda band: (band["depth_from_cm"], band["depth_to_cm"])),
+    }
+
+
 async def _soil(conn, inputs, now):
     rows = await conn.fetch(
-        """SELECT DISTINCT ON (o.property) o.property, o.observation_id, o.observed_at,
+        """WITH latest AS (
+             SELECT DISTINCT ON (o.property,o.depth_from_cm,o.depth_to_cm)
+                  o.property, o.observation_id, o.observed_at,
                   o.value_json, o.unit, o.source_id, o.calibration_id, o.quality_status,
+                  o.depth_from_cm,o.depth_to_cm,
+                  o.provenance->'depth_declared'='true'::jsonb AS depth_declared,
                   o.quality_flags='[]'::jsonb AS clean,
                   o.provenance->>'observed_at_source' AS timing,
                   o.provenance->>'ingest_path' AS ingest_path
@@ -374,15 +415,21 @@ async def _soil(conn, inputs, now):
               AND o.property IN ('soil_temperature','soil_moisture') AND o.received_at<=$3
               AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s
                  WHERE s.tenant_id=o.tenant_id AND s.superseded_observation_id=o.observation_id)
-            ORDER BY o.property, o.observed_at DESC, o.observation_id DESC""",
+            ORDER BY o.property,o.depth_from_cm,o.depth_to_cm,o.observed_at DESC,o.observation_id DESC
+        ), ranked AS (
+            SELECT *,row_number() OVER (PARTITION BY property ORDER BY observed_at DESC,observation_id DESC) AS place
+              FROM latest
+        ) SELECT * FROM ranked
+           WHERE place=1 OR (property='soil_moisture' AND place<=64)
+           ORDER BY property,place""",
         inputs.scope.tenant_id,
         inputs.scope.field_id,
         now,
     )
-    out = {}
+    out, bands = {}, []
     for row in rows:
         code = _SOIL[row["property"]]
-        out[code] = {"status": "invalid"}
+        out.setdefault(code, {"status": "invalid"})
         if (
             row["quality_status"] != "accepted"
             or not row["clean"]
@@ -413,7 +460,7 @@ async def _soil(conn, inputs, now):
                 value = reading.value_pct
             elif row["unit"] not in ("degC", "°C"):
                 continue
-            out[code] = checked(
+            item = checked(
                 code,
                 {"value": value},
                 row["observed_at"],
@@ -421,8 +468,23 @@ async def _soil(conn, inputs, now):
                 "soil:" + _digest(str(row["observation_id"])),
                 "auto",
             )
+            # Preserve the latest scalar and its quality gate for existing consumers.
+            if row["place"] == 1:
+                out[code] = item
+            if code == "S1" and row["depth_declared"] and item["status"] == "available":
+                bands.append(
+                    {
+                        "depth_from_cm": float(row["depth_from_cm"]),
+                        "depth_to_cm": float(row["depth_to_cm"]),
+                        "value": item["values"]["value"],
+                        "observed_at": item["observed_at"],
+                        "source_ref": item["source_ref"],
+                    }
+                )
         except (ValueError, TypeError, ArithmeticError):
             continue
+    if bands:
+        out["S1"]["depth_profile"] = await _moisture_profile(conn, inputs.scope, now, bands)
     return out
 
 
@@ -922,6 +984,8 @@ def field_facts(inputs, observed, readings, *, soil, water, sprays, stage):
             "observed_at": at,
             "unit": "stage" if code == "P1" else metadata[code]["unit"],
         }
+        if code == "S1" and readings[code].get("depth_profile"):
+            facts[code]["depth_profile"] = readings[code]["depth_profile"]
     statuses = {code: r["status"] for code, r in readings.items() if r["status"] != "available"}
     digest = _digest(
         {

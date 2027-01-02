@@ -65,6 +65,7 @@ _PIN_LINK_RACE = "pin-a-link-race"
 # so the migration owner disables the user triggers for the purge only (as the v262-v272 comments
 # describe a privileged purge), then re-enables them. Children before parents.
 _LEDGERS = (
+    "scout_incident_media",
     "scout_treatment_review_events",
     "scout_photo_human_review_events",
     "scout_tissue_custody_events",
@@ -1112,3 +1113,43 @@ async def test_grant_table_rules_hold_in_sql_under_nobypassrls(live):
         assert await none.fetchval("SELECT count(*) FROM scout_photo_field_access_grants") == 0
     finally:
         await none.close()
+
+
+async def test_incident_recording_scope_and_replay(live, monkeypatch):
+    import wave
+
+    app, s3, _ = live
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        w.writeframes(bytes(1600))
+    data = stream.getvalue()
+    path = _path().removesuffix("/photo") + "/recordings"
+    hdr = _hdr(user="expert", ctype="audio/wav", data=data)
+    async with await _client(app) as c:
+        assert (await c.post(path, content=data, headers=hdr)).status_code == 404
+        monkeypatch.setenv("SCOUT_INCIDENT_MEDIA_ENABLED", "1")
+        assert (await c.post(path, content=b"RIFF", headers=hdr)).status_code == 415
+        assert (
+            await c.post(path, content=data, headers={**hdr, "Content-Type": "video/mp4"})
+        ).status_code == 415
+        assert (
+            await c.post(path, content=data, headers={**hdr, "X-Content-SHA256": "0" * 64})
+        ).status_code == 422
+        assert not s3.objects
+        first = await c.post(path, content=data, headers=hdr)
+        assert first.status_code == 200, first.text
+        assert not first.json()["idempotent"]
+        assert (await c.post(path, content=data, headers=hdr)).json()["idempotent"]
+        assert (
+            await c.post(path.replace(_PIN, _PIN_RACE), content=data, headers=hdr)
+        ).status_code == 409
+        assert len(s3.objects) == 1
+        link = path + "/" + first.json()["evidence_id"]
+        response = await c.get(link, headers=hdr)
+        assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+        assert "scouting-recordings/v1" in response.json()["url"]
+        assert (await c.get(link, headers=_hdr(user="worker"))).status_code == 403
+        assert (await c.get(link, headers=_hdr(user="expert_b"))).status_code == 403
+        s3.fail_head = True
+        assert (await c.get(link, headers=hdr)).status_code == 503

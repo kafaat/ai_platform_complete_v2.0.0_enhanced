@@ -20,7 +20,7 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from api.alert_rules import says_nothing_new
+from api.alert_rules import GeneratedAlert
 from api.api_models import KeepsUndeclaredKeys, refuse_unbound_advice
 from api.platform_runtime import require_permission
 from api.routers.tasks import create_weather_task, relay_after_owner_write, weather_task_key
@@ -35,9 +35,11 @@ from api.weather_advice import (  # noqa: E402 — moved out (router size ratche
 )
 from api.weather_alerts import (
     derive_weather_alerts,
+    point_freshness,
     spray_observations_complete,
     weather_alert_rows_to_persist,
     weather_review_digest,
+    weather_review_evidence,
 )
 from api.weather_service_client import (
     delegated_breaker_state,
@@ -2256,8 +2258,10 @@ async def weather_operation_tile_data(
 def _point_summary(lat, lon, time, model, sample, cache_state, cache_age_s, upstream_error):
     """Keep the probe and field summary on the same weather and freshness decision."""
     # Keep stale measurements visible for hazard warnings while vetoing positive spray advice.
-    stale = weather_frame_stale(cache_state, upstream_error)
+    freshness = point_freshness(sample, cache_state, cache_age_s, upstream_error)
+    stale = freshness["is_stale"]
     return {
+        "freshness": freshness,
         "location": {"lat": lat, "lon": lon},
         "time": time,
         "model": model,
@@ -2438,7 +2442,8 @@ async def weather_alerts(
         lat=lat, lon=lon, operations="spraying", hours=hours, model=model
     )
     sample, _state, _age, _err = await _get_weather_sample_cached(lat, lon, "now", model, "alerts")
-    alerts = derive_weather_alerts(sample, plan, weather_frame_stale(_state, _err))
+    freshness = point_freshness(sample, _state, _age, _err)
+    alerts = derive_weather_alerts(sample, plan, freshness["is_stale"])
     _record_weather_observation("weather-action-recommendation", cache_state="served")
 
     # هذه النقطة عامّة (اشتقاق بإحداثيّات، بلا كتابة). لتحويل التنبيهات إلى إشعارات
@@ -2449,6 +2454,7 @@ async def weather_alerts(
         "location": {"lat": lat, "lon": lon},
         "alerts": alerts,
         "source": "open-meteo+sahool-weather-alerts",
+        "freshness": freshness,
     }
 
 
@@ -2458,7 +2464,7 @@ class WeatherAlertsNotifyRequest(BaseModel):
     lon: float = Field(..., ge=-180, le=180)
     model: str = "best_match"
     hours: str = "0,1,3,6,12,24,48"
-    min_severity: str = "warning"  # info | warning | critical
+    min_severity: Literal["info", "watch", "warning", "critical"] = "warning"
     dry_run: bool = False
     expected_preview_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
@@ -2486,76 +2492,57 @@ async def weather_alerts_notify(
     sample, _state, _age, _err = await _get_weather_sample_cached(
         req.lat, req.lon, "now", model, "alerts-notify"
     )
-    derived = derive_weather_alerts(sample, plan, weather_frame_stale(_state, _err))
+    freshness = point_freshness(sample, _state, _age, _err)
+    derived = derive_weather_alerts(sample, plan, freshness["is_stale"])
     rows = weather_alert_rows_to_persist(derived, req.min_severity)
-
-    # The digest detects stale reviews. Tenant authorization is always checked separately.
-    if req.dry_run or req.expected_preview_digest is not None:
-        digest = weather_review_digest(
-            user.tenant_id,
-            user.user_id,
-            req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
-            rows,
-        )
-        if req.dry_run:
-            _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
-            return {
-                "created": False,
-                "dry_run": True,
-                "would_notify": rows,
-                "alerts": derived,
-                "preview_digest": digest,
-            }
-        if digest != req.expected_preview_digest:
-            raise HTTPException(status_code=409, detail="تغيّرت معاينة تنبيهات الطقس. راجعها مجدداً.")
+    evidence = weather_review_evidence(sample, plan, model, freshness)
+    digest = weather_review_digest(
+        user.tenant_id,
+        user.user_id,
+        req.model_dump(exclude={"dry_run", "expected_preview_digest"}),
+        rows,
+        evidence=evidence,
+    )
+    review = {"preview_digest": digest, "evidence": evidence, "freshness": freshness}
+    if req.dry_run:
+        _record_weather_observation("weather-alerts-notify", cache_state="dry_run")
+        return {
+            "created": False,
+            "dry_run": True,
+            "would_notify": rows,
+            "alerts": derived,
+            **review,
+        }
+    if req.expected_preview_digest is not None and digest != req.expected_preview_digest:
+        raise HTTPException(status_code=409, detail="تغيّرت معاينة تنبيهات الطقس. راجعها مجدداً.")
 
     from api.farm_scope import refuse_ungranted_field
     from api.platform_runtime import (
         _active_alerts,
         _assert_field_in_tenant,
         _db_unavailable,
-        _emit_domain_event,
+        record_generated_alert,
         tenant_connection,
     )
 
     created: list[dict] = []
+    trace = {
+        "source": "weather_alerts",
+        "preview_digest": digest,
+        "reviewed": req.expected_preview_digest is not None,
+        "evidence": evidence,
+    }
     try:
         async with tenant_connection(user) as conn:
             await refuse_ungranted_field(conn, user, req.field_id)
             await _assert_field_in_tenant(conn, req.field_id)
             active = await _active_alerts(conn, user.tenant_id, req.field_id)
             for row in rows:
-                if says_nothing_new(told := tuple(row.values())[:3], active):
-                    continue
-                alert_id = "alr_" + uuid4().hex[:12]
-                await conn.execute(
-                    """INSERT INTO alerts
-                        (alert_id, tenant_id, field_id, alert_type, severity,
-                         title_ar, message_ar, status)
-                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, 'active')""",
-                    alert_id,
-                    str(user.tenant_id),
-                    req.field_id,
-                    row["alert_type"],
-                    row["severity"],
-                    row["title_ar"],
-                    row["message_ar"],
+                alert_id = await record_generated_alert(
+                    conn, user, req.field_id, GeneratedAlert(**row), active, trace
                 )
-                await _emit_domain_event(
-                    conn,
-                    user,
-                    "ALERT_CREATED",
-                    "alert",
-                    alert_id,
-                    {
-                        "severity": row["severity"],
-                        "alert_type": row["alert_type"],
-                        "field_id": req.field_id,
-                        "source": "weather_alerts",
-                    },
-                )
-                active.append(told)
-                created.append({"alert_id": alert_id, **row})
+                if alert_id:
+                    created.append({"alert_id": alert_id, **row})
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — أيّ خطأ DB ⇒ 503 موثَّق لا 500
@@ -2567,6 +2554,8 @@ async def weather_alerts_notify(
         "notified": len(created),
         "alerts": created,
         "derived_count": len(derived),
+        "reviewed": req.expected_preview_digest is not None,
+        **review,
     }
 
 

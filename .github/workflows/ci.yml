@@ -3106,12 +3106,12 @@ jobs:
             services/sahool-platform/tests/test_extension_program.py \
             services/sahool-platform/tests/test_extension_rules.py \
             services/sahool-platform/tests/test_extension_withdrawals.py \
-            -p tests_v9.required_passes --required-passes 480 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            -p tests_v9.required_passes --required-passes 487 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           TEST_ADMIN_URL="$TEST_DATABASE_ADMIN_URL" pytest -v -m integration -rs \
             services/scout-ingest-service/tests/test_media_live.py \
             services/scout-ingest-service/tests/test_evidence_ledgers_live.py \
             services/scout-ingest-service/tests/test_projection_live.py \
-            -p tests_v9.required_passes --required-passes 22 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+            -p tests_v9.required_passes --required-passes 23 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
           TEST_ADMIN_URL=postgresql://sahool_test:test_password@localhost:5433/sahool_scout_blank \
             pytest -v -m integration -rs services/scout-ingest-service/tests/test_ingest_live.py \
             services/scout-ingest-service/tests/test_season_live.py \
@@ -3147,7 +3147,9 @@ jobs:
             tests_v9/test_notification_delivery_operator.py \
             tests_v9/test_alert_investigation_live_pg.py \
             tests_v9/test_input_review_live_pg.py \
-            -p tests_v9.required_passes --required-passes 163 \
+            tests_v9/test_alert_hazards_live_pg.py \
+            tests_v9/test_device_batch_live_pg.py \
+            -p tests_v9.required_passes --required-passes 174 \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Same rules as in integration-tests: one data file, one export, one guarded pinned upload.
