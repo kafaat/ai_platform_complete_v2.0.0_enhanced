@@ -50,6 +50,8 @@ SKIP = frozenset(
         "confidence",
         "depletion_confidence",
         "ledger_age_hours",
+        "location",
+        "requested_location",
         "real_data",
         "estimated",
         "stale",

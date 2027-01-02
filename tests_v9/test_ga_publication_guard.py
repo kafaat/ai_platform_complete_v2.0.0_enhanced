@@ -339,3 +339,14 @@ def test_soil_history_is_not_a_model_claim_or_a_digest_bypass():
     assert verified_soil_layers(snapshot, field_id=FIELD)
     snapshot["soil"]["layers"][0]["depth_from_cm"] = 20
     assert not verified_soil_layers(snapshot, field_id=FIELD)
+
+
+def test_weather_station_location_is_not_a_reading():
+    from tests_v9.test_b6m4_structured_advisory import rehash
+
+    snapshot = state()
+    snapshot["weather"].update(location={"lat": 15.5}, requested_location={"lon": 44.2})
+    assert set(fact_catalog(rehash(snapshot), field_id=FIELD)) == {
+        "/weather/rain_mm",
+        "/weather/air/temperature_c",
+    }

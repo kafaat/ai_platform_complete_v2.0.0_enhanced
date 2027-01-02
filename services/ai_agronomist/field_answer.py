@@ -582,6 +582,8 @@ def field_answer(
             for key, product in products.items()
             if not _status(product, key) and any(p.startswith(f"/{key}/") for p in facts)
         }
+        if "soil" in products and verified_soil_layers(state, field_id=field_id):
+            permitted.add("soil")
         if day or topic == "inventory":
             # Dated requests already carry only the validated indices for that scene.
             if not day and "spectral" in permitted:
@@ -592,8 +594,6 @@ def field_answer(
                     if f"/spectral/indices/{ix}" in facts
                 ):
                     permitted.discard("spectral")
-            if "soil" in products and verified_soil_layers(state, field_id=field_id):
-                permitted.add("soil")
             if "soil" in permitted and any(
                 _unresolved(products["soil"], c, now)
                 for c in products["soil"].get("conflicts") or ()
