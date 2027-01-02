@@ -132,6 +132,23 @@ def test_never_silently_broaden_ndvi_query(constraint):
     assert parsed["reason_ar"]
 
 
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("انخفض NDVI في محافظة", "حدّد اسم منطقة معروفة."),
+        ("انخفض NDVI في حقول المحصول", "حدّد اسم محصول معروف."),
+        ("اعرض NDVI في إب", "اذكر انخفاض مؤشر الغطاء النباتي."),
+        ("انخفض NDVI أكثر من", "حدّد نسبة الانخفاض المطلوبة."),
+    ],
+)
+def test_incomplete_ndvi_request_cannot_set_default_scope_or_threshold(query, reason):
+    result = parse_nl_intent(query)
+    assert result["intent"] == "unsupported"
+    assert result["supported"] is False
+    assert result["slots"] == {}
+    assert result["reason_ar"] == reason
+
+
 def test_real_coffee_and_governorate_filters_survive():
     slots = parse_nl_intent("انخفض NDVI في حقول البن بإب بنسبة ٢٠٪")["slots"]
     assert (slots["crop"], slots["region"], slots["threshold_pct"]) == ("بن", "إب", 20)

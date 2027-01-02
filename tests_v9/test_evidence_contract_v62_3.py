@@ -15,7 +15,7 @@ Pure/unit (no DB, no services).
 from __future__ import annotations
 
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -258,6 +258,8 @@ if __name__ == "__main__":
 @pytest.mark.parametrize(
     "acquired,now,age",
     [
+        (datetime.fromisoformat("2027-01-02T23:30:00-03:00"), "2027-01-02", -1),
+        (datetime.fromisoformat("2027-01-03T00:30:00+03:00"), "2027-01-02", 0),
         ("2027-01-03", "2027-01-02", -1),
         ("2027-01-03T00:30:00+03:00", "2027-01-02", 0),
         ("2027-01-02T23:30:00-03:00", date(2027, 1, 2), -1),

@@ -340,6 +340,8 @@ async def test_arabic_scope_preserved_to_fixed_raster_evidence(monkeypatch, word
 @pytest.mark.parametrize(
     "index,change,reason",
     [
+        (0, None, "invalid_scene_pair"),
+        (1, None, "invalid_scene_pair"),
         (0, {"datetime": "9999-12-31"}, "future_scene_date"),
         (0, {"datetime": None}, "invalid_scene_date"),
         (1, {"datetime": "2026-02-29"}, "invalid_scene_date"),
@@ -357,7 +359,7 @@ async def test_arabic_scope_preserved_to_fixed_raster_evidence(monkeypatch, word
 )
 async def test_bad_pair_is_local_to_one_field(monkeypatch, index, change, reason):
     bad = _pair(0.2, 0.6, 0.2, 0.6, _mask())
-    bad[index].update(change)
+    bad[index] = None if change is None else {**bad[index], **change}
     good = _pair(0.2, 0.6, 0.2, 0.6, _mask())
     out = await _run(_nl(), monkeypatch, {"bad": bad, "good": good})
     assert [row["field_id"] for row in out["items"]] == ["good"]
@@ -420,6 +422,12 @@ async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
     [
         "scene_swap",
         "catalogue_swap",
+        "catalogue_bad_index",
+        "catalogue_blank_id",
+        "blank_version",
+        "foreign_scene",
+        "incomplete_mask",
+        "excluded_with_mean",
         "unidentified",
         "algorithm_version",
         "qa_mask_version",
@@ -436,7 +444,10 @@ async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
 async def test_common_mask_scene_identity(monkeypatch, issue):
     days = ["2026-11-10", "2026-10-31"]
 
+    calls = []
+
     async def read(path, *, params, **kwargs):
+        calls.append(path)
         if path.endswith("/available-dates"):
             entries = [{"date": day, "has_cog": True} for day in days]
             if issue != "unidentified":
@@ -449,6 +460,10 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
                         },
                         "ndmi": {"scene_id": "different-product"},
                     }
+            if issue == "catalogue_bad_index":
+                entries[0]["scene_by_index"]["ndvi"] = []
+            elif issue == "catalogue_blank_id":
+                entries[0]["scene_by_index"]["ndvi"]["scene_id"] = "  "
             return {"dates": entries}
         rows = [
             {
@@ -464,6 +479,8 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
         if issue == "unidentified":
             for row in rows:
                 row.pop("scene_id")
+        if issue == "blank_version":
+            rows[0]["qa_mask_version"] = "   "
         if issue == "mixed_boundaries":
             rows[0]["geometry_revision"], rows[1]["geometry_revision"] = 1, 2
         if not params.get("common_mask"):
@@ -486,6 +503,12 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
             mask["tenant_id"] = "other"
         elif issue == "mask_scene":
             scenes[0]["scene_id"] = "other"
+        elif issue == "foreign_scene":
+            scenes[0]["tenant_id"] = "other"
+        elif issue == "incomplete_mask":
+            scenes.pop()
+        elif issue == "excluded_with_mean":
+            scenes[0]["status"] = "excluded"
         elif issue == "mask_duplicate":
             scenes.append(dict(scenes[0]))
         elif issue == "bad_offset":
@@ -494,6 +517,8 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
 
     monkeypatch.setattr(rsc, "raster_get_json", read)
     got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    if issue in {"catalogue_bad_index", "catalogue_blank_id"}:
+        assert len(calls) == 1 and calls[0].endswith("/available-dates")
     if issue == "valid":
         assert [point["datetime"] for point in got] == days
     else:
@@ -506,6 +531,7 @@ async def test_common_mask_scene_identity(monkeypatch, issue):
         ({}, True),
         ({"source_uri": None}, False),
         ({"mean": 0.61}, False),
+        ({"common_mask_mean": 10**400}, False),
         ({"common_mask_mean": 1.3}, False),
         ({"scene_id": None}, False),
         ({"geometry_revision": 2}, False),
