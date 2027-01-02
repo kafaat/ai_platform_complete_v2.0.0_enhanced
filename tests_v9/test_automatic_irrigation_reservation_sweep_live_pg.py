@@ -4063,7 +4063,7 @@ async def test_passes_that_stop_a_run_at_once_tell_people_once(sealed_run, well)
     ):
         step = well.rt.RunStep("end", reason, True, look)
         await asyncio.gather(
-            *(well.rt._alert_run_stopped(well._user(), live, step) for _ in range(4))
+            *(well.rt._alert_run_stopped(well._user(), live, step) for _ in range(8))
         )
         alerts = await run.alerts()
         assert sorted(level for level, _, _ in alerts) == told

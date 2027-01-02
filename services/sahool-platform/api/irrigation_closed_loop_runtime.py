@@ -3484,8 +3484,8 @@ async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
 
     look = step.close and step.look
     severity, title, message = _run_alert(run, step.what, look=look)
-    # One alert per run: a pass that is repeated, or a second replica, finds it there. A valve that
-    # may still be open is said even when a milder alert was written before.
+    # Both alerts_pkey and v355's (tenant_id, alert_id) can win a race. Let PostgreSQL
+    # arbitrate both. An unconfirmed close still gets its own, more urgent alert.
     what = "open" if look else "stopped"
     name = uuid5(NAMESPACE_URL, f"{user.tenant_id}:{run['dispatch_authorization_id']}:{what}")
     alert_id = f"alr_{name.hex}"
@@ -3493,7 +3493,7 @@ async def _alert_run_stopped(user, run: dict[str, Any], step: RunStep) -> None:
         added = await conn.fetchval(
             "INSERT INTO alerts (alert_id, tenant_id, field_id, alert_type, severity, title_ar,"
             " message_ar, status) VALUES ($1, $2::uuid, $3, 'other', $4, $5, $6, 'active')"
-            " ON CONFLICT (alert_id) DO NOTHING RETURNING alert_id",
+            " ON CONFLICT DO NOTHING RETURNING alert_id",
             alert_id,
             str(user.tenant_id),
             run["field_id"],

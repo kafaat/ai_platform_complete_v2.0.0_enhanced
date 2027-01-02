@@ -613,7 +613,7 @@ SELECT 'alr_cf_' || l.hex || '_' || l.revision, $1::uuid, l.field_id, 'other',
        SELECT split_part(a.alert_id, '_', 3) FROM alerts a
         WHERE a.tenant_id = $1::uuid AND a.status <> 'resolved'
           AND starts_with(a.alert_id, 'alr_cf_')))
-ON CONFLICT (alert_id) DO NOTHING
+ON CONFLICT DO NOTHING  -- both alerts_pkey and v355's tenant-scoped parent key
 RETURNING alert_id, field_id, severity
 """
 )
