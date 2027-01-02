@@ -34785,7 +34785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4149a985c7c8a55c9734aac7df42576dd0410e8e2726183cc1361fb3815409ff"
+          "content": "60f8d572828051c496c213a2d6af90a018e2748daf596d3c3ee6530981305939"
         }
       ],
       "name": "services/sahool-platform/api/routers/nl_gis.py",
