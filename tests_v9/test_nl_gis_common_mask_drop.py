@@ -718,12 +718,6 @@ async def test_ndvi_budget_bound_to_selection(monkeypatch, configured, n, expect
     nl = _nl()
     monkeypatch.setenv("NL_GIS_NDVI_SCAN_FIELDS", configured)
 
-    class Db:
-        async def fetch(self, sql, *params):
-            assert params == ("بن", "إب")
-            assert sql.endswith(f"LIMIT {expected + 1}")
-            return [{"field_id": str(i)} for i in range(min(n, expected + 1))]
-
     peak = active = 0
     called = []
 
@@ -739,7 +733,11 @@ async def test_ndvi_budget_bound_to_selection(monkeypatch, configured, n, expect
 
     monkeypatch.setattr(nl, "latest_index_points", read)
     slots = {"crop": "بن", "region": "إب", "threshold_pct": 20}
-    selected = await nl._dispatch_ndvi_drop(Db(), slots)
+    sql, args, limit = nl._ndvi_selection(slots)
+    assert args == ["بن", "إب"]
+    assert sql.endswith(f"LIMIT {expected + 1}")
+    assert limit == expected
+    selected = {"scan_limit": limit, "fields": [{"field_id": str(i)} for i in range(n)]}
     monkeypatch.setenv("NL_GIS_NDVI_SCAN_FIELDS", "50" if expected == 100 else "100")
     result = await nl._raster_ndvi_drop(selected, slots, "tenant")
     assert set(called) == {str(i) for i in range(expected)}

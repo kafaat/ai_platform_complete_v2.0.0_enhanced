@@ -180,6 +180,7 @@ def test_vis_gpu_smoke(tmp_path, record_property):
         record_property(key, report[key])
 
 
+@pytest.mark.unit
 def test_masked_probabilities_cannot_become_visible_votes():
     with pytest.raises(ValueError):
         models._binary(np.ma.array([[0.2, 0.9]], mask=[[False, True]]), (1, 2))
