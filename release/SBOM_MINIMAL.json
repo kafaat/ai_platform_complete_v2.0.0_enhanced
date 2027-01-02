@@ -27845,7 +27845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "52b3ee15c19dd35b87c76af211ce6f59fcf945284302cef87aaf3bb233487e25"
+          "content": "547255a12f9425660f08844f8416dff005cfb2c1ec98d6554ac67e76f302edda"
         }
       ],
       "name": "services/raster-service/field_series.py",
@@ -28625,7 +28625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ccee4e7845cd46bacb5fe0a4086348a6532aa9381ebe578b59e9b541fa88c0c6"
+          "content": "ce88202eaed3d2c3f3974cb65bbf3ddb6d4e5a9b69936752e93c1874a7502a77"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -41545,7 +41545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0c67137e86db5d8dde80a0b150ca462a7ae61d9680b8de68c5b32b0e364e7b2f"
+          "content": "bbd077ea916205613048dbc239829f52602fa396b61d3d33969e2fd006be0492"
         }
       ],
       "name": "services/sahool-platform/tests/test_etc_dual_weather_semantics.py",
