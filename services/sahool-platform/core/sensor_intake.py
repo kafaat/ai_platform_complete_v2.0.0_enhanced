@@ -49,7 +49,17 @@ _CONCENTRATION_UNITS = {
     "dissolved_oxygen": "mg/L",
 }
 _CONCENTRATION_ALIASES = {"pm2.5": "pm2_5", "do_mg_l": "dissolved_oxygen"}
+# Field-local installations, as declared at registration. The actual upper limit
+# on open-channel level comes from the registered gauge, not a crop default.
+OUTLET_CHANNELS = frozenset({"channel_level", "gate_position"})
+TREE_CHANNELS = frozenset({"sap_flow", "fruit_diameter"})
+BOUND_CHANNELS = OUTLET_CHANNELS | TREE_CHANNELS
+_MAX_DEVICE_VALUE = 999_999_999_999.9999  # NUMERIC(16,4), not a biological threshold
 _SENSOR_RANGES = {
+    "channel_level": (0.0, _MAX_DEVICE_VALUE, "cm"),
+    "gate_position": (0.0, 100.0, "%"),
+    "sap_flow": (0.0, _MAX_DEVICE_VALUE, "L/h"),
+    "fruit_diameter": (0.0001, _MAX_DEVICE_VALUE, "mm"),
     **{key: (0.0, 2**53 - 1, unit) for key, unit in _CONCENTRATION_UNITS.items()},
     "soil_moisture": (0.0, 100.0, "%"),  # نسبة مئوية
     "soil_temperature": (-10.0, 70.0, "°C"),
@@ -82,6 +92,10 @@ _FUTURE_SKEW = timedelta(minutes=5)
 
 # ربط نوع المستشعر بـobservable_id في الجدول
 _OBSERVABLE_MAP = {
+    "channel_level": "channel_level_cm",
+    "gate_position": "gate_position_pct",
+    "sap_flow": "sap_flow_l_h",
+    "fruit_diameter": "fruit_diameter_mm",
     "soil_moisture": "soil_moisture_vol",
     "soil_temperature": "soil_temp_c",
     "air_temperature": "air_temp_c",
@@ -127,6 +141,10 @@ def ingest_reading(
     timestamp_iso: str | None = None,
     lon: float | None = None,
     lat: float | None = None,
+    outlet_id: str | None = None,
+    tree_id: str | None = None,
+    fruit_id: str | None = None,
+    stage: str | None = None,
 ) -> IntakeResult:
     """يستقبل قراءة من مستشعر ويُرجعها كـobservation موثوق أو يرفضها بسبب.
 
@@ -158,6 +176,29 @@ def ingest_reading(
     # ٣. الوحدة: المتوقّعة، أو ما يُحوَّل إليها، وإلّا فالرقم ليس هذا القياس
     lo, hi, expected_unit = _SENSOR_RANGES[sensor_type]
     warnings: list[str] = []
+    context = {}
+    if sensor_type in BOUND_CHANNELS:
+        if sensor_type in OUTLET_CHANNELS:
+            context = {"outlet_id": outlet_id}
+        else:
+            context = {"tree_id": tree_id, "stage": stage}
+            if sensor_type == "fruit_diameter":
+                context["fruit_id"] = fruit_id
+        references = (tenant_id, field_id, device_id, *context.values())
+        if (
+            not timestamp_iso
+            or any(
+                not isinstance(ref, str) or not re.fullmatch(r"[\w.-]{1,64}", ref)
+                for ref in references
+            )
+            or sum(v is not None for v in (outlet_id, tree_id, fruit_id, stage)) != len(context)
+        ):
+            return IntakeResult(
+                False, rejection_reason_ar="يلزم وقت القياس ومراجع الجهاز والحقل وموضع القياس"
+            )
+        # Case matters here (mL/h and ML/h are not interchangeable).
+        if unit != expected_unit:
+            return IntakeResult(False, rejection_reason_ar=f"وحدة القياس المطلوبة {expected_unit}")
     if sensor_type in _CONCENTRATION_UNITS:
         if not lo <= value <= hi:
             return IntakeResult(
@@ -217,6 +258,7 @@ def ingest_reading(
 
     # ٦. ابنِ observation جاهزة للجدول الموجود
     observation = {
+        **context,
         "tenant_id": tenant_id,
         "field_id": field_id,
         "observable_id": _OBSERVABLE_MAP[sensor_type],
@@ -284,6 +326,10 @@ def ingest_batch(readings: list[dict]) -> dict:
                 timestamp_iso=r.get("timestamp") or r.get("ts"),
                 lon=r.get("lon"),
                 lat=r.get("lat"),
+                outlet_id=r.get("outlet_id"),
+                tree_id=r.get("tree_id"),
+                fruit_id=r.get("fruit_id"),
+                stage=r.get("stage"),
             )
         except KeyError as e:
             rejections.append({"index": i, "reason": f"حقل ناقص: {e}"})
@@ -305,6 +351,9 @@ def ingest_batch(readings: list[dict]) -> dict:
                     obs.get("device_id"),
                     obs["observable_id"],
                     r.get("channel_id", ""),
+                    obs.get("outlet_id"),
+                    obs.get("tree_id"),
+                    obs.get("fruit_id"),
                 )
                 if all(isinstance(v, str) and v.strip() for v in stream[:4]) and isinstance(
                     stream[4], str

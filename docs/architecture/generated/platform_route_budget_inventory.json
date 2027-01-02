@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "5c850e3760a9edfd890f9e6b7e6a3ab9cb55de609912bb660fe3209c966fb09c",
+  "inventory_sha256": "c2e936776f630590a5885412b56d87fc48a7f3daad4907a4e38f87c545e060da",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "455c04697f84680fbbb8da7b79d5484ae6cb9e53d06a45d64c304fb6a740d501"
+    "policy_sha256": "eff302f07957085c45b384bf8fa142868cb2ad2909264ca82ae345c47d5a1683"
   },
   "routes": [
     {
@@ -722,7 +722,7 @@
     {
       "classification": "domain",
       "function": "list_devices",
-      "line": 191,
+      "line": 222,
       "method": "GET",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -730,7 +730,7 @@
     {
       "classification": "domain",
       "function": "devices_fleet_health",
-      "line": 454,
+      "line": 697,
       "method": "GET",
       "path": "/api/v1/devices/fleet-health",
       "source": "api/routers/devices.py"
@@ -746,7 +746,7 @@
     {
       "classification": "domain",
       "function": "list_telemetry",
-      "line": 391,
+      "line": 630,
       "method": "GET",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -946,7 +946,7 @@
     {
       "classification": "domain",
       "function": "list_operation_ledger_records",
-      "line": 275,
+      "line": 269,
       "method": "GET",
       "path": "/api/v1/farm-ledger/operations",
       "source": "api/routers/farm_operations_ledger.py"
@@ -994,7 +994,7 @@
     {
       "classification": "domain",
       "function": "farm_priority_queue",
-      "line": 210,
+      "line": 218,
       "method": "GET",
       "path": "/api/v1/farms/{farm_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -1074,7 +1074,7 @@
     {
       "classification": "domain",
       "function": "field_alerts_derived",
-      "line": 3629,
+      "line": 3625,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/alerts/derived",
       "source": "api/routers/fields.py"
@@ -1154,7 +1154,7 @@
     {
       "classification": "domain",
       "function": "field_history",
-      "line": 3408,
+      "line": 3404,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/history",
       "source": "api/routers/fields.py"
@@ -1226,7 +1226,7 @@
     {
       "classification": "domain",
       "function": "field_priority_queue",
-      "line": 162,
+      "line": 170,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/priority-queue",
       "source": "api/routers/field_priority_queue.py"
@@ -1250,7 +1250,7 @@
     {
       "classification": "domain",
       "function": "list_crop_rotations",
-      "line": 3164,
+      "line": 3160,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/rotations",
       "source": "api/routers/fields.py"
@@ -1306,7 +1306,7 @@
     {
       "classification": "domain",
       "function": "field_canonical_state",
-      "line": 3601,
+      "line": 3597,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/state",
       "source": "api/routers/fields.py"
@@ -1314,7 +1314,7 @@
     {
       "classification": "domain",
       "function": "field_state_full",
-      "line": 3655,
+      "line": 3651,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/state/full",
       "source": "api/routers/fields.py"
@@ -1370,7 +1370,7 @@
     {
       "classification": "domain",
       "function": "field_water_stress_spectral",
-      "line": 3569,
+      "line": 3565,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-stress-spectral",
       "source": "api/routers/fields.py"
@@ -1482,7 +1482,7 @@
     {
       "classification": "domain",
       "function": "list_harvest_lots",
-      "line": 370,
+      "line": 386,
       "method": "GET",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -1490,7 +1490,7 @@
     {
       "classification": "domain",
       "function": "get_traceability",
-      "line": 633,
+      "line": 662,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
       "source": "api/routers/harvest_traceability.py"
@@ -1562,7 +1562,7 @@
     {
       "classification": "domain",
       "function": "list_expiring_batches",
-      "line": 298,
+      "line": 302,
       "method": "GET",
       "path": "/api/v1/inventory/expiring",
       "source": "api/routers/inventory.py"
@@ -1570,7 +1570,7 @@
     {
       "classification": "domain",
       "function": "list_inventory_items",
-      "line": 156,
+      "line": 160,
       "method": "GET",
       "path": "/api/v1/inventory/items",
       "source": "api/routers/inventory.py"
@@ -2298,7 +2298,7 @@
     {
       "classification": "domain",
       "function": "weather_action_recommendation",
-      "line": 2355,
+      "line": 2359,
       "method": "GET",
       "path": "/api/v1/weather/action-recommendation",
       "source": "api/routers/weather.py"
@@ -2306,7 +2306,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts",
-      "line": 2420,
+      "line": 2424,
       "method": "GET",
       "path": "/api/v1/weather/alerts",
       "source": "api/routers/weather.py"
@@ -2314,7 +2314,7 @@
     {
       "classification": "domain",
       "function": "weather_current",
-      "line": 1909,
+      "line": 1911,
       "method": "GET",
       "path": "/api/v1/weather/current",
       "source": "api/routers/weather.py"
@@ -2322,7 +2322,7 @@
     {
       "classification": "domain",
       "function": "weather_env_doctor",
-      "line": 1888,
+      "line": 1890,
       "method": "GET",
       "path": "/api/v1/weather/env-doctor",
       "source": "api/routers/weather.py"
@@ -2330,7 +2330,7 @@
     {
       "classification": "domain",
       "function": "weather_field_summary",
-      "line": 2309,
+      "line": 2313,
       "method": "GET",
       "path": "/api/v1/weather/field-weather-summary",
       "source": "api/routers/weather.py"
@@ -2338,7 +2338,7 @@
     {
       "classification": "domain",
       "function": "weather_forecast",
-      "line": 1915,
+      "line": 1917,
       "method": "GET",
       "path": "/api/v1/weather/forecast",
       "source": "api/routers/weather.py"
@@ -2346,7 +2346,7 @@
     {
       "classification": "domain",
       "function": "weather_health",
-      "line": 1777,
+      "line": 1779,
       "method": "GET",
       "path": "/api/v1/weather/health",
       "source": "api/routers/weather.py"
@@ -2354,7 +2354,7 @@
     {
       "classification": "domain",
       "function": "weather_historical",
-      "line": 1921,
+      "line": 1923,
       "method": "GET",
       "path": "/api/v1/weather/historical",
       "source": "api/routers/weather.py"
@@ -2378,7 +2378,7 @@
     {
       "classification": "domain",
       "function": "weather_layers_manifest",
-      "line": 1932,
+      "line": 1934,
       "method": "GET",
       "path": "/api/v1/weather/layers",
       "source": "api/routers/weather.py"
@@ -2386,7 +2386,7 @@
     {
       "classification": "domain",
       "function": "weather_metrics_prometheus",
-      "line": 2162,
+      "line": 2164,
       "method": "GET",
       "path": "/api/v1/weather/metrics.prom",
       "source": "api/routers/weather.py"
@@ -2394,7 +2394,7 @@
     {
       "classification": "domain",
       "function": "weather_observability",
-      "line": 2131,
+      "line": 2133,
       "method": "GET",
       "path": "/api/v1/weather/observability",
       "source": "api/routers/weather.py"
@@ -2402,7 +2402,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_plan",
-      "line": 2341,
+      "line": 2345,
       "method": "GET",
       "path": "/api/v1/weather/operation-plan",
       "source": "api/routers/weather.py"
@@ -2410,7 +2410,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_tile_data",
-      "line": 2237,
+      "line": 2239,
       "method": "GET",
       "path": "/api/v1/weather/operation-tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2418,7 +2418,7 @@
     {
       "classification": "domain",
       "function": "weather_operation_window",
-      "line": 2295,
+      "line": 2299,
       "method": "GET",
       "path": "/api/v1/weather/operation-window",
       "source": "api/routers/weather.py"
@@ -2426,7 +2426,7 @@
     {
       "classification": "domain",
       "function": "weather_probe",
-      "line": 2276,
+      "line": 2280,
       "method": "GET",
       "path": "/api/v1/weather/probe",
       "source": "api/routers/weather.py"
@@ -2434,7 +2434,7 @@
     {
       "classification": "domain",
       "function": "weather_rate_limit_backend",
-      "line": 2118,
+      "line": 2120,
       "method": "GET",
       "path": "/api/v1/weather/rate-limit/backend",
       "source": "api/routers/weather.py"
@@ -2442,7 +2442,7 @@
     {
       "classification": "domain",
       "function": "weather_readyz",
-      "line": 1794,
+      "line": 1796,
       "method": "GET",
       "path": "/api/v1/weather/readyz",
       "source": "api/routers/weather.py"
@@ -2450,7 +2450,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_contract",
-      "line": 1875,
+      "line": 1877,
       "method": "GET",
       "path": "/api/v1/weather/runtime-contract",
       "source": "api/routers/weather.py"
@@ -2458,7 +2458,7 @@
     {
       "classification": "domain",
       "function": "weather_runtime_smoke_plan",
-      "line": 1901,
+      "line": 1903,
       "method": "GET",
       "path": "/api/v1/weather/runtime-smoke-plan",
       "source": "api/routers/weather.py"
@@ -2466,7 +2466,7 @@
     {
       "classification": "domain",
       "function": "weather_self_test",
-      "line": 1808,
+      "line": 1810,
       "method": "GET",
       "path": "/api/v1/weather/self-test",
       "source": "api/routers/weather.py"
@@ -2474,7 +2474,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_backend",
-      "line": 2111,
+      "line": 2113,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/backend",
       "source": "api/routers/weather.py"
@@ -2482,7 +2482,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_stats",
-      "line": 2125,
+      "line": 2127,
       "method": "GET",
       "path": "/api/v1/weather/tile-cache/stats",
       "source": "api/routers/weather.py"
@@ -2490,7 +2490,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_data",
-      "line": 2214,
+      "line": 2216,
       "method": "GET",
       "path": "/api/v1/weather/tile-data/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2498,7 +2498,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_series",
-      "line": 2763,
+      "line": 2752,
       "method": "GET",
       "path": "/api/v1/weather/tile-series/{z}/{x}/{y}",
       "source": "api/routers/weather.py"
@@ -2506,7 +2506,7 @@
     {
       "classification": "domain",
       "function": "weather_wind_source_selftest",
-      "line": 1818,
+      "line": 1820,
       "method": "GET",
       "path": "/api/v1/weather/wind-source-selftest",
       "source": "api/routers/weather.py"
@@ -3234,7 +3234,7 @@
     {
       "classification": "domain",
       "function": "register_device",
-      "line": 57,
+      "line": 62,
       "method": "POST",
       "path": "/api/v1/devices",
       "source": "api/routers/devices.py"
@@ -3242,7 +3242,7 @@
     {
       "classification": "domain",
       "function": "ingest_telemetry",
-      "line": 225,
+      "line": 416,
       "method": "POST",
       "path": "/api/v1/devices/{device_id}/telemetry",
       "source": "api/routers/devices.py"
@@ -3402,7 +3402,7 @@
     {
       "classification": "domain",
       "function": "create_operation_ledger_record",
-      "line": 132,
+      "line": 123,
       "method": "POST",
       "path": "/api/v1/farm-ledger/operations",
       "source": "api/routers/farm_operations_ledger.py"
@@ -3498,7 +3498,7 @@
     {
       "classification": "domain",
       "function": "validate_geometry",
-      "line": 3250,
+      "line": 3246,
       "method": "POST",
       "path": "/api/v1/fields/validate-geometry",
       "source": "api/routers/fields.py"
@@ -3626,7 +3626,7 @@
     {
       "classification": "domain",
       "function": "create_pin",
-      "line": 3504,
+      "line": 3500,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/pins",
       "source": "api/routers/fields.py"
@@ -3642,7 +3642,7 @@
     {
       "classification": "domain",
       "function": "prescribe_nitrogen",
-      "line": 3285,
+      "line": 3281,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/prescriptions/nitrogen",
       "source": "api/routers/fields.py"
@@ -3658,7 +3658,7 @@
     {
       "classification": "domain",
       "function": "add_crop_rotation",
-      "line": 3123,
+      "line": 3119,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/rotations",
       "source": "api/routers/fields.py"
@@ -3674,7 +3674,7 @@
     {
       "classification": "domain",
       "function": "reconcile_field_harvest",
-      "line": 680,
+      "line": 709,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
       "source": "api/routers/harvest_traceability.py"
@@ -3690,7 +3690,7 @@
     {
       "classification": "domain",
       "function": "field_timeline",
-      "line": 3388,
+      "line": 3384,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/timeline",
       "source": "api/routers/fields.py"
@@ -3698,7 +3698,7 @@
     {
       "classification": "domain",
       "function": "apply_trueup",
-      "line": 3191,
+      "line": 3187,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/trueup",
       "source": "api/routers/fields.py"
@@ -3706,7 +3706,7 @@
     {
       "classification": "domain",
       "function": "field_walk_plan",
-      "line": 3526,
+      "line": 3522,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/walk-plan",
       "source": "api/routers/fields.py"
@@ -3714,7 +3714,7 @@
     {
       "classification": "domain",
       "function": "field_walk_plan_pdf",
-      "line": 3536,
+      "line": 3532,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/walk-plan/pdf",
       "source": "api/routers/fields.py"
@@ -3746,7 +3746,7 @@
     {
       "classification": "domain",
       "function": "estimate_field_yield",
-      "line": 3314,
+      "line": 3310,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/yield-estimate",
       "source": "api/routers/fields.py"
@@ -3778,7 +3778,7 @@
     {
       "classification": "domain",
       "function": "field_zones",
-      "line": 3555,
+      "line": 3551,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/zones",
       "source": "api/routers/fields.py"
@@ -3826,7 +3826,7 @@
     {
       "classification": "domain",
       "function": "create_harvest_lot",
-      "line": 279,
+      "line": 295,
       "method": "POST",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -3834,7 +3834,7 @@
     {
       "classification": "domain",
       "function": "add_custody_event",
-      "line": 440,
+      "line": 456,
       "method": "POST",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
       "source": "api/routers/harvest_traceability.py"
@@ -3850,7 +3850,7 @@
     {
       "classification": "domain",
       "function": "create_inventory_item",
-      "line": 78,
+      "line": 82,
       "method": "POST",
       "path": "/api/v1/inventory/items",
       "source": "api/routers/inventory.py"
@@ -3858,7 +3858,7 @@
     {
       "classification": "domain",
       "function": "add_inventory_batch",
-      "line": 213,
+      "line": 217,
       "method": "POST",
       "path": "/api/v1/inventory/items/{item_id}/batches",
       "source": "api/routers/inventory.py"
@@ -4402,7 +4402,7 @@
     {
       "classification": "domain",
       "function": "weather_alerts_notify",
-      "line": 2466,
+      "line": 2472,
       "method": "POST",
       "path": "/api/v1/weather/alerts/notify",
       "source": "api/routers/weather.py"
@@ -4418,7 +4418,7 @@
     {
       "classification": "domain",
       "function": "weather_recommendation_from_operation_plan",
-      "line": 2662,
+      "line": 2651,
       "method": "POST",
       "path": "/api/v1/weather/recommendations/from-operation-plan",
       "source": "api/routers/weather.py"
@@ -4426,7 +4426,7 @@
     {
       "classification": "domain",
       "function": "weather_create_task_from_operation_plan",
-      "line": 2573,
+      "line": 2562,
       "method": "POST",
       "path": "/api/v1/weather/tasks/from-operation-plan",
       "source": "api/routers/weather.py"
@@ -4434,7 +4434,7 @@
     {
       "classification": "domain",
       "function": "weather_tile_cache_prune",
-      "line": 2178,
+      "line": 2180,
       "method": "POST",
       "path": "/api/v1/weather/tile-cache/prune",
       "source": "api/routers/weather.py"
@@ -4642,7 +4642,7 @@
     {
       "classification": "domain",
       "function": "internal_create_market_listing",
-      "line": 233,
+      "line": 245,
       "method": "POST",
       "path": "/internal/market/sales-listings",
       "source": "api/routers/harvest_traceability.py"

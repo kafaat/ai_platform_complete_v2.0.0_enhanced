@@ -152,6 +152,7 @@ async def farm(monkeypatch, request):
         yield SimpleNamespace(
             db=db,
             actor=actor,
+            farm_id=farm_id,
             field=field,
             season=season,
             lot=lot,
@@ -1486,3 +1487,405 @@ async def test_yield_is_per_harvested_hectare_not_per_field_hectare(farm):
     sealed = await router.reconcile_field_harvest(farm.field, farm.season, req, user=farm.actor)
     assert (sealed["quantity_kg"], sealed["harvested_area_ha"]) == (4000, 2)
     assert (sealed["actual_yield_t_ha"], sealed["actual_yield_kg_ha"]) == (2, 2000)
+
+
+async def _commercial(farm, kind, *, actor=None, key=None, **data):
+    req = ledger.CommercialCommand(
+        farm_id=farm.farm_id,
+        commercial=dict(kind=kind, evidence_ref=uuid4().hex, **data),
+    )
+    return await ledger.create_operation_ledger_record(
+        req, user=actor or farm.actor, idem=key or str(uuid4())
+    )
+
+
+async def _membership(farm, **overrides):
+    args = dict(
+        farmer_id=farm.actor.user_id,
+        cooperative_id="coop1",
+        valid_from=farm.day,
+        valid_until=farm.day + timedelta(days=30),
+    )
+    result = await _commercial(farm, "membership", **(args | overrides))
+    return result["commercial_id"]
+
+
+async def _supply(farm):
+    result = await _commercial(
+        farm,
+        "supply",
+        membership_id=await _membership(farm),
+        crop="wheat",
+        factory_id="mill",
+        valid_from=farm.day,
+        valid_until=farm.day + timedelta(days=20),
+    )
+    return result["commercial_id"]
+
+
+async def test_private_referral_is_subject_bound_revocable_and_local_only(farm):
+    from api.farm_ledger_amounts import read_commercial
+
+    actor = farm.actor
+    other = UserSchema(str(uuid4()), actor.tenant_id, UserRole.OWNER, "other")
+    membership_id = await _membership(farm)
+    end = farm.day + timedelta(days=10)
+    data = dict(
+        membership_id=membership_id,
+        provider_id="provider1",
+        purpose="inputs",
+        valid_until=end,
+        consent=True,
+    )
+    with pytest.raises(HTTPException, match="farmer_only"):
+        await _commercial(farm, "finance_referral", actor=other, **data)
+    with pytest.raises(HTTPException, match="outside_commercial_term"):
+        await _commercial(farm, "finance_referral", **(data | {"valid_until": farm.day}))
+    req = ledger.CommercialCommand(
+        farm_id=farm.farm_id,
+        commercial={
+            "kind": "finance_referral",
+            "evidence_ref": "consent-1",
+            **data,
+        },
+    )
+    key = str(uuid4())
+    receipt = await ledger.create_operation_ledger_record(req, user=actor, idem=key)
+    assert receipt == await ledger.create_operation_ledger_record(req, user=actor, idem=key)
+    assert receipt["external_delivery"] is receipt["credit_scoring"] is False
+    assert "provider1" not in str(receipt)
+
+    async def lookup(user):
+        async with ledger.tenant_connection(user) as conn:
+            return await read_commercial(conn, user, farm.farm_id, key)
+
+    assert (await lookup(actor))["active"]
+    with pytest.raises(HTTPException, match="commercial_record_not_found"):
+        await lookup(other)
+    with pytest.raises(HTTPException):
+        await _commercial(farm, "withdraw_referral", actor=other, referral_id=key)
+    await _commercial(farm, "withdraw_referral", referral_id=key)
+    record = await lookup(actor)
+    assert record["withdrawn"] and not record["active"]
+    with pytest.raises(HTTPException, match="duplicate_commercial_record"):
+        await _commercial(farm, "withdraw_referral", referral_id=key)
+
+
+async def test_supply_terms_farm_and_tenant_are_bound_to_approved_membership(farm):
+    membership = await _membership(farm)
+    data = dict(
+        membership_id=membership,
+        crop="wheat",
+        factory_id="mill",
+        valid_from=farm.day,
+        valid_until=farm.day + timedelta(days=31),
+    )
+    with pytest.raises(HTTPException, match="outside_commercial_term"):
+        await _commercial(farm, "supply", **data)
+    other = UserSchema(str(uuid4()), farm.actor.tenant_id, UserRole.MANAGER, "other")
+    with pytest.raises(HTTPException, match="commercial_owner_required"):
+        await _commercial(farm, "supply", actor=other, **data)
+    with pytest.raises(HTTPException, match="commercial_farm_access_denied"):
+        await _commercial(
+            farm,
+            "finance_referral",
+            actor=other,
+            membership_id=membership,
+            provider_id="p",
+            purpose="equipment",
+            consent=True,
+            valid_until=farm.day,
+        )
+    alien = UserSchema(str(uuid4()), str(uuid4()), UserRole.OWNER, "alien")
+    async with ledger.tenant_connection(alien) as conn:
+        assert not await conn.fetchval(
+            "SELECT count(*) FROM farm_commercial_records WHERE record_id=$1", membership
+        )
+
+
+def _weighing(farm):
+    return CustodyEventCreateRequest(
+        event_type="harvest",
+        quantity_kg=4000,
+        occurred_at=f"{farm.day}T08:00:00Z",
+        event_details={
+            "scale_ticket": {
+                "scale_id": "scale1",
+                "ticket_id": "ticket-123",
+                "calibrated_at": f"{farm.day}T07:00:00Z",
+                "calibration_ref": "cert-2",
+                "calibration_valid_until": f"{farm.day}T09:00:00Z",
+                "net_kg": 4000,
+                "source": "scale_export",
+                "evidence_ref": "reading-123",
+            }
+        },
+    )
+
+
+async def test_missing_ticket_registry_or_unconfirmed_owner_write_leaves_no_receipt(
+    farm, monkeypatch
+):
+    # Simulate an older registry and a lost owner acknowledgement without changing the schema.
+    class MissingProof(LiveConnection):
+        async def fetchval(self, query, *args, **kwargs):
+            if "to_regclass('uq_harvest_scale_ticket')" in query:
+                return False
+            value = await farm.db.fetchval(query, *args, **kwargs)
+            if "public.field_record_commercial(" in query:
+                return None
+            return value
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger.platform_runtime, "_DB_POOL", LiveConnection(MissingProof(farm.db)))
+        with pytest.raises(HTTPException, match="scale_ticket_registry_unavailable") as error:
+            await router.add_custody_event(farm.lot, _weighing(farm), idem=None, user=farm.actor)
+        assert error.value.status_code == 503
+        with pytest.raises(HTTPException, match="commercial_write_unconfirmed") as error:
+            await _membership(farm)
+        assert error.value.status_code == 503
+    assert not await farm.db.fetchval(
+        "SELECT 1 FROM farm_commercial_records WHERE farm_id=$1", farm.farm_id
+    )
+    assert not await farm.db.fetchval(
+        "SELECT 1 FROM custody_chain_events WHERE harvest_lot_id=$1", farm.lot
+    )
+    assert await _membership(farm)
+
+
+async def test_scale_ticket_bound_to_seal_cannot_be_used_on_another_lot(farm):
+    request = _weighing(farm)
+    one = await router.add_custody_event(farm.lot, request, idem=None, user=farm.actor)
+    assert one == await router.add_custody_event(farm.lot, request, idem=None, user=farm.actor)
+    sealed = await farm.reconcile(require_scale_tickets=True)
+    proof = sealed["weighing_provenance"][farm.lot]
+    assert proof["source"] == "reported_scale_ticket" and not proof["device_verified"]
+    assert proof["ticket"]["ticket_id"] == "ticket-123"
+    assert (await farm.review())["lots"][0]["weighing_provenance"] == proof
+    await farm.db.execute(
+        """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+           VALUES('different',$1::uuid,$2,'corn',$3,4000)""",
+        farm.actor.tenant_id,
+        farm.field,
+        farm.day,
+    )
+    with pytest.raises(HTTPException, match="duplicate_scale_ticket"):
+        await router.add_custody_event("different", request, idem=None, user=farm.actor)
+
+
+async def test_manual_scale_legacy_can_never_claim_ticket(farm):
+    await farm.event(False)
+    with pytest.raises(HTTPException, match="scale_ticket_required"):
+        await farm.reconcile(require_scale_tickets=True)
+    sealed = await farm.reconcile()
+    assert sealed["weighing_provenance"][farm.lot] == {"source": "manual", "device_verified": False}
+
+
+def _batch(farm, supply, amount=3000, **changes):
+    details = dict(
+        batch_id="manufacture1",
+        supply_id=supply,
+        factory_id="mill",
+        input_kg=amount,
+        output_batch_id="flour1",
+        product="flour",
+        output_kg=amount - 20,
+        waste_kg=20,
+        evidence_ref="batch-book",
+    )
+    return CustodyEventCreateRequest(
+        event_type="manufacturing",
+        quantity_kg=amount,
+        occurred_at=f"{farm.day}T10:00:00Z",
+        event_details=details | changes,
+    )
+
+
+async def test_manufacturing_requires_inventory_permission_and_a_new_output_identity(farm):
+    await farm.event(False)
+    supply = await _supply(farm)
+    await farm.reconcile()
+    batch = _batch(farm, supply)
+    worker = UserSchema(str(uuid4()), farm.actor.tenant_id, UserRole.WORKER, "worker")
+    async with ledger.tenant_connection(worker) as conn:
+        with pytest.raises(HTTPException, match="manufacturing_not_authorized") as error:
+            await hr.check_manufacturing_supply(
+                conn,
+                worker,
+                farm.lot,
+                batch.event_details,
+                datetime.fromisoformat(batch.occurred_at),
+            )
+        assert error.value.status_code == 403
+    same_lot = _batch(farm, supply, output_batch_id=farm.lot.upper())
+    with pytest.raises(HTTPException, match="distinct_output_batch_required") as error:
+        await router.add_custody_event(farm.lot, same_lot, idem=None, user=farm.actor)
+    assert error.value.status_code == 422
+    assert not await farm.db.fetchval(
+        "SELECT 1 FROM custody_chain_events WHERE harvest_lot_id=$1 AND event_type='manufacturing'",
+        farm.lot,
+    )
+
+
+async def test_fully_processed_lot_cannot_be_listed_for_sale(farm, monkeypatch):
+    monkeypatch.setattr(router, "verify_platform_internal_tenant", lambda *_: None)
+    await farm.event(False)
+    supply = await _supply(farm)
+    await farm.reconcile()
+    await router.add_custody_event(farm.lot, _batch(farm, supply, 4000), idem=None, user=farm.actor)
+    offer = router.MarketListingCreateRequest(
+        tenant_id=farm.actor.tenant_id,
+        harvest_lot_id=farm.lot,
+        quantity_kg=1,
+        crop_type="wheat",
+        price_per_kg_usd=1,
+    )
+    with pytest.raises(HTTPException, match="processed") as denied:
+        await router.internal_create_market_listing(offer, None)
+    assert denied.value.status_code == 409
+
+
+async def test_brand_entitlement_and_manufacturing_share_sale_reservations(farm, monkeypatch):
+    monkeypatch.setattr(router, "verify_platform_internal_tenant", lambda *_: None)
+    await farm.event(False)
+    supply = await _supply(farm)
+    end = farm.day + timedelta(days=15)
+    brand = dict(
+        brand_id="b1",
+        brand_owner="cooperative",
+        brand_name="Wheat collective",
+        harvest_lot_id=farm.lot,
+        supply_id=supply,
+        valid_from=farm.day,
+        valid_until=end,
+    )
+    with pytest.raises(HTTPException, match="brand_requires_sealed_supply_lot"):
+        await _commercial(farm, "brand_entitlement", **brand)
+    sealed = await farm.reconcile()
+    grant = await _commercial(farm, "brand_entitlement", **brand)
+    with pytest.raises(HTTPException, match="brand_identity_conflict"):
+        await _commercial(farm, "brand_entitlement", **(brand | {"brand_owner": "factory"}))
+
+    async def offer(**changes):
+        args = dict(
+            tenant_id=farm.actor.tenant_id,
+            harvest_lot_id=farm.lot,
+            brand_entitlement_id=grant["commercial_id"],
+            quantity_kg=1000,
+            crop_type="wheat",
+            price_per_kg_usd=1,
+        )
+        return await router.internal_create_market_listing(
+            router.MarketListingCreateRequest(**(args | changes)), None
+        )
+
+    for change in (
+        {"available_until": str(end + timedelta(days=1))},
+        {"crop_type": "corn"},
+        {"brand_entitlement_id": supply},
+    ):
+        with pytest.raises(HTTPException, match="brand_entitlement_not_valid_for_lot"):
+            await offer(**change)
+    for invalid in ({"batch_id": "other"}, {"harvest_lot_id": None}):
+        with pytest.raises(ValueError, match="brand_requires_single_harvest_lot"):
+            await offer(**invalid)
+    sale = await offer()
+    assert sale["brand_owner_id"] == "coop1" and sale["brand_id"] == "b1"
+    assert sale["available_until"] == str(end)
+
+    async def process(amount=3000, **changes):
+        return await router.add_custody_event(
+            farm.lot, _batch(farm, supply, amount, **changes), idem=None, user=farm.actor
+        )
+
+    with pytest.raises(HTTPException, match="manufacturing_requires_sealed_supply_lot"):
+        await process(factory_id="other")
+    with pytest.raises(HTTPException, match="محجوزة"):
+        await process(3100)
+    batch = await process(2000)
+    assert batch == await process(2000)
+    with pytest.raises(HTTPException, match="duplicate_manufacturing_batch"):
+        await process(1000)
+    await process(1000, batch_id="manufacture2", output_batch_id="flour2")
+    with pytest.raises(HTTPException) as err:
+        await offer(quantity_kg=1)
+    assert err.value.status_code == 409
+    revisited = await farm.reconcile()
+    assert revisited["harvest_digest"] == sealed["harvest_digest"]
+    assert revisited["sold_quantity_kg"] == 0 and revisited["manufacturing_input_kg"] == 3000
+    with pytest.raises(HTTPException, match="sale_outside_verified_harvest"):
+        await farm.reconcile(sales=[receipt(batch["custody_event_id"])])
+
+
+async def test_commercial_role_boundary_rejects_direct_and_foreign_commands(farm):
+    import json
+
+    import asyncpg
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from shared.owner_calls import platform_caller
+
+    tenant = farm.actor.tenant_id
+    actor = farm.actor.user_id
+    payload = json.dumps(
+        {
+            "kind": "membership",
+            "evidence_ref": "abc",
+            "farmer_id": actor,
+            "cooperative_id": "coop",
+            "valid_from": "2025-01-01",
+            "valid_until": "2026-01-01",
+        }
+    )
+    async with ledger.tenant_connection(farm.actor) as db:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.execute(
+                    """INSERT INTO farm_commercial_records
+                       (tenant_id,farm_id,record_id,actor_id,kind,valid_from,valid_until,payload)
+                       VALUES ($1,$2,$3,$4,'membership','2025-01-01','2026-01-01',$5::jsonb)""",
+                    tenant,
+                    farm.farm_id,
+                    uuid4(),
+                    actor,
+                    payload,
+                )
+        routine = "SELECT public.field_record_commercial($1::uuid,$2::text,$3::uuid,$4::jsonb)"
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.fetchval(routine, tenant, farm.farm_id, uuid4(), payload)
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with platform_caller(db, tenant):
+                await db.fetchval(routine, uuid4(), farm.farm_id, uuid4(), payload)
+        assert not await db.fetchval("SELECT 1 FROM farm_commercial_records")
+    app = FastAPI()
+    app.include_router(ledger.router)
+    for route in ledger.router.routes:
+        for dep in route.dependant.dependencies:
+            if dep.name == "user":
+                app.dependency_overrides[dep.call] = lambda: farm.actor
+    path = "/api/v1/farm-ledger/operations"
+    key = str(uuid4())
+    body = {"farm_id": farm.farm_id, "commercial": json.loads(payload)}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(path, json=body)).status_code == 428
+        mixed = {**body, "operation_type": "harvest", "operation_date": "2025-03-01"}
+        assert (await client.post(path, json=mixed)).status_code == 422
+        bad_date = {**body, "commercial": {**body["commercial"], "valid_from": 0}}
+        assert (await client.post(path, json=bad_date)).status_code == 422
+        reversed_term = {**body, "commercial": {**body["commercial"], "valid_until": "2024-12-31"}}
+        invalid = await client.post(path, json=reversed_term)
+        assert invalid.status_code == 422 and "invalid_commercial_term" in invalid.text
+        created = await client.post(path, json=body, headers={"Idempotency-Key": key})
+        assert created.status_code == 201 and created.json()["commercial_id"] == key
+        response = await client.get(path, params={"commercial_id": key, "farm_id": farm.farm_id})
+        assert response.status_code == 200 and response.json()["commercial"] == body["commercial"]
+        filters = {"commercial_id": key, "farm_id": farm.farm_id, "field_id": farm.field}
+        mixed = await client.get(path, params=filters)
+        assert mixed.status_code == 422 and mixed.json()["detail"] == "mixed_commercial_filters"
+        absent = await client.get(path, params={"commercial_id": key, "farm_id": uuid4().hex})
+        assert absent.status_code == 404 and absent.json()["detail"] == "commercial_farm_not_found"
+        farm.actor.role = UserRole.WORKER
+        denied = await client.get(path, params={"commercial_id": key, "farm_id": farm.farm_id})
+        assert denied.status_code in {403, 404}

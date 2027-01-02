@@ -207,4 +207,95 @@ def test_dual_channel_probe_to_owner_and_reviewed_workspace(monkeypatch):
                         if code == "S2":
                             assert facts["S1"]["automatic_status"] == "invalid"
 
+                    # Three simultaneous, explicitly declared depth bands must survive
+                    # packet replay, separate owner review and S1 projection independently.
+                    observed = (now + timedelta(minutes=2)).isoformat()
+                    bands = [(0, 10, 31.0), (10, 20, 24.0), (20, 40, 18.0)]
+                    packet = [
+                        {
+                            "sensor_type": "soil_moisture",
+                            "value": v,
+                            "unit": "vwc_pct",
+                            "recorded_at": observed,
+                            "depth_from_cm": top,
+                            "depth_to_cm": bottom,
+                            "calibration_id": "declared-by-device",
+                        }
+                        for top, bottom, v in bands
+                    ]
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=platform), base_url="http://platform"
+                    ) as device:
+                        for retry in (False, True):
+                            response = await device.post(
+                                f"/api/v1/devices/{identity}/telemetry", json={"readings": packet}
+                            )
+                            assert response.status_code == 201, response.text
+                            receipt = response.json()
+                            assert receipt["inserted_count"] == (0 if retry else 3)
+                            paths = receipt["agronomic_paths"]
+                            assert len({r["observation_id"] for r in paths}) == 3
+                            assert all(
+                                r["status"] == ("duplicate" if retry else "created") for r in paths
+                            )
+                    assert (await workspace(client, field))["facts"]["S1"][
+                        "automatic_status"
+                    ] == "invalid"
+                    for path in paths:
+                        sample = packet[path["index"]]
+                        review = {
+                            "source_type": "sensor",
+                            "source_id": identity,
+                            "field_id": field,
+                            "tenant_id": actor.tenant_id,
+                            "property": sample["sensor_type"],
+                            "unit": sample["unit"],
+                            "quality_status": "accepted",
+                            "calibration_id": "owner-cal-S1",
+                            "supersession_reason": "owner verified probe reference and depth",
+                            "observed_at": observed,
+                            "value": sample["value"],
+                            "depth_from_cm": sample["depth_from_cm"],
+                            "depth_to_cm": sample["depth_to_cm"],
+                            "supersedes_observation_id": path["observation_id"],
+                            "idempotency_key": str(uuid4()),
+                            "provenance": {"depth_declared": True},
+                        }
+                        response = await soil.post(
+                            "/v1/soil/observations",
+                            json=review,
+                            headers={"X-Agent-Token": token, "X-Tenant-Id": actor.tenant_id},
+                        )
+                        assert response.status_code == 201, response.text
+                    view = await workspace(client, field)
+                    profile = view["facts"]["S1"]["depth_profile"]
+                    assert profile["root_depth_cm"] is None
+                    assert all(b["root_overlap_cm"] is None for b in profile["bands"])
+                    assert [
+                        (b["depth_from_cm"], b["depth_to_cm"], b["value"]) for b in profile["bands"]
+                    ] == bands
+                    policy = await db.fetchval(
+                        """INSERT INTO crop_root_policies(
+                        tenant_id,crop_id,initial_depth_m,maximum_depth_m,policy_version,status)
+                        VALUES($1,'wheat',0.10,0.6,'test','validated') RETURNING policy_id""",
+                        actor.tenant_id,
+                    )
+                    for season, depth in [(view["season_id"], 0.25), (str(uuid4()), 0.55)]:
+                        await db.execute(
+                            """INSERT INTO canonical_root_zone_profiles(
+                            root_zone_profile_id,tenant_id,field_id,season_id,soil_hydraulic_profile_id,
+                            source_soil_profile_hash,root_policy_id,effective_at,quality_status,
+                            root_depth_m,profile_digest,payload)
+                            VALUES($1,$2,$3,$4,'test','test',$5,now(),'verified',$6,repeat('a',64),'{}')""",
+                            str(uuid4()),
+                            actor.tenant_id,
+                            field,
+                            season,
+                            policy,
+                            depth,
+                        )
+                    profile = (await workspace(client, field))["facts"]["S1"]["depth_profile"]
+                    assert profile["root_depth_cm"] == 25
+                    assert [b["root_overlap_cm"] for b in profile["bands"]] == [10, 10, 5]
+
     asyncio.run(run())

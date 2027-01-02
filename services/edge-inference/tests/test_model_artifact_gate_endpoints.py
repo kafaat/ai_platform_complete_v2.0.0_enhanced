@@ -1103,3 +1103,45 @@ def test_invalid_pest_bundle_blocks_readiness_and_inference(monkeypatch, tmp_pat
     assert ready.json()["capabilities"]["pest_detect"]["reason"] == reason
     assert result.status_code == 503, result.text
     assert result.json()["detail"]["reason"] == reason
+
+
+@pytest.mark.parametrize(
+    "pct,crop,band,step",
+    [
+        (4.99, "wheat", "low", "monitor"),
+        (5, "wheat", "medium", "repeat_survey"),
+        (25, "wheat", "high", "expert_review"),
+        (40, "coffee", None, "expert_review"),
+        (0, "wheat", None, "expert_review"),
+        (None, "wheat", None, "expert_review"),
+    ],
+)
+def test_damage_uses_scout_extent_not_box_or_model_score(
+    monkeypatch, tmp_path, pct, crop, band, step
+):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    monkeypatch.setattr(module, "get_pest_detector", lambda _bundle: _StubDetector())
+    data = {"crop": crop}
+    if pct is not None:
+        data["damage_pct"] = str(pct)
+    resp = TestClient(module.app).post(
+        "/v1/inference/pest-detect",
+        data=data,
+        files={"file": ("leaf.jpg", b"sample", "image/jpeg")},
+        headers=_HEADERS,
+    )
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["damage_assessment"]
+    assert report["severity"] == band
+    assert report["next_step"] == step
+    assert report["requires_expert_review"] is (step == "expert_review")
+    assert report["treatment_authorized"] is False
+    detection = {"class_name": "test", "confidence": 0.8, "crop_scope": "in_scope"}
+    assert module.assess_damage([detection], 25, ambiguous=False)["severity"] is None
+
+
+def test_damage_rejects_invalid_percentages_before_classification(monkeypatch, tmp_path):
+    module = _load_edge(monkeypatch, tmp_path, approve=True)
+    for pct in (-0.01, 100.01, float("nan"), float("inf"), True, "20"):
+        with pytest.raises(ValueError, match="invalid damage percentage"):
+            module.assess_damage([], pct, ambiguous=False)

@@ -91,12 +91,20 @@ def test_assemble_completeness_harvest_to_market():
 
 
 def test_event_type_and_role_constants_match_schema():
-    """ثوابت الأنواع/الأدوار تطابق قيود CHECK في v65 (مصدر حقيقة واحد)."""
+    """ثوابت الأنواع والأدوار تطابق قيود v65 وامتداد التصنيع v357."""
     from core.engines.harvest_traceability import CUSTODY_EVENT_TYPES, HANDLER_ROLES, LOT_STATUSES
 
-    assert set(CUSTODY_EVENT_TYPES) == {"harvest", "storage", "quality_check", "transport", "sales"}
+    assert set(CUSTODY_EVENT_TYPES) == {
+        "harvest",
+        "storage",
+        "quality_check",
+        "transport",
+        "sales",
+        "manufacturing",
+    }
     assert "farmer" in HANDLER_ROLES and "buyer" in HANDLER_ROLES
     assert "harvested" in LOT_STATUSES and "sold" in LOT_STATUSES
+    assert "processed" in LOT_STATUSES
 
 
 if __name__ == "__main__":

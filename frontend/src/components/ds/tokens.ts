@@ -117,7 +117,7 @@ export function severityTone(severity?: string | null): Tone {
   const s = (severity ?? '').toLowerCase();
   if (s === 'critical' || s === 'high') return 'danger';
   if (s === 'warning' || s === 'medium') return 'warn';
-  if (s === 'info' || s === 'low') return 'info';
+  if (s === 'info' || s === 'watch' || s === 'low') return 'info';
   return 'neutral';
 }
 

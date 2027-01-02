@@ -260,7 +260,15 @@ def test_a_complete_archive_window_still_totals():
     from api import field_context, weather_service_client
 
     async def _full_archive(lat, lon, *, start_date, end_date, tenant_id=None):
-        return {"days": [{"precipitation_mm": mm} for mm in (1.0, 2.0, 0.0)]}
+        from datetime import date, timedelta
+
+        start = date.fromisoformat(start_date)
+        return {
+            "days": [
+                {"date": (start + timedelta(days=n)).isoformat(), "precipitation_mm": mm}
+                for n, mm in enumerate((1.0, 2.0, 0.0))
+            ]
+        }
 
     original = weather_service_client.get_weather_historical
     weather_service_client.get_weather_historical = _full_archive

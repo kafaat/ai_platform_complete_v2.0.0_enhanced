@@ -524,3 +524,47 @@ def test_attestation_binding_never_selects_only_favorable_pairs(attested, index,
 def test_stale_consent_suppresses_sensitivity(attested):
     attested[0]["exposure_current"] = False
     assert _cohort(attested)["comparison"]["sensitivity"] == {}
+
+
+def test_reported_inputs_are_area_normalized_and_control_adjusted(study):
+    for (period, row), hours, kg in zip(study.items(), [15, 20, 40, 18], [2, 4, 6, 2], strict=True):
+        row.update(
+            labor_hours=hours,
+            labor_ref=f"hours-{period}",
+            pesticide_active_kg=kg,
+            pesticide_ref=f"sprays-{period}",
+        )
+    result = _evaluate(study)
+    assert result["current"]["labor_hours_ha"] == 10
+    assert result["control_baseline"]["pesticide_active_kg_ha"] == 3
+    assert result["reported_input_reductions"] == {
+        "labor_hours_ha": 3,
+        "pesticide_active_kg_ha": -1,
+    }
+    assert not result["causal_claim"] and result["savings_claim"]["status"] == "not_established"
+    study["current"]["pesticide_active_kg"] = 0
+    assert _evaluate(study)["reported_input_reductions"]["pesticide_active_kg_ha"] == 1
+    study["control"].update(labor_hours=None, labor_ref=None)
+    result = _evaluate(study)
+    assert result["status"] == "partial"
+    assert result["reported_input_reductions"]["labor_hours_ha"] is None
+    assert result["reported_input_reductions"]["pesticide_active_kg_ha"] == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"labor_hours": 0},
+        {"labor_hours": True, "labor_ref": "log"},
+        {"labor_hours": 2, "labor_ref": "POWER-OTHER-2025"},
+        {"pesticide_active_kg": float("inf"), "pesticide_ref": "actives"},
+        {"pesticide_active_kg": -1, "pesticide_ref": "actives"},
+        {"pesticide_ref": "actives"},
+    ],
+)
+def test_input_references_and_measurements_are_checked(study, changes):
+    assert "labor_hours" not in ImpactStudy.model_validate(study).model_dump()["current"]
+    assert "reported_input_reductions" not in _evaluate(study)
+    study["current"].update(changes)
+    with pytest.raises(ValueError):
+        _evaluate(study)

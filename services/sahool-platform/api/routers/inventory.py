@@ -21,7 +21,11 @@ from uuid import UUID
 
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserRole, UserSchema
-from core.farm_operations_ledger import LAB_STORAGE_DIGEST_SQL, current_lab_release_sql
+from core.farm_operations_ledger import (
+    LAB_STORAGE_DIGEST_SQL,
+    check_lab_artifact,
+    current_lab_release_sql,
+)
 from core.input_review import batch_distribution, commercial_identity, supplier_quality
 from core.inventory_units import stock_in_item_unit
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -310,6 +314,7 @@ async def list_expiring_batches(
                       b.production_date, b.batch_code, b.on_hold, b.hold_revision,
                       b.supplier_id IS NOT NULL AS supplier_verified,
                       b.recall_alert_id IS NOT NULL AS recalled,
+                      b.lab_reports @? '$[*].evidence.content_sha256' AS bytes_required,
                       NOT b.on_hold AND NOT {current_lab_release_sql()} AS lab_release_invalidated,
                       jsonb_array_length(b.lab_reports) AS lab_report_count
                FROM inventory_batches b
@@ -337,6 +342,13 @@ async def list_expiring_batches(
             "recalled": r["recalled"],
             "lab_release_invalidated": r["lab_release_invalidated"],
             "lab_report_count": r["lab_report_count"],
+            "lab_evidence_basis": (
+                "document_bytes_required"
+                if r["bytes_required"]
+                else "reported_metadata"
+                if r["lab_report_count"]
+                else None
+            ),
             "expiry_date": r["expiry_date"].isoformat() if r["expiry_date"] else None,
         }
         for r in rows
@@ -391,7 +403,8 @@ async def _change_batch_hold(item_id, req, idem, user):
 
         async def _work():
             row = await conn.fetchrow(
-                """SELECT on_hold, hold_revision, production_date, CURRENT_DATE AS checked_on,
+                """SELECT batch_id, on_hold, hold_revision, production_date, CURRENT_DATE AS checked_on,
+                   lab_reports @? '$[*].evidence.content_sha256' AS bytes_required,
                    recall_alert_id, (lab_reports -> -1)::text AS last_report FROM inventory_batches
                    WHERE batch_id=$1 AND tenant_id=$2::uuid AND item_id=$3 FOR UPDATE""",
                 req.batch_id,
@@ -430,13 +443,28 @@ async def _change_batch_hold(item_id, req, idem, user):
                 alert_id,
                 report,
             )
-            return {
+            receipt = {
                 "batch_id": req.batch_id,
                 "item_id": item_id,
                 "on_hold": hold,
                 "hold_revision": revision,
-                **({"recall_alert_id": alert_id} if alert_id else {}),
             }
+            if alert_id:
+                receipt["recall_alert_id"] = alert_id
+                receipt["recall_receipt"] = {
+                    "in_app_notice": "recorded",
+                    "external_delivery_verified": False,
+                    "recipient_acknowledgement": None,
+                    "quantity_returned": None,
+                }
+            if req.lab_evidence or (not hold and row["last_report"]):
+                bound = (
+                    req.lab_evidence.content_sha256 if req.lab_evidence else row["bytes_required"]
+                )
+                receipt["lab_evidence_basis"] = (
+                    "matched_document_bytes" if bound else "reported_metadata"
+                )
+            return receipt
 
         return await _idempotent(
             CommandStore(get_pool(), conn=conn),
@@ -553,6 +581,7 @@ async def _check_lab(conn, user, row, evidence):
             production_date=row["production_date"],
             checked_on=row["checked_on"],
         )
+        await check_lab_artifact(conn, tenant, row["batch_id"], evidence.model_dump_json())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if releasing:

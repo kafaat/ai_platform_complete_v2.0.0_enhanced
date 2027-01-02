@@ -1170,11 +1170,26 @@ async def read_nursery(conn, user, farm, batch, compare_to=None):
     return result
 
 
+def _request_digest(req) -> str:
+    """بصمةُ الحمولة الكاملة (JSON مرتَّب) — تُميِّز الإعادةَ الصادقة عن إعادة استعمال المفتاح."""
+    # Without a task link the digest matches receipts created before the optional task_id.
+    payload = req.model_dump(mode="json", exclude={"task_id"} if req.task_id is None else None)
+    for row in payload["inputs"]:  # likewise for inputs naming no inventory batch (F-D11)
+        if row.get("inventory_batch_id") is None:
+            row.pop("inventory_batch_id", None)
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def nursery_or_operation(value, handler):
     """The operations route takes a nursery command too, and only while that ledger is on.
 
     With the ledger off nothing here looks at the body, so every answer stays as it was.
     """
+    if isinstance(value, dict) and "commercial" in value:
+        # Legacy operation payloads ignore extras. Never let a malformed commercial
+        # command fall through to a regular write, even if it supplies both shapes.
+        return CommercialCommand.model_validate(value)
     if not nursery_enabled() or not isinstance(value, dict) or "nursery_batch_id" not in value:
         return handler(value)
     try:
@@ -1481,4 +1496,197 @@ async def owner_economics(
         "pump_registry": pump,
         "causal_attribution": False,
         **({"emissions": emissions} if emissions else {}),
+    }
+
+
+# Farm-level commercial records share the ledger's idempotent command boundary.
+# The auth subject is the farmer identity. Cooperative and factory identifiers
+# are tenant records supplied by the owner, never cross-tenant access grants.
+_Party = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[\w.:-]+$")]
+_Evidence = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")]
+
+
+class _Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    evidence_ref: _Evidence
+
+    @field_validator("valid_from", "valid_until", mode="before", check_fields=False)
+    @classmethod
+    def calendar_day(cls, value):
+        if type(value) is date:
+            return value
+        if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("commercial_calendar_day_required")
+        return value
+
+
+class _Term(_Document):
+    valid_from: date
+    valid_until: date
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.valid_until < self.valid_from:
+            raise ValueError("invalid_commercial_term")
+        return self
+
+
+class CooperativeMembership(_Term):
+    kind: Literal["membership"]
+    farmer_id: _Party
+    cooperative_id: _Party
+
+
+class FactorySupply(_Term):
+    kind: Literal["supply"]
+    membership_id: UUID
+    factory_id: _Party
+    crop: str = Field(min_length=1, max_length=50, pattern=r"^\S.*$")
+
+
+class BrandEntitlement(_Term):
+    kind: Literal["brand_entitlement"]
+    supply_id: UUID
+    harvest_lot_id: str = Field(min_length=1, max_length=50)
+    brand_id: _Party
+    brand_name: str = Field(min_length=1, max_length=100, pattern=r"^\S[^\x00-\x1f]*$")
+    brand_owner: Literal["farmer", "cooperative", "factory"]
+
+
+class FinanceReferral(_Document):
+    kind: Literal["finance_referral"]
+    membership_id: UUID
+    provider_id: _Party
+    purpose: Literal["inputs", "equipment", "working_capital"]
+    consent: bool = Field(strict=True)
+    valid_until: date
+
+    @model_validator(mode="after")
+    def consent_required(self):
+        if not self.consent:
+            raise ValueError("farmer_consent_required")
+        return self
+
+
+class WithdrawReferral(_Document):
+    kind: Literal["withdraw_referral"]
+    referral_id: UUID
+
+
+class CommercialCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    farm_id: str = Field(min_length=1, max_length=50)
+    commercial: Annotated[
+        CooperativeMembership
+        | FactorySupply
+        | BrandEntitlement
+        | FinanceReferral
+        | WithdrawReferral,
+        Field(discriminator="kind"),
+    ]
+
+
+async def _commercial_scope(conn, user, farm, permission):
+    await require_server_farm_scope(conn, user)
+    if not farm or not allowed_on_server_farm(user, permission, farm):
+        raise HTTPException(403, "commercial_farm_access_denied")
+    if not await conn.fetchval(
+        "SELECT 1 FROM farms WHERE tenant_id=$1::uuid AND farm_id=$2", str(user.tenant_id), farm
+    ):
+        raise HTTPException(404, "commercial_farm_not_found")
+    return str(user.tenant_id), farm
+
+
+async def _record_commercial(conn, scope, key, body):
+    from api.idempotency import short_lock_waits
+    from shared.owner_calls import platform_caller
+
+    async with short_lock_waits(conn), platform_caller(conn, scope[0]):
+        receipt = await conn.fetchval(
+            "SELECT public.field_record_commercial($1::uuid, $2::text, $3::uuid, $4::jsonb)",
+            *scope,
+            key,
+            body.model_dump_json(),
+        )
+    if receipt != str(key):
+        if receipt in {"commercial_record_not_found", "farmer_only"}:
+            raise HTTPException(404 if receipt == "commercial_record_not_found" else 403, receipt)
+        if receipt in {
+            "duplicate_commercial_record",
+            "outside_commercial_term",
+            "brand_requires_sealed_supply_lot",
+            "brand_identity_conflict",
+        }:
+            raise HTTPException(409, receipt)
+        raise HTTPException(503, "commercial_write_unconfirmed")
+    # Keep private references out of command receipts, events and ERP projections.
+    return {
+        "commercial_id": str(key),
+        "kind": body.kind,
+        "persisted": True,
+        "external_delivery": False,
+        "credit_scoring": False,
+    }
+
+
+async def append_commercial(conn, user, req: CommercialCommand, idem):
+    from core.canonical_schemas import UserRole
+
+    from api.idempotency import model_digest
+
+    if not idem:
+        raise HTTPException(428, "commercial_idempotency_key_required")
+    body = req.commercial
+    personal = isinstance(body, FinanceReferral | WithdrawReferral)
+    if not personal and user.role != UserRole.OWNER:
+        raise HTTPException(403, "commercial_owner_required")
+    scope = await _commercial_scope(
+        conn,
+        user,
+        req.farm_id,
+        Permission.ACTIVITY_EXECUTE if personal else Permission.FINANCE_MANAGE,
+    )
+    actor, key = str(user.user_id), UUID(idem)
+    return await _idempotent(
+        CommandStore(None, conn=conn),
+        str(key),
+        lambda: _record_commercial(conn, scope, key, body),
+        command_type="farm_ledger.commercial.append",
+        actor_id=actor,
+        tenant_id=scope[0],
+        payload={"farm_id": scope[1]},
+        request_digest=model_digest(req, [*scope, actor]),
+    )
+
+
+async def read_commercial(conn, user, farm, key):
+    scope = await _commercial_scope(conn, user, farm, Permission.ACTIVITY_VIEW)
+    row = await conn.fetchrow(
+        """SELECT kind, payload, actor_id, valid_from, valid_until, recorded_at,
+                  (statement_timestamp() AT TIME ZONE 'UTC')::date BETWEEN valid_from AND valid_until AS current,
+                  EXISTS(SELECT FROM farm_commercial_records w
+                    WHERE w.tenant_id=r.tenant_id AND w.farm_id=r.farm_id
+                      AND w.kind='withdraw_referral' AND w.payload->>'referral_id'=r.record_id::text) AS withdrawn
+           FROM farm_commercial_records r WHERE tenant_id=$1::uuid AND farm_id=$2 AND record_id=$3""",
+        *scope,
+        key,
+    )
+    if not row:
+        raise HTTPException(404, "commercial_record_not_found")
+    personal = row["kind"] in {"finance_referral", "withdraw_referral"}
+    if (personal and row["actor_id"] != str(user.user_id)) or (
+        not personal and not allowed_on_server_farm(user, Permission.FINANCE_MANAGE, farm)
+    ):
+        raise HTTPException(404, "commercial_record_not_found")
+    return {
+        "commercial_id": str(key),
+        "farm_id": farm,
+        "commercial": json.loads(row["payload"]),
+        "recorded_at": row["recorded_at"],
+        "valid_from": row["valid_from"],
+        "valid_until": row["valid_until"],
+        "withdrawn": row["withdrawn"],
+        "active": row["current"] and not row["withdrawn"] and row["kind"] != "withdraw_referral",
+        "external_delivery": False,
+        "credit_scoring": False,
     }

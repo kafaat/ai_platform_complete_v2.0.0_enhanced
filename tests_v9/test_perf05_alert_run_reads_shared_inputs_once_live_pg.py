@@ -208,8 +208,12 @@ def test_both_alert_routes_name_the_plant_stress_nobody_could_look_at(monkeypatc
             await admin.close()
 
     one, run = asyncio.run(scenario())
-    assert one[seen].not_evaluated == []
-    assert one[unseen].not_evaluated == ["vegetation_stress"]
+    # Neither field has a boundary or a complete weather record.
+    missing_risks = ["drought_risk", "flood_risk"]
+    assert one[seen].not_evaluated == missing_risks
+    assert one[unseen].not_evaluated == ["vegetation_stress", *missing_risks]
+    assert one[unseen].assessment["freshness"]["ndvi"]["age_days"] == 15
+    assert one[unseen].assessment["freshness"]["ndvi"]["is_stale"] is True
     said = {row["field_id"]: row.get("not_evaluated") for row in run["per_field"]}
-    assert said == {seen: None, unseen: ["vegetation_stress"]}
-    assert (run["fields_evaluated"], run["fields_not_fully_evaluated"]) == (2, 1)
+    assert said == {seen: missing_risks, unseen: ["vegetation_stress", *missing_risks]}
+    assert (run["fields_evaluated"], run["fields_not_fully_evaluated"]) == (2, 2)

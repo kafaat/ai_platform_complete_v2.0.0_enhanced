@@ -484,6 +484,13 @@ async def tool_create_sales_listing(args: dict) -> dict:
     tenant_id = args["tenant_id"]
     batch_id = args.get("batch_id")
     harvest_lot_id = (str(args.get("harvest_lot_id") or "").strip()) or None
+    if {"brand_id", "brand_name", "brand_owner", "brand_owner_id"} & args.keys():
+        raise HTTPException(422, "use_brand_entitlement_id")
+    entitlement = args.get("brand_entitlement_id")
+    if entitlement is not None and (
+        not harvest_lot_id or batch_id or not isinstance(entitlement, str)
+    ):
+        raise HTTPException(422, "brand_requires_single_harvest_lot")
     if harvest_lot_id is not None and len(harvest_lot_id) > 50:
         raise HTTPException(422, "harvest_lot_id أطول من 50 حرفاً")
     crop = args["crop_type"]
@@ -524,6 +531,7 @@ async def tool_create_sales_listing(args: dict) -> dict:
             "tenant_id": str(tenant_id),
             "batch_id": str(batch_id) if batch_id else None,
             "harvest_lot_id": harvest_lot_id,
+            **({"brand_entitlement_id": entitlement} if entitlement is not None else {}),
             "crop_type": crop,
             "quantity_kg": qty,
             "price_per_kg_usd": price,
@@ -540,6 +548,18 @@ async def tool_create_sales_listing(args: dict) -> dict:
         "listing_id": str(listing_id),
         "status": "active",
         "harvest_lot_id": harvest_lot_id,
+        **{
+            k: created[k]
+            for k in (
+                "brand_id",
+                "brand_name",
+                "brand_owner",
+                "brand_owner_id",
+                "brand_entitlement_id",
+                "available_until",
+            )
+            if k in created
+        },
         "total_value_usd": round(qty * price, 2),  # FIX: كان المفتاح "" فارغاً
         # لا مسار عامّ /trace/{batch_id} في أيّ خدمة (الأثر الوحيد مُصادَق عليه على دفعة
         # حصاد hl_…، وعرض البيع لا يُربط بها بعدُ) — فلا نُصدر رابط QR ميّتاً. يبقى المفتاح

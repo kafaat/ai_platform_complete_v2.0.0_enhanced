@@ -2,7 +2,7 @@
 // SAHOOL — sections/NotificationSettingsPage.tsx
 // إعدادات قنوات تسليم التنبيهات (ربط حيّ، بلا تلفيق):
 //   ✅ بريد إلكتروني + SMS + Push + واتساب (تفعيل + عنوان لكلّ قناة)
-//   ✅ أرضيّة خطورة دنيا (info/warning/critical)
+//   ✅ أرضيّة خطورة دنيا (info/watch/warning/critical)
 //   ✅ اختيار أنواع الأحداث المُشترَك بها
 //   ✅ قراءة/حفظ فعليّ عبر GET/PUT /api/v1/notifications/preferences
 //   ✅ حالات صادقة: تحميل/خطأ/حفظ — لا fallback وهميّ
@@ -18,9 +18,7 @@ import { useConnectionStatus } from '../hooks/useConnectionStatus';
 import {
   useNotificationPreferences, useUpdateNotificationPreferences,
 } from '../hooks/useApi';
-import type { NotificationPreferences } from '../services/api';
-
-type Severity = 'info' | 'warning' | 'critical';
+import type { AlertSeverity as Severity, NotificationPreferences } from '../services/api';
 
 // قناة مُفعّلة يجب أن تحمل هدفاً صالحاً (continuation-2 #10). يُعيد أسماء القنوات
 // المُفعّلة بلا هدف صالح (فارغة عند صحّة الكلّ). دالّة نقيّة قابلة للاختبار.
@@ -49,6 +47,9 @@ const EVENTS: { value: string; label: string; emoji: string }[] = [
   { value: 'pest_alert',      label: 'آفات',                 emoji: '🐛' },
   { value: 'disease_risk',    label: 'خطر مرض',              emoji: '🦠' },
   { value: 'low_moisture',    label: 'رطوبة منخفضة',         emoji: '💧' },
+  { value: 'drought_risk',    label: 'خطر الجفاف الزراعيّ',    emoji: '☀️' },
+  { value: 'flood_risk',      label: 'خطر السيول والغمر',     emoji: '🌊' },
+  { value: 'vegetation_stress', label: 'إجهاد الغطاء النباتيّ', emoji: '🌱' },
   { value: 'heavy_rain',      label: 'أمطار غزيرة',          emoji: '🌧️' },
   { value: 'heat_stress',     label: 'إجهاد حراريّ',         emoji: '🌡️' },
   { value: 'frost_risk',      label: 'خطر صقيع',             emoji: '❄️' },
@@ -62,6 +63,7 @@ const EVENTS: { value: string; label: string; emoji: string }[] = [
 const SEVERITIES: { value: Severity | ''; label: string }[] = [
   { value: '',         label: 'كلّ الدرجات (افتراضيّ القناة)' },
   { value: 'info',     label: 'معلومة فأعلى' },
+  { value: 'watch',    label: 'مراقبة فأعلى' },
   { value: 'warning',  label: 'تحذير فأعلى' },
   { value: 'critical', label: 'حرِج فقط' },
 ];

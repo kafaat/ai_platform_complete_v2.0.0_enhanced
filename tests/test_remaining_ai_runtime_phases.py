@@ -129,3 +129,44 @@ async def test_runtime_pipeline_blocks_cross_tenant_recommendation():
             },
             recommendation_engine=bad_engine,
         )
+
+
+def test_feedback_survives_process_exit_with_tenant_scope(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from dataclasses import replace
+
+    from services.ai_agronomist.feedback_repository import FeedbackRepository
+
+    db = tmp_path / "reviews.sqlite"
+    monkeypatch.setenv("SAHOOL_ADVISOR_FEEDBACK_DB", str(db))
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from services.ai_agronomist.feedback_repository import FeedbackRepository, FeedbackRecord
+FeedbackRepository("t1").add(FeedbackRecord("id","rec","t1","field",True))
+""",
+        ],
+        check=True,
+    )
+    repo = FeedbackRepository("t1")
+    assert repo.metrics() == {"count": 1, "acceptance_rate": 1.0, "yield_rmse": None}
+    assert repo.list(field_id="other") == []
+    (record,) = repo.list()
+    repo.add(record)
+    assert repo.metrics()["count"] == 1
+    second = FeedbackRepository("t2")
+    assert second.list() == []
+    second.add(replace(record, tenant_id="t2", accepted=False))
+    assert second.metrics()["acceptance_rate"] == 0
+    with pytest.raises(ValueError):
+        repo.list("t2")
+    with pytest.raises(ValueError):
+        second.add(record)
+    with pytest.raises(ValueError):
+        repo.add(replace(record, accepted=False))
+    with pytest.raises(ValueError):
+        repo.add(replace(record, feedback_id="bad", actual_yield=float("nan")))
+    assert repo.list() == [record]

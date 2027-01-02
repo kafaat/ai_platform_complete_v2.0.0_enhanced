@@ -19,6 +19,8 @@ def test_alert_types_cover_ui_options():
     assert _ALERT_TYPES == {
         "low_moisture",
         "heavy_rain",
+        "drought_risk",
+        "flood_risk",
         "disease_risk",
         "heat_stress",
         "frost_risk",
@@ -28,7 +30,7 @@ def test_alert_types_cover_ui_options():
 
 
 def test_alert_severities_and_statuses():
-    assert _ALERT_SEVERITIES == {"info", "warning", "critical"}
+    assert _ALERT_SEVERITIES == {"info", "watch", "warning", "critical"}
     assert _ALERT_STATUSES == {"active", "acknowledged", "resolved"}
 
 

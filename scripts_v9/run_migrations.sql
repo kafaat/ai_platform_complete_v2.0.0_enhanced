@@ -809,7 +809,17 @@
 \i migrations/v354_inventory_assurance.sql
 \echo '═══ 332. v355_alert_investigations.sql ═══'
 \i migrations/v355_alert_investigations.sql
-\echo '═══ 333. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 333. v356_device_telemetry_batch.sql ═══'
+\i migrations/v356_device_telemetry_batch.sql
+\echo '═══ 334. v357_farm_commercial_records.sql ═══'
+\i migrations/v357_farm_commercial_records.sql
+\echo '═══ 335. v358_alert_hazards.sql ═══'
+\i migrations/v358_alert_hazards.sql
+\echo '═══ 336. v359_scout_incident_media.sql ═══'
+\i migrations/v359_scout_incident_media.sql
+\echo '═══ 337. v360_inventory_lab_artifacts.sql ═══'
+\i migrations/v360_inventory_lab_artifacts.sql
+\echo '═══ 338. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 334. v206_rls_final_hardening.sql ═══'
+\echo '═══ 339. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

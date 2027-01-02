@@ -1,5 +1,5 @@
 {
-  "baseline_python_module_count": 692,
+  "baseline_python_module_count": 694,
   "farm_evidence_review_note": "689->692 (#2314). api/alert_investigation.py serializes private review under the platform-owned alert row lock. core/input_review.py reads the existing inventory and ledger under one tenant snapshot. core/product_registration.py checks a supplied registration snapshot for the existing planning route without registry writes or execution authority. Extract with the corresponding alert, inventory and planning readers. No new route.",
   "modules": [
     "api/__init__.py",
@@ -12,6 +12,7 @@
     "api/agronomic_state_consumers.py",
     "api/ai_provider_config.py",
     "api/alert_delivery.py",
+    "api/alert_exposure.py",
     "api/alert_investigation.py",
     "api/alert_models.py",
     "api/alert_rules.py",
@@ -461,6 +462,7 @@
     "core/ai_policy_envelope.py",
     "core/alert_delivery.py",
     "core/alert_engine.py",
+    "core/alert_severity.py",
     "core/anwa_calendar.py",
     "core/api_adapter.py",
     "core/authorization.py",
@@ -742,5 +744,6 @@
   "freshness_store_note": "686->687: api/freshness_store.py is the paged PostgreSQL reader called by the freshness sweep registered by api.main. It uses the platform worker’s tenant-scoped connection to join fields with platform imagery and dated weather records and to read bounded soil evidence. It reuses api.soil_telemetry.pick_latest_soil_moisture for validation. Paging SQL stays with the database-owning platform while the existing worker retains scheduling and recovery; the reader provides no independent domain scoring or route. Owner decision 2026-11-28 (relayed via the hospital/S1 session, recorded in #1666): approved for exactly services/sahool-platform/api/farm_ledger_amounts.py, api/freshness_store.py and core/inventory_units.py and the count 688; it raises no other ceiling, and the platform route ceiling stays 623.",
   "inventory_units_note": "687->688: core/inventory_units.py owns the pure Decimal conversion used by the mounted platform inventory list route when reconciling lot quantities to an item unit. It accepts compatible metric mass or volume units and leaves a mixed total unknown when no conversion is defined. The inventory router retains tenant reads and response shaping. This read-side calculation neither changes lot records nor relaxes the exact-unit requirement on ledger deductions; it keeps that distinction separate from persistence, without a route or additional service. Owner decision 2026-11-28 (relayed via the hospital/S1 session, recorded in #1666): approved for exactly services/sahool-platform/api/farm_ledger_amounts.py, api/freshness_store.py and core/inventory_units.py and the count 688; it raises no other ceiling, and the platform route ceiling stays 623.",
   "arch02_runtime_and_perf09_lease_note": "688->690: api/platform_runtime.py (ARCH-02) holds the shared router dependencies that lived in api/main.py - pool access, tenant_connection, authentication and permission dependencies, domain-event emission and row/parse helpers - moved, not added, so that no router imports the bootstrap module; consumed by every router. api/connection_lease.py (PERF-09) is the tenant-connection lease used by the mounted irrigation MPC routes to return the pooled connection during upstream HTTP calls.",
-  "earthworks_consumer_move_note": "688->689: api/earthworks.py, the land-levelling engine, moves here from shared/precision_agriculture/earthworks.py together with its first production consumer, as its own placement contract required (tests_v9/test_earthworks_engine.py). #1817 (6622ad33) made api/farm_economics.py.estimate_earthworks_cost call it, and that function is reached from the mounted api/routers/economics.py; the engine is admitted on that reachability, not merely on having an importer. Pure Python, no I/O, recommendation/quote only: it books no cost and writes nothing. Owner decision 2026-12-13 (Farmland final carrier, 'Move engine beside user'). No new route."
+  "earthworks_consumer_move_note": "688->689: api/earthworks.py, the land-levelling engine, moves here from shared/precision_agriculture/earthworks.py together with its first production consumer, as its own placement contract required (tests_v9/test_earthworks_engine.py). #1817 (6622ad33) made api/farm_economics.py.estimate_earthworks_cost call it, and that function is reached from the mounted api/routers/economics.py; the engine is admitted on that reachability, not merely on having an importer. Pure Python, no I/O, recommendation/quote only: it books no cost and writes nothing. Owner decision 2026-12-13 (Farmland final carrier, 'Move engine beside user'). No new route.",
+  "alert_context_review_note": "692 to 694. api/alert_exposure.py scopes hazard intersections to a tenant, season and field. core/alert_severity.py shares severity ordering between evaluation and delivery. Extract both with the existing alert readers and engine."
 }

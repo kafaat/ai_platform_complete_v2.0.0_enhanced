@@ -520,7 +520,7 @@ export default function FieldServiceTools({ fieldId }: { fieldId: string }) {
   return <FieldServices key={JSON.stringify([login.session, fieldId])} ctx={{ login, fieldId }} />;
 }
 
-const severities = { info: 'معلوماتي', warning: 'تحذير', critical: 'حرج' };
+const severities = { info: 'معلوماتي', watch: 'مراقبة', warning: 'تحذير', critical: 'حرج' };
 function WeatherNotifications({ ctx, point }: { ctx: Context; point: { lat: number; lon: number } }) {
   const cache = useQueryClient();
   const [severity, setSeverity] = useState<keyof typeof severities>('warning');
@@ -609,6 +609,17 @@ function WeatherNotifications({ ctx, point }: { ctx: Context; point: { lat: numb
         <button type="button" className={button} onClick={() => void run(false)}>
           معاينة تنبيهات الطقس
         </button>
+        {review && (
+          <p>
+            النموذج <bdi>{review.evidence.model}</bdi> · إصدار القواعد <bdi>{review.evidence.rules_version}</bdi>
+            {review.evidence.is_stale && <strong> · بيانات قديمة أو احتياطية</strong>}
+            {review.freshness.observation_age_seconds == null
+              ? ' · وقت الرصد غير متاح'
+              : ` · عمر الرصد ${Math.round(review.freshness.observation_age_seconds / 60)} دقيقة`}
+            {review.freshness.fetch_age_seconds != null &&
+              ` · مضى على الجلب ${Math.round(review.freshness.fetch_age_seconds / 60)} دقيقة`}
+          </p>
+        )}
         {review &&
           (review.rows.length ? (
             <>

@@ -51,6 +51,7 @@ const FIELD_COLOR = '#34d399';
 const SEVERITY = {
   critical: { bg: '#2a0d0d', border: '#dc2626', color: '#fca5a5', label: 'حرِجة' },
   warning:  { bg: '#2a1a00', border: '#f59e0b', color: '#fcd34d', label: 'تحذير' },
+  watch:    { bg: '#19241d', border: '#a3a561', color: '#d9e69b', label: 'مراقبة' },
   info:     { bg: '#0a1f2e', border: '#0ea5e9', color: '#7dd3fc', label: 'معلومة' },
 } as const;
 type SeverityKey = keyof typeof SEVERITY;
@@ -173,7 +174,7 @@ function MapTile() {
 // ════════════════════ شريط تنبيهات مُجمَّع بالخطورة ════════════════════
 function normalizeSeverity(s: string): SeverityKey {
   const k = (s || '').toLowerCase();
-  if (k === 'critical' || k === 'warning' || k === 'info') return k;
+  if (k === 'critical' || k === 'warning' || k === 'watch' || k === 'info') return k;
   return 'info';
 }
 
@@ -182,7 +183,7 @@ function AlertsTile() {
   const alerts: AlertRecord[] = Array.isArray(data) ? data : [];
 
   const counts = useMemo(() => {
-    const c: Record<SeverityKey, number> = { critical: 0, warning: 0, info: 0 };
+    const c: Record<SeverityKey, number> = { critical: 0, warning: 0, watch: 0, info: 0 };
     for (const a of alerts) c[normalizeSeverity(String(a.severity))]++;
     return c;
   }, [alerts]);
@@ -194,8 +195,8 @@ function AlertsTile() {
         : !alerts.length ? <TileEmpty message="لا تنبيهات نشطة الآن." />
         : (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
-              {(['critical', 'warning', 'info'] as SeverityKey[]).map((sev) => {
+            <div className="grid grid-cols-4 gap-2">
+              {(['critical', 'warning', 'watch', 'info'] as SeverityKey[]).map((sev) => {
                 const s = SEVERITY[sev];
                 return (
                   <div key={sev} className="rounded-xl border py-2.5 text-center"
@@ -211,7 +212,7 @@ function AlertsTile() {
               {alerts
                 .slice()
                 .sort((a, b) => {
-                  const rank = { critical: 0, warning: 1, info: 2 } as const;
+                  const rank = { critical: 0, warning: 1, watch: 2, info: 3 } as const;
                   return rank[normalizeSeverity(String(a.severity))] - rank[normalizeSeverity(String(b.severity))];
                 })
                 .slice(0, 6)

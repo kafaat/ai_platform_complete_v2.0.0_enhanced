@@ -14292,6 +14292,7 @@
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events",
+        "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/recordings/{evidence_id}",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/detection-link-events",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events",
@@ -14299,7 +14300,8 @@
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples/{sample_id}/custody-events",
-        "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events"
+        "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events",
+        "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/recordings"
       ],
       "idempotency_required": false,
       "kind": "mixed",
@@ -16282,6 +16284,7 @@
           "farm_asset_revisions",
           "farm_assets",
           "farm_business_units",
+          "farm_commercial_records",
           "farm_energy_records",
           "farm_equipment_records",
           "farm_indirect_cost_pools",
@@ -17023,6 +17026,7 @@
       "owns": {
         "tables": [
           "documents",
+          "inventory_lab_artifacts",
           "knowledge_snippets"
         ]
       },
@@ -17726,6 +17730,7 @@
           "field_form_definitions",
           "field_form_versions",
           "field_submissions",
+          "scout_incident_media",
           "scout_photo_detection_link_events",
           "scout_photo_evidence",
           "scout_photo_field_access_grants",
@@ -18265,9 +18270,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1215,
+    "route_rows": 1217,
     "ui_waivers": 24,
-    "unique_method_path": 1091
+    "unique_method_path": 1093
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18530,7 +18535,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "d4ce13fd0cd76e5e5196686110d1f98386ffc590f2fe2e7e9862b185b16d3542",
+  "fingerprint": "0fc0ec8c1a66b68c8a7889efb624b36c749d7021d21f6e9ef3827603f408d86a",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18584,16 +18589,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1843,
+      "edge_count": 1851,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 1113,
+        "READS": 1120,
         "ROUTES_TO": 89,
-        "WRITES": 566
+        "WRITES": 567
       }
     },
     "u3_wiring_ownership": {

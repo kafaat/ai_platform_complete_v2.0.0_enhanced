@@ -7,7 +7,7 @@
 //   kpis[{id,name_ar,value,unit,status}]، alerts[AlertSummary]،
 //   fields_summary[{field_id,field_name,crop,area_ha,has_active_season,geometry}].
 // - التنبيه: alert_models.py AlertSummary {alert_id, field_id, alert_type,
-//   severity(info|warning|critical), title_ar, message_ar, status, created_at}.
+//   severity(info|watch|warning|critical), title_ar, message_ar, status, created_at}.
 // - المهمّة: api_models.py TaskSummary {task_id, field_id, task_type,
 //   priority(1..), status, recommended_date, ...}.
 // - المزرعة: routers/farms.py {farm_id, name, centroid_lat, centroid_lon, ...}.
@@ -105,6 +105,8 @@ class TodayAlert {
   static const _typeAr = {
     'low_moisture': 'رطوبة تربة منخفضة',
     'heavy_rain': 'أمطار غزيرة',
+    'drought_risk': 'خطر جفاف زراعيّ',
+    'flood_risk': 'خطر السيول والغمر',
     'disease_risk': 'خطر مرض',
     'heat_stress': 'إجهاد حراريّ',
     'frost_risk': 'خطر صقيع',
@@ -115,7 +117,7 @@ class TodayAlert {
   /// العنوان المعروض: title_ar، وإلّا ترجمة النوع، وإلّا «تنبيه».
   String get displayTitle => titleAr ?? _typeAr[type] ?? 'تنبيه';
 
-  /// 0 = الأشدّ. الخادم يُصدر info|warning|critical.
+  /// 0 = الأشدّ. الخادم يُصدر info|watch|warning|critical.
   int get severityRank => severityRankOf(severity);
 
   static int severityRankOf(String? s) => switch (s) {
@@ -123,6 +125,7 @@ class TodayAlert {
     'high' => 1,
     'warning' => 1,
     'medium' => 2,
+    'watch' => 2,
     'info' => 3,
     'low' => 3,
     _ => 2,

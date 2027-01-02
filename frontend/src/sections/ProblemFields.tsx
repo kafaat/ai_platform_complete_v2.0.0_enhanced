@@ -7,7 +7,7 @@
 //   (أ) إشارة NDVI المنخفض: من useAllFieldsNdvi (/v1/all_fields). كلّما انخفض
 //       NDVI زادت المشكلة.
 //   (ب) التنبيهات المفتوحة لكلّ حقل: من useAlerts، مُجمّعة حسب field_id ومُوزّنة
-//       بالشدّة (حرِج > تحذير > معلومة).
+//       بالشدّة (حرِج > تحذير > مراقبة > معلومة).
 //
 // صدق البيانات: إشارات حقيقيّة فقط. حقل بلا NDVI صالح وبلا تنبيهات ليس مشكلة —
 // يُستبعَد (لا تلفيق درجة). لا نُلفّق «درجة مرض»: مخاطر الأمراض هوك لكلّ حقل
@@ -18,7 +18,7 @@
 // ── صيغة الدرجة (شفّافة، تنازليّاً: الأشدّ مشكلةً أوّلاً) ──────────────
 //   ndviGap  = ndvi صالح في [-1,1] ? (1 - clamp(ndvi,0,1)) : 0   // [0,1]
 //   alertW   = Σ على التنبيهات المفتوحة للحقل من وزن الشدّة:
-//                حرِج (critical/high) = 1.0 · تحذير (warning/medium) = 0.6 · معلومة = 0.3
+//                حرِج (critical/high) = 1.0 · تحذير (warning/medium) = 0.6 · مراقبة = 0.45 · معلومة = 0.3
 //   score    = NDVI_WEIGHT·ndviGap + alertW            // NDVI_WEIGHT = 1
 // الحقل «مشكلة» إن score > 0 (أي عنده NDVI منخفض حقيقيّ أو تنبيه مفتوح واحد
 // على الأقلّ). ndviGap محدود في [0,1]؛ alertW غير محدود (يعكس عدد/شدّة التنبيهات).
@@ -33,11 +33,12 @@ import {
 import { isRealData } from '../lib/realData';
 import { OpenMeteoAttribution } from '../components/OpenMeteoAttribution';
 
-// ── أوزان شدّة التنبيه (حرِج > تحذير > معلومة) ──────────────────
+// ── أوزان شدّة التنبيه (حرِج > تحذير > مراقبة > معلومة) ──────────────────
 function severityWeight(severity?: string | null): number {
   const s = (severity ?? '').toLowerCase();
   if (s === 'critical' || s === 'high') return 1.0;
   if (s === 'warning' || s === 'medium') return 0.6;
+  if (s === 'watch') return 0.45; // halfway between info and warning
   if (s === 'info' || s === 'low') return 0.3;
   return 0.3; // شدّة مجهولة → أدنى وزن (لا نُضخّم بلا دليل)
 }

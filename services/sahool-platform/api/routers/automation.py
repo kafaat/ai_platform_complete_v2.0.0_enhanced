@@ -303,9 +303,16 @@ async def automation_run_alerts_endpoint(
     for r in rows:
         fid = r["field_id"]
         try:
-            created, skipped, unknown = await _evaluate_field_alerts_persist(user, fid, run_context)
+            result = await _evaluate_field_alerts_persist(user, fid, run_context)
+            created, skipped, unknown, assessment = result
             summaries.append(
-                field_run_summary(fid, created=len(created), skipped=skipped, not_evaluated=unknown)
+                field_run_summary(
+                    fid,
+                    created=len(created),
+                    skipped=skipped,
+                    not_evaluated=unknown,
+                    assessment=assessment,
+                )
             )
         except HTTPException as he:  # 404/422/503 لحقل ⇒ تخطٍّ رشيق (لا 500)
             summaries.append(field_run_summary(fid, error=f"{he.status_code}: {he.detail}"))

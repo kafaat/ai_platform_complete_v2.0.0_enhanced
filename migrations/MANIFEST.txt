@@ -1022,6 +1022,11 @@ v352_shared_battery_reservation_ledger.sql
 v353_inventory_batch_hold.sql
 v354_inventory_assurance.sql
 v355_alert_investigations.sql
+v356_device_telemetry_batch.sql
+v357_farm_commercial_records.sql
+v358_alert_hazards.sql
+v359_scout_incident_media.sql
+v360_inventory_lab_artifacts.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

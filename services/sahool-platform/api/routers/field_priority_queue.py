@@ -28,8 +28,16 @@ from api.platform_runtime import (
 
 router = APIRouter()
 
-# Tasks say high/medium/low; stored alerts say critical/warning/info.
-_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "warning": 2, "low": 3, "info": 3}
+# Tasks say high/medium/low; stored alerts say critical/warning/watch/info.
+_SEVERITY_RANK = {
+    "critical": 0,
+    "high": 1,
+    "medium": 2,
+    "warning": 2,
+    "watch": 3,
+    "low": 4,
+    "info": 4,
+}
 _TYPE_RANK = {"alert": 0, "task": 1, "recommendation": 2, "weather_window": 3, "imagery": 4}
 
 
@@ -121,7 +129,7 @@ async def _assert_farm_in_tenant(conn, farm_id: str) -> None:
 _FIELD_ALERTS = f"""
     SELECT 'alert'::text AS kind, alert_id::text AS id, field_id,
            CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1
-                WHEN 'info' THEN 3 WHEN 'low' THEN 3 ELSE 2 END AS severity_rank,
+                WHEN 'watch' THEN 3 WHEN 'info' THEN 4 WHEN 'low' THEN 4 ELSE 2 END AS severity_rank,
            row_number() OVER (ORDER BY {most_severe_first("alerts")}) AS source_rank,
            xmin::text AS revision, severity, title_ar, message_ar, created_at,
            NULL::text AS task_type, NULL::integer AS priority, NULL::text AS status,
@@ -131,7 +139,7 @@ _FIELD_ALERTS = f"""
 _FIELD_TASKS = """
     SELECT 'task'::text AS kind, task_id::text AS id, field_id,
            CASE WHEN priority <= 1 AND priority <> 0 THEN 1
-                WHEN priority = 2 THEN 2 ELSE 3 END AS severity_rank,
+                WHEN priority = 2 THEN 2 ELSE 4 END AS severity_rank,
            row_number() OVER (ORDER BY priority ASC, recommended_date ASC NULLS LAST,
                               created_at DESC, task_id) AS source_rank,
            xmin::text AS revision, NULL::text AS severity, NULL::text AS title_ar,

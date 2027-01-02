@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 SCHEMA_VERSION = "canonical_machinery_as_applied.v1"
@@ -53,6 +53,60 @@ class ZoneVariance:
 
 
 @dataclass(frozen=True)
+class PassCoverage:
+    """Computed from clipped, projected implement strips by the equipment verifier."""
+
+    field_m2: float
+    uncovered_m2: float
+    repeated_traversal_m2: float
+    track_digest: str
+
+    def __post_init__(self):
+        if _rate(self.field_m2) == 0 or _rate(self.uncovered_m2) > self.field_m2:
+            raise ValueError("invalid field coverage")
+        _rate(self.repeated_traversal_m2)
+        if len(self.track_digest) != 64 or set(self.track_digest) - set("0123456789abcdef"):
+            raise ValueError("invalid projected geometry digest")
+
+
+def _task_history(receipt, expected_task_id, observed_at):
+    """Check a full device timeline, including the identity on every resume."""
+    events = receipt.get("task_events")
+    if not events and not any(k in receipt for k in ("task_id", "task_state", "task_events")):
+        return None
+    if not _nonempty(expected_task_id) or not isinstance(events, list) or not events:
+        raise ValueError("task timeline and expected identity required")
+    transitions = {
+        None: ("started",),
+        "started": ("interrupted", "completed", "aborted"),
+        "interrupted": ("resumed", "aborted"),
+        "resumed": ("interrupted", "completed", "aborted"),
+    }
+    prior = None
+    state = None
+    timeline = []
+    for row in events:
+        if not isinstance(row, dict) or set(row) != {"task_id", "state", "observed_at"}:
+            raise ValueError("invalid task event")
+        if row["task_id"] != expected_task_id or row["state"] not in transitions.get(state, ()):
+            raise ValueError("invalid task transition or identity")
+        if not _nonempty(row["observed_at"]):
+            raise ValueError("task timestamp missing")
+        stamp = datetime.fromisoformat(row["observed_at"])
+        if stamp.tzinfo is None or stamp > observed_at or (prior is not None and stamp <= prior):
+            raise ValueError("invalid task event time")
+        state = row["state"]
+        prior = stamp
+        timeline.append({"state": state, "observed_at": stamp.astimezone(UTC).isoformat()})
+    if (
+        receipt.get("task_state", state) != state
+        or receipt.get("task_id", expected_task_id) != expected_task_id
+    ):
+        raise ValueError("inconsistent task summary")
+    return {"task_id": expected_task_id, "state": state, "events": timeline}
+
+
+@dataclass(frozen=True)
 class MachineryAsAppliedTruth:
     schema_version: str
     artifact_id: str
@@ -67,12 +121,15 @@ class MachineryAsAppliedTruth:
     limitations: list[str]
     outcome_eligible: bool
     as_applied_digest: str
+    task: dict[str, Any] | None = None
+    pass_coverage: PassCoverage | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            **asdict(self),
-            "zone_variances": [asdict(z) for z in self.zone_variances],
-        }
+        result = asdict(self)
+        for key in ("task", "pass_coverage"):
+            if result[key] is None:
+                del result[key]
+        return result
 
 
 def verify_machinery_as_applied(
@@ -83,6 +140,8 @@ def verify_machinery_as_applied(
     expected_zones: list[dict[str, Any]],
     receipt: dict[str, Any],
     allowed_rate_variance_pct: float,
+    expected_task_id: str | None = None,
+    pass_coverage: PassCoverage | None = None,
 ) -> MachineryAsAppliedTruth:
     """Verify one terminal machine receipt against the immutable exported task.
 
@@ -110,7 +169,14 @@ def verify_machinery_as_applied(
     except ValueError as exc:
         raise ValueError("receipt observed_at must be ISO-8601 with an offset") from exc
 
+    task = _task_history(receipt, expected_task_id, observed_at)
+    if expected_task_id is not None and task is None:
+        raise ValueError("missing task history")
+    if "pass_coverage" in receipt:
+        raise ValueError("coverage must be computed from passes")
     limitations: list[str] = []
+    if task and task["state"] != "completed":
+        limitations.append("machine_task_not_completed")
     artifact_bound = str(receipt["package_sha256"]) == expected_package_sha256
     prescription_bound = str(receipt["prescription_digest"]) == expected_prescription_digest
     identity_ok = receipt.get("device_identity_verified") is True
@@ -194,6 +260,8 @@ def verify_machinery_as_applied(
 
     all_zones_accounted = len(variances) == len(expected) == len(applied)
     bound = artifact_bound and prescription_bound and identity_ok and all_zones_accounted
+    if task and task["state"] != "completed":
+        bound = False
     # A rate variance is a verified failure, not "unverified". It remains outcome-eligible
     # because the artifact/device/zone evidence is complete and can teach from failure.
     rates_ok = all(z.within_tolerance for z in variances)
@@ -215,5 +283,11 @@ def verify_machinery_as_applied(
         "limitations": limitations,
         "outcome_eligible": bound,
     }
+    if task:
+        body["task"] = task
+    if pass_coverage:
+        body["pass_coverage"] = pass_coverage
     serialized = {**body, "zone_variances": [asdict(v) for v in variances]}
+    if pass_coverage:
+        serialized["pass_coverage"] = asdict(pass_coverage)
     return MachineryAsAppliedTruth(**body, as_applied_digest=_digest(serialized))

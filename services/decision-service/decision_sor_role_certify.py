@@ -243,22 +243,49 @@ async def _sequences_for_tables(
     return out
 
 
-async def _security_definer_writers(conn: Any, tables: tuple[str, ...]) -> list[dict[str, Any]]:
-    # SECURITY DEFINER functions whose body textually references any SoR table — an indirect write
-    # path a plain table REVOKE does NOT close (flagged for manual review, not auto-judged).
+# v330: TG_RELID validates the originating table. The only DML in this
+# reviewed body invalidates season_learning_refresh_requests. The spelling
+# of a function alone never establishes this. Re-review on any body drift.
+_REFRESH_SOURCE_SHA256 = "31a2882db23382b757cc2f5ab47a757ef11966e8606284059fb91c24178d3288"
+
+
+async def _definer_evidence(conn: Any, tables: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
     rows = await conn.fetch(
         """
-        SELECT n.nspname AS schema, p.proname AS function, r.rolname AS owner
+        SELECT n.nspname AS schema, p.proname AS function, r.rolname AS owner,
+               encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') AS source_digest,
+               (n.nspname = 'public' AND p.proname = 'queue_season_learning_refresh'
+                AND p.prokind = 'f' AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+                AND l.lanname = 'plpgsql'
+                AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+                AND (SELECT count(*) = 1 AND bool_and(
+                          t.tgrelid = to_regclass('public.recommendation_outcomes')
+                          AND t.tgname = 'recommendation_outcome_learning_refresh'
+                          AND t.tgtype = 29 AND t.tgenabled = 'O' AND NOT t.tgisinternal
+                          AND t.tgnargs = 0 AND t.tgqual IS NULL AND c.relowner = p.proowner)
+                     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+                     WHERE t.tgfoid = p.oid)
+               ) AS refresh_trigger
         FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
         JOIN pg_roles r ON r.oid = p.proowner
+        JOIN pg_language l ON l.oid = p.prolang
         WHERE p.prosecdef = true
-          AND (SELECT bool_or(position(t IN COALESCE(p.prosrc, '')) > 0) FROM unnest($1::text[]) AS t)
+          AND (SELECT bool_or(position(t IN lower(COALESCE(p.prosrc, ''))) > 0) FROM unnest($1::text[]) AS t)
         ORDER BY n.nspname, p.proname
         """,
         list(tables),
     )
-    return [dict(row) for row in rows]
+    evidence: dict[str, list[dict[str, Any]]] = {
+        "security_definer_writers": [],
+        "reviewed_refresh_triggers": [],
+    }
+    for row in rows:
+        reviewed = row["refresh_trigger"] is True and row["source_digest"] == _REFRESH_SOURCE_SHA256
+        evidence["reviewed_refresh_triggers" if reviewed else "security_definer_writers"].append(
+            dict(row)
+        )
+    return evidence
 
 
 async def _certify_connection(url: str, schema: str) -> dict[str, Any]:
@@ -282,7 +309,7 @@ async def _certify_connection(url: str, schema: str) -> dict[str, Any]:
                 for t in SOR_TABLES
             },
             "sequences": await _sequences_for_tables(conn, schema, SOR_TABLES, current_user),
-            "security_definer_writers": await _security_definer_writers(conn, SOR_TABLES),
+            **await _definer_evidence(conn, SOR_TABLES),
         }
     finally:
         await conn.close()

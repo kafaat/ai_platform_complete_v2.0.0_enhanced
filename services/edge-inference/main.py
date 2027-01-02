@@ -21,7 +21,7 @@ from models.errors import (
     ModelValueError,
 )
 from models.model_bundle import ModelBundle, ModelBundleStore
-from models.pest_detector import EdgePestDetector, apply_crop_scope
+from models.pest_detector import EdgePestDetector, apply_crop_scope, assess_damage
 from models.yield_estimator import EdgeYieldEstimator
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -340,6 +340,7 @@ async def detect_pest(
     crop: str | None = Form(None, pattern=CROP_PATTERN),
     confidence_threshold: float = Form(0.6, **CONFIDENCE_LIMITS),
     return_image: bool = Form(False),
+    damage_pct: float | None = Form(None, ge=0, le=100, allow_inf_nan=False),
     x_tenant_assertion: str | None = Header(None),
     x_tenant_id: str | None = Header(None),
     x_service_name: str | None = Header(None),
@@ -419,6 +420,9 @@ async def detect_pest(
         "crop": request.crop,
         "detections": detections,
         "detections_omitted": omitted,
+        "damage_assessment": assess_damage(
+            detections, damage_pct, ambiguous=bool(abstentions or omitted)
+        ),
         "abstentions": abstentions,
         "abstained": bool(abstentions) and not detections,
         "inference_time_ms": round(inference_time_ms, 2),

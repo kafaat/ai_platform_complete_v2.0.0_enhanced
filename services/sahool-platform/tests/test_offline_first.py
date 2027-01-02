@@ -351,3 +351,50 @@ class TestNoNetworkInTests:
         ]
         for bad in forbidden:
             assert bad not in src, f"offline_first يستورد {bad}!"
+
+
+def test_malformed_legacy_device_ids_cannot_supersede_observations():
+    first, second = _make_obs_op(), _make_obs_op()
+    first.payload["device_id"] = second.payload["device_id"] = " "
+    assert detect_superseded([first, second]) == []
+    first.payload["device_id"] = second.payload["device_id"] = "probe-1"
+    assert detect_superseded([first, second]) == [(first.op_id, second.op_id)]
+
+
+def test_observation_replay_is_scoped_to_device_and_tenant():
+    from api.offline_sync_contracts import normalize_offline_operation
+
+    q = OfflineQueue()
+    operations = []
+    raw = _make_obs_op().payload
+    for device, tenant in [("a", "t"), ("b", "t"), (None, "t"), ("a", "t"), ("a", "other")]:
+        result = normalize_offline_operation({"payload": raw, "device_id": device})
+        operations.append(
+            record_operation_offline(
+                q,
+                tenant_id=tenant,
+                user_id="u",
+                kind=OperationKind.OBSERVATION_CREATE,
+                payload=result["payload"],
+            )
+        )
+    assert "device_id" not in raw
+    assert detect_superseded(operations) == [(operations[0].op_id, operations[3].op_id)]
+    sent = []
+
+    def send(op):
+        sent.append(op.payload.get("device_id"))
+        return True
+
+    result = sync_cycle(q, "t", sync_handler=send)
+    assert (result.synced_count, result.superseded_count) == (3, 1)
+    assert sent == ["b", None, "a"]
+    assert q.total_pending("other") == 1
+
+
+@pytest.mark.parametrize("device", [" ", [], True, 0, "other"])
+def test_observation_source_ambiguity_fails_before_queueing(device):
+    from api.offline_sync_contracts import normalize_offline_operation
+
+    with pytest.raises(ValueError, match="device_id"):
+        normalize_offline_operation({"device_id": "a", "payload": {"device_id": device}})

@@ -62,7 +62,8 @@ class _FakeConn:
                 if t in sql:
                     raise RuntimeError("relation alerts does not exist")
             return [
-                {"severity": "info", "count": 2},
+                {"severity": "info", "count": 1},
+                {"severity": "watch", "count": 1},
                 {"severity": "warning", "count": 3},
                 {"severity": "critical", "count": 1},
             ]
@@ -93,7 +94,7 @@ async def test_flag_on_full_summary(monkeypatch):
     out = await operations_summary_endpoint(user=_USER)
     assert out["totals"]["fields"] == 8
     assert out["totals"]["active_alerts"] == 6
-    assert out["alerts"]["by_severity"] == {"info": 2, "warning": 3, "critical": 1}
+    assert out["alerts"]["by_severity"] == {"info": 1, "watch": 1, "warning": 3, "critical": 1}
     assert out["irrigation"] == {"valves": 4, "schedules": 2, "available": True}
     assert out["provenance"]["calibrated"] == "not_applicable"
     assert "note_ar" not in out["provenance"]  # كلّ المصادر حاضرة

@@ -24,6 +24,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "services" / "sahool-platform"
 V36 = ROOT / "migrations" / "v36_alerts.sql"
+V358 = ROOT / "migrations" / "v358_alert_hazards.sql"
 MANIFEST = ROOT / "migrations" / "MANIFEST.txt"
 
 
@@ -62,10 +63,14 @@ def test_rules_emit_only_allowed_types():
     assert emitted <= _alert_types(), emitted - _alert_types()
 
 
-def test_python_and_both_v36_lists_are_identical():
-    allowed = _alert_types()
-    assert _v36_create_list() == allowed
-    assert _v36_wanted_list() == allowed
+def test_upgrade_preserves_both_v36_lists_and_matches_python():
+    v36 = _v36_create_list()
+    assert v36 == _v36_wanted_list()
+    text = V358.read_text(encoding="utf-8")
+    values = re.search(r"CHECK \(alert_type IN \((.*?)\)\)", text, re.S)
+    assert values
+    widened = set(re.findall(r"'([a-z_]+)'", values.group(1)))
+    assert widened == _alert_types() == v36 | {"drought_risk", "flood_risk"}
 
 
 def test_v36_widening_is_guarded_and_never_validates_blindly():
@@ -78,7 +83,7 @@ def test_v36_widening_is_guarded_and_never_validates_blindly():
     )
 
 
-def test_v36_is_the_only_manifest_entry_defining_the_alert_type_check():
+def test_only_initial_and_hazard_migrations_define_the_alert_type_check():
     entries = [ln.strip() for ln in MANIFEST.read_text(encoding="utf-8").splitlines()]
     entries = [e for e in entries if e and not e.startswith("#")]
     definers = [
@@ -89,7 +94,7 @@ def test_v36_is_the_only_manifest_entry_defining_the_alert_type_check():
             (ROOT / "migrations" / e).read_text(encoding="utf-8"),
         )
     ]
-    assert definers == [V36.name], definers
+    assert definers == [V36.name, V358.name], definers
 
 
 def test_no_platform_query_reads_last_ndvi_mean_from_fields():

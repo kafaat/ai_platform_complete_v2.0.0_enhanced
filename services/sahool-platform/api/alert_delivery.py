@@ -22,11 +22,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from core.alert_severity import SEVERITY_RANK as SEVERITY_ORDER
+
 from shared.notification_delivery_state import transition_guard_sql
 
 # ─── ترتيب الخطورة (severity) — لمقارنة الأرضيّة لكلّ قناة ───────────
-# يطابق _ALERT_SEVERITIES في main.py: info < warning < critical.
-SEVERITY_ORDER: dict[str, int] = {"info": 0, "warning": 1, "critical": 2}
 
 # القنوات المدعومة. telegram موجود في الجدول القديم لكن واجهة هذا السبرنت
 # تعرض: بريد/SMS/Push/واتساب. نُبقي telegram ضمن القنوات لكي لا نكسر بيانات
@@ -51,6 +51,7 @@ DEFAULT_SEVERITY_FLOOR: dict[str, str] = {
 # ترجمة عربيّة لدرجة الخطورة — للعنوان/الرسالة المُصيَّرة.
 _SEVERITY_AR: dict[str, str] = {
     "info": "معلومة",
+    "watch": "مراقبة",
     "warning": "تحذير",
     "critical": "حرِج",
 }

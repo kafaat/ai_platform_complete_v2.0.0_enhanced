@@ -32,12 +32,15 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 # even if a later check passed. Match quality_check_failed on structured values.
 # A missing/invisible linked lot must not behave like an unlinked offer.
 SALE_VISIBLE_SQL = """
-    sale.status = 'active' AND (
+    sale.status = 'active'
+    AND (to_jsonb(sale)->>'brand_entitlement_id' IS NULL
+         OR CURRENT_DATE BETWEEN sale.available_from AND sale.available_until)
+    AND (
         sale.harvest_lot_id IS NULL OR EXISTS (
             SELECT 1 FROM harvest_lots lot
             WHERE lot.harvest_lot_id = sale.harvest_lot_id
               AND lot.tenant_id = sale.tenant_id
-              AND lot.status NOT IN ('rejected', 'sold')
+              AND lot.status NOT IN ('rejected', 'sold', 'processed')
               AND lot.quality_grade IS DISTINCT FROM 'reject'
               AND NOT EXISTS (
                   SELECT 1 FROM custody_chain_events check_event

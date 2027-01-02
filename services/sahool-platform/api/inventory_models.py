@@ -189,6 +189,11 @@ class InventoryLabEvidence(BaseModel):
     sampled_on: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     reported_on: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     result: Literal["pass", "fail", "inconclusive"]
+    # Opt in to verification against the document authority's actual bytes.
+    # Only the authority can import the trusted assay. No bytes in command receipts.
+    content_sha256: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_chronology(self):

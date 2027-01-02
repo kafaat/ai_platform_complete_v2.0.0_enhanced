@@ -93,6 +93,22 @@ def normalize_offline_operation(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("offline sync operation payload must be an object")
 
+    # Keep the source in the durable payload too. The pending/replay ledgers
+    # compare the payload, not the transport envelope. Device identity here
+    # distinguishes observations and never grants device or field access.
+    if kind == "observation_create":
+        sources = (raw.get("device_id"), payload.get("device_id"))
+        for source in sources:
+            if source is not None and (
+                not isinstance(source, str) or not source.strip() or len(source) > 160
+            ):
+                raise ValueError("invalid observation device_id")
+        devices = {s.strip() for s in sources if s is not None}
+        if len(devices) > 1:
+            raise ValueError("conflicting observation device_id")
+        if devices:
+            payload = {**payload, "device_id": devices.pop()}
+
     client_op_id = _coerce_client_operation_id(raw)
     normalized = {
         "op_id": client_op_id,

@@ -32,7 +32,7 @@
       "registrations": [
         {
           "function": "capabilities",
-          "line": 577,
+          "line": 581,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/capabilities",
@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 941,
+          "line": 961,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 941,
+          "line": 961,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -532,7 +532,7 @@
         },
         {
           "function": "metrics",
-          "line": 582,
+          "line": 586,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/metrics",
@@ -675,7 +675,7 @@
         },
         {
           "function": "readyz",
-          "line": 592,
+          "line": 596,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/readyz",
@@ -739,7 +739,7 @@
         },
         {
           "function": "readyz",
-          "line": 954,
+          "line": 974,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -985,7 +985,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 765,
+          "line": 785,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1024,7 +1024,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 872,
+          "line": 892,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1140,7 +1140,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 819,
+          "line": 839,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1222,8 +1222,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1203,
-  "route_inventory_sha256": "001d5c4fa747ce4ac48249c672401cb89b906d96b40ad2c34bc59b996d44b62c",
+  "route_count": 1205,
+  "route_inventory_sha256": "2d64b91980d62c5e6f4fcf40ecfe6157a027daa1ce98df29072dcbcc1d74ee38",
   "runtime_verified": false,
   "schema_version": 1
 }

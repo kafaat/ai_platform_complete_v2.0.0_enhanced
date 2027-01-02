@@ -379,3 +379,38 @@ async def test_forward_contract_does_not_fabricate(mkt):
     assert ei.value.status_code == 501
     # لا أرقام ماليّة مُلفّقة في رسالة الخطأ.
     assert "agreed_price" not in str(ei.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_branded_offer_forwards_only_a_lot_bound_entitlement(mkt, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    market_server, _ = mkt
+    grant = "40000000-0000-0000-0000-000000000001"
+    owner = AsyncMock(
+        return_value={
+            "listing_id": "sale",
+            "brand_id": "B",
+            "brand_owner_id": "cooperative",
+            "brand_entitlement_id": grant,
+        }
+    )
+    monkeypatch.setattr(market_server, "_platform_create_listing", owner)
+    args = dict(
+        tenant_id="t",
+        crop_type="wheat",
+        quantity_kg=5,
+        price_per_kg_usd=1,
+        harvest_lot_id="hl_1",
+        brand_entitlement_id=grant,
+    )
+    for change in ({"harvest_lot_id": None}, {"brand_owner_id": "mine"}, {"brand_name": "mine"}):
+        with pytest.raises(HTTPException) as exc:
+            await market_server.tool_create_sales_listing(args | change)
+        assert exc.value.status_code == 422
+    owner.assert_not_awaited()
+    result = await market_server.tool_create_sales_listing(args)
+    assert owner.await_args.args[0]["brand_entitlement_id"] == grant
+    assert result["brand_id"] == "B" and result["brand_owner_id"] == "cooperative"

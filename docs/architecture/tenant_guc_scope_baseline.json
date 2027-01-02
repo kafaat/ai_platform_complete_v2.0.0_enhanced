@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "7de0e78a466f10ce32348625953964b4c95017c6",
+  "measured_on": "f62e2cd73752b390fa4ef86ac81545ed0a6bb8b9",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "c0e9db0881cb98b2cfbd1bdb8e3c78578236ba88f717d814e31faabe68bcc244",
+  "measurement_input_digest": "310d663e813ed8926dbd4c3e4b11c530dbd3d977f903b2cb83e9824cde8c3835",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "b49f88763448e64e2a9de14cfbaa10aea74968efd8138d7d1396e68d2aa25848",
+  "measurement_basis_digest": "643ded366b89fd034bd158dc46b02ef8144fead23cd28185528e300bb01e0a2a",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -124,11 +124,11 @@
     },
     {
       "path": "services/mcp_servers/market_db_authz.py",
-      "sha256": "8f44e8495d03d5adc678304b6b6ed57cc107aedc592b2dde6ac8edeca68ceea2"
+      "sha256": "573d3b122bd7e966d08ca26bcfbb85cbb94f5640127532ce49f772afb89522ee"
     },
     {
       "path": "services/mcp_servers/market_server.py",
-      "sha256": "d048bcf5de9d887ed78e632607231e38034a47894ab494a57a9df0e37d6b190c"
+      "sha256": "c60381a0599d86d7c8f6ac6eaf953bc74acfeb85ba217563475864a1b970a039"
     },
     {
       "path": "services/mcp_servers/shared/oauth_middleware.py",
@@ -244,7 +244,7 @@
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "c76ddb72c3b08cd10b1f9a93081a7bd67816b419b59ad5b922927508f640a728"
+      "sha256": "e7ddf777a24d6814a06a3ea826b429576b40f51dc8d2bd2c7e849351c90b1496"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",

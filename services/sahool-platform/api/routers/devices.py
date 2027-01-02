@@ -2,8 +2,7 @@
 =====================================================================
 شريحة من تفكيك ``api/main.py`` إلى وحدات ``APIRouter`` (نمط P0).
 
-سلوك محفوظ بالكامل: مسارات/أذونات/مخرجات/مخطّط OpenAPI مطابقة تماماً لما كان
-في ``main.py`` — نُقلت الدوالّ الخمس حرفيّاً مع تغيير ``@app`` إلى ``@router``.
+استقبال قراءة مفردة أو دفعة على المسار ذاته، وحفظها ضمن نطاق الجهاز المسجّل.
 
 الاعتماديّات المشتركة (التبعيات/النماذج/الثوابت/المساعِدات) تبقى مُعرَّفة في
 ``api.main`` وتُستورَد من هنا تفادياً لكسر ``_rebuild_pydantic_models`` واستيرادات
@@ -21,13 +20,14 @@ from decimal import Decimal
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from core.sensor_intake import concentration_type, ingest_reading
+from core.sensor_intake import BOUND_CHANNELS, concentration_type, ingest_reading
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.command_store import CommandStore
 from api.device_models import (
     _DEVICE_ONLINE_WINDOW_MIN,
     DeviceRequest,
+    TelemetryBatch,
     TelemetryRequest,
     TelemetryTimeRejected,
     resolve_recorded_at,
@@ -49,8 +49,13 @@ logger = logging.getLogger("sahool.devices")
 _DEVICE_FIELD = "SELECT field_id FROM iot_devices WHERE device_id = $1"
 _NO_DEVICE = "الجهاز غير مسجّل"
 # A reading names its device only; the device names the field.
-_ON_VISIBLE_READING = on_visible_field(
-    "(SELECT d.field_id FROM iot_devices d WHERE d.device_id = device_telemetry.device_id)"
+_ON_VISIBLE_READING = (
+    on_visible_field(
+        "(SELECT d.field_id FROM iot_devices d WHERE d.device_id = device_telemetry.device_id)"
+    )
+    + " AND (device_telemetry.field_id IS NULL OR "
+    + on_visible_field("device_telemetry.field_id")
+    + ")"
 )
 
 
@@ -79,10 +84,18 @@ async def register_device(
         await refuse_ungranted_field(conn, user, req.field_id)
 
         async def _work():
-            await device_command(conn, user.tenant_id, "register", device_id, req.model_dump())
+            action = "register_bound" if req.outlet_id or req.tree_id else "register"
+            receipt = await device_command(
+                conn, user.tenant_id, action, device_id, req.model_dump()
+            )
             # نُعيد JSON ليُخزَّن كنتيجة أمر idempotent ويُعاد حرفيّاً عند الإعادة
             # (مع حفظ device_id الأصليّ) — قيم نصّيّة بحتة (قابلة للتسلسل).
-            return {"device_id": device_id, "name": req.name, "message_ar": "سُجّل الجهاز"}
+            return {
+                "device_id": device_id,
+                "name": req.name,
+                "message_ar": "سُجّل الجهاز",
+                **({"binding": receipt["binding"]} if action == "register_bound" else {}),
+            }
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
@@ -94,7 +107,12 @@ async def register_device(
                 actor_id=str(user.user_id),
                 tenant_id=str(user.tenant_id),
                 payload={"device_id": device_id},
-                request_digest=model_digest(req),
+                # Preserve the pre-v356 digest when replaying an offline registration.
+                request_digest=model_digest(req)
+                if req.outlet_id or req.tree_id
+                else request_digest(
+                    req.model_dump(mode="json", exclude={"outlet_id", "tree_id", "channel_max_cm"})
+                ),
             )
         else:
             result = await _work()
@@ -188,6 +206,19 @@ def _installation(row, tenant_id: str, boundaries: dict) -> dict:
     return {"installation": point, "installation_refused": point is None}
 
 
+def _binding(row):
+    binding = json.loads(row.get("binding") or "null")
+    if isinstance(binding, dict) and row["field_id"] and binding.get("field_id") == row["field_id"]:
+        return {
+            "binding": {
+                key: binding[key]
+                for key in ("field_id", "outlet_id", "tree_id", "channel_max_cm")
+                if key in binding
+            }
+        }
+    return {}
+
+
 @router.get("/api/v1/devices")
 async def list_devices(
     user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW)),
@@ -199,6 +230,7 @@ async def list_devices(
             f"""SELECT device_id, name, type, field_id, status, last_seen_at, firmware_version,
                       (last_seen_at IS NOT NULL
                        AND last_seen_at > clock_timestamp() - make_interval(mins => $1)) AS online,
+                      (metadata -> 'telemetry_binding')::text AS binding,
                       CASE WHEN $2 THEN (metadata -> 'installation')::text END AS installation
                FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY type, name""",
             _DEVICE_ONLINE_WINDOW_MIN,
@@ -213,6 +245,7 @@ async def list_devices(
             "type": r["type"],
             "field_id": r["field_id"],
             "status": r["status"],
+            **_binding(r),
             "online": r["online"],
             "last_seen_at": r["last_seen_at"].isoformat() if r["last_seen_at"] else None,
             "firmware_version": r["firmware_version"],
@@ -222,16 +255,184 @@ async def list_devices(
     ]
 
 
+def _instrument_reading(req, tenant_id, field_id, device_id, channel):
+    if not field_id or not req.unit or not req.recorded_at:
+        raise HTTPException(422, "يلزم حقل مسجّل ووحدة ووقت قياس")
+    reading = ingest_reading(
+        tenant_id=str(tenant_id),
+        field_id=field_id,
+        device_id=device_id,
+        sensor_type=channel,
+        value=req.value,
+        unit=req.unit,
+        timestamp_iso=req.recorded_at,
+        outlet_id=req.outlet_id,
+        tree_id=req.tree_id,
+        fruit_id=req.fruit_id,
+        stage=req.stage,
+    )
+    if not reading.accepted:
+        raise HTTPException(422, reading.rejection_reason_ar)
+    if abs(req.value) >= 10**12 or Decimal(str(req.value)).normalize().as_tuple().exponent < -4:
+        raise HTTPException(422, "دقة أو مقدار القياس خارج سعة التخزين")
+    return reading.observation
+
+
+def _batch_row(req, now, tenant_id, field_id, device_id, digests):
+    from api.soil_evidence_bridge import idempotency_key
+
+    try:
+        recorded, _, _ = resolve_recorded_at(req.recorded_at, now, require_offset=True)
+    except TelemetryTimeRejected as exc:
+        raise HTTPException(exc.status_code, exc.detail) from None
+    sensor = req.sensor_type.strip().lower()
+    channel = concentration_type(sensor) or (sensor if sensor in BOUND_CHANNELS else None)
+    context = {
+        k: getattr(req, k)
+        for k in ("outlet_id", "tree_id", "fruit_id", "stage")
+        if getattr(req, k) is not None
+    }
+    if sensor in BOUND_CHANNELS and req.depth_from_cm is not None:
+        raise HTTPException(422, "عمق التربة لا يخص مقياس المخرج أو الشجرة")
+    if context and sensor not in BOUND_CHANNELS:
+        raise HTTPException(422, "موضع القياس لا يطابق نوع المستشعر")
+    if channel:
+        obs = _instrument_reading(req, tenant_id, field_id, device_id, channel)
+        req = req.model_copy(
+            update={"sensor_type": channel, "unit": obs["unit"], "value": abs(req.value)}
+        )
+    elif abs(req.value) >= 10**12 or round(req.value, 4) != req.value:
+        raise HTTPException(422, "دقة أو مقدار القياس خارج سعة التخزين")
+    if sensor == "soil_moisture":
+        from api.soil_telemetry import pick_latest_soil_moisture
+
+        moisture = pick_latest_soil_moisture(
+            [{"value": req.value, "unit": req.unit, "recorded_at": recorded}]
+        )
+        if not moisture or not moisture.unit_declared or req.sensor_type != sensor:
+            raise HTTPException(422, "يلزم تحديد نوع رطوبة التربة ووحدتها ومداها الصحيح")
+    if sensor == "soil_temperature":
+        from core.sensor_intake import normalize_values
+
+        if req.unit not in ("degC", "°C") or req.sensor_type != sensor:
+            raise HTTPException(422, "يلزم تحديد حرارة التربة بالدرجة المئوية")
+        try:
+            normalize_values("S2", {"value": req.value})
+        except (ValueError, OverflowError):
+            raise HTTPException(422, "حرارة التربة خارج النطاق") from None
+    # Keep the v346 key/digest for ordinary measurements. Stage is an annotation
+    # on this reading, not a way to turn a conflicting value into a new reading.
+    name = req.sensor_type
+    if req.fruit_id:
+        name += "|fruit=" + req.fruit_id
+    key = idempotency_key(
+        device_id=device_id,
+        property_name=name,
+        observed_at=recorded,
+        depth_from_cm=req.depth_from_cm,
+        depth_to_cm=req.depth_to_cm,
+        channel_id=req.channel_id,
+    )
+    # Bounded by packet size. Repeated samples share a fingerprint, never an identity.
+    # repr keeps the legacy JSON distinction between 0.0 and -0.0 on replay.
+    fingerprint = (req.unit, repr(req.value), req.calibration_id, tuple(context.items()))
+    if fingerprint not in digests:
+        material = [req.unit, req.value, req.calibration_id]
+        if context:
+            material.append(context)
+        digests[fingerprint] = request_digest(material)
+    row = {
+        "sensor_type": req.sensor_type,
+        "value": req.value,
+        "recorded_at": recorded.isoformat(),
+        "measurement_key": key,
+        "measurement_digest": digests[fingerprint],
+    }
+    for k in ("unit", "depth_from_cm", "depth_to_cm", "calibration_id", "channel_id", "message_id"):
+        if (value := getattr(req, k)) is not None:
+            row[k] = value
+    if context:
+        row["sensor_context"] = context
+    return row, recorded
+
+
+async def _ingest_batch(user, device_id, readings, now):
+    """Atomic raw receipts, then the same independent soil-owner acknowledgement as v346."""
+    from api.soil_evidence_bridge import AGRONOMIC_PROPERTIES
+
+    rows, soils, digests = {}, {}, {}
+    async with tenant_connection(user) as conn:
+        await refuse_ungranted_row(conn, user, _DEVICE_FIELD, device_id, _NO_DEVICE)
+        device = await conn.fetchrow(_DEVICE_FIELD, device_id)
+        if device is None:
+            raise HTTPException(404, _NO_DEVICE)
+        field = device["field_id"]
+        for index, reading in enumerate(readings):
+            row, stamp = _batch_row(reading, now, user.tenant_id, field, device_id, digests)
+            key = row["measurement_key"]
+            if key in rows:
+                if rows[key]["measurement_digest"] != row["measurement_digest"]:
+                    raise HTTPException(409, "measurement_identity_conflict")
+                continue
+            rows[key] = row
+            if row["sensor_type"] in AGRONOMIC_PROPERTIES:
+                soils[key] = (index, reading, stamp)
+        # Each soil reading needs an independent owner request after committing the receipt.
+        if len(soils) > 16:
+            raise HTTPException(422, "الحد الأقصى لقراءات التربة في الدفعة 16")
+        proof = await device_command(
+            conn,
+            user.tenant_id,
+            "batch",
+            device_id,
+            {
+                "field_id": field,
+                "received_at": now.isoformat(),
+                "readings": list(rows.values()),
+            },
+        )
+        added = proof.get("inserted")
+        if type(added) is not int or not 0 <= added <= len(rows):
+            raise HTTPException(503, "device_receipt_missing")
+        received = proof.get("received") or {}
+        if added < len(rows) and set(received) != rows.keys():
+            raise HTTPException(503, "device_receipt_missing")
+    result = {
+        "device_id": device_id,
+        "inserted_count": added,
+        "duplicate_count": len(readings) - added,
+    }
+    if soils:
+        result["agronomic_paths"] = []
+        for key, (index, reading, stamp) in soils.items():
+            first = datetime.fromisoformat(received[key]) if received else now
+            status = await _forward_agronomic_reading(
+                user, device_id, field, reading, stamp, True, (stamp - first).total_seconds(), first
+            )
+            result["agronomic_paths"].append({"index": index, **status})
+    return result
+
+
 @router.post("/api/v1/devices/{device_id}/telemetry", status_code=201)
 async def ingest_telemetry(
     device_id: str,
-    req: TelemetryRequest,
+    req: TelemetryRequest | TelemetryBatch,
     user: UserSchema = Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
     """يبتلع قراءة من جهاز ويحدّث آخر ظهوره (= نبضة صحّة). تسجيل القراءة من
     صلاحية observation:record (العامل يدفع قراءات الميدان)."""
     # وقتٌ واحد يُحسَم مرّةً للصفّ الخامّ والملاحظة المُحوَّلة (لا NOW() هنا وnow() هناك).
     now = datetime.now(UTC)
+    if isinstance(req, TelemetryBatch):
+        return await _ingest_batch(user, device_id, req.readings, now)
+    if req.sensor_type.strip().lower() in BOUND_CHANNELS:
+        receipt = await _ingest_batch(user, device_id, [req], now)
+        body = {"device_id": device_id, "message_ar": "سُجّلت القراءة", "decision_eligible": False}
+        if receipt["duplicate_count"]:
+            body["duplicate"] = True
+        return body
+    if req.outlet_id or req.tree_id or req.fruit_id or req.stage:
+        raise HTTPException(422, "موضع القياس لا يطابق نوع المستشعر")
     try:
         recorded, declared, skew_s = resolve_recorded_at(req.recorded_at, now)
     except TelemetryTimeRejected as exc:
@@ -247,26 +448,13 @@ async def ingest_telemetry(
         # Normalize before generating the key AND the digest to make alias retries stable.
         channel = concentration_type(req.sensor_type)
         if channel:
-            if not device["field_id"] or not req.unit or not declared:
-                raise HTTPException(422, "يلزم حقل مسجّل ووحدة ووقت قياس للتركيز")
-            reading = ingest_reading(
-                tenant_id=str(user.tenant_id),
-                field_id=device["field_id"],
-                device_id=device_id,
-                sensor_type=channel,
-                value=req.value,
-                unit=req.unit,
-                timestamp_iso=req.recorded_at,
+            observation = _instrument_reading(
+                req, user.tenant_id, device["field_id"], device_id, channel
             )
-            if not reading.accepted:
-                raise HTTPException(422, reading.rejection_reason_ar)
-            # Do not silently round an instrument reading to NUMERIC(16,4).
-            if req.value >= 10**12 or Decimal(str(req.value)).normalize().as_tuple().exponent < -4:
-                raise HTTPException(422, "دقة أو مقدار التركيز خارج سعة التخزين")
             req = req.model_copy(
                 update={
                     "sensor_type": channel,
-                    "unit": reading.observation["unit"],
+                    "unit": observation["unit"],
                     "value": abs(req.value),
                 }
             )
@@ -319,7 +507,7 @@ async def ingest_telemetry(
     body = {"device_id": device_id, "message_ar": "سُجّلت القراءة"}
     if channel:
         body["concentration"] = {
-            "observable_id": reading.observation["observable_id"],
+            "observable_id": observation["observable_id"],
             "unit": req.unit,
             "source": "device_telemetry",
             "calibration": "declared_unverified" if req.calibration_id else "missing",
@@ -388,6 +576,57 @@ async def _forward_agronomic_reading(
         return {"reached": False, "reason": f"forward_error:{type(exc).__name__}"}
 
 
+async def _fruit_growth(conn, device_id, rows):
+    """Use the nearest earlier observation of the same fruit, including outside this page."""
+    keys = [
+        r["measurement_key"]
+        for r in rows
+        if r["sensor_type"] == "fruit_diameter" and r["sensor_context"]
+    ]
+    if not keys:
+        return {}
+    pairs = await conn.fetch(
+        """SELECT m.measurement_key, m.value - prev.value AS delta_mm,
+                  m.recorded_at - prev.recorded_at AS elapsed, prev.recorded_at,
+                  prev.sensor_context->>'stage' AS previous_stage
+             FROM device_telemetry m
+             CROSS JOIN LATERAL (
+                 SELECT p.value,p.recorded_at,p.sensor_context FROM device_telemetry p
+                  WHERE p.tenant_id=m.tenant_id AND p.device_id=m.device_id AND p.field_id=m.field_id
+                    AND p.sensor_type='fruit_diameter' AND p.unit=m.unit
+                    AND p.channel_id IS NOT DISTINCT FROM m.channel_id
+                    AND p.calibration_id IS NOT DISTINCT FROM m.calibration_id
+                    AND p.sensor_context->>'tree_id'=m.sensor_context->>'tree_id'
+                    AND p.sensor_context->>'fruit_id'=m.sensor_context->>'fruit_id'
+                    AND p.recorded_at<m.recorded_at
+                  ORDER BY p.recorded_at DESC LIMIT 1
+             ) prev
+            WHERE m.device_id=$1 AND m.measurement_key=ANY($2::text[])
+              AND m.sensor_type='fruit_diameter' AND m.unit='mm' AND m.recorded_at<=clock_timestamp()""",
+        device_id,
+        keys,
+    )
+    return {
+        r["measurement_key"]: {
+            "previous_at": r["recorded_at"].isoformat(),
+            "previous_stage": r["previous_stage"],
+            "delta_mm": float(r["delta_mm"]),
+            "mm_per_day": round(float(r["delta_mm"]) * 86400 / r["elapsed"].total_seconds(), 6),
+        }
+        for r in pairs
+    }
+
+
+def _sensor_context(row, growth):
+    if not row.get("sensor_context"):
+        return {}
+    context = json.loads(row["sensor_context"])
+    result = {"sensor_context": context, "decision_eligible": False}
+    if row["sensor_type"] == "fruit_diameter":
+        result["growth"] = growth.get(row["measurement_key"])
+    return result
+
+
 @router.get("/api/v1/devices/{device_id}/telemetry")
 async def list_telemetry(
     device_id: str,
@@ -400,13 +639,16 @@ async def list_telemetry(
         rows = await conn.fetch(
             f"""SELECT device_id, sensor_type, value, unit, recorded_at, received_at,
                       depth_from_cm, depth_to_cm, channel_id, calibration_id, message_id,
-                      recorded_at_declared, measurement_key
+                      recorded_at_declared, measurement_key,
+                      CASE WHEN sensor_type IN ('sap_flow','fruit_diameter','gate_position','channel_level')
+                           THEN to_jsonb(device_telemetry)->>'sensor_context' END AS sensor_context
                FROM device_telemetry WHERE device_id = $1 AND {_ON_VISIBLE_READING}
                ORDER BY recorded_at DESC, COALESCE(measurement_key LIKE 'dup\\_%', FALSE),
                         telemetry_id DESC LIMIT $2""",
             device_id,
             limit,
         )
+        growth = await _fruit_growth(conn, device_id, rows)
         # The log keeps what the device sent. Whether its observation was replaced since is written
         # with the soil owner's record, under the same key.
         replaced = {
@@ -427,6 +669,7 @@ async def list_telemetry(
             "device_id": r["device_id"],
             "sensor_type": r["sensor_type"],
             "measurement_key": r["measurement_key"],
+            **_sensor_context(r, growth),
             # Another value of a reading already kept: listed after it when both name one instant.
             "measurement_conflict": (r["measurement_key"] or "").startswith(CONFLICT_KEY_PREFIX),
             # None: a reading from before the stored keys. The depth and message its observation was

@@ -69,7 +69,17 @@ def test_summarize_run_empty():
 
 def test_plant_stress_without_a_recent_image_is_named_as_not_looked_at():
     def without(ndvi, baseline):
-        ctx = FieldAlertContext(field_id="f", ndvi_current=ndvi, ndvi_baseline=baseline)
+        ctx = FieldAlertContext(
+            field_id="f",
+            ndvi_current=ndvi,
+            ndvi_baseline=baseline,
+            season_id="s",
+            weather_point_covered=True,
+            historical_rain_mm_3d=0,
+            forecast_rain_mm=0,
+            forecast_peak_daily_mm=0,
+            soil_moisture_pct=45,
+        )
         return alert_types_without_data(ctx)
 
     assert without(0.5, 0.65) == []

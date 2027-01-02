@@ -345,13 +345,14 @@ class _WeatherAlertsCard extends StatelessWidget {
   StatusTone _tone(String? s) => switch (s) {
     'critical' => StatusTone.danger,
     'warning' => StatusTone.warning,
-    'info' => StatusTone.info,
+    'watch' || 'info' => StatusTone.info,
     _ => StatusTone.neutral,
   };
 
   String _label(String? s) => switch (s) {
     'critical' => 'حرج',
     'warning' => 'تحذير',
+    'watch' => 'مراقبة',
     'info' => 'معلومة',
     _ => 'غير مصنّف',
   };

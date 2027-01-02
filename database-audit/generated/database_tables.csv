@@ -13,7 +13,7 @@ agent_queries,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0
 agent_reputation_scores,v111_phase11_federated_agent_runtime.sql,117,True,True,True,True,True,,1,1,1,True,False,0,0
 agent_tool_audit,v126_agent_tool_audit.sql,132,True,True,True,True,True,,0,0,0,False,False,0,0
 alert_investigations,v355_alert_investigations.sql,331,True,True,True,True,True,,1,1,1,True,False,1,1
-alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,13,7
+alerts,v36_alerts.sql,40,True,True,False,False,True,,0,0,0,False,True,13,6
 approval_workflows,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,1,1
 as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,4,3
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,7,4
@@ -42,7 +42,7 @@ canonical_nutrient_ledgers,v226_canonical_nutrient_ledger.sql,223,True,True,True
 canonical_observations,v286_canonical_observations.sql,272,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_phenology_states,v224_canonical_phenology_state.sql,221,True,True,True,True,True,,1,1,1,True,False,1,2
 canonical_projection_requests,v227_decision_learning_runtime.sql,224,True,True,True,True,True,,1,1,1,True,False,1,2
-canonical_root_zone_profiles,v169_canonical_root_zone_hydraulic_profile.sql,174,True,True,True,True,True,,1,1,1,True,False,0,1
+canonical_root_zone_profiles,v169_canonical_root_zone_hydraulic_profile.sql,174,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_salinity_states,v225_canonical_salinity_state.sql,222,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_sprinkler_runoff_capabilities,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
 canonical_well_capabilities,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,1,0
@@ -91,6 +91,7 @@ farm_access_grants,v287_farm_access_grants.sql,273,True,True,True,True,True,,5,5
 farm_asset_revisions,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,2,1
 farm_assets,v320_corrective_findings_assets_as_built.sql,303,True,True,True,True,True,,0,0,0,False,False,3,1
 farm_business_units,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,0,0
+farm_commercial_records,v357_farm_commercial_records.sql,333,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_digital_twin_snapshots,v115_precision_agriculture_phase6.sql,121,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_energy_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,0
 farm_equipment_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,0
@@ -134,7 +135,7 @@ field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,
 field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,19,7
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,4,2
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,139,26
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,140,26
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -155,6 +156,7 @@ inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,4,3
 inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,6,2
 inventory_items,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,1
+inventory_lab_artifacts,v360_inventory_lab_artifacts.sql,336,True,True,True,True,True,,0,0,0,False,False,1,0
 invitations,v89_invitations.sql,94,True,True,True,True,True,,1,1,1,True,False,1,1
 iot_command_dispatch,v109_phase9_iot_execution_adapters.sql,115,True,True,True,True,True,,2,2,2,True,False,1,0
 iot_devices,v24_iot_devices.sql,28,True,True,False,False,True,,0,0,0,False,True,19,2
@@ -226,7 +228,7 @@ market_price_history,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,
 market_procurement_items,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
 market_procurement_orders,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
 market_products,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,3,0
-market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,True,2,1
+market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,True,2,2
 market_suppliers,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,3,1
 marketplace_apps,v121_marketplace_ecosystem.sql,127,False,False,True,True,False,,1,1,1,True,False,0,0
 marketplace_installations,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,0
@@ -285,6 +287,7 @@ review_decisions,v_ai_recommendation_runtime.sql,111,False,True,True,True,False,
 runtime_event_outbox,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,2,2,2,True,False,2,1
 salinity_evidence_observations,v225_canonical_salinity_state.sql,222,True,True,True,True,True,,1,1,1,True,False,0,1
 scenario_runs,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,0
+scout_incident_media,v359_scout_incident_media.sql,335,True,True,True,True,True,,1,1,1,True,False,1,1
 scout_photo_detection_link_events,v266_scout_photo_detection_link_events.sql,252,True,True,True,True,True,,1,1,1,True,False,1,1
 scout_photo_evidence,v260_scout_photo_evidence.sql,246,True,True,True,True,True,,1,1,1,True,False,10,4
 scout_photo_field_access_grants,v263_scout_photo_field_access_grants.sql,249,True,True,True,True,True,,1,1,1,True,False,4,2
@@ -314,7 +317,7 @@ season_learning_refresh_requests,v330_season_learning_refresh.sql,307,True,True,
 season_record_links,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,3,2
 season_records,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,False,True,8,3
 season_simulation_runs,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,1,2
-seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,54,11
+seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,55,11
 settings,v28_settings.sql,32,True,True,False,False,True,,0,0,0,False,True,7,3
 sharing_keys,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,1,1
 signal_anomalies,v191_rs_signal_anomalies_store.sql,196,True,True,True,True,True,,1,1,1,True,False,2,3

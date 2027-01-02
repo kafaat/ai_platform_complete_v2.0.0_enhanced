@@ -3150,6 +3150,30 @@
     ]
   },
   {
+    "path": "migrations/v360_inventory_lab_artifacts.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "FM-007",
+        "score": 14,
+        "signals": [
+          "path:inventory",
+          "content:inventory"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 13,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation",
+          "content:Tenant RLS"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/v58_field_boundary_quality.sql",
     "kind": "database",
     "candidates": [

@@ -380,7 +380,14 @@ const warning = {
   message_ar: 'خطر على المحصول',
 };
 const digest = 'a'.repeat(64);
-const preview = { created: false, dry_run: true, preview_digest: digest, would_notify: [warning] };
+const preview = {
+  created: false,
+  dry_run: true,
+  preview_digest: digest,
+  would_notify: [warning],
+  evidence: { model: 'best_match', rules_version: 'weather-alerts.v2', sample_digest: 'b'.repeat(64), is_stale: true },
+  freshness: { observation_age_seconds: 7200, fetch_age_seconds: 60 },
+};
 const alertPayload = {
   field_id: 'f',
   ...point,
@@ -392,6 +399,7 @@ async function reviewAlerts() {
   api.post.mockResolvedValueOnce({ data: preview });
   click('معاينة تنبيهات الطقس');
   await screen.findByText('خطر على المحصول');
+  expect(screen.getByText(/عمر الرصد 120 دقيقة/)).toHaveTextContent('مضى على الجلب 1 دقيقة');
   const save = screen.getByRole('button', { name: 'إنشاء التنبيهات المراجعة' });
   expect(save).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: /راجعت التنبيهات/ }));
@@ -406,7 +414,7 @@ it('weather alerts require a preview, explicit approval, and an unchanged digest
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(api.post).toHaveBeenCalledWith(notify, { ...alertPayload, dry_run: true }, config);
   api.post.mockResolvedValueOnce({
-    data: { created: true, notified: 1, alerts: [{ ...warning, alert_id: 'record' }] },
+    data: { created: true, reviewed: true, preview_digest: digest, notified: 1, alerts: [{ ...warning, alert_id: 'record' }] },
   });
   fireEvent.click(save);
   expect(await screen.findByText(/أُنشئ 1 من التنبيهات/)).toHaveTextContent('لا يثبت التسجيل وصول الإشعار');
@@ -535,8 +543,19 @@ it('a reviewed weather request with no new rows reports deduplication without cl
   await open();
   click('تنبيهات طقس الحقل');
   const save = await reviewAlerts();
-  api.post.mockResolvedValueOnce({ data: { created: true, notified: 0, alerts: [] } });
+  api.post.mockResolvedValueOnce({ data: { created: true, reviewed: true, preview_digest: digest, notified: 0, alerts: [] } });
   fireEvent.click(save);
   expect(await screen.findByText(/لم يُنشئ الخادم تنبيهات جديدة/)).toHaveAttribute('role', 'status');
   expect(api.post).toHaveBeenCalledTimes(2);
+});
+
+it('rejects a receipt for a different weather review', async () => {
+  await open();
+  click('تنبيهات طقس الحقل');
+  const save = await reviewAlerts();
+  api.post.mockResolvedValueOnce({
+    data: { created: true, reviewed: true, preview_digest: 'c'.repeat(64), notified: 0, alerts: [] },
+  });
+  fireEvent.click(save);
+  expect(await screen.findByRole('alert')).toHaveTextContent('لم يثبت');
 });

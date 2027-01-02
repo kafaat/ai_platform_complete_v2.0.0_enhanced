@@ -251,6 +251,8 @@ def template():
                     "v344_farm_ledger_commands.sql",
                     "v345_erp_owner_commands.sql",
                     "v346_device_owner_commands.sql",
+                    "v356_device_telemetry_batch.sql",
+                    "v357_farm_commercial_records.sql",
                 ):
                     await conn.execute(_sql(file))
             assert (

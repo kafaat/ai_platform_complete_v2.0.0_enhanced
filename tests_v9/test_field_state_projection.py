@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -76,15 +77,19 @@ class _FakeConn:
             return self.last_image_date
         if "soil_lab_tests" in sql:
             return self.soil
-        if "weather_automation_cache" in sql and "quality_status" in sql:
-            return self.weather_quality
-        if "weather_automation_cache" in sql:
-            return self.weather
         if "FROM fields" in sql:
             return self.tenant_id
         return None
 
     async def fetchrow(self, sql, *args):
+        if "weather_automation_cache" in sql and self.weather is not None:
+            now = datetime.now(UTC)
+            return {
+                "as_of": now,
+                "observed_at": now - timedelta(hours=self.weather),
+                "fetched_at": now,
+                "quality_status": self.weather_quality,
+            }
         if "FROM field_state" in sql:
             return self.prev
         if "last_ndvi_mean" in sql and self.last_image_date:

@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import uuid
 from datetime import date
@@ -46,15 +44,19 @@ from api.command_store import CommandStore
 from api.farm_ledger_amounts import (
     BudgetLineIn,  # noqa: F401 — re-exported for existing callers
     BudgetLinesIn,
+    CommercialCommand,
     NurseryCommand,
     RevenueRecordIn,
     _assert_farm_in_tenant,
     _assert_production_unit_in_tenant,
     _assert_season_in_tenant,
+    _request_digest,
+    append_commercial,
     append_nursery,
     assert_scope_consistent,
     finance_request_errors,
     nursery_command,
+    read_commercial,
     read_nursery,
     report_income,
 )
@@ -118,20 +120,9 @@ class OperationLedgerIn(BaseModel):
         return self
 
 
-def _request_digest(req: OperationLedgerIn) -> str:
-    """بصمةُ الحمولة الكاملة (JSON مرتَّب) — تُميِّز الإعادةَ الصادقة عن إعادة استعمال المفتاح."""
-    # Without a task link the digest matches receipts created before the optional task_id.
-    payload = req.model_dump(mode="json", exclude={"task_id"} if req.task_id is None else None)
-    for row in payload["inputs"]:  # likewise for inputs naming no inventory batch (F-D11)
-        if row.get("inventory_batch_id") is None:
-            row.pop("inventory_batch_id", None)
-    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
 @router.post("/api/v1/farm-ledger/operations", status_code=201)
 async def create_operation_ledger_record(
-    req: Annotated[OperationLedgerIn, nursery_command],
+    req: Annotated[OperationLedgerIn | CommercialCommand, nursery_command],
     user: UserSchema = Depends(require_permission(Permission.ACTIVITY_EXECUTE)),
     idem: str | None = Depends(_idem_key),
 ):
@@ -147,6 +138,9 @@ async def create_operation_ledger_record(
     if platform_runtime._DB_POOL is None:
         raise HTTPException(status_code=503, detail="farm_operations_ledger_database_unavailable")
     deduct = _flag_enabled(_INVENTORY_DEDUCTION_FLAG)
+    if isinstance(req, CommercialCommand):
+        async with tenant_connection(user) as conn:
+            return await append_commercial(conn, user, req, idem)
     if isinstance(req, NurseryCommand):
         async with tenant_connection(user) as conn:
             return await append_nursery(conn, user, req, idem, deduct=deduct)
@@ -285,11 +279,17 @@ async def list_operation_ledger_records(
     compare_nursery_batch_id: str | None = None,
     inventory_batch_id: str | None = None,
     inventory_cursor: str | None = None,
+    commercial_id: uuid.UUID | None = None,
 ):
-    """For truncated receipt traces, send next_inventory_cursor as inventory_cursor
-    with the same filters. Each page rechecks visibility and retained receipts;
-    total counts only this page. This is a live view, not a frozen snapshot."""
+    """Read a scoped record or page. For inventory, reuse the cursor with identical filters."""
     _require_enabled()
+    if commercial_id is not None:
+        operation = (field_id, season_id, task_id, date_from, date_to)
+        batches = (nursery_batch_id, compare_nursery_batch_id, inventory_cursor, inventory_batch_id)
+        if any(value is not None for value in operation + batches):
+            raise HTTPException(422, "mixed_commercial_filters")
+        async with tenant_connection(user) as conn:
+            return await read_commercial(conn, user, farm_id, commercial_id)
     if inventory_cursor is not None and inventory_batch_id is None:
         raise HTTPException(422, "invalid_inventory_cursor")
     if inventory_batch_id is not None:

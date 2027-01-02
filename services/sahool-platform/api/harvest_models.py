@@ -21,7 +21,8 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from core import farm_operations_ledger as ledger
 from core.authorization import Permission, farm_restriction, has_permission
@@ -34,7 +35,15 @@ from core.engines.harvest_traceability import (
 )
 from core.outcome_reconciler import find_stored_value, reconcile_recommendation_outcome_labels
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from api.api_models import OutcomeRecordRequest
 from api.decision_sor_mode import get_platform_decision_sor_mode
@@ -116,16 +125,126 @@ class HarvestLotSummary(BaseModel):
     phi_check: dict | None = None
 
 
+_TraceId = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[\w.:\-/]+$")]
+_Mass = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2, allow_inf_nan=False)]
+
+
+class ScaleTicket(BaseModel):
+    """A reported ticket. Validating it does not authenticate a scale or its calibration."""
+
+    model_config = ConfigDict(extra="forbid")
+    scale_id: _TraceId
+    ticket_id: _TraceId
+    calibration_ref: _TraceId
+    calibrated_at: AwareDatetime
+    calibration_valid_until: AwareDatetime
+    net_kg: _Mass
+    source: Literal["manual_transcription", "scale_export"]
+    evidence_ref: _TraceId
+
+    def check_reading(self, at, quantity):
+        if not self.calibrated_at <= at < self.calibration_valid_until:
+            raise ValueError("outside_scale_calibration")
+        if quantity is None or self.net_kg != Decimal(str(quantity)):
+            raise ValueError("scale_net_mass_mismatch")
+
+
+class ManufacturingBatch(BaseModel):
+    """One harvest lot consumed in one recorded production batch."""
+
+    model_config = ConfigDict(extra="forbid")
+    batch_id: _TraceId
+    supply_id: UUID
+    factory_id: _TraceId
+    input_kg: _Mass
+    output_batch_id: _TraceId
+    product: _TraceId
+    output_kg: _Mass
+    waste_kg: Decimal = Field(ge=0, max_digits=12, decimal_places=2, allow_inf_nan=False)
+    evidence_ref: _TraceId
+
+    @model_validator(mode="after")
+    def balance(self):
+        if self.output_kg + self.waste_kg != self.input_kg:
+            raise ValueError("manufacturing_mass_imbalance")
+        if self.batch_id.casefold() == self.output_batch_id.casefold():
+            raise ValueError("distinct_output_batch_required")
+        return self
+
+
+async def check_manufacturing_supply(conn, user, lot_id, details, occurred_at):
+    """Under the lot lock, verify membership-backed supply and immutable farm snapshot."""
+    row = await conn.fetchrow(
+        """SELECT f.farm_id FROM harvest_lots l JOIN fields f USING(tenant_id,field_id)
+           JOIN seasons s USING(tenant_id,field_id,season_id)
+           JOIN farm_commercial_records r ON r.tenant_id=f.tenant_id AND r.farm_id=f.farm_id
+           WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$2
+             AND s.harvest_digest IS NOT NULL AND s.harvest_farm_id=f.farm_id
+             AND r.kind='supply' AND r.record_id=$3::uuid
+             AND r.payload->>'factory_id'=$4 AND r.payload->>'crop'=l.crop
+             AND l.harvest_date BETWEEN r.valid_from AND r.valid_until
+             AND ($5::timestamptz AT TIME ZONE 'UTC')::date BETWEEN r.valid_from AND r.valid_until
+             AND $5::timestamptz <= statement_timestamp()""",
+        str(user.tenant_id),
+        lot_id,
+        details["supply_id"],
+        details["factory_id"],
+        occurred_at,
+    )
+    if not row:
+        raise HTTPException(409, "manufacturing_requires_sealed_supply_lot")
+    if not allowed_on_server_farm(user, Permission.INVENTORY_MANAGE, row["farm_id"]):
+        raise HTTPException(403, "manufacturing_not_authorized")
+    if details["output_batch_id"].casefold() == lot_id.casefold():
+        raise HTTPException(422, "distinct_output_batch_required")
+
+
+async def create_branded_listing(conn, params, lot_id, entitlement_id):
+    """Resolve the identity from a lot-specific owner grant. No caller-supplied label."""
+    row = await conn.fetchrow(
+        """INSERT INTO market_sales_listings
+           (tenant_id,batch_id,crop_type,quantity_kg,price_per_kg_usd,quality_grade,
+            certifications,available_from,available_until,pickup_location,notes,status,
+            harvest_lot_id,brand_entitlement_id,brand_id,brand_name,brand_owner,brand_owner_id)
+           SELECT r.tenant_id,$2::uuid,$3::text,$4::numeric,$5::numeric,$6::text,$7::text[],COALESCE($8::date,CURRENT_DATE),
+                  COALESCE($9::date,r.valid_until),$10::text,$11::text,'active',$12::text,r.record_id,
+                  r.payload->>'brand_id',r.payload->>'brand_name',
+                  r.payload->>'brand_owner',r.payload->>'brand_owner_id'
+           FROM farm_commercial_records r JOIN harvest_lots l
+             ON l.tenant_id=r.tenant_id AND l.harvest_lot_id=r.payload->>'harvest_lot_id'
+           JOIN fields f ON f.field_id=l.field_id AND f.tenant_id=l.tenant_id
+           JOIN seasons s ON s.tenant_id=l.tenant_id AND s.field_id=l.field_id AND s.season_id=l.season_id
+           WHERE r.tenant_id=$1::uuid AND r.record_id=$13::uuid AND r.kind='brand_entitlement'
+             AND s.harvest_digest IS NOT NULL AND s.harvest_farm_id=f.farm_id AND f.farm_id=r.farm_id
+             AND l.harvest_lot_id=$12::text AND l.crop=$3::text AND l.crop=r.payload->>'crop'
+             AND CURRENT_DATE BETWEEN r.valid_from AND r.valid_until
+             AND COALESCE($8::date,CURRENT_DATE) BETWEEN r.valid_from AND COALESCE($9::date,r.valid_until)
+             AND COALESCE($9::date,r.valid_until) BETWEEN CURRENT_DATE AND r.valid_until
+           RETURNING listing_id,brand_id,brand_name,brand_owner,brand_owner_id,brand_entitlement_id,available_until""",
+        *params,
+        lot_id,
+        entitlement_id,
+    )
+    if not row:
+        raise HTTPException(409, "brand_entitlement_not_valid_for_lot")
+    return {**{k: str(v) for k, v in row.items()}, "status": "active"}
+
+
 class CustodyEventCreateRequest(BaseModel):
     """طلب تسجيل حدث حيازة على دفعة (append-only) — يُحرّك حالة الدفعة تطبيقيّاً."""
 
-    event_type: str = Field(pattern="^(harvest|storage|quality_check|transport|sales)$")
+    model_config = ConfigDict(extra="forbid")
+    event_type: str = Field(
+        pattern="^(harvest|storage|quality_check|transport|sales|manufacturing)$"
+    )
     handler: str | None = Field(default=None, max_length=120)
     handler_role: str | None = Field(
         default=None, pattern="^(farmer|storage|transporter|trader|buyer|inspector|system)$"
     )
     location_name: str | None = Field(default=None, max_length=120)
-    quantity_kg: float | None = Field(default=None, ge=0, le=_MAX_KG, allow_inf_nan=False)
+    quantity_kg: float | None = Field(
+        default=None, strict=True, ge=0, le=_MAX_KG, allow_inf_nan=False
+    )
     event_details: dict = Field(default_factory=dict)
     occurred_at: str = Field(max_length=64)  # ISO datetime (يُتحقَّق في المسار)
 
@@ -133,6 +252,25 @@ class CustodyEventCreateRequest(BaseModel):
     @classmethod
     def _bounded_details(cls, v: dict) -> dict:
         return validate_event_details(v)
+
+    @model_validator(mode="after")
+    def checked_evidence(self):
+        if "scale_ticket" in self.event_details:
+            if self.event_type != "harvest":
+                raise ValueError("scale_ticket_requires_harvest")
+            ticket = ScaleTicket.model_validate(self.event_details["scale_ticket"])
+            ticket.check_reading(parse_occurred_at(self.occurred_at), self.quantity_kg)
+            self.event_details = {
+                **self.event_details,
+                "scale_ticket": ticket.model_dump(mode="json"),
+            }
+        elif self.event_type == "manufacturing":
+            batch = ManufacturingBatch.model_validate(self.event_details)
+            if self.quantity_kg is None or batch.input_kg != Decimal(str(self.quantity_kg)):
+                raise ValueError("manufacturing_input_mismatch")
+            self.event_details = batch.model_dump(mode="json")
+        validate_event_details(self.event_details)
+        return self
 
 
 class CustodyEventSummary(BaseModel):
@@ -285,6 +423,7 @@ class HarvestReconciliationRequest(BaseModel):
         min_length=1, max_length=1000
     )
     adoption_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    require_scale_tickets: bool = Field(default=False, strict=True)
     sales: list[Receipt] = Field(default_factory=list, max_length=1000)
     reversals: list[Reversal] = Field(default_factory=list, max_length=1000)
     typed_income: list[OwnReceipt] = Field(default_factory=list, max_length=1000)
@@ -320,6 +459,22 @@ def _verified_events(events):
     return by_lot
 
 
+def _weighing_provenance(event):
+    details = event["event_details"]
+    if "scale_ticket" not in details:
+        return {"source": "manual", "device_verified": False}
+    try:
+        ticket = ScaleTicket.model_validate(details["scale_ticket"])
+        ticket.check_reading(parse_occurred_at(event["occurred_at"]), event["quantity_kg"])
+    except ValueError as exc:
+        raise HTTPException(409, "invalid_scale_ticket") from exc
+    return {
+        "source": "reported_scale_ticket",
+        "ticket": ticket.model_dump(mode="json"),
+        "device_verified": False,
+    }
+
+
 def _validate_chain(lot, chain):
     kg = lot["quantity_kg"]
     sales = {}
@@ -331,7 +486,7 @@ def _validate_chain(lot, chain):
     # itself is still an instant and cannot come from the future.
     now = datetime.now(UTC)
     _check(parse_occurred_at(chain[0]["occurred_at"]) <= now, "future_weighing")
-    sold = Decimal(0)
+    outgoing = Decimal(0)
     last = None
     for i, event in enumerate(chain):
         invalid = custody_event_refusal(
@@ -341,7 +496,7 @@ def _validate_chain(lot, chain):
             lot_quantity_kg=kg,
             harvest_date=lot["harvest_date"],
             last_occurred_at=last,
-            outgoing_kg_so_far=sold,
+            outgoing_kg_so_far=outgoing,
             now=now,
         )
         _check(
@@ -349,11 +504,18 @@ def _validate_chain(lot, chain):
             "invalid_custody_mass_or_time",
         )
         if i:
-            _check(event["event_type"] == "sales", "duplicate_weighing")
-            sold += event["quantity_kg"]
-            sales[event["custody_event_id"]] = event
+            outgoing += event["quantity_kg"]
+            if event["event_type"] == "manufacturing":
+                try:
+                    batch = ManufacturingBatch.model_validate(event["event_details"])
+                except ValidationError as exc:
+                    raise HTTPException(409, "invalid_manufacturing_evidence") from exc
+                _check(batch.input_kg == event["quantity_kg"], "manufacturing_input_mismatch")
+            else:
+                _check(event["event_type"] == "sales", "duplicate_weighing")
+                sales[event["custody_event_id"]] = event
         last = event["occurred_at"]
-    return sold, sales
+    return outgoing, sales
 
 
 def _single_crop(season):
@@ -383,6 +545,7 @@ def measure_harvest(season, lots, events, req):
     )
     by_lot = _verified_events(events)
     weighted = []
+    provenance, tickets = {}, set()
     quantity = Decimal(0)
     outgoing = Decimal(0)
     sales = {}
@@ -397,10 +560,17 @@ def measure_harvest(season, lots, events, req):
             "lot_date_outside_harvest_window",
         )
         chain = by_lot[lot_id]
-        sold, current_sales = _validate_chain(lot, chain)
+        consumed, current_sales = _validate_chain(lot, chain)
+        proof = provenance[lot_id] = _weighing_provenance(chain[0])
+        if "ticket" in proof:
+            ticket_id = proof["ticket"]["ticket_id"].casefold()
+            _check(ticket_id not in tickets, "duplicate_scale_ticket")
+            tickets.add(ticket_id)
+        else:
+            _check(not req.require_scale_tickets, "scale_ticket_required")
         sales.update(current_sales)
         quantity += kg
-        outgoing += sold
+        outgoing += consumed
         weighted.append(
             [lot_id, lot["harvest_date"].isoformat(), str(kg), chain[0]["content_hash"]]
         )
@@ -424,10 +594,13 @@ def measure_harvest(season, lots, events, req):
         season["actual_yield_kg_ha"] is None or Decimal(str(season["actual_yield_kg_ha"])) == kg_ha,
         "season_yield_conflict",
     )
+    sold = sum((sale["quantity_kg"] for sale in sales.values()), Decimal(0))
     return dict(
         crop=crop,
         quantity_kg=quantity,
-        sold_quantity_kg=outgoing,
+        sold_quantity_kg=sold,
+        manufacturing_input_kg=outgoing - sold,
+        weighing_provenance=provenance,
         actual_yield_kg_ha=kg_ha,
         actual_yield_t_ha=tonnes,
         harvest_digest=digest,
@@ -744,7 +917,7 @@ async def _harvest_records(conn, user, scope, *, lock):
         (season["unassigned_lots"] if lot.pop("unassigned", None) else lots).append(lot)
     events = await conn.fetch(
         """SELECT * FROM custody_chain_events WHERE tenant_id=$1::uuid
-             AND harvest_lot_id=ANY($2::text[]) AND event_type IN ('harvest','sales')
+             AND harvest_lot_id=ANY($2::text[]) AND event_type IN ('harvest','sales','manufacturing')
              ORDER BY harvest_lot_id, occurred_at, custody_event_id""",
         tenant_id,
         [lot["harvest_lot_id"] for lot in rows],
@@ -870,14 +1043,21 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
     def seen(lot):
         chain = grouped[lot["harvest_lot_id"]]
         count = sum(e["event_type"] == "harvest" for e in chain)
+        provenance = None
         try:
             _validate_chain(lot, chain)
+            provenance = _weighing_provenance(chain[0])
             weighed = True
         except HTTPException as exc:
             if exc.status_code != 409:
                 raise
             weighed = False
-        return {**lot, "weighed": weighed, "harvest_events": count}
+        return {
+            **lot,
+            "weighed": weighed,
+            "harvest_events": count,
+            "weighing_provenance": provenance,
+        }
 
     for lot in lots:
         lid = lot["harvest_lot_id"]
