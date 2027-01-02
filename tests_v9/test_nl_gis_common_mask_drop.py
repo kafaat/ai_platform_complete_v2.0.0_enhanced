@@ -41,6 +41,7 @@ def _mask(status="ok", ratio=0.6, minimum=0.5, reason=None):
     return {
         "status": status,
         "reason": reason,
+        "field_mask_basis": "saved_field_geometry",
         "common_coverage_ratio": ratio,
         "min_common_coverage": minimum,
     }
@@ -76,7 +77,8 @@ def _fake_raster(body, calls):
     return fake_get_json
 
 
-async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
+@pytest.mark.parametrize("basis", ["saved_field_geometry", "scene_valid_union", None, "unknown"])
+async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch, basis):
     calls: list = []
     body = {
         "points": [
@@ -86,6 +88,7 @@ async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
         "common_mask": {
             "status": "ok",
             "reason": None,
+            "field_mask_basis": basis,
             "common_coverage_ratio": 0.6,
             "min_common_coverage": 0.5,
             "scenes": [],
@@ -103,9 +106,12 @@ async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
     assert got[0]["common_mask"] == {
         "status": "ok",
         "reason": None,
+        "field_mask_basis": basis,
         "common_coverage_ratio": 0.6,
         "min_common_coverage": 0.5,
     }, f"each point carries the mask status/coverage: {got[0]}"
+    expected = (0.5, 0.5, 0.6) if basis == "saved_field_geometry" else "owner_field_mask_unverified"
+    assert _nl()._common_mask_pair(got[0], got[1]) == expected
 
 
 async def test_latest_points_default_call_does_not_ask_for_the_common_mask(monkeypatch):
@@ -269,6 +275,19 @@ async def test_constant_field_with_shifting_coverage_reports_no_drop(monkeypatch
     assert out["items"] == [], f"a constant field must not report a drop: {out}"
     assert out["coverage"]["complete"] is True, out["coverage"]
     assert out["coverage"]["comparison_unavailable"] == 0, out["coverage"]
+
+
+@pytest.mark.parametrize("basis", ["scene_valid_union", None, "unknown"])
+async def test_unverified_field_mask_cannot_complete_field_trend(monkeypatch, basis):
+    mask = _mask()
+    if basis is None:
+        mask.pop("field_mask_basis")
+    else:
+        mask["field_mask_basis"] = basis
+    out = await _run(_nl(), monkeypatch, {"A": _pair(0.55, 0.55, 0.40, 0.60, mask)})
+    assert out["items"] == []
+    assert out["coverage"]["complete"] is False
+    assert out["coverage"]["comparison_unavailable_reasons"] == {"owner_field_mask_unverified": 1}
 
 
 async def test_real_drop_on_the_common_mask_is_reported_from_common_means(monkeypatch):

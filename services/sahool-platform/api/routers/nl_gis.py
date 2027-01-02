@@ -154,6 +154,9 @@ def _common_mask_pair(latest: dict, prev: dict) -> tuple[float, float, float] | 
         return "common_mask_mismatch"
     if mask.get("status") != "ok":
         return str(mask.get("reason") or f"common_mask_{mask.get('status') or 'unreported'}")
+    # A scene-union mask is diagnostic, not measured coverage of the owner field.
+    if mask.get("field_mask_basis") != "saved_field_geometry":
+        return "owner_field_mask_unverified"
     ratio = _finite(mask.get("common_coverage_ratio"))
     minimum = _finite(mask.get("min_common_coverage"))
     if (

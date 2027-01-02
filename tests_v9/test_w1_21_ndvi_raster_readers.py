@@ -308,6 +308,7 @@ def _on_mask(points):
     mask = {
         "status": "ok",
         "reason": None,
+        "field_mask_basis": "saved_field_geometry",
         "common_coverage_ratio": 1.0,
         "min_common_coverage": 0.5,
     }

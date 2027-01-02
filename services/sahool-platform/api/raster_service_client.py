@@ -705,7 +705,13 @@ async def _latest_index_points_unbounded(
             return None
         mask_summary = {
             k: cm.get(k)
-            for k in ("status", "reason", "common_coverage_ratio", "min_common_coverage")
+            for k in (
+                "status",
+                "reason",
+                "field_mask_basis",
+                "common_coverage_ratio",
+                "min_common_coverage",
+            )
         }
     masked: dict[str, dict[str, Any]] = {}
     for point in raw:
