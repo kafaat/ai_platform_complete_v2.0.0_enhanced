@@ -102,6 +102,80 @@ jobs:
               assert required in old, required
           pathlib.Path(p).write_text(old, encoding="utf-8")
           PY
+          # The merged provider contract requires model identity for tool responses.
+          # Fix the synthetic provider, not the production guard; retain original assertions.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("tests_v9/test_ga_tool_cost.py")
+          s = p.read_text()
+          marker = '            json={\n                "choices": ['
+          assert s.count(marker) == 2
+          s = s.replace(marker, '            json={\n                "model": requests[-1]["model"],\n                "choices": [')
+          s += '''
+
+          @pytest.mark.parametrize("bad_round", [1, 2])
+          @pytest.mark.parametrize("bad_model", [None, "unexpected-model"])
+          def test_tool_model_identity_guard_precedes_reads(monkeypatch, bad_round, bad_model):
+              _configure(monkeypatch, None, None)
+              reads = []
+              requests = []
+
+              def fetch(name, args):
+                  reads.append(args["field_id"])
+                  return {"field_id": args["field_id"]}
+
+              def handler(request):
+                  requests.append(json.loads(request.content))
+                  n = len(requests)
+                  data = {
+                      "model": requests[-1]["model"],
+                      "choices": [
+                          {
+                              "message": {
+                                  "content": None,
+                                  "tool_calls": [
+                                      {
+                                          "id": str(n),
+                                          "type": "function",
+                                          "function": {
+                                              "name": "get_weather_history",
+                                              "arguments": json.dumps({"field_id": f"f{n}", "days": 30}),
+                                          },
+                                      }
+                                  ],
+                              },
+                              "finish_reason": "tool_calls",
+                          }
+                      ],
+                  }
+                  if n == bad_round:
+                      if bad_model is None:
+                          del data["model"]
+                      else:
+                          data["model"] = bad_model
+                  return httpx.Response(200, json=data)
+
+              client = httpx.AsyncClient
+              monkeypatch.setattr(
+                  gen.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw)
+              )
+              asyncio.run(
+                  gen.generate(
+                      "سؤال",
+                      "سياق",
+                      allowed_capabilities=["can_read_field_data", "can_read_historical_imagery"],
+                      tool_fetcher=fetch,
+                      tenant_id="t",
+                      max_tool_rounds=3,
+                      allowed_tools={"get_weather_history"},
+                  )
+              )
+              assert len(requests) == bad_round
+              assert reads == (["f1"] if bad_round == 2 else [])
+          '''
+          p.write_text(s)
+          PY
+          git add tests_v9/test_ga_tool_cost.py
           git add services/ai_agronomist/ai_generation.py
           git diff --cached --check
           git diff --cached --stat
@@ -113,6 +187,8 @@ jobs:
           python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
           ruff check services/ai_agronomist/ai_generation.py
           ruff format --check services/ai_agronomist/ai_generation.py
+          ruff format tests_v9/test_ga_tool_cost.py
+          ruff check tests_v9/test_ga_tool_cost.py
           python scripts/ci/embedded_writer_sources.py --write
           bash scripts/ci/regenerate_all_generated.sh
           python scripts/ci/embedded_writer_sources.py
