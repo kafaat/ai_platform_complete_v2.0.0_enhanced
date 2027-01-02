@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
@@ -26,7 +27,19 @@ def _digest(value: Any) -> str:
 
 
 def _nonempty(value: Any) -> bool:
-    return bool(str(value or "").strip())
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _rate(value: Any) -> float:
+    if type(value) not in (int, float):
+        raise ValueError("rate must be numeric")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("rate outside numeric range") from exc
+    if not math.isfinite(number) or number < 0:
+        raise ValueError("rate must be finite and non-negative")
+    return number
 
 
 @dataclass(frozen=True)
@@ -35,7 +48,7 @@ class ZoneVariance:
     expected_rate: float
     actual_rate: float
     unit: str
-    variance_pct: float
+    variance_pct: float | None
     within_tolerance: bool
 
 
@@ -80,8 +93,7 @@ def verify_machinery_as_applied(
         _nonempty(v) for v in (artifact_id, expected_package_sha256, expected_prescription_digest)
     ):
         raise ValueError("artifact identity and digests are required")
-    if allowed_rate_variance_pct < 0:
-        raise ValueError("allowed_rate_variance_pct must be non-negative")
+    allowed_rate_variance_pct = _rate(allowed_rate_variance_pct)
     if not isinstance(receipt, dict):
         raise ValueError("receipt must be an object")
 
@@ -92,9 +104,11 @@ def verify_machinery_as_applied(
 
     # Parse timestamp so an opaque/non-temporal receipt cannot become evidence.
     try:
-        datetime.fromisoformat(str(receipt["observed_at"]).replace("Z", "+00:00"))
+        observed_at = datetime.fromisoformat(receipt["observed_at"].replace("Z", "+00:00"))
+        if observed_at.tzinfo is None:
+            raise ValueError("missing offset")
     except ValueError as exc:
-        raise ValueError("receipt observed_at must be ISO-8601") from exc
+        raise ValueError("receipt observed_at must be ISO-8601 with an offset") from exc
 
     limitations: list[str] = []
     artifact_bound = str(receipt["package_sha256"]) == expected_package_sha256
@@ -109,11 +123,13 @@ def verify_machinery_as_applied(
 
     expected: dict[str, tuple[float, str]] = {}
     for idx, zone in enumerate(expected_zones, start=1):
-        if not isinstance(zone, dict):
-            continue
-        zid = str(zone.get("zone_id") or f"ZN{idx}")
+        if not isinstance(zone, dict) or not _nonempty(zone.get("zone_id")):
+            raise ValueError(f"missing zone identity at index {idx}")
+        zid = zone["zone_id"].strip()
+        if zid in expected:
+            raise ValueError("duplicate expected zone")
         try:
-            rate = float(zone["rate"])
+            rate = _rate(zone["rate"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"expected zone {zid} has invalid rate") from exc
         unit = str(zone.get("unit") or "").strip()
@@ -129,8 +145,16 @@ def verify_machinery_as_applied(
     actual_by_id: dict[str, dict[str, Any]] = {}
     for row in applied:
         if not isinstance(row, dict) or not _nonempty(row.get("zone_id")):
+            limitations.append("invalid_receipt_zone")
             continue
-        actual_by_id[str(row["zone_id"])] = row
+        zid = row["zone_id"].strip()
+        if zid not in expected:
+            limitations.append(f"unplanned_zone:{zid}")
+            continue
+        if zid in actual_by_id:
+            limitations.append(f"duplicate_receipt_zone:{zid}")
+            continue
+        actual_by_id[zid] = row
 
     variances: list[ZoneVariance] = []
     for zid, (expected_rate, expected_unit) in expected.items():
@@ -142,29 +166,33 @@ def verify_machinery_as_applied(
             limitations.append(f"zone_unit_mismatch:{zid}")
             continue
         try:
-            actual_rate = float(row["actual_rate"])
+            actual_rate = _rate(row["actual_rate"])
         except (KeyError, TypeError, ValueError):
             limitations.append(f"zone_actual_rate_invalid:{zid}")
             continue
         if expected_rate == 0:
-            variance_pct = 0.0 if actual_rate == 0 else float("inf")
+            # A non-zero application in an exclusion zone is a verified failure.
+            # Its relative error is undefined and must not become Infinity in JSON.
+            variance_pct = 0.0 if actual_rate == 0 else None
         else:
             variance_pct = abs(actual_rate - expected_rate) / abs(expected_rate) * 100.0
-        within = variance_pct <= allowed_rate_variance_pct
+            if not math.isfinite(variance_pct):
+                variance_pct = None
+        within = variance_pct is not None and variance_pct <= allowed_rate_variance_pct
         variances.append(
             ZoneVariance(
                 zone_id=zid,
                 expected_rate=expected_rate,
                 actual_rate=actual_rate,
                 unit=expected_unit,
-                variance_pct=round(variance_pct, 4),
+                variance_pct=round(variance_pct, 4) if variance_pct is not None else None,
                 within_tolerance=within,
             )
         )
         if not within:
             limitations.append(f"zone_rate_variance_exceeded:{zid}")
 
-    all_zones_accounted = len(variances) == len(expected)
+    all_zones_accounted = len(variances) == len(expected) == len(applied)
     bound = artifact_bound and prescription_bound and identity_ok and all_zones_accounted
     # A rate variance is a verified failure, not "unverified". It remains outcome-eligible
     # because the artifact/device/zone evidence is complete and can teach from failure.
@@ -183,8 +211,9 @@ def verify_machinery_as_applied(
         "device_id": str(receipt["device_id"]),
         "device_identity_verified": identity_ok,
         "verification_state": verification_state,
-        "zone_variances": [asdict(v) for v in variances],
+        "zone_variances": variances,
         "limitations": limitations,
         "outcome_eligible": bound,
     }
-    return MachineryAsAppliedTruth(**body, as_applied_digest=_digest(body))
+    serialized = {**body, "zone_variances": [asdict(v) for v in variances]}
+    return MachineryAsAppliedTruth(**body, as_applied_digest=_digest(serialized))

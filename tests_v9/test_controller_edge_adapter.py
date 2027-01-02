@@ -209,3 +209,105 @@ def test_outage_requires_fresh_telemetry_and_still_does_not_dispatch():
         authorization_id="a2",
     )
     assert request["dispatch_allowed"] is False
+
+
+@pytest.mark.parametrize(
+    "flag", ["emergency_stop", "manual_override", "overpressure", "power_loss", "dry_run"]
+)
+def test_interlock_blocks_preparation_and_survives_serialization(flag):
+    h = handshake(mode="human_approved_control")
+    reading = normalize_controller_telemetry(
+        handshake=h,
+        payload={"connection_status": "online", "operating_state": "idle", flag: True},
+        sequence_number=2,
+        observed_at=NOW,
+        received_at=NOW,
+        source_message_id="interlock",
+    )
+    reading.to_dict()["alarm_codes"].clear()
+    assert reading.alarm_codes == (flag.upper(),)
+    snapshot = build_controller_capability_snapshot(handshake=h, telemetry=reading, now=NOW)
+    assert not snapshot.operational_eligible
+    assert "CONTROLLER_ACTIVE_ALARM" in snapshot.blocking_reasons
+    with pytest.raises(PermissionError, match="NOT_OPERATIONAL"):
+        prepare_controller_command_request(
+            snapshot=snapshot,
+            command_type="start",
+            parameters={},
+            decision_id="d2",
+            authorization_id="a2",
+        )
+
+
+@pytest.mark.parametrize("state", ["fault", "MANUAL_OVERRIDE", "emergency_stop", "power_loss"])
+def test_local_state_blocks_even_without_alarm(state):
+    h = handshake()
+    reading = replace(telemetry(h), operating_state=state)
+    snapshot = build_controller_capability_snapshot(handshake=h, telemetry=reading, now=NOW)
+    assert "CONTROLLER_LOCAL_INTERLOCK" in snapshot.blocking_reasons
+
+
+@pytest.mark.parametrize("bad", [0, 1, "false", None])
+def test_malformed_interlock_is_not_treated_as_clear(bad):
+    with pytest.raises(ValueError, match="EMERGENCY_STOP_INVALID"):
+        normalize_controller_telemetry(
+            handshake=handshake(),
+            payload={"emergency_stop": bad},
+            sequence_number=1,
+            observed_at=NOW,
+            received_at=NOW,
+            source_message_id="bad",
+        )
+
+
+@pytest.mark.parametrize(
+    "signal",
+    [
+        {"e_stop": True},
+        {"estop": True},
+        {"offline": True},
+        {"fault": "overload"},
+        {"operating_state": " OFFLINE "},
+        {"simulated": True},
+    ],
+)
+def test_normalization_cannot_clear_a_stop(signal):
+    from shared.autonomous_farm_os_phase9 import plan_closed_loop_execution
+
+    rec = {
+        "status": "approved",
+        "action_type": "irrigation",
+        "decision": {"operator_approved": True, "water_mm": 5},
+    }
+    h = handshake("human_approved_control")
+    healthy = {"connection_status": "online", "operating_state": "idle"}
+    assert plan_closed_loop_execution(rec, telemetry=healthy)["commands"]
+    payload = healthy | signal
+    assert not plan_closed_loop_execution(rec, telemetry=payload)["commands"]
+    reading = normalize_controller_telemetry(
+        handshake=h,
+        payload=payload,
+        sequence_number=1,
+        observed_at=NOW,
+        received_at=NOW,
+        source_message_id="stop",
+    )
+    assert not plan_closed_loop_execution(rec, telemetry=reading.to_dict())["commands"]
+    snapshot = build_controller_capability_snapshot(handshake=h, telemetry=reading, now=NOW)
+    assert not snapshot.operational_eligible
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"alarm_codes": None}, {"operating_state": None}, {"operating_state": " "}, {"estop": 0}],
+)
+def test_invalid_explicit_stop_evidence_is_rejected(bad):
+    with pytest.raises(ValueError, match="INVALID"):
+        normalize_controller_telemetry(
+            handshake=handshake(),
+            payload={"connection_status": "online", **bad},
+            sequence_number=1,
+            observed_at=NOW,
+            received_at=NOW,
+            source_message_id="corrupt",
+        )

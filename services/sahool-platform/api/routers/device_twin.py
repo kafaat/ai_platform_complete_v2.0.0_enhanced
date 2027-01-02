@@ -16,12 +16,13 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
+from api.device_models import _DEVICE_ONLINE_WINDOW_MIN
 from api.farm_scope import ON_VISIBLE_DEVICE
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from api.sensor_confidence import shape_device_twin
@@ -43,7 +44,7 @@ def _age_sec(last_seen, now: datetime) -> float | None:
         return None
     try:
         delta = (now - last_seen).total_seconds()
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return max(0.0, delta)
 
@@ -51,10 +52,10 @@ def _age_sec(last_seen, now: datetime) -> float | None:
 def _num(meta: dict, *keys):
     """يستخرج أوّل مفتاح رقميّ موجود من metadata — None إن غاب/غير رقميّ (لا افتراض)."""
     for k in keys:
-        if k in meta and meta[k] is not None:
+        if k in meta and meta[k] is not None and not isinstance(meta[k], bool):
             try:
                 return float(meta[k])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
     return None
 
@@ -72,9 +73,52 @@ async def _latest_battery(conn) -> dict[str, float]:
     return {str(r["device_id"]): float(r["value"]) for r in rows if r["value"] is not None}
 
 
+async def _coverage(conn, rows, now: datetime) -> tuple[dict, dict]:
+    """Union fresh receipt windows in the previous complete UTC month, clipped at both ends."""
+    end = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    start = (end - timedelta(days=1)).replace(day=1)
+    window = timedelta(minutes=_DEVICE_ONLINE_WINDOW_MIN)
+    totals = await conn.fetch(
+        """
+        WITH windows AS (
+            SELECT t.device_id, t.received_at AS opened,
+                   lag(t.received_at) OVER (PARTITION BY t.device_id ORDER BY t.received_at) AS prior
+            FROM device_telemetry t
+            JOIN iot_devices d ON d.device_id = t.device_id AND d.tenant_id = t.tenant_id
+              AND d.field_id IS NOT DISTINCT FROM t.field_id
+            WHERE t.device_id = ANY($1::text[])
+              AND t.received_at > $2::timestamptz - $4::interval AND t.received_at < $3::timestamptz
+              AND t.recorded_at >= t.received_at - $4::interval
+              AND t.measurement_key IS NOT NULL AND left(t.measurement_key, 4) <> 'dup_'
+        )
+        SELECT device_id, sum(extract(epoch FROM (
+            least(opened + $4::interval, $3::timestamptz)
+            - greatest($2::timestamptz, opened, prior + $4::interval)
+        ))) AS seconds
+        FROM windows GROUP BY device_id
+        """,
+        [r["device_id"] for r in rows],
+        start,
+        end,
+        window,
+    )
+    return (
+        {
+            "start": start.isoformat(),
+            "end_exclusive": end.isoformat(),
+            "window_minutes": _DEVICE_ONLINE_WINDOW_MIN,
+            "period_seconds": int((end - start).total_seconds()),
+            "basis": "fresh_receipts",
+            "sla": False,
+        },
+        {str(r["device_id"]): float(r["seconds"]) for r in totals},
+    )
+
+
 @router.get("/api/v1/devices/twin")
 async def device_twin_endpoint(
     user: UserSchema = Depends(require_permission(Permission.RECOMMENDATION_VIEW)),
+    include_monthly_coverage: bool = False,
 ) -> dict:
     """توأم أجهزة المستأجِر + ثقة الحسّاس (RLS) — قراءة فقط. 404 إن مُطفأ، 503 إن تعذّرت القاعدة.
 
@@ -94,6 +138,8 @@ async def device_twin_endpoint(
                 "       firmware_version, metadata "
                 f"FROM iot_devices WHERE {ON_VISIBLE_DEVICE} ORDER BY device_id LIMIT {_MAX_DEVICES}"
             )
+            if include_monthly_coverage:
+                period, seconds = await _coverage(conn, rows, now)
             battery = await _latest_battery(conn)
     except Exception as e:  # noqa: BLE001 — تعذّر فتح اتّصال المستأجِر ⇒ 503 موثَّق
         raise _db_unavailable("توأم الأجهزة", e) from e
@@ -118,5 +164,11 @@ async def device_twin_endpoint(
         )
 
     out = shape_device_twin(devices, generated_at=now.isoformat())
+    if include_monthly_coverage:
+        out["monthly_coverage"] = period
+        for device in out["devices"]:
+            covered = seconds.get(device["device_id"], 0.0)
+            device["covered_seconds"] = round(covered, 3)
+            device["coverage_pct"] = round(100 * covered / period["period_seconds"], 4)
     out["tenant_id"] = str(user.tenant_id)  # أثر: لِمن هذا التوأم (RLS)
     return out

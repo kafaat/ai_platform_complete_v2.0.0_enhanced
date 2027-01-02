@@ -96,3 +96,107 @@ async def test_no_command_or_public_access_without_grant(monkeypatch):
         with pytest.raises(HTTPException) as failure:
             await register(user)
         assert failure.value.status_code == 403
+
+
+async def test_device_concentrations_use_registered_scope_and_one_owner_key(monkeypatch):
+    async with caller(monkeypatch) as (db, user):
+        field_id, farm_id = uuid4().hex, uuid4().hex
+        role = await db.fetchval("SELECT current_user")
+        await db.execute("RESET SESSION AUTHORIZATION")
+        await db.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2,$1)",
+            farm_id,
+            user.tenant_id,
+        )
+        await db.execute(
+            "INSERT INTO fields(field_id,tenant_id,farm_id,area_ha,name) VALUES($1,$2,$3,2,$1)",
+            field_id,
+            user.tenant_id,
+            farm_id,
+        )
+        await db.execute(f"SET LOCAL SESSION AUTHORIZATION {role}")
+        assigned = await devices.register_device(
+            devices.DeviceRequest(name="station", type="other", field_id=field_id), None, user
+        )
+        device_id = assigned["device_id"]
+        now = datetime.now(UTC)
+        sample = dict(sensor_type="pm2.5", value=0.5, unit="ug/m3", recorded_at=now.isoformat())
+
+        async def send(device=device_id, **changes):
+            req = devices.TelemetryRequest(**{**sample, **changes})
+            return await devices.ingest_telemetry(device, req, user)
+
+        with pytest.raises(HTTPException) as unassigned:
+            await send(await register(user))
+        assert unassigned.value.status_code == 422
+        for change in [
+            {"unit": None},
+            {"unit": "mg/L"},
+            {"value": -1},
+            {"value": 0.00001},
+            {"value": 10**12},
+            {"recorded_at": None},
+            {"recorded_at": now.replace(tzinfo=None).isoformat()},
+        ]:
+            with pytest.raises(HTTPException) as rejected:
+                await send(**change)
+            assert rejected.value.status_code == 422
+        assert not await db.fetchval(
+            "SELECT count(*) FROM device_telemetry WHERE device_id=$1", device_id
+        )
+        assert (await send())["concentration"]["observable_id"] == "pm2_5_ug_m3"
+        assert (await send(sensor_type="PM2_5", unit="µg/m³"))["duplicate"]
+        assert (await send(value=2))["measurement_conflict"]
+        oxygen = await send(sensor_type="do_mg_l", unit="mg/l", calibration_id="reported")
+        assert oxygen["concentration"] == {
+            "observable_id": "dissolved_oxygen_mg_l",
+            "unit": "mg/L",
+            "source": "device_telemetry",
+            "calibration": "declared_unverified",
+            "decision_eligible": False,
+        }
+        rows = await db.fetch(
+            "SELECT sensor_type,unit,field_id FROM device_telemetry WHERE device_id=$1",
+            device_id,
+        )
+        assert len(rows) == 3
+        assert {tuple(row) for row in rows} == {
+            ("pm2_5", "µg/m³", field_id),
+            ("dissolved_oxygen", "mg/L", field_id),
+        }
+
+
+async def test_monthly_coverage_clips_overlaps_and_excludes_late_readings(monkeypatch):
+    from api.routers import device_twin
+
+    async with caller(monkeypatch) as (db, user):
+        device = await register(user)
+        month = datetime(2024, 3, 1, tzinfo=UTC)
+        start = datetime(2024, 2, 1, tzinfo=UTC)
+        for stamp, delay in [
+            (start - timedelta(minutes=10), 0),
+            (start + timedelta(minutes=3), 0),
+            (start + timedelta(days=1), 60),
+            (month - timedelta(minutes=1), 0),
+            (month, 0),
+        ]:
+            await devices.device_command(
+                db,
+                user.tenant_id,
+                "reading",
+                device,
+                {
+                    "field_id": None,
+                    "sensor_type": "temperature",
+                    "value": 14,
+                    "recorded_at": (stamp - timedelta(minutes=delay)).isoformat(),
+                    "received_at": stamp.isoformat(),
+                    "recorded_at_declared": True,
+                    "measurement_key": uuid4().hex,
+                    "measurement_digest": uuid4().hex,
+                },
+            )
+        period, by_device = await device_twin._coverage(db, [{"device_id": device}], month)
+        assert period["period_seconds"] == 29 * 86400
+        assert by_device == {device: 19 * 60}
+        assert (await device_twin._coverage(db, [], month))[1] == {}

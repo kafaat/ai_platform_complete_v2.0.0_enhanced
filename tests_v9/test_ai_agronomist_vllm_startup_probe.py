@@ -297,3 +297,47 @@ def test_the_real_lifespan_and_readyz_report_the_named_reason_without_503(monkey
     assert sum(1 for r in seen if r.url.path.endswith("/models")) == 2, (
         "الفشلُ يُعاد فحصُه بجدول AI_GENERATION_PRELOAD_RETRY_DELAYS نفسِه"
     )
+
+
+@pytest.mark.parametrize("served", ["other", None, "", False, _MODEL])
+async def test_generation_refuses_conflicting_served_model(monkeypatch, served):
+    _route(
+        monkeypatch,
+        lambda req: httpx.Response(
+            200, json={"model": served, "choices": [{"message": {"content": "جواب"}}]}
+        ),
+    )
+    answer = await G.generate("سؤال", "أدلة")
+    assert (answer is not None) == (served == _MODEL)
+
+
+@pytest.mark.parametrize("provider", ["local", "vllm"])
+async def test_native_tools_require_explicit_model_before_execution(monkeypatch, provider):
+    monkeypatch.setenv("AI_PROVIDER", provider)
+    attempted = []
+
+    async def record(*args, **kwargs):
+        attempted.append(args)
+        return {}
+
+    monkeypatch.setattr(G.tool_loop, "run_tool_calls_in_thread", record)
+    call = {
+        "id": "read",
+        "type": "function",
+        "function": {"name": "get_field_state", "arguments": "{}"},
+    }
+    data = {
+        "choices": [
+            {"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [call]}}
+        ]
+    }
+    seen = _route(monkeypatch, lambda req: httpx.Response(200, json=data))
+    result = await G.generate(
+        "اقرأ الحقل",
+        "أدلة",
+        tenant_id="farm",
+        allowed_capabilities=["can_read_field_data"],
+        tool_fetcher=lambda *args: {},
+    )
+    assert not attempted
+    assert result is None and len(seen) == 1

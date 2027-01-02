@@ -2916,6 +2916,13 @@ jobs:
           FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_ledger_inventory_deduction_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      - name: Private alert investigations and inventory review (real PostgreSQL, role isolation)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          FARM_LEDGER_INVENTORY_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_alert_investigation_live_pg.py tests_v9/test_input_review_live_pg.py -p tests_v9.required_passes --required-passes 2 --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # ACTIVITY-LIFECYCLE-CREATE-ONLY-01 (v319): completing an activity updates its own row
       # (no second row), a replay or a second device consumes inputs once, done does not move
       # back, a cancelled activity consumes nothing and a correction moves ledger and stock by the

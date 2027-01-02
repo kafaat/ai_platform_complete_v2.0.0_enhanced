@@ -131,6 +131,7 @@ def verified_supplier_name(
 
 
 class InventoryItemRequest(BaseModel):
+    market_product_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     composition: InventoryComposition | None = None
     category: str = Field(pattern="^(fertilizer|pesticide|seed|spare_part|other)$")
     name: str = Field(min_length=1, max_length=120)

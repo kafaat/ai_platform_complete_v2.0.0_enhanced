@@ -1,5 +1,6 @@
 {
-  "baseline_python_module_count": 689,
+  "baseline_python_module_count": 692,
+  "farm_evidence_review_note": "689->692 (#2314). api/alert_investigation.py serializes private review under the platform-owned alert row lock. core/input_review.py reads the existing inventory and ledger under one tenant snapshot. core/product_registration.py checks a supplied registration snapshot for the existing planning route without registry writes or execution authority. Extract with the corresponding alert, inventory and planning readers. No new route.",
   "modules": [
     "api/__init__.py",
     "api/adaptive_calibration.py",
@@ -11,6 +12,7 @@
     "api/agronomic_state_consumers.py",
     "api/ai_provider_config.py",
     "api/alert_delivery.py",
+    "api/alert_investigation.py",
     "api/alert_models.py",
     "api/alert_rules.py",
     "api/alert_senders.py",
@@ -583,6 +585,7 @@
     "core/identity.py",
     "core/impact_measurement.py",
     "core/implementation_verification.py",
+    "core/input_review.py",
     "core/internal_orchestrator.py",
     "core/inventory_units.py",
     "core/irrigation_water_analysis.py",
@@ -624,6 +627,7 @@
     "core/practice_promotion.py",
     "core/prescription_exports.py",
     "core/prod_readiness.py",
+    "core/product_registration.py",
     "core/production_readiness_gate.py",
     "core/productivity_zones.py",
     "core/provenance.py",

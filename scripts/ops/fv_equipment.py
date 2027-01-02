@@ -923,7 +923,7 @@ def _compare(req, targets):
         if zid not in uneven | turned
         and z["off_target_m2"] + z["turned_m2"] + z["turn_unseen_m2"] > allowed[zid]
     }
-    within = {v["zone_id"]: v["within_tolerance"] for v in result.zone_variances}
+    within = {v.zone_id: v.within_tolerance for v in result.zone_variances}
     return {
         "artifact_id": contract.artifact_id,
         "receipt_id": r.receipt_id,

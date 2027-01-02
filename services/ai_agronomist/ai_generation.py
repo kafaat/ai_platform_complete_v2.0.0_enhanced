@@ -1184,17 +1184,15 @@ async def generate(
     if deadline <= loop.time():
         return None
     try:
-        async with asyncio.timeout_at(deadline):
-            pin_failure = await _ollama_pin_failure(cfg)
-        if pin_failure is not None:
-            logger.warning("حُجب التوليد عبر %s: %s", cfg.provider, pin_failure)
-            return None
         async with httpx.AsyncClient(timeout=timeout) as client:
 
             async def post(body: dict[str, Any]) -> httpx.Response:
                 if loop.time() >= deadline:
                     raise TimeoutError
                 async with asyncio.timeout_at(deadline):
+                    pin_failure = await _ollama_pin_failure(cfg)
+                    if pin_failure is not None:
+                        raise ValueError(pin_failure)
                     return await client.post(cfg.endpoint, headers=cfg.headers, json=body)
 
             resp = await post(payload)
@@ -1206,6 +1204,17 @@ async def generate(
 
             while True:
                 provider_calls = _extract_provider_tool_calls(cfg, data)
+                # Older text-only responses can omit the model. A tool request
+                # must identify its model on every round before reaching the tool loop.
+                if cfg.provider in {"local", "vllm"} and (provider_calls or "model" in data):
+                    served = data.get("model")
+                    implicit_latest = (
+                        cfg.provider == "local"
+                        and ":" not in cfg.model
+                        and served == cfg.model + ":latest"
+                    )
+                    if served != cfg.model and not implicit_latest:
+                        raise ValueError("provider_model_mismatch")
                 if (
                     not provider_calls
                     or tool_fetcher is None
