@@ -64,7 +64,12 @@ async def test_query_asgi_common_mask(monkeypatch, scenario):
             )
             if scenario == "outage":
                 return None
-            mask = {"status": "ok", "common_coverage_ratio": 0.6, "min_common_coverage": 0.5}
+            mask = {
+                "status": "ok",
+                "field_mask_basis": "saved_field_geometry",
+                "common_coverage_ratio": 0.6,
+                "min_common_coverage": 0.5,
+            }
             return [
                 {
                     "datetime": (
