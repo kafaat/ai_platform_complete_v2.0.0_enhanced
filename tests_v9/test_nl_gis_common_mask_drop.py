@@ -80,8 +80,8 @@ async def test_latest_points_common_mask_is_requested_and_carried(monkeypatch):
     calls: list = []
     body = {
         "points": [
-            {"datetime": "2026-10-31", "mean": 0.567, "common_mask_mean": 0.5},
-            {"datetime": "2026-11-10", "mean": 0.433, "common_mask_mean": 0.5},
+            {"datetime": "2026-10-31", "scene_id": "A", "mean": 0.567, "common_mask_mean": 0.5},
+            {"datetime": "2026-11-10", "scene_id": "B", "mean": 0.433, "common_mask_mean": 0.5},
         ],
         "common_mask": {
             "status": "ok",
@@ -118,6 +118,18 @@ async def test_latest_points_default_call_does_not_ask_for_the_common_mask(monke
     assert "common_mask" not in got[0], got
 
 
+async def test_raw_mean_overflow_cannot_become_a_zero_observation(monkeypatch):
+    body = {
+        "points": [
+            {"datetime": "2026-11-10", "mean": 10**400},
+            {"datetime": "2026-10-31", "mean": 0.0},
+        ]
+    }
+    monkeypatch.setattr(rsc, "raster_get_json", _fake_raster(body, []))
+    got = await rsc.latest_index_points("F-1", tenant_id="t", count=2)
+    assert [(point["datetime"], point["mean"]) for point in got] == [("2026-10-31", 0.0)]
+
+
 async def test_latest_points_common_mask_missing_object_is_carried_as_none(monkeypatch):
     calls: list = []
     body = {"points": [{"datetime": "2026-11-10", "mean": 0.5}]}
@@ -133,6 +145,7 @@ async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monk
     date stands in only for a scene raster could not read."""
     calls: list = []
     dates = ["2026-11-10", "2026-11-05", "2026-10-31", "2026-10-20"]
+    raw_means = {dates[0]: 0.41, dates[2]: 0.52, dates[3]: 0.55}
 
     async def fake_get_json(path, *, tenant_id=None, params=None, timeout_s=15.0):
         calls.append((path, dict(params or {})))
@@ -143,7 +156,7 @@ async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monk
             return {
                 # A spare image in the response must not displace either selected date.
                 "points": [
-                    {"datetime": d, "mean": 0.5, "common_mask_mean": 0.5}
+                    {"datetime": d, "scene_id": d, "mean": raw_means[d], "common_mask_mean": 0.5}
                     for d in [dates[-1], *asked]
                 ],
                 "common_mask": _mask(),
@@ -151,9 +164,7 @@ async def test_common_mask_is_asked_over_the_two_latest_readable_dates_only(monk
         # 2026-11-05 has a COG but no real grid: raster drops it from the plain read.
         return {
             "points": [
-                {"datetime": "2026-11-10", "mean": 0.41},
-                {"datetime": "2026-10-31", "mean": 0.52},
-                {"datetime": "2026-10-20", "mean": 0.55},
+                {"datetime": day, "scene_id": day, "mean": mean} for day, mean in raw_means.items()
             ]
         }
 
@@ -301,3 +312,269 @@ async def test_missing_or_insufficient_common_mask_is_comparison_unavailable(
     note = nl._response_note_ar(status, 0, cov)
     assert "المقارنة غير متاحة" in note and reason in note, note
     assert "لا حقول تطابق" not in note, note
+
+
+async def test_zero_threshold_requires_an_actual_drop(monkeypatch):
+    nl = _nl()
+    parsed = nl.parse_nl_intent("انخفض NDVI بنسبة ٠٪")
+    assert nl._crop_region_clauses(parsed["slots"], [], 1) == ("", [])
+    series = {
+        key: _pair(value, 0.5, value, 0.5, _mask())
+        for key, value in (("same", 0.5), ("up", 0.6), ("down", 0.49))
+    }
+    result = await _run(nl, monkeypatch, series, threshold=parsed["slots"]["threshold_pct"])
+    assert [row["field_id"] for row in result["items"]] == ["down"]
+
+
+@pytest.mark.parametrize("wording,expected", [("بنسبة", ["B", "A"]), ("أكثر من", ["B"])])
+async def test_arabic_scope_preserved_to_fixed_raster_evidence(monkeypatch, wording, expected):
+    nl = _nl()
+    slots = nl.parse_nl_intent(f"انخفض NDVI في حقول البن بإب {wording} ٢٠٪")["slots"]
+    sql, args = nl._crop_region_clauses(slots, [], 1)
+    assert args == ["بن", "إب"] and "$1" in sql and "$2" in sql
+    calls = []
+
+    async def raster(field_id, **kwargs):
+        calls.append((field_id, kwargs["tenant_id"], kwargs["count"], kwargs["common_mask"]))
+        return _pair(0.5, 0.5, 0.4 if field_id == "A" else 0.3, 0.5, _mask())
+
+    monkeypatch.setattr(nl, "latest_index_points", raster)
+    fields = [{"field_id": k} for k in ("A", "B")]
+    result = await nl._raster_ndvi_drop({"fields": fields}, slots, "t1")
+    assert sorted(calls) == [("A", "t1", 2, True), ("B", "t1", 2, True)]
+    assert [r["field_id"] for r in result["items"]] == expected
+    item = result["items"][0]
+    assert item["drop_pct"] == 40.0
+    assert (item["prev_date"], item["latest_date"]) == ("2026-10-31", "2026-11-10")
+    assert item["basis"] == "common_mask"
+
+
+@pytest.mark.parametrize(
+    "index,change,reason",
+    [
+        (0, None, "invalid_scene_pair"),
+        (1, None, "invalid_scene_pair"),
+        (0, {"datetime": "9999-12-31"}, "future_scene_date"),
+        (0, {"datetime": None}, "invalid_scene_date"),
+        (1, {"datetime": "2026-02-29"}, "invalid_scene_date"),
+        (0, {"datetime": "20261110"}, "invalid_scene_date"),
+        (0, {"datetime": "2026-10-31"}, "invalid_scene_order"),
+        (1, {"datetime": "2026-11-11"}, "invalid_scene_order"),
+        (1, {"common_mask": None}, "common_mask_unreported"),
+        (1, {"common_mask": _mask(ratio=0.9)}, "common_mask_mismatch"),
+        (0, {"common_mask_mean": -1.01}, "invalid_common_ndvi"),
+        (1, {"common_mask_mean": 1.01}, "invalid_common_ndvi"),
+        (1, {"common_mask_mean": True}, "scene_excluded_from_common_mask"),
+        (0, {"common_mask_mean": 10**400}, "scene_excluded_from_common_mask"),
+        (1, {"common_mask_mean": float("inf")}, "scene_excluded_from_common_mask"),
+    ],
+)
+async def test_bad_pair_is_local_to_one_field(monkeypatch, index, change, reason):
+    bad = _pair(0.2, 0.6, 0.2, 0.6, _mask())
+    bad[index] = None if change is None else {**bad[index], **change}
+    good = _pair(0.2, 0.6, 0.2, 0.6, _mask())
+    out = await _run(_nl(), monkeypatch, {"bad": bad, "good": good})
+    assert [row["field_id"] for row in out["items"]] == ["good"]
+    assert out["coverage"]["comparison_unavailable_reasons"] == {reason: 1}
+    assert out["coverage"]["complete"] is False
+
+
+@pytest.mark.parametrize("ratio,minimum", [(0, 0), (1.01, 0.5), (1, -0.1), (1, 1.1)])
+async def test_impossible_coverage(monkeypatch, ratio, minimum):
+    pts = _pair(0.2, 0.6, 0.2, 0.6, _mask(ratio=ratio, minimum=minimum))
+    out = await _run(_nl(), monkeypatch, {"X": pts})
+    assert not out["items"]
+    assert out["coverage"]["comparison_unavailable_reasons"] == {"invalid_common_coverage": 1}
+
+
+async def test_ratio_overflow_is_not_a_json_result(monkeypatch):
+    pts = _pair(0.2, 0.6, -1, 5e-324, _mask())
+    out = await _run(_nl(), monkeypatch, {"X": pts})
+    assert not out["items"]
+    assert out["coverage"]["not_comparable"] == 1
+
+
+@pytest.mark.parametrize("stage", ["catalogue", "plain", "masked"])
+@pytest.mark.parametrize("issue", ["field", "index", "date", "duplicate", "tenant", "envelope"])
+async def test_latest_rejects_ambiguous_evidence(monkeypatch, stage, issue):
+    # The healthy fixture must reach both reads. An unrelated missing scene ID
+    # must not let the scope checks pass even when their guard is deleted.
+    inject = False
+
+    async def read(path, *, params, **kwargs):
+        catalogue = path.endswith("/available-dates")
+        current = "catalogue" if catalogue else "masked" if params.get("common_mask") else "plain"
+        key = "date" if catalogue else "datetime"
+        rows = [
+            {key: day, "scene_id": day, "has_cog": True, "mean": 0.5, "common_mask_mean": 0.4}
+            for day in ("2026-11-10", "2026-10-31")
+        ]
+        if inject and stage == current:
+            if issue == "envelope":
+                return {"tenant_id": "other", "dates" if catalogue else "points": rows}
+            if issue == "tenant":
+                rows[0]["tenant_id"] = "other"
+            elif issue == "duplicate":
+                rows.append({**rows[0], "mean": 0.3, "scene_id": "other"})
+            elif issue == "date":
+                rows[0][key] += "T99:00:00Z"
+            else:
+                rows[0]["field_id" if issue == "field" else "index"] = "other"
+        return {"field_id": "F-1", "dates" if catalogue else "points": rows, "common_mask": _mask()}
+
+    monkeypatch.setattr(rsc, "raster_get_json", read)
+    baseline = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    assert baseline and len(baseline) == 2
+    inject = True
+    assert await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True) is None
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "scene_swap",
+        "catalogue_swap",
+        "catalogue_bad_index",
+        "catalogue_blank_id",
+        "blank_version",
+        "foreign_scene",
+        "incomplete_mask",
+        "excluded_with_mean",
+        "unidentified",
+        "algorithm_version",
+        "qa_mask_version",
+        "mixed_boundaries",
+        "mask_tenant",
+        "mask_scene",
+        "mask_duplicate",
+        "bad_offset",
+        "conflict_mean",
+        "conflict_revision",
+        "valid",
+    ],
+)
+async def test_common_mask_scene_identity(monkeypatch, issue):
+    days = ["2026-11-10", "2026-10-31"]
+
+    calls = []
+
+    async def read(path, *, params, **kwargs):
+        calls.append(path)
+        if path.endswith("/available-dates"):
+            entries = [{"date": day, "has_cog": True} for day in days]
+            if issue != "unidentified":
+                for entry in entries:
+                    entry["scene_by_index"] = {
+                        "ndvi": {
+                            "scene_id": "replacement"
+                            if issue == "catalogue_swap"
+                            else entry["date"]
+                        },
+                        "ndmi": {"scene_id": "different-product"},
+                    }
+            if issue == "catalogue_bad_index":
+                entries[0]["scene_by_index"]["ndvi"] = []
+            elif issue == "catalogue_blank_id":
+                entries[0]["scene_by_index"]["ndvi"]["scene_id"] = "  "
+            return {"dates": entries}
+        rows = [
+            {
+                "datetime": day + "T12:00:00+03:00",
+                "mean": 0.4,
+                "scene_id": day,
+                "algorithm_version": "v1",
+                "qa_mask_version": "mask-1",
+                "geometry_revision": 2,
+            }
+            for day in days
+        ]
+        if issue == "unidentified":
+            for row in rows:
+                row.pop("scene_id")
+        if issue == "blank_version":
+            rows[0]["qa_mask_version"] = "   "
+        if issue == "mixed_boundaries":
+            rows[0]["geometry_revision"], rows[1]["geometry_revision"] = 1, 2
+        if not params.get("common_mask"):
+            return {"points": rows}
+        mask = _mask()
+        scenes = [{"datetime": day, "scene_id": day, "status": "used"} for day in days]
+        mask["scenes"] = scenes
+        if issue == "unidentified":
+            for scene in scenes:
+                scene.pop("scene_id")
+        elif issue in {"algorithm_version", "qa_mask_version"}:
+            rows[0][issue] = "v2"
+        elif issue == "conflict_mean":
+            scenes[0]["common_mean"] = 0.7
+        elif issue == "conflict_revision":
+            mask["geometry_revision"] = 3
+        elif issue == "scene_swap":
+            rows[0]["scene_id"] = scenes[0]["scene_id"] = "replacement"
+        elif issue == "mask_tenant":
+            mask["tenant_id"] = "other"
+        elif issue == "mask_scene":
+            scenes[0]["scene_id"] = "other"
+        elif issue == "foreign_scene":
+            scenes[0]["tenant_id"] = "other"
+        elif issue == "incomplete_mask":
+            scenes.pop()
+        elif issue == "excluded_with_mean":
+            scenes[0]["status"] = "excluded"
+        elif issue == "mask_duplicate":
+            scenes.append(dict(scenes[0]))
+        elif issue == "bad_offset":
+            rows[0]["datetime"] = days[0] + "T12:00:00+00:75"
+        return {"points": [{**p, "common_mask_mean": 0.4} for p in rows], "common_mask": mask}
+
+    monkeypatch.setattr(rsc, "raster_get_json", read)
+    got = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    if issue in {"catalogue_bad_index", "catalogue_blank_id"}:
+        assert len(calls) == 1 and calls[0].endswith("/available-dates")
+    if issue == "valid":
+        assert [point["datetime"] for point in got] == days
+    else:
+        assert got is None
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({}, True),
+        ({"source_uri": None}, False),
+        ({"mean": 0.61}, False),
+        ({"common_mask_mean": 10**400}, False),
+        ({"common_mask_mean": 1.3}, False),
+        ({"scene_id": None}, False),
+        ({"geometry_revision": 2}, False),
+        ({"geometry_revision": None}, False),
+        ({"geometry_revision": True}, False),
+    ],
+)
+async def test_common_mask_rechecks_scene_and_boundary(monkeypatch, change, expected):
+    points = [
+        {
+            "datetime": day,
+            "scene_id": day + "-s2",
+            "source_uri": "public/" + day,
+            "geometry_revision": 1,
+            "mean": 0.5,
+        }
+        for day in ("2026-11-10", "2026-10-31")
+    ]
+
+    async def read(path, *, params, **kwargs):
+        if path.endswith("/available-dates"):
+            return {"dates": [{"date": row["datetime"], "has_cog": True} for row in points]}
+        if params.get("common_mask") != "true":
+            return {"points": points}
+        masked = [{**row, "common_mask_mean": 0.5} for row in points]
+        masked[0].update(change)
+        return {"points": masked, "common_mask": _mask()}
+
+    monkeypatch.setattr(rsc, "raster_get_json", read)
+    pair = await rsc.latest_index_points("F-1", tenant_id="t", count=2, common_mask=True)
+    if expected:
+        assert pair and len(pair) == 2
+    else:
+        assert pair is None

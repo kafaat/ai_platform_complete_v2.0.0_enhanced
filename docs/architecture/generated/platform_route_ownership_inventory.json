@@ -5,9 +5,9 @@
     "mapped_routes": 631,
     "surface_routes": 631
   },
-  "inventory_sha256": "6aaf0c1c0aebd9f8b368f5ed388c0272582c0069fa1b4404796870a4f618bfdd",
+  "inventory_sha256": "a850ca16112c71f04db72c73bdc772df61a38bd31f1b9895912e755f5ed7c325",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "acfbeaf4ca86092d56a876c4b57119610d6d583bbba3b8d2c158a0f31cc257a8",
+  "map_sha256": "373e64a070ba27302715d52ab49412aa612b1151abd7c8998612b295464887a8",
   "routes": [
     {
       "classification": null,
@@ -7169,7 +7169,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/nl_gis.py",
       "function": "nl_gis_query_endpoint",
-      "line": 386,
+      "line": 427,
       "method": "POST",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",

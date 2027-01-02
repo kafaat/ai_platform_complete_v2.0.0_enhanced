@@ -95,3 +95,133 @@ def test_intent_never_returns_sql_or_freeform():
     assert "sql" not in out and "query" not in out
     assert out["slots"]["alert_type"] == "low_moisture"
     assert out["slots"]["crop"] == "طماطم"
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("0%", 0), ("٠٪", 0), ("٢٠٪", 20), ("20٪", 20), ("٢٠٫٥٪", 20.5), ("0 بالمائة", 0)],
+)
+def test_explicit_ndvi_percent_never_implies_coffee(value, expected):
+    result = parse_nl_intent(f"اعرض الحقول التي انخفض فيها NDVI بنسبة {value}")
+    assert result["supported"]
+    slots = result["slots"]
+    assert slots["threshold_pct"] == expected
+    assert slots["threshold_is_default"] is False
+    assert slots["crop"] is None and slots["region"] is None
+
+
+@pytest.mark.parametrize(
+    "constraint",
+    [
+        "شمال الوادي",
+        "بالجنوب",
+        "غرب إب",
+        "خلال آخر 30 يوم",
+        "آخر ٣٠ يومًا",
+        "منذ أسبوع",
+        "-5%",
+        "101٪",
+        "10% أو 20%",
+        "20",
+        "نسبة غير معروفة",
+    ],
+)
+def test_never_silently_broaden_ndvi_query(constraint):
+    parsed = parse_nl_intent("انخفض NDVI " + constraint)
+    assert not parsed["supported"] and parsed["intent"] == "unsupported"
+    assert parsed["reason_ar"]
+
+
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("انخفض NDVI في محافظة", "حدّد اسم منطقة معروفة."),
+        ("انخفض NDVI في حقول المحصول", "حدّد اسم محصول معروف."),
+        ("اعرض NDVI في إب", "اذكر انخفاض مؤشر الغطاء النباتي."),
+        ("انخفض NDVI أكثر من", "حدّد نسبة الانخفاض المطلوبة."),
+    ],
+)
+def test_incomplete_ndvi_request_cannot_set_default_scope_or_threshold(query, reason):
+    result = parse_nl_intent(query)
+    assert result["intent"] == "unsupported"
+    assert result["supported"] is False
+    assert result["slots"] == {}
+    assert result["reason_ar"] == reason
+
+
+def test_real_coffee_and_governorate_filters_survive():
+    slots = parse_nl_intent("انخفض NDVI في حقول البن بإب بنسبة ٢٠٪")["slots"]
+    assert (slots["crop"], slots["region"], slots["threshold_pct"]) == ("بن", "إب", 20)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "انخفض NDVI في حقول القمح والشعير",
+        "تنبيهات القمح والبن في الجوف",
+        "حقول القمح والسمسم لم ترو منذ ٣ أيام",
+        "تنبيه حر في ذمار وصنعاء",
+        "انخفاض NDVI في إب وتعز",
+        "تنبيه حرارة شمال الوادي",
+        "حقول البن جنوب إب لم ترو منذ ٤ أيام",
+        "انخفض NDVI في وادي مجهول",
+        "انخفض NDVI بالقرب من تعز",
+        "انخفض NDVI الموسم الماضي",
+        "تنبيهات الحرارة أمس",
+        "تنبيه حرارة أو صقيع",
+        "انخفض NDVI مع تنبيه رطوبة",
+        "انخفض NDVI أقل من ٢٠٪",
+        "لم ترو منذ خمسة أيام",
+        "لم ترو منذ ٢٫٥ يوم",
+        "لم ترو منذ صفر يوم",
+        "لم ترو منذ ٠ يوم",
+        "لم ترو منذ ٧ أيام أو ١٠ أيام",
+        "لم ترو منذ أسبوعين",
+        "لم ترو منذ",
+        "لم ترو منذ ٢ يوم في الشهر الماضي",
+        "حقول البن ما انخفض فيها NDVI",
+    ],
+)
+def test_ambiguous_or_unresolved_scope_stops_before_dispatch(query):
+    result = parse_nl_intent(query)
+    assert result["intent"] == "unsupported"
+    assert result["supported"] is False
+    assert result["reason_ar"]
+
+
+@pytest.mark.parametrize(
+    "query,intent,expected",
+    [
+        (
+            "وريني حقول البُنّ بإب اللي انخفض فيها NDVI بنسبة ١٢٫٥٪",
+            "ndvi_drop",
+            {"crop": "بن", "region": "إب", "threshold_pct": 12.5},
+        ),
+        (
+            "وين حقول الذرة بذي السفال اللي لم ترو منذ ٧ ايام؟",
+            "irrigation_gap",
+            {"crop": "ذرة", "region": "ذي السفال", "days": 7, "days_is_default": False},
+        ),
+        (
+            "أظهر تنبيهات الحرّ للقمح بمأرب",
+            "alert_filter",
+            {"crop": "قمح", "region": "مأرب", "alert_type": "heat_stress"},
+        ),
+        (
+            "اعرض تنبيهات الرطوبة في الحديدة",
+            "alert_filter",
+            {"crop": None, "region": "الحديدة", "alert_type": "low_moisture"},
+        ),
+    ],
+)
+def test_local_wording_preserves_all_filters(query, intent, expected):
+    result = parse_nl_intent(query)
+    assert result["intent"] == intent
+    assert result["slots"].items() >= expected.items()
+
+
+@pytest.mark.parametrize("phrase", ["الأمطار الغزيرة", "الامطار الغزيرة", "المطر الغزير"])
+def test_definite_heavy_rain_filter(phrase):
+    query = f"اعرض تنبيهات {phrase}"
+    assert parse_nl_intent(query)["slots"]["alert_type"] == "heavy_rain"
+    assert not parse_nl_intent(query + " والصقيع")["supported"]

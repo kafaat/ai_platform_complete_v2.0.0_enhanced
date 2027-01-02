@@ -24,7 +24,7 @@
 | 7 | `request` | `decision-service` | 85 |
 | 8 | `receipt` | `decision-service` | 91 |
 | 9 | `outcome` | `sahool-platform` | 90 |
-| 10 | `learning` | `sahool-platform` | 596 |
+| 10 | `learning` | `sahool-platform` | 597 |
 
 ## Remaining static gaps
 

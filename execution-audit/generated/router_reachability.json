@@ -1594,7 +1594,7 @@
     },
     {
       "kind": "router",
-      "line": 40,
+      "line": 41,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
@@ -3702,7 +3702,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "b01c7ea5075ead6d9f57ffe3f6aa747eea8761daf8136aad23e30a2b3fc3b589",
+  "inventory_sha256": "a344f1a64146bc3f301cfe61fc8415b9ecedb97c9e1cbfde7f67b63a59345841",
   "orphan_candidate_count": 241,
   "orphan_candidates": [
     {
@@ -5148,7 +5148,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 40,
+      "line": 41,
       "module": "services.sahool-platform.api.routers.nl_gis",
       "node_id": "services.sahool-platform.api.routers.nl_gis:router",
       "route_count": 1,
