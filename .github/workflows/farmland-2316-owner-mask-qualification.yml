@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
+          ref: '4641f774fed10e58b2419026ae1bdf15c30139d0'
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -22,8 +22,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
-          test "$(git rev-parse HEAD^{tree})" = '293c9f00ff7290c1240e416920e010579efdca4f'
+          test "$(git rev-parse HEAD)" = '4641f774fed10e58b2419026ae1bdf15c30139d0'
+          test "$(git rev-parse HEAD^)" = 'd5671c2a78ee975127377a6afa8ecb03cb7aa871'
+          test "$(git rev-parse HEAD^^{tree})" = '293c9f00ff7290c1240e416920e010579efdca4f'
+          test "$(git diff --name-only HEAD^ HEAD)" = 'docs/architecture/platform_extraction_map.json'
+          echo "QUALIFIED_SOURCE_TREE=$(git rev-parse HEAD^{tree})"
           test -z "$(git status --porcelain)"
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
           python -m pip install -c constraints-ci-tools.txt ruff reportlab==4.4.9
