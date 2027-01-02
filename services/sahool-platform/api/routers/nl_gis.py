@@ -99,13 +99,7 @@ async def _dispatch_alert_filter(conn, slots: dict) -> dict:
     }
 
 
-async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
-    """المرحلة الأولى لـndvi_drop (القاعدة): حقول المستأجِر المرشّحة (محصول/منطقة اختياريّة).
-
-    قيم NDVI لا تُقرأ هنا: W1-21 (remote-2/data-7) — جدول ``ndvi_timeseries`` بذرةُ ``RANDOM()``
-    بلا مستأجِر ولا كاتب حيّ. المرحلة الثانية ``_raster_ndvi_drop`` تقرأ أحدث قراءتين من
-    raster-service بعد إغلاق اتّصال القاعدة.
-    """
+def _ndvi_selection(slots: dict) -> tuple[str, list, int]:
     # Operator only. Pin the budget across selection and raster work; the
     # extra row detects truncation and must never trigger a raster read.
     limit = (
@@ -118,6 +112,17 @@ async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
         f"WHERE 1 = 1{extra} "
         f"ORDER BY f.field_id LIMIT {limit + 1}"
     )
+    return sql, args, limit
+
+
+async def _dispatch_ndvi_drop(conn, slots: dict) -> dict:
+    """المرحلة الأولى لـndvi_drop (القاعدة): حقول المستأجِر المرشّحة (محصول/منطقة اختياريّة).
+
+    قيم NDVI لا تُقرأ هنا: W1-21 (remote-2/data-7) — جدول ``ndvi_timeseries`` بذرةُ ``RANDOM()``
+    بلا مستأجِر ولا كاتب حيّ. المرحلة الثانية ``_raster_ndvi_drop`` تقرأ أحدث قراءتين من
+    raster-service بعد إغلاق اتّصال القاعدة.
+    """
+    sql, args, limit = _ndvi_selection(slots)
     rows = await conn.fetch(sql, *args)
     return {
         "api_called": _NDVI_SOURCE,
